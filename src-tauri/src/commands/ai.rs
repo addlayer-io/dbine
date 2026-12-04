@@ -191,6 +191,27 @@ pub struct ChatContext {
     /// the Settings text).
     #[serde(default)]
     pub disabled_contexts: Vec<String>,
+    /// The editor's text was built from a file side (a Compare sync script
+    /// from a snapshot, a scripts folder or a git revision): the company's
+    /// rule for files applies (`enterprise::ai_refused_for_files`).
+    #[serde(default)]
+    pub file_side: bool,
+    /// That file says it was taken from one of the company's connections.
+    #[serde(default)]
+    pub company_snapshot: bool,
+}
+
+/// The company's AI rules for what a chat sends: the tab's connection, and
+/// a text built from a file side. `session`: [`crate::enterprise::ai_session`].
+pub(crate) fn chat_allowed(
+    store: &dbine_core::StateStore,
+    ctx: &ChatContext,
+    session: Option<(bool, bool)>,
+) -> CommandResult<()> {
+    if let Some(c) = ctx.connection_id.as_deref() {
+        crate::enterprise::refuse_ai_if_not_allowed(store, c)?;
+    }
+    crate::enterprise::refuse_ai_for_files_in(ctx.company_snapshot, ctx.file_side, session)
 }
 
 #[derive(Deserialize)]
@@ -345,10 +366,9 @@ pub async fn ai_chat(
     mcp: State<'_, crate::mcp::McpRuntime>,
     args: ChatArgs,
 ) -> CommandResult<ChatOut> {
-    // The company decides whether the assistant may use its connections.
-    if let Some(c) = args.context.connection_id.as_deref() {
-        crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
-    }
+    // The company decides whether the assistant may use its connections,
+    // and what was read from its files.
+    chat_allowed(&state.store, &args.context, crate::enterprise::ai_session())?;
     let cancel = Cancel::new();
     ai.chats.insert(args.chat_id.clone(), cancel.clone());
     let id = args.chat_id.clone();
@@ -786,9 +806,7 @@ pub async fn ai_fix_error(
     ai: State<'_, AiRuntime>,
     args: ChatArgs,
 ) -> CommandResult<ChatOut> {
-    if let Some(c) = args.context.connection_id.as_deref() {
-        crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
-    }
+    chat_allowed(&state.store, &args.context, crate::enterprise::ai_session())?;
     let cancel = Cancel::new();
     ai.chats.insert(args.chat_id.clone(), cancel.clone());
     let id = args.chat_id.clone();
@@ -2115,6 +2133,38 @@ mod tests {
         let e = crate::enterprise::refuse_ai_if_not_allowed(&store, &managed.id).unwrap_err();
         assert!(e.to_string().contains("no permite"), "{e}");
         assert!(crate::enterprise::refuse_ai_if_not_allowed(&store, "my-own").is_ok());
+    }
+
+    /// A Compare sync script built from a company snapshot or folder goes
+    /// to the assistant only as the company's rule for files allows: the
+    /// tab's live side may be a personal connection.
+    #[test]
+    fn a_chat_about_a_file_sides_script_follows_the_companys_rule() {
+        let store = dbine_core::StateStore::open_in_memory().unwrap();
+        let ctx: ChatContext = serde_json::from_value(serde_json::json!({
+            "connection_id": "personal-sqlite", "editor_sql": "CREATE TABLE secreto (id int)",
+            "file_side": true
+        }))
+        .unwrap();
+        // (signed in, allows the AI)
+        let forbids = Some((true, false));
+        let e = chat_allowed(&store, &ctx, forbids).unwrap_err();
+        assert!(e.to_string().contains("no permite"), "{e}");
+        assert!(chat_allowed(&store, &ctx, Some((true, true))).is_ok());
+        assert!(chat_allowed(&store, &ctx, None).is_ok(), "no profile here");
+        let marked: ChatContext = serde_json::from_value(
+            serde_json::json!({"file_side": true, "company_snapshot": true}),
+        )
+        .unwrap();
+        assert!(
+            chat_allowed(&store, &marked, None).is_err(),
+            "marked: refused without a session"
+        );
+        // Older UIs send neither flag: a plain chat is unchanged.
+        let plain: ChatContext =
+            serde_json::from_value(serde_json::json!({"connection_id": "personal-sqlite"}))
+                .unwrap();
+        assert!(chat_allowed(&store, &plain, forbids).is_ok());
     }
 
     /// Every command that sends a connection's content to a model checks the

@@ -11,7 +11,8 @@ import {
 } from '../api/compare';
 import { save } from '@tauri-apps/plugin-dialog';
 import SideSourcePicker from '../components/SideSourcePicker.vue';
-import { canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
+import { aiRefusedForFiles, canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
+import { useEnterpriseStore } from '../stores/enterprise';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import RunConfirmDialog from '../components/RunConfirmDialog.vue';
 import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, syncRunOutcome, type ConfirmRow } from '../composables/runConfirm';
@@ -1907,6 +1908,7 @@ const unpaired = computed(() => {
 
 async function findRenames() {
   if (aiRenaming.value || !views.left || !views.right) return;
+  if (aiFilesRefused.value) { ElMessage.warning(tb(AI_REFUSED)); return; }
   const a = await asker();
   if (!a) { ElMessage.warning(t('compare:ai.noProvider')); ui.aiOpen = true; return; }
   aiRenaming.value = true;
@@ -1986,9 +1988,18 @@ const aiQuery = (code: string) => {
   const s = sides[aiSide.value];
   void newQuery(s.connectionId, s.database, code, t('compare:sync.queryTitle', { name: s.database || connName(s.connectionId) }));
 };
+// The company's AI rule for files: a script built from a file side (a
+// company snapshot or folder) doesn't go to the assistant while a signed-in
+// profile forbids the AI, whatever the file says. The backend checks it too.
+const enterprise = useEnterpriseStore();
+const fileSides = computed(() => ({ any: SIDES.some((s) => !live(s)), managed: SIDES.some((s) => !live(s) && !!sides[s].origin?.managed) }));
+const aiFilesRefused = computed(() =>
+  aiRefusedForFiles(fileSides.value.managed, fileSides.value.any, { signedIn: enterprise.signedIn, allowsAi: !!enterprise.settings?.allow_ai }));
+const AI_REFUSED = 'la empresa no permite usar el asistente de IA con sus conexiones';
 const unregisterAi = registerEditor(props.tab.id, {
   target: () => ({ connectionId: sides[aiSide.value].connectionId, database: sides[aiSide.value].database }),
-  text: () => scriptText(sync.tabs.find((x) => x.side === aiSide.value) ?? null),
+  text: () => (aiFilesRefused.value ? '' : scriptText(sync.tabs.find((x) => x.side === aiSide.value) ?? null)),
+  fileSides: () => fileSides.value,
   selection: () => '',
   lastError: () => sync.tabs.find((x) => x.side === aiSide.value)?.error ?? null,
   append: aiQuery,
@@ -1998,6 +2009,7 @@ onBeforeUnmount(unregisterAi);
 
 async function askAssistant(kind: 'review' | 'summary', tab: SyncTab | null) {
   if (!tab?.script) return;
+  if (aiFilesRefused.value) { ElMessage.warning(tb(AI_REFUSED)); return; }
   await ai.init();
   if (!ai.provider) { ElMessage.warning(t('compare:ai.noProvider')); ui.aiOpen = true; return; }
   if (ai.running) { ElMessage.info({ message: t('compare:ai.busy'), duration: 2500 }); return; }

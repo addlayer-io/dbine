@@ -190,7 +190,10 @@ pub async fn schema_compare_ai_renames(
     for c in &args.connections {
         crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
     }
-    crate::enterprise::refuse_ai_for_company_snapshot(args.company_snapshot, args.file_side)?;
+    crate::enterprise::refuse_ai_for_company_snapshot(
+        args.company_snapshot,
+        renames_file_side(&args.left, &args.right, args.file_side),
+    )?;
     let result = dbine_schema::compare::compare(&args.left, &args.right, &args.options);
     let Some(question) = renames::question(&args.left, &args.right, &result, &result.renames)
     else {
@@ -208,6 +211,12 @@ pub async fn schema_compare_ai_renames(
         |text| renames::read(ai_task::json_in(text)?, &question),
     )
     .await
+}
+
+/// A side is a file: the UI says so, and only file sides carry a scope
+/// (a live side's never does), so a scoped model counts too.
+pub(crate) fn renames_file_side(left: &DbModel, right: &DbModel, hint: bool) -> bool {
+    hint || left.scope.is_some() || right.scope.is_some()
 }
 
 #[derive(Deserialize)]
@@ -1211,6 +1220,36 @@ pub async fn schema_sync_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The AI renames' file-side rule doesn't hang on the UI's hint alone:
+    /// a scoped model is a file side.
+    #[test]
+    fn a_scoped_side_is_a_file_side_for_the_ai() {
+        let args: AiRenamesArgs = serde_json::from_value(serde_json::json!({
+            "left": {"driver": "postgres", "tables": [], "objects": [],
+                     "scope": {"schemas": "all", "kinds": "all", "objects": "all"}},
+            "right": {"driver": "sqlite", "tables": [], "objects": []},
+            "asker": {"provider": "embedded", "model": null, "ui_language": "es", "run_id": "r"},
+            "connections": ["personal"],
+            "file_side": false
+        }))
+        .unwrap();
+        assert!(renames_file_side(&args.left, &args.right, args.file_side));
+        assert!(renames_file_side(&args.right, &args.left, false));
+        let live = DbModel {
+            driver: "sqlite".into(),
+            ..Default::default()
+        };
+        assert!(!renames_file_side(&live, &live, false));
+        assert!(renames_file_side(&live, &live, true));
+        // And with a profile that forbids the AI, that call is refused.
+        assert!(crate::enterprise::refuse_ai_for_files_in(
+            args.company_snapshot,
+            renames_file_side(&args.left, &args.right, args.file_side),
+            Some((true, false))
+        )
+        .is_err());
+    }
 
     #[test]
     fn production_sync_asks_first() {

@@ -30,6 +30,10 @@ export interface EditorBridge {
   /** Where the editor's text runs, when it isn't the tab's connection (a
    *  notebook's active cell); null: the tab's. */
   target?: () => { connectionId: string; database: string } | null;
+  /** The text was built from file sides (Compare): `any`, a side is a file;
+   *  `managed`, one says it's the company's. The backend applies the
+   *  company's rule for files to it. */
+  fileSides?: () => { any: boolean; managed: boolean };
 }
 const bridges = new Map<string, EditorBridge>();
 export function editorBridge(tabId: string): EditorBridge | null {
@@ -475,6 +479,8 @@ export const useAiStore = defineStore('ai', {
           last_error: b?.lastError() ?? null,
           approve_reads: this.approveReads,
           disabled_contexts: this.disabledContexts,
+          file_side: b?.fileSides?.().any ?? false,
+          company_snapshot: b?.fileSides?.().managed ?? false,
         }, language.value);
         // Gone (a new conversation) or stopped: what comes back is dropped.
         const m = this.messages.find((x) => x.id === answer.id);

@@ -204,8 +204,14 @@ generating again rewrites its files and never touches a file DBine didn't
 write. The scripts of objects no longer there are deleted only when they're
 still as DBine wrote them; one edited by hand stays, and the task lists it.
 A folder generated from a DBine Enterprise connection keeps that company's AI
-rule, and while you're signed in to a profile that doesn't allow the AI,
-**Find renames with AI** is refused when a side is a file or a git revision.
+rule, and while you're signed in to a profile that doesn't allow the AI, no AI
+action reads a file or git side: **Find renames with AI**, **Review with AI**
+and **Summarize with AI** are refused, and the assistant panel doesn't get a
+sync script built from it.
+
+To check a folder, DBine reads its scripts' content up to 256 MiB in all (no
+single script may pass that either); a folder whose scripts add up to more
+is refused. Generated scripts are DDL, so that's far above a real schema's.
 
 ### Git revisions
 

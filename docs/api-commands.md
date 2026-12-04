@@ -188,7 +188,11 @@ the company's AI policy to a side taken from a DBine Enterprise connection
 (the snapshot's `managed`, which the generator sets from the saved
 connection). `file_side: true` says a side is a file at all: since a file's
 `managed` can be edited away, while a signed-in Enterprise profile forbids the
-AI every file side is refused too. A side's listed scripts are hashed as
+AI every file side is refused too. `ai_chat` and `ai_fix_error` take
+`file_side` and `company_snapshot` in their `context` for the same rule (the
+editor's text is a Compare sync script built from a file side), and a scoped
+model in `schema_compare_ai_renames` counts as a file side whatever
+`file_side` says. A side's listed scripts are hashed as
 they're read and only their digests kept, at most 256 MiB in all per side; a
 link that leads out of the folder counts as missing.
 

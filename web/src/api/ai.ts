@@ -76,6 +76,11 @@ export interface ChatContext {
   approve_reads?: boolean;
   /** Contexts turned off for this conversation (`global`: the Settings text). */
   disabled_contexts?: string[];
+  /** The editor's text was built from a file side (a Compare sync script from a
+   *  snapshot, a folder or a git revision): the company's rule for files applies. */
+  file_side?: boolean;
+  /** That file says it was taken from one of the company's connections. */
+  company_snapshot?: boolean;
 }
 
 /** One part of what went as context with a question (the UI words it). */

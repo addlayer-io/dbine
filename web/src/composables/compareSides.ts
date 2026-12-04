@@ -107,3 +107,15 @@ export function sourceOfStep(cfg: Record<string, unknown> | undefined): SideSour
       return { type: 'live' };
   }
 }
+
+/** The company's AI rule for what a comparison read from files (as the
+ *  backend's `enterprise::ai_refused_for_files`): `managed`, a file says it
+ *  was taken from one of the company's connections; `fileSide`, a side is a
+ *  file at all, which counts as the company's while a signed-in profile
+ *  forbids the AI (a file's own mark can be edited away). `session`: DBine
+ *  Enterprise here. */
+export function aiRefusedForFiles(managed: boolean, fileSide: boolean, session: { signedIn: boolean; allowsAi: boolean } | null): boolean {
+  const allowed = !!session?.allowsAi;
+  const profileForbids = !!session?.signedIn && !session.allowsAi;
+  return (managed && !allowed) || (fileSide && profileForbids);
+}

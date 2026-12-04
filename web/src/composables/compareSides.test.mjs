@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, sourceOfStep, stepSource, writable,
+  aiRefusedForFiles, canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, sourceOfStep, stepSource, writable,
 } from './compareSides.ts';
 
 test('sideSpec builds the backend side', () => {
@@ -68,4 +68,17 @@ test('a step source keeps the old shape when live', () => {
   assert.deepEqual(sourceOfStep({ type: 'folder', path: '/f' }), { type: 'folder', path: '/f' });
   assert.deepEqual(sourceOfStep({ type: 'git', project_id: 'p', rev: 'v1', path: 'x' }), { type: 'git', projectId: 'p', rev: 'v1', path: 'x' });
   assert.deepEqual(sourceOfStep(undefined), { type: 'live' });
+});
+
+test('a file side follows the company\'s AI rule, whatever the file says', () => {
+  const forbids = { signedIn: true, allowsAi: false };
+  const allows = { signedIn: true, allowsAi: true };
+  const signedOut = { signedIn: false, allowsAi: false };
+  // The failing input: a company snapshot with its mark removed, a personal live side.
+  assert.equal(aiRefusedForFiles(false, true, forbids), true);
+  assert.equal(aiRefusedForFiles(false, true, allows), false);
+  assert.equal(aiRefusedForFiles(false, true, signedOut), false);
+  assert.equal(aiRefusedForFiles(true, true, signedOut), true, 'marked: refused without a profile that allows it');
+  assert.equal(aiRefusedForFiles(true, true, allows), false);
+  assert.equal(aiRefusedForFiles(false, false, forbids), false, 'live sides: their own rule');
 });

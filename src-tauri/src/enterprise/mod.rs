@@ -116,9 +116,23 @@ pub fn refuse_ai_if_not_allowed(store: &StateStore, id: &str) -> CommandResult<(
 /// file's own word can be edited away, so while a signed-in profile forbids
 /// the AI, every file side is treated as the company's.
 pub fn refuse_ai_for_company_snapshot(managed: bool, file_side: bool) -> CommandResult<()> {
-    let session = get()
+    refuse_ai_for_files_in(managed, file_side, ai_session())
+}
+
+/// DBine Enterprise here, as (signed in, the company allows the AI); `None`
+/// before it starts.
+pub(crate) fn ai_session() -> Option<(bool, bool)> {
+    get()
         .ok()
-        .map(|e| (e.status.lock().unwrap().signed_in, e.allows("allow_ai")));
+        .map(|e| (e.status.lock().unwrap().signed_in, e.allows("allow_ai")))
+}
+
+/// [`refuse_ai_for_company_snapshot`] with the session given.
+pub(crate) fn refuse_ai_for_files_in(
+    managed: bool,
+    file_side: bool,
+    session: Option<(bool, bool)>,
+) -> CommandResult<()> {
     if ai_refused_for_files(managed, file_side, session) {
         return Err(CommandError::BadRequest(
             "la empresa no permite usar el asistente de IA con sus conexiones".into(),
