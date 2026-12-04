@@ -11,7 +11,7 @@ import {
 } from '../api/compare';
 import { save } from '@tauri-apps/plugin-dialog';
 import SideSourcePicker from '../components/SideSourcePicker.vue';
-import { aiRefusedForFiles, canSync, reportFormat, sideReady, sideScope, sideSpec, writable, type SideSource } from '../composables/compareSides';
+import { aiRefusedForFiles, canSync, reportFormat, sideReady, sideScope, sideSpec, syncScriptActions, writable, type SideSource } from '../composables/compareSides';
 import { useEnterpriseStore } from '../stores/enterprise';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import RunConfirmDialog from '../components/RunConfirmDialog.vue';
@@ -1689,7 +1689,8 @@ function syncCopy(tab: SyncTab | null) {
 }
 
 function syncAsQuery(tab: SyncTab | null) {
-  if (!tab?.script) return;
+  // A query tab's assistant would send a file side's script on without its mark.
+  if (!tab?.script || !scriptActions.value.openAsQuery) return;
   const s = tab.side;
   newQuery(sides[s].connectionId, sides[s].database, scriptText(tab), t('compare:sync.queryTitle', { name: sides[s].database || connName(sides[s].connectionId) }));
   if (sync.tabs.length === 1) sync.open = false;
@@ -1996,6 +1997,7 @@ const fileSides = computed(() => ({ any: SIDES.some((s) => !live(s)), managed: S
 const aiFilesRefused = computed(() =>
   aiRefusedForFiles(fileSides.value.managed, fileSides.value.any, { signedIn: enterprise.signedIn, allowsAi: !!enterprise.settings?.allow_ai }));
 const AI_REFUSED = 'la empresa no permite usar el asistente de IA con sus conexiones';
+const scriptActions = computed(() => syncScriptActions(aiFilesRefused.value));
 const unregisterAi = registerEditor(props.tab.id, {
   target: () => ({ connectionId: sides[aiSide.value].connectionId, database: sides[aiSide.value].database }),
   text: () => (aiFilesRefused.value ? '' : scriptText(sync.tabs.find((x) => x.side === aiSide.value) ?? null)),
@@ -2448,9 +2450,14 @@ function snapshotSide(s: SideId) {
           <el-alert v-if="emptyScript(activeTab)" type="warning" :title="$t('compare:sync.emptyScript')" :closable="false" show-icon style="margin-bottom: 6px" />
           <div v-if="activeTab.script && !emptyScript(activeTab)" class="cv-stools">
             <el-button size="small" text :disabled="!activeTab.script.statements.length" @click="syncCopy(activeTab)"><el-icon><ei-document-copy /></el-icon>&nbsp;{{ $t('common:copy') }}</el-button>
-            <el-button size="small" text :disabled="!activeTab.script.statements.length" @click="syncAsQuery(activeTab)"><el-icon><ei-edit-pen /></el-icon>&nbsp;{{ $t('compare:sync.openAsQuery') }}</el-button>
-            <el-button size="small" text :disabled="!activeTab.script.statements.length || activeTab.done" :title="$t('compare:ai.reviewHint')" @click="askAssistant('review', activeTab)"><el-icon><ei-magic-stick /></el-icon>&nbsp;{{ $t('compare:ai.review') }}</el-button>
-            <el-button size="small" text :disabled="!activeTab.script.statements.length" :title="$t('compare:ai.summaryHint')" @click="askAssistant('summary', activeTab)"><el-icon><ei-tickets /></el-icon>&nbsp;{{ $t('compare:ai.summary') }}</el-button>
+            <!-- While the company's AI rule for files applies, a file side's script is only copied. -->
+            <el-tooltip :content="tb(AI_REFUSED)" :disabled="scriptActions.openAsQuery" placement="top">
+              <span class="cv-syncwrap">
+                <el-button size="small" text :disabled="!activeTab.script.statements.length || !scriptActions.openAsQuery" @click="syncAsQuery(activeTab)"><el-icon><ei-edit-pen /></el-icon>&nbsp;{{ $t('compare:sync.openAsQuery') }}</el-button>
+              </span>
+            </el-tooltip>
+            <el-button size="small" text :disabled="!activeTab.script.statements.length || activeTab.done || !scriptActions.ai" :title="scriptActions.ai ? $t('compare:ai.reviewHint') : tb(AI_REFUSED)" @click="askAssistant('review', activeTab)"><el-icon><ei-magic-stick /></el-icon>&nbsp;{{ $t('compare:ai.review') }}</el-button>
+            <el-button size="small" text :disabled="!activeTab.script.statements.length || !scriptActions.ai" :title="scriptActions.ai ? $t('compare:ai.summaryHint') : tb(AI_REFUSED)" @click="askAssistant('summary', activeTab)"><el-icon><ei-tickets /></el-icon>&nbsp;{{ $t('compare:ai.summary') }}</el-button>
           </div>
           <div v-if="activeTab.script && !emptyScript(activeTab)" class="cv-script">
             <CodeEditor :key="activeTab.side" :model-value="scriptText(activeTab)" :language="driverOf(sides[activeTab.side].connectionId)?.language" :dialect="driverOf(sides[activeTab.side].connectionId)?.dialect" read-only />

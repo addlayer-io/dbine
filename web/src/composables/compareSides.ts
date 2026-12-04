@@ -119,3 +119,11 @@ export function aiRefusedForFiles(managed: boolean, fileSide: boolean, session: 
   const profileForbids = !!session?.signedIn && !session.allowsAi;
   return (managed && !allowed) || (fileSide && profileForbids);
 }
+
+/** What the sync script offers while the company's AI rule for files
+ *  applies (`aiRefusedForFiles`): copying it stays; opening it as a query
+ *  (whose assistant and error fixer would send it on without the file
+ *  side's mark) and the AI actions don't. */
+export function syncScriptActions(aiFilesRefused: boolean): { copy: boolean; openAsQuery: boolean; ai: boolean } {
+  return { copy: true, openAsQuery: !aiFilesRefused, ai: !aiFilesRefused };
+}

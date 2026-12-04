@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  aiRefusedForFiles, canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, sourceOfStep, stepSource, writable,
+  aiRefusedForFiles, canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, sourceOfStep, stepSource, syncScriptActions, writable,
 } from './compareSides.ts';
 
 test('sideSpec builds the backend side', () => {
@@ -81,4 +81,11 @@ test('a file side follows the company\'s AI rule, whatever the file says', () =>
   assert.equal(aiRefusedForFiles(true, true, signedOut), true, 'marked: refused without a profile that allows it');
   assert.equal(aiRefusedForFiles(true, true, allows), false);
   assert.equal(aiRefusedForFiles(false, false, forbids), false, 'live sides: their own rule');
+});
+
+test('a file side\'s sync script can be copied but not opened as a query while the AI rule applies', () => {
+  // The failing input: a company snapshot on one side, a signed-in profile that forbids the AI.
+  const refused = aiRefusedForFiles(false, true, { signedIn: true, allowsAi: false });
+  assert.deepEqual(syncScriptActions(refused), { copy: true, openAsQuery: false, ai: false });
+  assert.deepEqual(syncScriptActions(false), { copy: true, openAsQuery: true, ai: true });
 });
