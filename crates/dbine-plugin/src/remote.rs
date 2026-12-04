@@ -2800,6 +2800,25 @@ impl Session for RemoteSession {
             Ok(_) => Err(unexpected()),
         }
     }
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        match self
+            .host
+            .call(Call::SearchValues {
+                session: self.id,
+                search: search.clone(),
+            })
+            .await
+        {
+            Ok(Reply::ValueSearch(r)) => Ok(r),
+            // A host built before the call: the app takes its generic path.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -3181,6 +3200,65 @@ mod tests {
             .unwrap();
         assert_eq!(r.unwrap(), None);
         // The channel is still up.
+        assert_eq!(s.server_version().await.unwrap(), "1");
+    }
+
+    /// A host published before `SearchValues` answers `Unsupported`: the
+    /// app takes its generic path (`None`), and the channel stays up.
+    #[tokio::test]
+    async fn an_old_host_leaves_value_search_to_the_app() {
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldCall {
+            ServerVersion { session: u64 },
+        }
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldToHost {
+            Call { id: u64, call: OldCall },
+        }
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = BufWriter::new(child.stdin.take().unwrap());
+        let mut calls = BufReader::new(child.stdout.take().unwrap());
+        let (theirs, ours) = UnixStream::pair().unwrap();
+        let out: Out = Arc::new(Mutex::new(ours));
+        std::thread::spawn(move || {
+            while let Ok(Some(body)) = crate::proto::read_raw(&mut calls) {
+                match rmp_serde::from_slice::<OldToHost>(&body) {
+                    Ok(OldToHost::Call {
+                        id,
+                        call: OldCall::ServerVersion { .. },
+                    }) => reply(&out, id, Ok(Reply::Text("1".into()))),
+                    Err(_) => {
+                        if let Some((id, name)) = crate::proto::unknown_call(&body) {
+                            let e = Error::Unsupported(format!(
+                                "esta versión del driver no tiene «{name}»"
+                            ));
+                            reply(&out, id, Err(WireError::from(&e)));
+                        }
+                    }
+                }
+            }
+        });
+        let host = Host::attach("viejo", "", stdin, BufReader::new(theirs), Some(child));
+        let mut s = RemoteSession {
+            host,
+            id: 1,
+            interruptible: false,
+            tls_pin_seen: None,
+        };
+        let search = dbine_driver::ValueSearch {
+            value: "x".into(),
+            ..Default::default()
+        };
+        let r = tokio::time::timeout(Duration::from_secs(5), s.search_values(&search))
+            .await
+            .unwrap();
+        assert!(matches!(r, Ok(None)), "{r:?}");
         assert_eq!(s.server_version().await.unwrap(), "1");
     }
 

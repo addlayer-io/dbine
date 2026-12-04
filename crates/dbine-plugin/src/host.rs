@@ -418,6 +418,7 @@ impl Call {
             | DatabaseProperties { session, .. }
             | AlterDatabase { session, .. }
             | SearchCode { session, .. }
+            | SearchValues { session, .. }
             | HealthChecks { session, .. }
             | RowEstimates { session }
             | ObjectComments { session }
@@ -1375,6 +1376,14 @@ impl State {
                     .search_code(&query)
                     .await?,
             ),
+            Call::SearchValues { session, search } => Reply::ValueSearch(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .search_values(&search)
+                    .await?,
+            ),
             Call::DatabaseProperties { session, database } => Reply::DatabaseProperties(
                 self.slot(session)?
                     .session
@@ -2316,6 +2325,7 @@ mod tests {
             json!({"RowEstimates": {"session": s}}),
             json!({"ObjectComments": {"session": s}}),
             json!({"SearchCode": {"session": s, "query": {"text": "x"}}}),
+            json!({"SearchValues": {"session": s, "search": {"value": "x"}}}),
             json!({"IndexUsage": {"session": s, "table": obj()}}),
             json!({"KeyRange": {"session": s, "table": obj(), "column": "id"}}),
             json!({"TransactionState": {"session": s}}),
