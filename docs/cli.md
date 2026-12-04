@@ -163,8 +163,11 @@ and the errors.
 
 - **Destructive statements:** after the run it lists every DROP, TRUNCATE,
   and UPDATE or DELETE without WHERE in the script, each with what became of
-  it: run, failed, not run (after the error), or unconfirmed (an engine that
-  takes the whole script at once, when something failed).
+  it: run, failed, not run (after the error), rolled back (`--atomic` undid
+  it), or unconfirmed (an engine that takes the whole script at once, when
+  something failed). Where structure statements commit by themselves, an
+  UPDATE or DELETE counts as rolled back only when no structure statement ran
+  after it.
 - **`--atomic`:** all or nothing. The script runs in one transaction that is
   committed only when every statement worked, and rolled back otherwise.
   Only engines with manual transactions take it
@@ -176,8 +179,8 @@ and the errors.
 - Any statement error exits with code 2, with the summary.
 - JSON fields: `statements`, `affected`, `errors` (`line`, `message`),
   `messages`, `destructive` (`keyword`, `line`, `statement`, `status`:
-  `ran`, `failed`, `not_run` or `unknown`), `atomic` and, with it,
-  `committed`.
+  `ran`, `failed`, `not_run`, `rolled_back` or `unknown`), `atomic` and,
+  with it, `committed`.
 
 ## Production
 

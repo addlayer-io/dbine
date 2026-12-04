@@ -6,7 +6,7 @@
 //! destructive statements with what became of each.
 
 use super::args::RunCmd;
-use super::{connections, plural, read_text, Outcome, ERROR, OK};
+use super::{connections, read_text, Outcome, ERROR, OK};
 use crate::commands::query::{
     confirm_items, destructive, run_changes, run_unattended, run_unattended_atomic, script_units,
     RunMode, Utf16,
@@ -22,22 +22,28 @@ use serde_json::json;
 /// What became of a destructive statement.
 #[derive(Serialize, Debug, PartialEq, Clone, Copy)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum Ran {
+pub(crate) enum Fate {
     Ran,
     Failed,
     NotRun,
+    /// It ran, then `--atomic` rolled it back with the rest.
+    RolledBack,
     /// The driver got the whole script and something failed: which
     /// statement did isn't known.
     Unknown,
 }
 
-impl Ran {
-    fn text(self) -> &'static str {
-        match self {
-            Ran::Ran => "ejecutada",
-            Ran::Failed => "falló",
-            Ran::NotRun => "no se ejecutó",
-            Ran::Unknown => "sin confirmar",
+impl DestructiveItem {
+    /// Its line of the summary (one whole text per fate, so each one is
+    /// translated whole).
+    fn line(&self) -> String {
+        let (l, s) = (self.line, &self.statement);
+        match self.status {
+            Fate::Ran => format!("  línea {l}: {s} — ejecutada"),
+            Fate::Failed => format!("  línea {l}: {s} — falló"),
+            Fate::NotRun => format!("  línea {l}: {s} — no se ejecutó"),
+            Fate::RolledBack => format!("  línea {l}: {s} — deshecha"),
+            Fate::Unknown => format!("  línea {l}: {s} — sin confirmar"),
         }
     }
 }
@@ -48,7 +54,7 @@ pub(crate) struct DestructiveItem {
     pub line: u32,
     /// Its first line, at most 120 characters.
     pub statement: String,
-    pub status: Ran,
+    pub status: Fate,
 }
 
 const STATEMENT_CHARS: usize = 120;
@@ -64,36 +70,77 @@ fn first_line(sql: &str, start: usize, end: usize) -> String {
     }
 }
 
+/// What an `--atomic` run that was rolled back undid.
+#[derive(Clone, Copy)]
+pub(crate) enum Undone<'a> {
+    /// Nothing: committed, or not atomic.
+    Nothing,
+    /// Everything that ran: the engine runs structure statements inside the
+    /// transaction too.
+    All,
+    /// The data changes after the last structure statement that ran: on
+    /// this engine each CREATE, ALTER, DROP… commits by itself (and what came
+    /// before it). `structure(text)` tells one.
+    Data(&'a dyn Fn(&str) -> bool),
+}
+
 /// Each destructive statement's fate. `units: None` (the driver got the
-/// whole script): Ran when nothing failed, else Unknown. Otherwise its unit
+/// whole script): Fate when nothing failed, else Unknown. Otherwise its unit
 /// is the one that holds its start; the run stopped at the first error's
 /// unit `s` (it doesn't go on after an error): before `s` it ran, `s`
-/// failed, after `s` it didn't run.
+/// failed, after `s` it didn't run. What ran and `undone` rolled back is
+/// RolledBack.
 pub(crate) fn destructive_report(
     units: Option<&[ScriptStatement]>,
     found: &[UnsafeStatement],
     sql: &str,
     out: &QueryOutcome,
+    undone: Undone<'_>,
 ) -> Vec<DestructiveItem> {
     let first_error = out.errors.iter().filter_map(|e| e.statement).min();
     found
         .iter()
         .map(|d| {
-            let status = if out.errors.is_empty() {
-                Ran::Ran
+            let unit = units.and_then(|units| {
+                units
+                    .iter()
+                    .position(|u| u.start <= d.start && d.start < u.end.max(u.start + 1))
+            });
+            let mut status = if out.errors.is_empty() {
+                Fate::Ran
             } else {
-                let unit = units.and_then(|units| {
-                    units
-                        .iter()
-                        .position(|u| u.start <= d.start && d.start < u.end.max(u.start + 1))
-                });
                 match (unit, first_error) {
-                    (Some(u), Some(s)) if u < s => Ran::Ran,
-                    (Some(u), Some(s)) if u == s => Ran::Failed,
-                    (Some(_), Some(_)) => Ran::NotRun,
-                    _ => Ran::Unknown,
+                    (Some(u), Some(s)) if u < s => Fate::Ran,
+                    (Some(u), Some(s)) if u == s => Fate::Failed,
+                    (Some(_), Some(_)) => Fate::NotRun,
+                    _ => Fate::Unknown,
                 }
             };
+            if status == Fate::Ran {
+                status = match undone {
+                    Undone::Nothing => Fate::Ran,
+                    Undone::All => Fate::RolledBack,
+                    Undone::Data(structure) => {
+                        let text = sql.get(d.start..d.end.min(sql.len())).unwrap_or_default();
+                        // Committed by itself, or by a structure statement
+                        // that ran after it.
+                        let committed = structure(text)
+                            || match (units, unit) {
+                                (Some(units), Some(u)) => units
+                                    .iter()
+                                    .take(first_error.unwrap_or(units.len()))
+                                    .skip(u + 1)
+                                    .any(|x| structure(&x.text)),
+                                _ => true,
+                            };
+                        if committed {
+                            Fate::Ran
+                        } else {
+                            Fate::RolledBack
+                        }
+                    }
+                };
+            }
             DestructiveItem {
                 keyword: d.keyword.clone(),
                 line: d.line,
@@ -180,9 +227,26 @@ pub(crate) async fn run(state: &AppState, cmd: RunCmd) -> CommandResult<Outcome>
         .await?;
         (out, None)
     };
-    let report = destructive_report(units.as_deref(), &found, &sql, &out);
-    Ok(outcome(&out, report, committed, warnings))
+    let ddl_too = driver.rename_spec().is_some_and(|s| s.transactional);
+    let dialect = driver.script_dialect();
+    let structure = |text: &str| {
+        dbine_driver::sql::leading_keyword(text, &dialect)
+            .is_some_and(|k| STRUCTURE.contains(&k.to_uppercase().as_str()))
+    };
+    let undone = match committed {
+        Some(false) if ddl_too => Undone::All,
+        Some(false) => Undone::Data(&structure),
+        _ => Undone::Nothing,
+    };
+    let report = destructive_report(units.as_deref(), &found, &sql, &out, undone);
+    Ok(outcome(&out, report, committed, ddl_too, warnings))
 }
+
+/// The statements that commit by themselves on an engine whose structure
+/// statements aren't transactional.
+const STRUCTURE: &[&str] = &[
+    "CREATE", "ALTER", "DROP", "TRUNCATE", "RENAME", "GRANT", "REVOKE", "COMMENT",
+];
 
 /// The summary: counts, the server's messages, the destructive statements
 /// and the errors. Never a row of a result.
@@ -190,31 +254,30 @@ fn outcome(
     out: &QueryOutcome,
     report: Vec<DestructiveItem>,
     committed: Option<bool>,
+    ddl_too: bool,
     warnings: Vec<String>,
 ) -> Outcome {
     let statements = out.results.len() as u64;
     let affected: u64 = out.results.iter().filter_map(|r| r.rows_affected).sum();
-    let mut lines = vec![format!(
-        "{}; {}.",
-        plural(statements, "sentencia ejecutada", "sentencias ejecutadas"),
-        plural(affected, "fila afectada", "filas afectadas")
-    )];
+    let mut lines = vec![if statements == 1 {
+        format!("Se ejecutó 1 sentencia (filas afectadas en total: {affected}).")
+    } else {
+        format!("Se ejecutaron {statements} sentencias (filas afectadas en total: {affected}).")
+    }];
     let messages: Vec<String> = out.log.iter().map(|m| m.text.clone()).collect();
     lines.extend(messages.iter().cloned());
     if !report.is_empty() {
-        lines.push("Sentencias destructivas:".into());
-        for d in &report {
-            lines.push(format!(
-                "  línea {}: {} — {}",
-                d.line,
-                d.statement,
-                d.status.text()
-            ));
-        }
+        lines.push("Sentencias destructivas del script:".into());
+        lines.extend(report.iter().map(DestructiveItem::line));
     }
     match committed {
         Some(true) => lines.push("Transacción confirmada: el script se aplicó entero.".into()),
-        Some(false) => lines.push("Transacción deshecha: el script no se aplicó.".into()),
+        Some(false) if ddl_too => {
+            lines.push("Transacción deshecha: el script no se aplicó.".into())
+        }
+        Some(false) => lines.push(
+            "Transacción deshecha: los cambios de datos no se aplicaron, pero las sentencias de estructura que corrieron quedaron aplicadas.".into(),
+        ),
         None => {}
     }
     let errors: Vec<serde_json::Value> = out
@@ -360,7 +423,10 @@ mod tests {
             &["--yes-production"],
         );
         assert_eq!(code, 0, "{out}{err}");
-        assert!(out.contains("1 fila afectada"), "{out}");
+        assert!(
+            out.contains("Se ejecutó 1 sentencia (filas afectadas en total: 1)."),
+            "{out}"
+        );
         assert_eq!(w.value("p", "SELECT a FROM t").unwrap(), 2);
     }
 
@@ -407,7 +473,7 @@ mod tests {
         // Human: the summary goes to stderr, with each fate.
         let (code, out, err) = run_script(&w, "d", "DROP TABLE t;\nSELECT * FROM missing;", &[]);
         assert_eq!((code, out.as_str()), (2, ""));
-        assert!(err.contains("Sentencias destructivas:"), "{err}");
+        assert!(err.contains("Sentencias destructivas del script:"), "{err}");
         assert!(err.contains("línea 1: DROP TABLE t — ejecutada"), "{err}");
         assert!(err.contains("línea 2: "), "{err}");
     }
@@ -430,14 +496,14 @@ mod tests {
             },
         ];
         let mut out = QueryOutcome::default();
-        let all = |r: &[DestructiveItem], s: Ran| r.iter().all(|d| d.status == s);
-        let report = destructive_report(None, &found, sql, &out);
-        assert!(all(&report, Ran::Ran));
+        let all = |r: &[DestructiveItem], s: Fate| r.iter().all(|d| d.status == s);
+        let report = destructive_report(None, &found, sql, &out, Undone::Nothing);
+        assert!(all(&report, Fate::Ran));
         assert_eq!(report[1].statement, "DELETE FROM b");
         out.push_error(ScriptError::new("x"));
         assert!(all(
-            &destructive_report(None, &found, sql, &out),
-            Ran::Unknown
+            &destructive_report(None, &found, sql, &out, Undone::Nothing),
+            Fate::Unknown
         ));
         // A long statement is cut.
         let long = format!("DELETE FROM {}", "x".repeat(300));
@@ -447,7 +513,7 @@ mod tests {
             end: long.len(),
             line: 1,
         }];
-        let r = destructive_report(None, &one, &long, &QueryOutcome::default());
+        let r = destructive_report(None, &one, &long, &QueryOutcome::default(), Undone::Nothing);
         assert_eq!(r[0].statement.chars().count(), 120);
         assert!(r[0].statement.ends_with('…'));
     }
@@ -466,6 +532,64 @@ mod tests {
         assert_eq!(j["atomic"], true);
         assert_eq!(j["committed"], false);
         assert!(!has_table(&w, "d", "y"));
+    }
+
+    /// Rolled back by --atomic: "deshecha", not "ejecutada".
+    #[test]
+    fn run_atomic_reports_what_it_rolled_back() {
+        let w = w("run-atomic-undone");
+        let script = "DROP TABLE t;\nINSERT INTO missing VALUES (1);";
+        let (code, out, err) = run_script(&w, "d", script, &["--atomic", "--json"]);
+        assert_eq!(code, 2, "{err}");
+        let j = json_of(&out);
+        assert_eq!(j["destructive"][0]["status"], "rolled_back", "{j}");
+        assert_eq!(j["destructive"][0]["keyword"], "DROP");
+        assert!(has_table(&w, "d", "t"));
+        let (code, out, err) = run_script(&w, "d", script, &["--atomic"]);
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert!(err.contains("línea 1: DROP TABLE t — deshecha"), "{err}");
+        assert!(
+            err.contains("Transacción deshecha: el script no se aplicó."),
+            "{err}"
+        );
+        // Without --atomic it ran, and it's gone.
+        let (_, out, _) = run_script(&w, "d", script, &["--json"]);
+        assert_eq!(json_of(&out)["destructive"][0]["status"], "ran");
+        assert!(!has_table(&w, "d", "t"));
+    }
+
+    /// Where structure statements commit by themselves, only the data
+    /// changes after the last one that ran are rolled back.
+    #[test]
+    fn rolled_back_data_only_after_the_last_structure_statement() {
+        let sqlite = dbine_drivers::find("sqlite").unwrap();
+        let sql = "CREATE TABLE z (x INTEGER);\nDELETE FROM a;\nDROP TABLE c;\nDELETE FROM b;\nINSERT INTO missing VALUES (1);";
+        let units = script_units(RunMode::Auto, sqlite.as_ref(), sql).unwrap();
+        assert_eq!(units.len(), 5);
+        let found = destructive(sqlite.as_ref(), sql);
+        let mut out = QueryOutcome::default();
+        let mut e = ScriptError::new("no such table: missing");
+        e.statement = Some(4);
+        out.push_error(e);
+        let structure = |t: &str| {
+            let t = t.trim_start().to_uppercase();
+            ["CREATE", "DROP"].iter().any(|k| t.starts_with(k))
+        };
+        let report = destructive_report(Some(&units), &found, sql, &out, Undone::Data(&structure));
+        let got: Vec<(&str, Fate)> = report
+            .iter()
+            .map(|d| (d.keyword.as_str(), d.status))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("DELETE", Fate::Ran),
+                ("DROP", Fate::Ran),
+                ("DELETE", Fate::RolledBack)
+            ]
+        );
+        let all = destructive_report(Some(&units), &found, sql, &out, Undone::All);
+        assert!(all.iter().all(|d| d.status == Fate::RolledBack));
     }
 
     #[test]
@@ -576,54 +700,9 @@ mod tests {
     }
 
     mod live {
-        use super::super::super::testing::{cli, json_of};
+        use super::super::super::testing::{cli, json_of, live_state as state_for};
         use crate::state::AppState;
-        use dbine_core::state::SavedConnection;
-        use dbine_driver::ConnectionConfig;
         use std::sync::atomic::{AtomicUsize, Ordering};
-
-        /// A state of its own with one connection from `url`, its password
-        /// typed (never the keychain).
-        fn state_for(env: &str, default: &str, driver: &str) -> AppState {
-            let url = std::env::var(env).unwrap_or_else(|_| default.into());
-            let u = url::Url::parse(&url).unwrap();
-            let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
-            state
-                .store
-                .set_setting("ui.language", Some(&serde_json::json!("es")))
-                .unwrap();
-            state
-                .store
-                .save_connection(&SavedConnection {
-                    id: "live".into(),
-                    name: "live".into(),
-                    color: None,
-                    config: ConnectionConfig {
-                        driver: driver.into(),
-                        host: u.host_str().unwrap().into(),
-                        port: u.port().unwrap_or_default(),
-                        username: Some(u.username().into()),
-                        database: u.path().trim_start_matches('/').to_string(),
-                        ..Default::default()
-                    },
-                    save_password: false,
-                    folder_id: None,
-                    tags: Vec::new(),
-                    mcp_level: None,
-                    updated_at: String::new(),
-                })
-                .unwrap();
-            state.typed_secrets.insert(
-                "live".into(),
-                [(
-                    "password".to_string(),
-                    u.password().unwrap_or_default().to_string(),
-                )]
-                .into_iter()
-                .collect(),
-            );
-            state
-        }
 
         /// `run --connection live --file <sql> --json [extra…]`.
         fn script(state: &AppState, sql: &str, extra: &[&str]) -> (i32, serde_json::Value) {

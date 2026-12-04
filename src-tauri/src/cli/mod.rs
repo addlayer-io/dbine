@@ -485,6 +485,81 @@ pub(crate) mod testing {
     pub(crate) fn json_of(text: &str) -> serde_json::Value {
         serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"))
     }
+
+    /// For the live tests: a state of its own with one connection "live"
+    /// from the URL in `env` (else `default`), its password typed, never
+    /// read from the keychain.
+    pub(crate) fn live_state(env: &str, default: &str, driver: &str) -> AppState {
+        let url = std::env::var(env).unwrap_or_else(|_| default.into());
+        let u = url::Url::parse(&url).unwrap();
+        let state = AppState::new(StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .set_setting("ui.language", Some(&serde_json::json!("es")))
+            .unwrap();
+        state
+            .store
+            .save_connection(&SavedConnection {
+                id: "live".into(),
+                name: "live".into(),
+                color: None,
+                config: ConnectionConfig {
+                    driver: driver.into(),
+                    host: u.host_str().unwrap().into(),
+                    port: u.port().unwrap_or_default(),
+                    username: Some(u.username().into()),
+                    database: u.path().trim_start_matches('/').to_string(),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: Vec::new(),
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+        state.typed_secrets.insert(
+            "live".into(),
+            [(
+                "password".to_string(),
+                u.password().unwrap_or_default().to_string(),
+            )]
+            .into_iter()
+            .collect(),
+        );
+        state
+    }
+
+    /// `dbine run` of `sql` on connection "live", database `db`: the exit code.
+    pub(crate) fn live_run(state: &AppState, db: &str, sql: &str) -> i32 {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "dbine-cli-sql-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("s.sql");
+        std::fs::write(&file, sql).unwrap();
+        let (code, _, err, _) = cli(
+            state,
+            &[
+                "run",
+                "--connection",
+                "live",
+                "--database",
+                db,
+                "--file",
+                file.to_str().unwrap(),
+            ],
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        if code != 0 {
+            eprintln!("{sql}: {err}");
+        }
+        code
+    }
 }
 
 #[cfg(test)]
