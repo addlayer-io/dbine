@@ -12377,6 +12377,9 @@
  "DBine no encuentra la tabla de este schedule de TTL.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
+ "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": [
+  "crates/drivers/orientdb/src/ddl.rs"
+ ],
  "DBine no lee este cuantizador escalar de Faiss (qtype {0}).\nDBine lee SQ8, SQ4, SQ6, SQfp16, SQbf16, SQ8_uniform, SQ4_uniform, SQ8_direct y SQ8_direct_signed.": [
   "crates/drivers/faiss/src/format/read.rs"
  ],

@@ -36,6 +36,7 @@
 - **Column filters with special characters:** in the data grid, Solr finds a negative number by equality and keeps a tab in a value; on Access and dBase a filter whose value has `%`, `_` or `[` no longer fails; CouchDB filters a field whose name has a dot as that field; InfluxDB 1 filters a value ending in a backslash; and on TDengine a value like `0x1F2E` matches a text column too.
 - **A parameter used twice on Oracle:** a query or notebook cell that uses the same `{{parameter}}` more than once no longer fails with "positional bind values are required".
 - **Renaming a Couchbase field whose name has a backslash:** the indexes on that field are now rebuilt with the new name.
+- **Names and values with quotes or backslashes:** on ClickHouse, BigQuery and Cloud Spanner, a table or column name that ends in a backslash or holds a backtick is now written as those engines read it in the data grid's filters and sorting, edits, scripts, compares and catalog reads, so it can't end the name early. OrientDB grid filters and edits treat only real record attributes and record ids as such. Cosmos DB no longer splits a statement at a `;` inside a quoted value. On SQL Server, a **Check syntax** that is cut short or can't switch parse-only mode off no longer leaves the connection only parsing the statements that follow.
 
 ## [1.8.0] - 2026-12-02
 
