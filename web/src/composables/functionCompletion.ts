@@ -836,7 +836,8 @@ export function procedureSlot(before: string): boolean {
 export function procedureSnippet(name: string, params: readonly ParamInfo[] | null, style: ExecStyle): string | null {
   if (!params) return null;
   if (style === 'tsql') {
-    const args = params.map((p) => `${snippetLiteral(p.name)} = ${snippetField('')}${p.mode === 'out' || p.mode === 'in_out' ? ' OUTPUT' : ''}`);
+    // A parameter without a name goes by position.
+    const args = params.map((p) => `${p.name ? `${snippetLiteral(p.name)} = ` : ''}${snippetField('')}${p.mode === 'out' || p.mode === 'in_out' ? ' OUTPUT' : ''}`);
     return args.length ? `${snippetLiteral(name)} ${args.join(', ')}` : snippetLiteral(name);
   }
   return `${snippetLiteral(name)}(${params.map((p) => snippetField(p.name.replace(/^[@:]/, ''))).join(', ')})`;

@@ -741,6 +741,8 @@ test('procedures after EXEC and CALL, with their parameters', () => {
   assert.equal(procedureSnippet('cerrar', [{ name: 'p_mes', type: 'date', mode: 'in', optional: false }], 'call'), 'cerrar(${p_mes})');
   assert.equal(procedureSnippet('cerrar', [], 'call'), 'cerrar()');
   assert.equal(procedureSnippet('cerrar', [], 'tsql'), 'cerrar');
+  // A parameter without a name goes by position.
+  assert.equal(procedureSnippet('p', [{ name: '', type: 'int', mode: 'in', optional: false }, ps[1]], 'tsql'), 'p ${}, @total = ${} OUTPUT');
   assert.equal(procedureSnippet('cerrar', null, 'call'), null);
   const idx = functionIndex([
     F('cerrar_mes', 'procedure', { schema: 'public', args: '(p_mes date)' }),
