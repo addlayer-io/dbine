@@ -6,6 +6,7 @@ pub mod backup;
 pub mod chart;
 pub mod clone_table;
 pub mod compare;
+pub mod compare_report;
 pub mod compare_sources;
 pub mod conn_import;
 pub mod connections;

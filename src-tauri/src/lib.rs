@@ -428,6 +428,7 @@ pub fn run() {
             commands::compare::schema_sync_run,
             commands::compare_sources::schema_compare_load_side,
             commands::compare_sources::schema_snapshot_save,
+            commands::compare_report::schema_compare_report,
             commands::conn_import::import_connections_detect,
             commands::conn_import::import_connections_scan,
             commands::conn_import::import_connections_apply,

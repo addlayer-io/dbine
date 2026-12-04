@@ -104,7 +104,7 @@ fn spanish() -> &'static BTreeMap<String, String> {
     })
 }
 
-fn flatten(v: &serde_json::Value, prefix: &str, out: &mut BTreeMap<String, String>) {
+pub(crate) fn flatten(v: &serde_json::Value, prefix: &str, out: &mut BTreeMap<String, String>) {
     match v {
         serde_json::Value::Object(map) => {
             for (k, v) in map {
@@ -125,7 +125,16 @@ fn flatten(v: &serde_json::Value, prefix: &str, out: &mut BTreeMap<String, Strin
 
 impl Labels {
     pub fn new(given: &BTreeMap<String, String>) -> Self {
-        let mut all = spanish().clone();
+        Self::with_defaults(spanish(), given)
+    }
+
+    /// The caller's texts over `defaults` (another document's Spanish ones,
+    /// like the schema comparison report's); an empty one keeps the default.
+    pub fn with_defaults(
+        defaults: &BTreeMap<String, String>,
+        given: &BTreeMap<String, String>,
+    ) -> Self {
+        let mut all = defaults.clone();
         all.extend(
             given
                 .iter()
