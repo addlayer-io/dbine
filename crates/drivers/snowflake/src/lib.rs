@@ -1243,8 +1243,60 @@ impl monitor::Runner for SnowflakeSession {
     }
 }
 
+/// What "Verificar sintaxis" sends before each query and DML statement:
+/// compiled, never run (no warehouse).
+const PLAN_PREFIX: &str = "EXPLAIN USING JSON ";
+
+/// A syntax error: code 001003.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.code.as_deref() == Some("001003")
+}
+
 #[async_trait]
 impl Session for SnowflakeSession {
+    /// "Verificar sintaxis": `EXPLAIN USING JSON` of each query and DML
+    /// statement (compiled, never run). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let units = script::units(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            let sent = format!("{PLAN_PREFIX}{}", u.text);
+            if let Ok(mut g) = self.api.last_error.lock() {
+                *g = None;
+            }
+            let issue = match self.statement(&sent, None, 1).await {
+                Ok(_) => None,
+                Err(Error::Query(m)) => {
+                    let body = self.api.last_error.lock().ok().and_then(|mut g| g.take());
+                    let whole = [dbine_driver::ScriptStatement {
+                        text: sent.clone(),
+                        start: 0,
+                        end: sent.len(),
+                        line: 1,
+                        kind: dbine_driver::sql::StatementKind::Sql,
+                        repeat: 1,
+                        error: None,
+                    }];
+                    let e = body
+                        .as_ref()
+                        .and_then(|b| script::error(b, &whole))
+                        .unwrap_or_else(|| dbine_driver::ScriptError::new(m));
+                    issue_from(
+                        i,
+                        &u.text,
+                        PLAN_PREFIX.len(),
+                        Error::Statement(Box::new(e)),
+                        is_syntax,
+                    )?
+                }
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// `SHOW FUNCTIONS` (see [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         self.function_list().await
@@ -2133,6 +2185,14 @@ fn timestamp_tz(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snowflake_syntax_is_001003() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(&ScriptError::new("x").with_code("001003")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("002003")));
+        assert_eq!(PLAN_PREFIX, "EXPLAIN USING JSON ");
+    }
 
     /// Always https: an account name becomes an https URL.
     #[test]

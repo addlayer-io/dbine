@@ -1244,8 +1244,47 @@ fn schema_of(s: Option<String>) -> Option<String> {
     s.filter(|s| !s.is_empty())
 }
 
+/// A syntax error, as Spanner words it (GoogleSQL's `Syntax error: …`).
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.message.starts_with("Syntax error")
+}
+
 #[async_trait]
 impl Session for SpannerSession {
+    /// "Verificar sintaxis": each query in `queryMode: PLAN` in a single-use
+    /// read-only transaction (planned, never run). DML and DDL aren't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = script::dialect();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &d, &["select", "with"]) {
+            self.api
+                .last_status
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            let r = self
+                .execute_sql(json!({ "sql": u.text, "queryMode": "PLAN", "transaction": { "singleUse": { "readOnly": { "strong": true } } } }))
+                .await;
+            let issue = match r {
+                Ok(_) => None,
+                Err(Error::Query(m)) => {
+                    let code = self
+                        .api
+                        .last_status
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take();
+                    issue_from(i, &u.text, 0, script::error(&m, &u.text, code), is_syntax)?
+                }
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// Static built-ins plus `INFORMATION_SCHEMA.ROUTINES` (see
     /// [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
@@ -2157,6 +2196,17 @@ fn typed(v: &Json, t: &Json) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spanner_syntax_messages() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(&ScriptError::new(
+            "Syntax error: Unexpected end of statement [at 1:10]"
+        )));
+        assert!(!is_syntax(&ScriptError::new(
+            "Table not found: t [at 1:15]"
+        )));
+    }
 
     /// The Google API is https (verified by reqwest's roots); only a typed
     /// emulator endpoint changes the scheme.

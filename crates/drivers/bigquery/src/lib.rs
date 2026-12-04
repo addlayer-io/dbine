@@ -684,6 +684,28 @@ impl BigQuerySession {
         Ok(true)
     }
 
+    /// "Verificar sintaxis": each statement's dry run.
+    async fn dry_run_check(&self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let units = script::units(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        for (i, u) in units_to_check(&units, &script::dialect(), &[]) {
+            let issue = match self.dry_run(&u.text).await {
+                Ok(_) => None,
+                Err(Error::Query(m)) => issue_from(
+                    i,
+                    &u.text,
+                    0,
+                    Error::Statement(Box::new(script::error(&m, &u.text))),
+                    is_syntax,
+                )?,
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// A dry run of one statement (`jobs.insert` with `dryRun`): validated
     /// and priced, not run, not billed.
     async fn dry_run(&self, sql: &str) -> Result<Json> {
@@ -990,8 +1012,19 @@ fn u64_field(v: &Json, key: &str) -> Option<u64> {
     }
 }
 
+/// A syntax error, as BigQuery words it.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.message.starts_with("Syntax error")
+}
+
 #[async_trait]
 impl Session for BigQuerySession {
+    /// "Verificar sintaxis": a dry run of each statement (DDL and DML too):
+    /// validated, never run nor billed.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        self.dry_run_check(sql).await
+    }
+
     /// Static built-ins plus `INFORMATION_SCHEMA.ROUTINES` (see
     /// [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
@@ -1803,6 +1836,17 @@ fn timestamp(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bigquery_syntax_messages() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(&ScriptError::new(
+            "Syntax error: Unexpected end of script at [1:10]"
+        )));
+        assert!(!is_syntax(&ScriptError::new(
+            "Not found: Table p:d.t was not found"
+        )));
+    }
 
     #[test]
     fn float64_arrays_are_vectors() {
