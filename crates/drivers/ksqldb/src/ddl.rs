@@ -560,6 +560,7 @@ mod tests {
                 ("CIUDAD".into(), Value::from("Rosario")),
                 ("ROWOFFSET".into(), Value::from(7)),
             ],
+            ..Default::default()
         };
         let s = update_script(kinds::TABLE, "clientes", &[c]).unwrap();
         assert!(!s.contains("quedan en NULL"), "{s}");

@@ -223,6 +223,7 @@ async fn grid_edits_insert_update_and_delete_records() {
                         ("values".into(), json!([2, 0, 0])),
                     ],
                     row: row(by_id(&rs, "a").unwrap()),
+                    ..Default::default()
                 }],
                 &types,
             )
@@ -242,6 +243,7 @@ async fn grid_edits_insert_update_and_delete_records() {
                     key: vec![("id".into(), json!("a"))],
                     set: vec![("year".into(), Value::Null)],
                     row: row(by_id(&rs, "a").unwrap()),
+                    ..Default::default()
                 }],
                 &types,
             )
@@ -259,6 +261,7 @@ async fn grid_edits_insert_update_and_delete_records() {
             key: vec![("id".into(), json!("a"))],
             set: vec![("genre".into(), Value::Null)],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             d.update_script(&index(a), &[no_row]),
@@ -268,6 +271,7 @@ async fn grid_edits_insert_update_and_delete_records() {
             key: vec![("id".into(), json!("a"))],
             set: vec![("id".into(), json!("z"))],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             d.update_script(&index(a), &[renamed]),
@@ -277,6 +281,7 @@ async fn grid_edits_insert_update_and_delete_records() {
             key: vec![("id".into(), json!("a"))],
             set: vec![("values".into(), Value::Null)],
             row: row(by_id(&rs, "a").unwrap()),
+            ..Default::default()
         };
         assert!(d
             .update_script_typed(&index(a), &[no_vector], &types)
@@ -353,7 +358,7 @@ async fn sparse_records_are_edited_in_pinecones_form() {
                 &[RowChange {
                     key: vec![("id".into(), json!("s1"))],
                     set: vec![("sparse_values".into(), json!("{\"indices\":[9],\"values\":[1]}"))],
-                    row: vec![],
+                    row: vec![], ..Default::default()
                 }],
                 &types,
             )

@@ -102,6 +102,7 @@ async fn tables_types_and_edits() {
                     ("note".into(), serde_json::json!("y")),
                 ],
                 row: vec![],
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -247,6 +248,7 @@ async fn hdb_namespaces_and_big_results() {
                 key: vec![("sym".into(), serde_json::json!("a"))],
                 set: vec![("px".into(), serde_json::json!(9.0))],
                 row: vec![],
+                ..Default::default()
             }],
         )
         .is_err());

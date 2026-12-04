@@ -1621,6 +1621,7 @@ mod tests {
                 ("b".into(), json!("[0,1,1]")),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(
             pg.update_script_typed(&t, &[change], &cols).unwrap(),
@@ -1646,6 +1647,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("v".into(), json!("[3,4]"))],
             row: Vec::new(),
+            ..Default::default()
         };
         let sql = cr.update_script_typed(&t, &[change], &cols).unwrap();
         assert!(sql.contains("\"v\" = [3,4] WHERE"), "{sql}");

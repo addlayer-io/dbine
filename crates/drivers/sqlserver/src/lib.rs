@@ -538,6 +538,24 @@ impl Driver for SqlServerDriver {
         ))
     }
 
+    /// A file loaded as bytes into a new row's cell is a binary literal
+    /// whatever the column's type says, an empty one too.
+    fn insert_script_binary(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+        binary: &[Vec<String>],
+    ) -> Result<String> {
+        Ok(schema::insert_script_binary(
+            target.schema(),
+            &target.name,
+            columns,
+            rows,
+            binary,
+        ))
+    }
+
     fn update_script_typed(
         &self,
         target: &ObjectRef,

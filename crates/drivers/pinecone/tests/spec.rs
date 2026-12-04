@@ -323,6 +323,7 @@ async fn the_requests_follow_the_2026_04_spec() {
                     ),
                 ],
                 row: vec![],
+                ..Default::default()
             }],
         )
         .unwrap(),
@@ -626,6 +627,7 @@ async fn the_document_indexes_requests_follow_the_2026_07_spec() {
                     ("genre".into(), serde_json::Value::Null),
                 ],
                 row: vec![],
+                ..Default::default()
             }],
         )
         .unwrap(),

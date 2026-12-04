@@ -126,6 +126,11 @@ pub enum Call {
         /// older app sends none).
         #[serde(default)]
         types: Vec<dbine_driver::ResultColumn>,
+        /// Per row, the columns whose value is bytes the user gave as such
+        /// (`Driver::insert_script_binary`). Empty: none (an older app);
+        /// an older host ignores it and writes the script without them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        binary: Vec<Vec<String>>,
     },
     FilteredBrowse {
         driver: String,

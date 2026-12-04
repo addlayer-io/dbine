@@ -616,3 +616,36 @@ async fn sqlite_session_calls_cross_the_host() {
     let mut b = remote.connect(&cfg, None).await.unwrap();
     session_calls(&mut a, &mut b).await;
 }
+
+/// Bytes the user gave as such (a file loaded into a cell, `0x…`) cross
+/// the host marked, in an edit (`RowChange::binary`) and in a new row
+/// (`insert_script_binary`): an empty file into an untyped SQLite column is
+/// an empty blob on both sides, never the text `'0x'`.
+#[test]
+fn bytes_marks_cross_the_host() {
+    let (local, remote) = pair("sqlite", "sqlite");
+    let target = ObjectRef {
+        kind: "table".into(),
+        schema: None,
+        name: "t".into(),
+    };
+    let types: Vec<dbine_driver::ResultColumn> =
+        v(json!([{"name": "id", "type_name": "INTEGER"}, {"name": "b", "type_name": ""}]));
+    let edits: Vec<dbine_driver::RowChange> = v(json!([
+        {"key": [["id", 1]], "set": [["b", "0x"]], "binary": ["b"]}
+    ]));
+    let (up_local, up_remote) = (
+        local.update_script_typed(&target, &edits, &types),
+        remote.update_script_typed(&target, &edits, &types),
+    );
+    same("update_script_typed with bytes", &up_local, &up_remote);
+    assert!(up_local.unwrap().contains("\"b\" = X''"));
+    let rows = vec![vec![json!(2), json!("0x")]];
+    let marks = vec![vec!["b".to_string()]];
+    let (ins_local, ins_remote) = (
+        local.insert_script_binary(&target, &types, &rows, &marks),
+        remote.insert_script_binary(&target, &types, &rows, &marks),
+    );
+    same("insert_script_binary", &ins_local, &ins_remote);
+    assert!(ins_local.unwrap().contains("(2, X'')"));
+}

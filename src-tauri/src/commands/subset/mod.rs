@@ -1350,6 +1350,7 @@ impl Writer<'_> {
                                 .collect(),
                             set,
                             row: names.iter().cloned().zip(row.iter().cloned()).collect(),
+                            ..Default::default()
                         });
                     }
                     for &c in &nulled {

@@ -164,6 +164,7 @@ async fn the_grid_s_scripts_insert_edit_and_delete() {
                     key: vec![("key".into(), json!([0.3, 0.4]))],
                     set: vec![("title".into(), json!("DOS")), ("n".into(), Value::Null)],
                     row: row(&dos),
+                    ..Default::default()
                 }],
                 &types,
             )
@@ -183,6 +184,7 @@ async fn the_grid_s_scripts_insert_edit_and_delete() {
                     key: vec![("key".into(), json!([0.1, 0.2]))],
                     set: vec![("key".into(), json!([0.15, 0.25]))],
                     row: row(&uno),
+                    ..Default::default()
                 }],
                 &types,
             )

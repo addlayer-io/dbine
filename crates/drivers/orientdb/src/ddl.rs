@@ -936,6 +936,7 @@ mod tests {
             key,
             set,
             row: vec![],
+            ..Default::default()
         };
         assert!(update_script(
             &v,

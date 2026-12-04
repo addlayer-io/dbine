@@ -725,6 +725,7 @@ impl Driver for HanaDriver {
                     })
                     .collect(),
                 row: Vec::new(),
+                ..Default::default()
             })
             .collect();
         Ok(dbine_driver::ddl::update_script_with(

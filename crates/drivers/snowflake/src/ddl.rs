@@ -979,6 +979,7 @@ mod tests {
                 key: vec![("ID".into(), serde_json::json!(1))],
                 set: vec![("VEC".into(), serde_json::json!([0.5, 1]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         );
         assert!(
@@ -1011,6 +1012,7 @@ mod tests {
             key: vec![("ID".into(), json!(1))],
             set: vec![("I".into(), v.clone()), ("F".into(), v.clone())],
             row: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(
             update_script_typed(None, "V", std::slice::from_ref(&change), &cols),

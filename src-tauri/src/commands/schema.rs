@@ -134,6 +134,13 @@ pub struct UpdateScriptArgs {
     /// (older callers): untyped.
     #[serde(default)]
     pub types: Vec<ResultColumn>,
+    /// Per new row of `inserts`, the columns whose value is bytes the user
+    /// gave as such (a file loaded into the cell): written as bytes whatever
+    /// the column's type says (`Driver::insert_script_binary`). Empty (older
+    /// callers, or none): as before. The edits carry theirs in
+    /// `RowChange::binary`.
+    #[serde(default)]
+    pub insert_binary: Vec<Vec<String>>,
 }
 
 /// Cells edited (and rows marked for deletion) in the results grid as code
@@ -193,6 +200,7 @@ fn update_script_for(driver: &dyn Driver, args: &UpdateScriptArgs) -> CommandRes
             &args.identity,
             &args.columns,
             types,
+            &args.insert_binary,
         )?);
     }
     let sep = driver.script_separator();
@@ -705,6 +713,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("emb".into(), json!([1.0, 2.0]))],
             row: vec![],
+            ..Default::default()
         };
         let save = |types: Vec<ResultColumn>, deletes: bool, inserts: bool| UpdateScriptArgs {
             connection_id: String::new(),
@@ -715,6 +724,7 @@ mod tests {
             identity: vec![],
             columns: vec![],
             types,
+            insert_binary: vec![],
         };
         let kinds = |calls: &[(String, Vec<ResultColumn>)]| -> Vec<String> {
             calls.iter().map(|c| c.0.clone()).collect()
@@ -754,5 +764,46 @@ mod tests {
         let calls = rec.take();
         assert_eq!(kinds(&calls), ["insert_typed", "insert"]);
         assert_eq!(sig(&calls[0].1), sig(&types));
+    }
+
+    /// "Cargar desde archivo…" as bytes into an untyped SQLite column: the
+    /// grid marks the value (`binary` in a change, `insert_binary` per new
+    /// row), so an empty file is an empty blob, never the text '0x'; typed
+    /// text (`0x`, an Ethereum address) stays text. With every column
+    /// untyped too (the result has no type to tell the driver).
+    #[test]
+    fn a_file_loaded_as_bytes_is_written_as_bytes() {
+        let d = dbine_drivers::find("sqlite").unwrap();
+        let eth = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed";
+        for id_type in ["INTEGER", ""] {
+            let args: UpdateScriptArgs = serde_json::from_value(serde_json::json!({
+                "connection_id": "c",
+                "target": {"kind": "table", "schema": null, "name": "t"},
+                "changes": [
+                    {"key": [["id", 1]], "set": [["b", "0x"]], "binary": ["b"]},
+                    {"key": [["id", 2]], "set": [["b", "0x"]]},
+                    {"key": [["id", 3]], "set": [["b", eth]]},
+                    {"key": [["id", 4]], "set": [["b", "0x00FF"]], "binary": ["b"]}
+                ],
+                "inserts": [[["id", 5], ["b", "0x"]], [["id", 6], ["b", "0x"]]],
+                "insert_binary": [["b"], []],
+                "types": [{"name": "id", "type_name": id_type}, {"name": "b", "type_name": ""}]
+            }))
+            .unwrap();
+            let script = update_script_for(d.as_ref(), &args).unwrap();
+            for line in [
+                "UPDATE \"t\" SET \"b\" = X'' WHERE \"id\" = 1;",
+                "UPDATE \"t\" SET \"b\" = '0x' WHERE \"id\" = 2;",
+                &format!("UPDATE \"t\" SET \"b\" = '{eth}' WHERE \"id\" = 3;"),
+                "UPDATE \"t\" SET \"b\" = X'00FF' WHERE \"id\" = 4;",
+                "  (5, X''),",
+                "  (6, '0x');",
+            ] {
+                assert!(
+                    script.lines().any(|l| l == line),
+                    "{id_type:?}: {line}\n{script}"
+                );
+            }
+        }
     }
 }

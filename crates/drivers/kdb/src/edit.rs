@@ -922,6 +922,7 @@ mod tests {
             key: vec![("id".into(), json!(7))],
             set: vec![("px".into(), json!(1.5)), ("note".into(), json!("hi"))],
             row: vec![],
+            ..Default::default()
         };
         let u = update_script("trade", &[ch]).unwrap();
         assert!(u.starts_with("update px:"), "{u}");
@@ -936,7 +937,8 @@ mod tests {
             &[RowChange {
                 key: vec![],
                 set: vec![("a".into(), json!(1))],
-                row: vec![]
+                row: vec![],
+                ..Default::default()
             }]
         )
         .is_err());

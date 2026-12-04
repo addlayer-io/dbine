@@ -250,6 +250,25 @@ impl Driver for TdDriver {
         ))
     }
 
+    /// A file loaded as bytes into a new row's cell is a VARBINARY literal,
+    /// an empty one too.
+    fn insert_script_binary(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<Value>],
+        binary: &[Vec<String>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        fits(ddl::insert_script_binary(
+            target.schema(),
+            &target.name,
+            &names,
+            rows,
+            binary,
+        ))
+    }
+
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
         fits(
             ddl::update_script(target.schema(), &target.name, changes)

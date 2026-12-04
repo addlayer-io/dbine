@@ -938,6 +938,7 @@ async fn namespaces_are_schemas() {
         key: vec![("id".into(), json!(id))],
         set: vec![("v".into(), json!(v))],
         row: vec![],
+        ..Default::default()
     };
     run(&mut s, &d.update_script(&new, &[change(1, 11.0)]).unwrap()).await;
     run(&mut s, &d.update_script(&old, &[change(2, 22.0)]).unwrap()).await;

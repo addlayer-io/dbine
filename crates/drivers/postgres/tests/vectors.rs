@@ -774,6 +774,7 @@ async fn round_trip(id: &str, env: &str, extra: Option<(IndexDef, &str, &str)>, 
                 ("h".into(), json!([1, 1, 1])),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         run(&mut s, &d.update_script(&target, &[change]).unwrap()).await;
         let got = cells(&mut s, "SELECT v, h FROM public.items WHERE id = 2").await;
@@ -794,6 +795,7 @@ async fn round_trip(id: &str, env: &str, extra: Option<(IndexDef, &str, &str)>, 
                 ("b".into(), json!("[0,0,1,1]")),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,
@@ -1069,6 +1071,7 @@ async fn cockroach_vectors() {
             key: vec![("id".into(), json!(2))],
             set: vec![("v".into(), json!([9, 8, 7.5]))],
             row: Vec::new(),
+            ..Default::default()
         };
         run(&mut s, &d.update_script(&target, &[change]).unwrap()).await;
         let got = cells(&mut s, "SELECT v FROM public.items WHERE id = 2").await;
@@ -1169,6 +1172,7 @@ async fn cockroach_vectors() {
                 ("f".into(), json!("[4,8]")),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,
@@ -1327,6 +1331,7 @@ async fn cratedb_vectors() {
             key: vec![("id".into(), json!(2))],
             set: vec![("v".into(), json!([9, 8, 7.5]))],
             row: Vec::new(),
+            ..Default::default()
         };
         run(&mut s, &d.update_script(&target, &[change]).unwrap()).await;
         run(&mut s, &format!("REFRESH TABLE {DB}.items")).await;
@@ -1355,6 +1360,7 @@ async fn cratedb_vectors() {
             key: vec![("id".into(), json!(4))],
             set: vec![("v".into(), json!("[2,4,8]"))],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,
@@ -1819,6 +1825,7 @@ async fn risingwave_vectors() {
             key: vec![("id".into(), json!(2))],
             set: vec![("v".into(), json!([9, 8, 7.5]))],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,
@@ -1872,6 +1879,7 @@ async fn risingwave_vectors() {
                 ("a".into(), json!("[4,8]")),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,
@@ -1980,6 +1988,7 @@ async fn materialize_typed_arrays() {
             key: vec![("id".into(), json!(1))],
             set: vec![("a".into(), json!("[4,8]")), ("n".into(), json!([7]))],
             row: Vec::new(),
+            ..Default::default()
         };
         run(
             &mut s,

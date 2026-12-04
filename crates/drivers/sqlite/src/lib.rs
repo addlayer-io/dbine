@@ -229,6 +229,25 @@ impl Driver for SqliteDriver {
         ))
     }
 
+    /// Bytes the user gave as such (a file loaded into a cell) are a blob
+    /// whatever the column says, an empty file too; the rest as
+    /// [`Self::insert_script_typed`].
+    fn insert_script_binary(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+        binary: &[Vec<String>],
+    ) -> Result<String> {
+        Ok(vector::scripts::insert_binary(
+            vector::Engine::Sqlite,
+            target,
+            columns,
+            rows,
+            binary,
+        ))
+    }
+
     fn update_script_typed(
         &self,
         target: &ObjectRef,

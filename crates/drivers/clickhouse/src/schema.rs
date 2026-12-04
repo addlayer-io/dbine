@@ -1578,6 +1578,7 @@ mod tests {
                 key: vec![("id".into(), serde_json::json!(1))],
                 set: vec![("v".into(), serde_json::json!([1, 2, 3]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         );
         assert_eq!(

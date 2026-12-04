@@ -353,6 +353,7 @@ mod tests {
                 ("embedding".into(), json!([0.25, 0.5])),
             ],
             row: vec![],
+            ..Default::default()
         }];
         let script =
             update_script(&label(crate::LABEL, "Doc"), &changes, &[vector_type()]).unwrap();
@@ -370,6 +371,7 @@ mod tests {
             key: vec![("$id".into(), json!(3))],
             set: vec![(col.into(), json!(1))],
             row: vec![],
+            ..Default::default()
         };
         for col in ["$id", "$label", "$from", "$to"] {
             let e = update_script(&label(crate::EDGE, "CITES"), &[change(col)], &[]).unwrap_err();
@@ -379,6 +381,7 @@ mod tests {
             key: vec![("title".into(), json!("x"))],
             set: vec![("n".into(), json!(1))],
             row: vec![],
+            ..Default::default()
         };
         let e = update_script(&label(crate::LABEL, "Doc"), &[no_key], &[]).unwrap_err();
         assert!(e.to_string().contains("$id"), "{e}");

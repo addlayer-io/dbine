@@ -679,6 +679,7 @@ mod tests {
             key: vec![("id".into(), json!(key))],
             set: set.into_iter().map(|(c, v)| (c.to_string(), v)).collect(),
             row: vec![],
+            ..Default::default()
         }
     }
 
@@ -741,6 +742,7 @@ mod tests {
             key: vec![],
             set: vec![("title".into(), json!("x"))],
             row: vec![],
+            ..Default::default()
         };
         // Each refusal for want of the id is its own whole sentence.
         match update_script(&target(), &[no_key], &[]) {

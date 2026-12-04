@@ -102,6 +102,7 @@ async fn grid_edits_write_vectors() {
                     ("title".into(), json!("DOS")),
                 ],
                 row: vec![],
+                ..Default::default()
             }],
             &types,
         )

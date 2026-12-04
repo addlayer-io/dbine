@@ -2510,6 +2510,7 @@ mod tests {
                 key: vec![("id".into(), json!(1))],
                 set: vec![("e".into(), json!([1e20, 2]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -2571,6 +2572,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("e64".into(), v.clone()), ("e32".into(), v.clone())],
             row: Vec::new(),
+            ..Default::default()
         };
         let up = d
             .update_script_typed(&t, std::slice::from_ref(&change), &cols)
@@ -2595,6 +2597,7 @@ mod tests {
             key: Vec::new(),
             set: vec![("e64".into(), v)],
             row: Vec::new(),
+            ..Default::default()
         };
         assert!(d.update_script_typed(&t, &[keyless], &cols).is_err());
     }

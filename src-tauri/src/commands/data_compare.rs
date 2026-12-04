@@ -1566,6 +1566,7 @@ fn side_script_on(
                     .map(|&i| (names[i].clone(), typed(i, &src[i])))
                     .collect(),
                 row: names.iter().cloned().zip(typed_row(dst)).collect(),
+                ..Default::default()
             })
             .collect();
         parts.push(typed_scripts::update(
@@ -1588,6 +1589,7 @@ fn side_script_on(
             &types,
             identity,
             &plan.insert.iter().map(|r| typed_row(r)).collect::<Vec<_>>(),
+            &[],
         )?);
     }
     let (script, statements) = assemble(driver, parts);
@@ -1656,8 +1658,9 @@ fn insert_parts(
     types: &[ResultColumn],
     identity: &[String],
     rows: &[Vec<Value>],
+    binary: &[Vec<String>],
 ) -> CommandResult<Vec<String>> {
-    let inserts = typed_scripts::insert(driver, target, names, types, rows)?;
+    let inserts = typed_scripts::insert_marked(driver, target, names, types, rows, binary)?;
     let (before, after) = if names
         .iter()
         .any(|n| identity.iter().any(|i| i.eq_ignore_ascii_case(n)))
@@ -1679,7 +1682,8 @@ fn insert_parts(
 /// asks whether the engine writes inserts (with the result's `columns`, as
 /// a row of NULLs: IoTDB needs its Time column), and only its
 /// `Unsupported` is the reason the UI shows. `types`: the result's columns
-/// with their types (by name; empty: untyped).
+/// with their types (by name; empty: untyped). `binary[i]`: the columns of
+/// `rows[i]` holding bytes the user gave as such (empty: none).
 pub(crate) fn new_rows_parts(
     driver: &dyn dbine_driver::Driver,
     target: &ObjectRef,
@@ -1687,6 +1691,7 @@ pub(crate) fn new_rows_parts(
     identity: &[String],
     columns: &[String],
     types: &[ResultColumn],
+    binary: &[Vec<String>],
 ) -> CommandResult<Vec<String>> {
     if rows.is_empty() {
         let probe: Vec<Vec<Value>> = if columns.is_empty() {
@@ -1699,18 +1704,28 @@ pub(crate) fn new_rows_parts(
             _ => Ok(Vec::new()),
         };
     }
-    let rows: Vec<&Vec<(String, Value)>> = rows.iter().filter(|r| !r.is_empty()).collect();
+    // Each row with its bytes marks.
+    type Marked<'a> = (&'a Vec<(String, Value)>, &'a Vec<String>);
+    let none = Vec::new();
+    let rows: Vec<Marked> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| !r.is_empty())
+        .map(|(k, r)| (r, binary.get(k).unwrap_or(&none)))
+        .collect();
     let mut parts = Vec::new();
     let mut i = 0;
     while i < rows.len() {
-        let names: Vec<String> = rows[i].iter().map(|(n, _)| n.clone()).collect();
+        let names: Vec<String> = rows[i].0.iter().map(|(n, _)| n.clone()).collect();
         let mut batch = Vec::new();
-        while i < rows.len() && rows[i].iter().map(|(n, _)| n).eq(names.iter()) {
-            batch.push(rows[i].iter().map(|(_, v)| v.clone()).collect());
+        let mut marks = Vec::new();
+        while i < rows.len() && rows[i].0.iter().map(|(n, _)| n).eq(names.iter()) {
+            batch.push(rows[i].0.iter().map(|(_, v)| v.clone()).collect());
+            marks.push(rows[i].1.clone());
             i += 1;
         }
         parts.extend(insert_parts(
-            driver, target, &names, types, identity, &batch,
+            driver, target, &names, types, identity, &batch, &marks,
         )?);
     }
     Ok(parts)
@@ -1801,15 +1816,23 @@ mod tests {
         let names = vec!["id".to_string(), "codigo".to_string()];
         let rows = vec![vec![json!(5), json!("a")]];
         let mssql = dbine_drivers::find("sqlserver").unwrap();
-        let parts =
-            insert_parts(mssql.as_ref(), &target, &names, &[], &["id".into()], &rows).unwrap();
+        let parts = insert_parts(
+            mssql.as_ref(),
+            &target,
+            &names,
+            &[],
+            &["id".into()],
+            &rows,
+            &[],
+        )
+        .unwrap();
         assert_eq!(parts.len(), 3, "{parts:?}");
         assert_eq!(parts[0], "SET IDENTITY_INSERT [dbo].[destino] ON;");
         assert!(parts[1].starts_with("INSERT INTO [dbo].[destino]"));
         assert_eq!(parts[2], "SET IDENTITY_INSERT [dbo].[destino] OFF;");
         // No identity column among the inserted ones: nothing to wrap.
         assert_eq!(
-            insert_parts(mssql.as_ref(), &target, &names, &[], &[], &rows)
+            insert_parts(mssql.as_ref(), &target, &names, &[], &[], &rows, &[])
                 .unwrap()
                 .len(),
             1
@@ -1817,7 +1840,16 @@ mod tests {
         // PostgreSQL takes the values as they come, then moves the sequence
         // past them, so the next insert doesn't collide with a copied id.
         let pg = dbine_drivers::find("postgres").unwrap();
-        let parts = insert_parts(pg.as_ref(), &target, &names, &[], &["id".into()], &rows).unwrap();
+        let parts = insert_parts(
+            pg.as_ref(),
+            &target,
+            &names,
+            &[],
+            &["id".into()],
+            &rows,
+            &[],
+        )
+        .unwrap();
         assert_eq!(parts.len(), 2, "{parts:?}");
         assert!(
             parts[0].starts_with("INSERT INTO")
@@ -1843,8 +1875,16 @@ mod tests {
             ],
             vec![],
         ];
-        let parts =
-            new_rows_parts(mssql.as_ref(), &target, &rows, &["id".into()], &[], &[]).unwrap();
+        let parts = new_rows_parts(
+            mssql.as_ref(),
+            &target,
+            &rows,
+            &["id".into()],
+            &[],
+            &[],
+            &[],
+        )
+        .unwrap();
         // The first two share their columns (one INSERT batch, no identity);
         // the third sets the identity column: wrapped.
         assert_eq!(parts.len(), 4, "{parts:?}");
@@ -1869,19 +1909,23 @@ mod tests {
             ("cliente".to_string(), json!({"nombre": "Ana"})),
             ("items".to_string(), json!([1, 2])),
         ]];
-        let parts = new_rows_parts(mongo.as_ref(), &coll, &doc, &[], &[], &[]).unwrap();
+        let parts = new_rows_parts(mongo.as_ref(), &coll, &doc, &[], &[], &[], &[]).unwrap();
         assert_eq!(parts.len(), 1, "{parts:?}");
         assert!(
             parts[0].contains("pedidos") && parts[0].contains("\"nombre\""),
             "{parts:?}"
         );
         // No rows: only whether the engine writes inserts.
-        assert!(new_rows_parts(mssql.as_ref(), &target, &[], &[], &[], &[])
-            .unwrap()
-            .is_empty());
-        assert!(new_rows_parts(mongo.as_ref(), &coll, &[], &[], &[], &[])
-            .unwrap()
-            .is_empty());
+        assert!(
+            new_rows_parts(mssql.as_ref(), &target, &[], &[], &[], &[], &[])
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            new_rows_parts(mongo.as_ref(), &coll, &[], &[], &[], &[], &[])
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// Every engine either writes a new row's insert code or says why not
@@ -1912,19 +1956,19 @@ mod tests {
                 schema,
                 name: "clientes".into(),
             };
-            match new_rows_parts(d.as_ref(), &target, &[], &[], &columns, &[]) {
+            match new_rows_parts(d.as_ref(), &target, &[], &[], &columns, &[], &[]) {
                 Ok(p) => assert!(p.is_empty(), "{id}: {p:?}"),
                 Err(e) => {
                     unsupported.push(id);
                     // An engine that can't insert says so for real rows too.
                     assert!(
-                        new_rows_parts(d.as_ref(), &target, &row, &[], &[], &[]).is_err(),
+                        new_rows_parts(d.as_ref(), &target, &row, &[], &[], &[], &[]).is_err(),
                         "{id}: probe failed ({e:?}) but rows worked"
                     );
                     continue;
                 }
             }
-            match new_rows_parts(d.as_ref(), &target, &row, &[], &[], &[]) {
+            match new_rows_parts(d.as_ref(), &target, &row, &[], &[], &[], &[]) {
                 Ok(parts) => assert!(parts.iter().any(|p| p.contains("Ana")), "{id}: {parts:?}"),
                 Err(e) => failed.push(format!("{id}: {e:?}")),
             }
@@ -1950,6 +1994,7 @@ mod tests {
                 json!({"nombre": "Ana", "contacto": {"email": "ana@ejemplo.com"}}),
             )],
             row: vec![],
+            ..Default::default()
         };
         for id in ["mongodb", "couchdb", "elasticsearch"] {
             let d = dbine_drivers::find(id).unwrap();
@@ -1980,6 +2025,7 @@ mod tests {
                 key: vec![("id".into(), json!(i))],
                 set: vec![("name".into(), json!("x"))],
                 row: vec![("id".into(), json!(i)), ("name".into(), json!("y"))],
+                ..Default::default()
             })
             .collect();
         let keys = vec![vec![("id".to_string(), json!(9))]];
@@ -2126,7 +2172,7 @@ mod tests {
         let rec = crate::commands::typed_scripts::tests::Recorder::default();
         let target = crate::commands::typed_scripts::tests::table("t");
         let rows = vec![vec![("V".to_string(), json!([1.0, 2.0]))]];
-        new_rows_parts(&rec, &target, &rows, &[], &[], &right).unwrap();
+        new_rows_parts(&rec, &target, &rows, &[], &[], &right, &[]).unwrap();
         insert_parts(
             &rec,
             &target,
@@ -2134,9 +2180,10 @@ mod tests {
             &right,
             &[],
             &[vec![json!(1)]],
+            &[],
         )
         .unwrap();
-        new_rows_parts(&rec, &target, &rows, &[], &[], &[]).unwrap();
+        new_rows_parts(&rec, &target, &rows, &[], &[], &[], &[]).unwrap();
         let calls = rec.take();
         let kinds: Vec<&str> = calls.iter().map(|c| c.0.as_str()).collect();
         assert_eq!(kinds, ["insert_typed", "insert_typed", "insert"]);

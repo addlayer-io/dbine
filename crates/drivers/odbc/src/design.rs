@@ -1720,6 +1720,7 @@ pub fn update_script_typed(
                 .map(|(k, v)| (k.clone(), written(typed_literal(p, ty(k), v), v)))
                 .collect(),
             row: Vec::new(),
+            ..Default::default()
         })
         .collect();
     Ok(ddl::update_script_with(

@@ -164,6 +164,7 @@ async fn the_grid_scripts_add_change_and_remove() {
                     ("label".into(), Value::from("seis")),
                 ],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();

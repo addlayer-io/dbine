@@ -290,6 +290,7 @@ async fn scenario(url: &str) {
                 key: vec![("id".into(), json!(2))],
                 set: vec![("emb".into(), rows[0][1].clone())],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -532,6 +533,7 @@ async fn scenario(url: &str) {
                 key: vec![("id".into(), json!(1))],
                 set: vec![("e".into(), json!([1, 2, 3]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -553,6 +555,7 @@ async fn scenario(url: &str) {
                     ("f".into(), rows[0][2].clone()),
                 ],
                 row: Vec::new(),
+                ..Default::default()
             }],
             &r.columns,
         )

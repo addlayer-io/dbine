@@ -440,6 +440,7 @@ impl MySqlDriver {
                     key: text(&c.key),
                     set: text(&c.set),
                     row: text(&c.row),
+                    ..Default::default()
                 })
                 .collect();
             return design::update_script_binary(self.variant, target, &changes, binary);
@@ -790,6 +791,7 @@ impl Driver for MySqlDriver {
                 key: vectors::typed_pairs(&c.key, &slot_of),
                 set: vectors::typed_pairs(&c.set, &slot_of),
                 row: vectors::typed_pairs(&c.row, &slot_of),
+                ..Default::default()
             })
             .collect();
         self.update_with(target, &changes, &|c| design::binary_column(types, c))
@@ -1303,6 +1305,7 @@ mod tests {
                 ("vc".into(), json!("0x42")),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         for id in ["mysql", "mariadb"] {
             let d = drivers().into_iter().find(|d| d.info().id == id).unwrap();
@@ -1666,6 +1669,7 @@ mod tests {
                 ("j".into(), json!([1, 2])),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         let up = get("mysql")
             .update_script_typed(&t, std::slice::from_ref(&change), &types)
@@ -1800,6 +1804,7 @@ mod tests {
                         key: vec![("id".into(), serde_json::json!(1))],
                         set: vec![("j".into(), serde_json::json!([1, 2]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                 )
                 .unwrap();
