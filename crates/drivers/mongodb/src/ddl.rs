@@ -675,6 +675,28 @@ pub(crate) fn key_filter(key: &[(String, Value)]) -> String {
     }
 }
 
+/// A key value with no name that starts with `$` or has a `.` at any depth
+/// of its documents and arrays: a literal value, never an operator
+/// document. Walked without recursion.
+fn operator_free(v: &Value) -> bool {
+    let mut stack = vec![v];
+    while let Some(x) = stack.pop() {
+        match x {
+            Value::Object(m) => {
+                for (k, y) in m {
+                    if k.starts_with('$') || k.contains('.') {
+                        return false;
+                    }
+                    stack.push(y);
+                }
+            }
+            Value::Array(a) => stack.extend(a),
+            _ => {}
+        }
+    }
+    true
+}
+
 /// The value viewer's read of one field of one document: `find` by its
 /// key ([`key_filter`]) with only that field (and no `_id`, unless it's the
 /// one read), at most two documents, so a key that isn't unique shows up.
@@ -691,16 +713,17 @@ pub(crate) fn cell_find(collection: &str, key: &[(String, Value)], field: &str) 
         )));
     }
     // The key comes from the client: a `$` name would be an operator
-    // (`$where` runs JavaScript on the server), a dotted one a path, and an
-    // object or array value an operator document. Only first-level names
-    // with scalar values (an exact match) make the filter.
+    // (`$where` runs JavaScript on the server), a dotted one a path. Only
+    // first-level names make the filter, each matching its value exactly:
+    // a scalar, or a document or array (a compound `_id`) with no `$` or
+    // dotted name at any depth, never an operator document.
     for (k, v) in key {
         if k.contains('.') || k.starts_with('$') {
             return Err(Error::Unsupported(format!(
                 "la clave tiene el campo {k}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él"
             )));
         }
-        if matches!(v, Value::Object(_) | Value::Array(_)) {
+        if !operator_free(v) {
             return Err(Error::Unsupported(format!(
                 "la clave tiene un valor compuesto en {k}: no se lee una celda por él"
             )));
@@ -2070,7 +2093,10 @@ mod tests {
             vec![("_id".into(), json!({"$ne": null}))],
             vec![("_id".into(), json!({"$gt": ""}))],
             vec![("k".into(), json!({"$regex": ".*"}))],
-            vec![("k".into(), json!(["a", "b"]))],
+            vec![("_id".into(), json!({"a": {"$ne": null}}))],
+            vec![("_id".into(), json!({"a": [1, {"b": {"$gt": 0}}]}))],
+            vec![("_id".into(), json!([{"$where": "true"}]))],
+            vec![("_id".into(), json!({"a.b": 1}))],
             vec![("a.b".into(), json!(1))],
             vec![("_id".into(), json!(1)), ("$where".into(), json!("true"))],
             vec![("_id".into(), json!(1)), ("x".into(), json!({"$ne": 0}))],
@@ -2091,6 +2117,15 @@ mod tests {
             cell_find("docs", &key, "f").unwrap(),
             r#"db.getCollection("docs").find({ "s": "{\"$ne\": null}", "n": 2.5, "b": true, "z": null }, { "f": 1, "_id": 0 }).limit(2)"#
         );
+        // A compound `_id` (a document, or an array) with no operator at
+        // any depth matches as that value.
+        let key = vec![("_id".to_string(), json!({"a": 1, "b": [2, {"c": "x"}]}))];
+        assert_eq!(
+            cell_find("docs", &key, "f").unwrap(),
+            r#"db.getCollection("docs").find({ "_id": {"a":1,"b":[2,{"c":"x"}]} }, { "f": 1, "_id": 0 }).limit(2)"#
+        );
+        let key = vec![("tags".to_string(), json!(["a", "b"]))];
+        assert!(cell_find("docs", &key, "f").is_ok());
     }
 
     #[test]

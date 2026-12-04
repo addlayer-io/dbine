@@ -1615,7 +1615,7 @@ and a value past it comes back cut there and says so.
 | LanceDB | The update script's typed literals. | Yes |
 | Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
 | Apache Cassandra, ScyllaDB, Amazon Keyspaces | By the primary key, with the typed update script's `fromJson(…)` literals (a `uuid` or `blob` key by its type); a key part that is null reads nothing, since CQL has no `IS NULL` on a key. | Cassandra, ScyllaDB |
-| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone. Only first-level fields: a value inside another field shows as the grid has it. | MongoDB |
+| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` without one matches as that value. Only first-level fields: a value inside another field shows as the grid has it. | MongoDB |
 | Redis, Valkey, Dragonfly | `HGET` for a hash's field and `XRANGE <id> <id>` for a stream's entry. A string's, list's, set's, sorted set's or vector set's rows have no key of their own, and a search index's results are read by opening the document's key: those show the grid's value. | Redis |
 | etcd | `get <key>`. | Yes |
 | Ahnlich, Ahnlich AI | `GETKEY`, with the key as `DELKEY` writes it (DB and AI stores). | Ahnlich |

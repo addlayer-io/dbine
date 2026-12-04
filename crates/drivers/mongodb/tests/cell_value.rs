@@ -171,6 +171,33 @@ async fn cell_value_reads_whole_and_cut() {
         );
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
+    let r = CellRequest {
+        table: coll(name),
+        key: vec![("_id".to_string(), json!({"a": {"$ne": null}}))],
+        column: "t".into(),
+        types: vec![],
+        max_bytes: 1 << 20,
+    };
+    assert!(matches!(
+        s.cell_value(&r).await,
+        Err(dbine_driver::Error::Unsupported(_))
+    ));
+
+    // A compound `_id`, a document with no operator, reads its document.
+    run(
+        &mut s,
+        &format!("db.getCollection({quoted}).insertOne({{ _id: {{ b: 2, a: [1, \"x\"] }}, t: \"compuesto\" }})"),
+    )
+    .await;
+    let r = CellRequest {
+        table: coll(name),
+        key: vec![("_id".to_string(), json!({"b": 2, "a": [1, "x"]}))],
+        column: "t".into(),
+        types: vec![],
+        max_bytes: 1 << 20,
+    };
+    let v = s.cell_value(&r).await.unwrap();
+    assert_eq!((v.value, v.found), (json!("compuesto"), true));
 
     // A file's bytes loaded into the BinData read back as those bytes.
     let up = d
