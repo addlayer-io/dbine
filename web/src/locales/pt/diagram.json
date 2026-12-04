@@ -31,9 +31,9 @@
     "nullable": "Aceita NULL",
     "noColumns": "sem colunas",
     "moreColumns_one": "+{{count}} coluna",
+    "moreColumns_many": "+{{count}} colunas",
     "moreColumns_other": "+{{count}} colunas",
-    "showLess": "Mostrar menos",
-    "moreColumns_many": "+{{count}} colunas"
+    "showLess": "Mostrar menos"
   },
   "empty": {
     "title": "Não há tabelas para mostrar",
@@ -58,5 +58,71 @@
     "references": "Referencia",
     "referencedBy": "Referenciada por",
     "outside": "fora do diagrama"
+  },
+  "saved": {
+    "defaultName": "Diagrama",
+    "renamePrompt": "Nome do diagrama",
+    "renameTitle": "Renomear diagrama",
+    "delete": "Excluir diagrama",
+    "deleteTitle": "Excluir diagrama",
+    "deleteConfirm": "Excluir o diagrama «{{name}}»? O banco de dados não muda.",
+    "gone": "O diagrama não existe mais",
+    "save": "Salvar diagrama…",
+    "saved": "Diagrama «{{name}}» salvo",
+    "tables": "Tabelas",
+    "allTables": "Todas as tabelas",
+    "notes": "Notas",
+    "notesPlaceholder": "Notas desta tabela no diagrama"
+  },
+  "edit": {
+    "toggle": "Editar",
+    "done": "Concluir edição",
+    "readOnly": "A conexão é somente leitura: o diagrama não altera o banco de dados",
+    "newTable": "Nova tabela",
+    "markNew": "nova",
+    "markChanged": "modificada",
+    "hint": "Clique duplo edita uma tabela · clique duplo na tela adiciona uma · arraste de ● até outra coluna para relacioná-las",
+    "handle": "Arraste até outra coluna para criar um relacionamento",
+    "deleteTable": "Excluir tabela",
+    "deleteColumn": "Excluir coluna",
+    "deleteRelation": "Excluir relacionamento",
+    "deleteTableConfirm": "Excluir a tabela «{{name}}»?",
+    "deleteColumnConfirm": "Excluir a coluna «{{column}}» de «{{table}}»? Os índices dela são excluídos junto.",
+    "deleteRelationConfirm": "Excluir o relacionamento {{relation}}?",
+    "dependents": "Estes relacionamentos também são removidos:",
+    "changes_one": "{{count}} alteração",
+    "changes_many": "{{count}} alterações",
+    "changes_other": "{{count}} alterações",
+    "discard": "Descartar",
+    "discardConfirm_one": "Descartar {{count}} alteração não aplicada?",
+    "discardConfirm_many": "Descartar {{count}} alterações não aplicadas?",
+    "discardConfirm_other": "Descartar {{count}} alterações não aplicadas?",
+    "nameTaken": "Já existe uma tabela «{{name}}» no banco de dados",
+    "renameBlocked": "No diagrama não é possível renomear uma coluna existente: use «Renomear…» no explorador",
+    "relationsDropped_one": "Foi removido {{count}} relacionamento que usava colunas que não existem mais",
+    "relationsDropped_many": "Foram removidos {{count}} relacionamentos que usavam colunas que não existem mais",
+    "relationsDropped_other": "Foram removidos {{count}} relacionamentos que usavam colunas que não existem mais",
+    "viewScript": "Ver script"
+  },
+  "relation": {
+    "title": "Novo relacionamento",
+    "name": "Nome",
+    "onDelete": "Ao excluir",
+    "onUpdate": "Ao atualizar",
+    "engineDefault": "O que o motor decidir",
+    "sameColumn": "Uma coluna não se relaciona consigo mesma",
+    "exists": "Esse relacionamento já existe",
+    "typeMismatch": "Os tipos não coincidem: {{from}} e {{to}}",
+    "targetNotUnique": "{{column}} não é chave primária nem única: o motor pode rejeitar o relacionamento"
+  },
+  "review": {
+    "title": "Script das alterações",
+    "intro": "Roda em {{where}}.",
+    "openAsQuery": "Abrir como consulta",
+    "applied_one": "{{count}} comando aplicado",
+    "applied_many": "{{count}} comandos aplicados",
+    "applied_other": "{{count}} comandos aplicados",
+    "lost": "Serão excluídas, com seus dados:",
+    "lostConfirm": "Estas alterações excluem tabelas e colunas com seus dados:"
   }
 }

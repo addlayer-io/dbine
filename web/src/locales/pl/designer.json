@@ -140,5 +140,8 @@
     "prodConfirm": "To połączenie produkcyjne. Wpisz „{{name}}”, aby zastosować zmiany.",
     "prodTitle": "Produkcja",
     "prodMismatch": "Nazwa się nie zgadza."
+  },
+  "draft": {
+    "apply": "Zastosuj w diagramie"
   }
 }

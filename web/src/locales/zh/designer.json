@@ -131,5 +131,8 @@
     "prodConfirm": "这是生产环境连接。请输入“{{name}}”以应用更改。",
     "prodTitle": "生产环境",
     "prodMismatch": "名称不匹配。"
+  },
+  "draft": {
+    "apply": "应用到关系图"
   }
 }

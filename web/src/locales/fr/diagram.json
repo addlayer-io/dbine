@@ -31,9 +31,9 @@
     "nullable": "Accepte NULL",
     "noColumns": "aucune colonne",
     "moreColumns_one": "+{{count}} colonne",
+    "moreColumns_many": "+{{count}} colonnes",
     "moreColumns_other": "+{{count}} colonnes",
-    "showLess": "Afficher moins",
-    "moreColumns_many": "+{{count}} colonnes"
+    "showLess": "Afficher moins"
   },
   "empty": {
     "title": "Aucune table à afficher",
@@ -58,5 +58,71 @@
     "references": "Référence",
     "referencedBy": "Référencée par",
     "outside": "hors du diagramme"
+  },
+  "saved": {
+    "defaultName": "Diagramme",
+    "renamePrompt": "Nom du diagramme",
+    "renameTitle": "Renommer le diagramme",
+    "delete": "Supprimer le diagramme",
+    "deleteTitle": "Supprimer le diagramme",
+    "deleteConfirm": "Supprimer le diagramme « {{name}} » ? La base de données ne change pas.",
+    "gone": "Le diagramme n'existe plus",
+    "save": "Enregistrer le diagramme…",
+    "saved": "Diagramme « {{name}} » enregistré",
+    "tables": "Tables",
+    "allTables": "Toutes les tables",
+    "notes": "Notes",
+    "notesPlaceholder": "Notes sur cette table dans le diagramme"
+  },
+  "edit": {
+    "toggle": "Modifier",
+    "done": "Terminer la modification",
+    "readOnly": "La connexion est en lecture seule : le diagramme ne modifie pas la base de données",
+    "newTable": "Nouvelle table",
+    "markNew": "nouvelle",
+    "markChanged": "modifiée",
+    "hint": "Double-clic modifie une table · double-clic sur le canevas en ajoute une · faites glisser depuis ● vers une autre colonne pour les relier",
+    "handle": "Faites glisser vers une autre colonne pour créer une relation",
+    "deleteTable": "Supprimer la table",
+    "deleteColumn": "Supprimer la colonne",
+    "deleteRelation": "Supprimer la relation",
+    "deleteTableConfirm": "Supprimer la table « {{name}} » ?",
+    "deleteColumnConfirm": "Supprimer la colonne « {{column}} » de « {{table}} » ? Ses index sont supprimés avec elle.",
+    "deleteRelationConfirm": "Supprimer la relation {{relation}} ?",
+    "dependents": "Ces relations sont également supprimées :",
+    "changes_one": "{{count}} modification",
+    "changes_many": "{{count}} modifications",
+    "changes_other": "{{count}} modifications",
+    "discard": "Abandonner",
+    "discardConfirm_one": "Abandonner {{count}} modification non appliquée ?",
+    "discardConfirm_many": "Abandonner {{count}} modifications non appliquées ?",
+    "discardConfirm_other": "Abandonner {{count}} modifications non appliquées ?",
+    "nameTaken": "Il y a déjà une table « {{name}} » dans la base de données",
+    "renameBlocked": "Dans le diagramme, une colonne existante ne se renomme pas : utilisez « Renommer… » dans l'explorateur",
+    "relationsDropped_one": "{{count}} relation utilisant des colonnes disparues a été retirée",
+    "relationsDropped_many": "{{count}} relations utilisant des colonnes disparues ont été retirées",
+    "relationsDropped_other": "{{count}} relations utilisant des colonnes disparues ont été retirées",
+    "viewScript": "Voir le script"
+  },
+  "relation": {
+    "title": "Nouvelle relation",
+    "name": "Nom",
+    "onDelete": "À la suppression",
+    "onUpdate": "À la mise à jour",
+    "engineDefault": "Ce que décide le moteur",
+    "sameColumn": "Une colonne ne peut pas être liée à elle-même",
+    "exists": "Cette relation existe déjà",
+    "typeMismatch": "Les types ne correspondent pas : {{from}} et {{to}}",
+    "targetNotUnique": "{{column}} n'est ni une clé primaire ni unique : le moteur peut rejeter la relation"
+  },
+  "review": {
+    "title": "Script des modifications",
+    "intro": "S'exécute sur {{where}}.",
+    "openAsQuery": "Ouvrir comme requête",
+    "applied_one": "{{count}} instruction appliquée",
+    "applied_many": "{{count}} instructions appliquées",
+    "applied_other": "{{count}} instructions appliquées",
+    "lost": "Elles sont supprimées, avec leurs données :",
+    "lostConfirm": "Ces modifications suppriment des tables et des colonnes avec leurs données :"
   }
 }

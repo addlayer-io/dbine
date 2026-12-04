@@ -64,7 +64,9 @@
     "file": "File",
     "fileTitle": "Opened from {{path}}. It isn't kept when DBine closes, unless you write a query on it or choose right-click › Save connection.",
     "contexts": "Contexts",
-    "noContexts": "No contexts: right-click › New context"
+    "noContexts": "No contexts: right-click › New context",
+    "diagrams": "Diagrams",
+    "noDiagrams": "No diagrams"
   },
   "confirm": {
     "deleteConnection": "Delete the connection \"{{name}}\"?\n\nIts saved queries and its password in the keychain are deleted too.",
@@ -121,7 +123,8 @@
     "useThisDatabase": "Use this database",
     "saveConnection": "Save connection",
     "closeFile": "Close file",
-    "saveSnapshot": "Save schema snapshot…"
+    "saveSnapshot": "Save schema snapshot…",
+    "newDiagram": "New diagram"
   },
   "keySearch": {
     "placeholderPrefix": "Prefix, e.g. /config/",

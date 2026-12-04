@@ -56,5 +56,63 @@
     "references": "引用",
     "referencedBy": "被引用于",
     "outside": "不在关系图中"
+  },
+  "saved": {
+    "defaultName": "关系图",
+    "renamePrompt": "关系图名称",
+    "renameTitle": "重命名关系图",
+    "delete": "删除关系图",
+    "deleteTitle": "删除关系图",
+    "deleteConfirm": "删除关系图“{{name}}”？数据库不会改变。",
+    "gone": "该关系图已不存在",
+    "save": "保存关系图…",
+    "saved": "已保存关系图“{{name}}”",
+    "tables": "表",
+    "allTables": "所有表",
+    "notes": "备注",
+    "notesPlaceholder": "此表在关系图中的备注"
+  },
+  "edit": {
+    "toggle": "编辑",
+    "done": "完成编辑",
+    "readOnly": "连接为只读：关系图不会更改数据库",
+    "newTable": "新建表",
+    "markNew": "新建",
+    "markChanged": "已修改",
+    "hint": "双击编辑表 · 双击画布添加表 · 从 ● 拖到另一列即可建立关系",
+    "handle": "拖到另一列以创建关系",
+    "deleteTable": "删除表",
+    "deleteColumn": "删除列",
+    "deleteRelation": "删除关系",
+    "deleteTableConfirm": "删除表“{{name}}”？",
+    "deleteColumnConfirm": "从“{{table}}”中删除列“{{column}}”？其索引会一并删除。",
+    "deleteRelationConfirm": "删除关系 {{relation}}？",
+    "dependents": "以下关系也会一并移除：",
+    "changes_other": "{{count}} 项更改",
+    "discard": "放弃",
+    "discardConfirm_other": "放弃 {{count}} 项未应用的更改？",
+    "nameTaken": "数据库中已有名为“{{name}}”的表",
+    "renameBlocked": "在关系图中无法重命名现有列：请在资源管理器中使用“重命名…”",
+    "relationsDropped_other": "已移除 {{count}} 个使用了已不存在的列的关系",
+    "viewScript": "查看脚本"
+  },
+  "relation": {
+    "title": "新建关系",
+    "name": "名称",
+    "onDelete": "删除时",
+    "onUpdate": "更新时",
+    "engineDefault": "由引擎决定",
+    "sameColumn": "列不能与自身建立关系",
+    "exists": "该关系已存在",
+    "typeMismatch": "类型不匹配：{{from}} 和 {{to}}",
+    "targetNotUnique": "{{column}} 既不是主键也不唯一：引擎可能会拒绝该关系"
+  },
+  "review": {
+    "title": "更改脚本",
+    "intro": "将在 {{where}} 上运行。",
+    "openAsQuery": "作为查询打开",
+    "applied_other": "已应用 {{count}} 条语句",
+    "lost": "将连同数据一起删除：",
+    "lostConfirm": "这些更改会删除表和列及其数据："
   }
 }

@@ -19,14 +19,14 @@
     "schemaPlaceholder": "schema",
     "database": "Database: {{name}}",
     "errors_one": "{{count}} errore",
+    "errors_many": "{{count}} errori",
     "errors_other": "{{count}} errori",
     "warnings_one": "{{count}} avviso",
+    "warnings_many": "{{count}} avvisi",
     "warnings_other": "{{count}} avvisi",
     "openAsQuery": "Apri come query",
     "openAsQueryTitle": "Apri lo script in una nuova query",
-    "create": "Crea",
-    "errors_many": "{{count}} errori",
-    "warnings_many": "{{count}} avvisi"
+    "create": "Crea"
   },
   "columns": {
     "name": "Nome",
@@ -136,5 +136,8 @@
     "prodConfirm": "È una connessione di produzione. Scrivi «{{name}}» per applicare le modifiche.",
     "prodTitle": "Produzione",
     "prodMismatch": "Il nome non corrisponde."
+  },
+  "draft": {
+    "apply": "Applica al diagramma"
   }
 }

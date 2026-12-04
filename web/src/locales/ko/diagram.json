@@ -56,5 +56,63 @@
     "references": "참조 대상",
     "referencedBy": "참조하는 테이블",
     "outside": "다이어그램 밖"
+  },
+  "saved": {
+    "defaultName": "다이어그램",
+    "renamePrompt": "다이어그램 이름",
+    "renameTitle": "다이어그램 이름 바꾸기",
+    "delete": "다이어그램 삭제",
+    "deleteTitle": "다이어그램 삭제",
+    "deleteConfirm": "다이어그램 「{{name}}」을(를) 삭제하시겠습니까? 데이터베이스는 변경되지 않습니다.",
+    "gone": "다이어그램이 더 이상 존재하지 않습니다",
+    "save": "다이어그램 저장…",
+    "saved": "다이어그램 「{{name}}」을(를) 저장했습니다",
+    "tables": "테이블",
+    "allTables": "모든 테이블",
+    "notes": "메모",
+    "notesPlaceholder": "이 테이블의 다이어그램 메모"
+  },
+  "edit": {
+    "toggle": "편집",
+    "done": "편집 완료",
+    "readOnly": "연결이 읽기 전용입니다. 다이어그램은 데이터베이스를 변경하지 않습니다",
+    "newTable": "새 테이블",
+    "markNew": "신규",
+    "markChanged": "수정됨",
+    "hint": "두 번 클릭하면 테이블 편집 · 캔버스를 두 번 클릭하면 추가 · ●에서 다른 열로 끌어 관계 만들기",
+    "handle": "다른 열로 끌어 관계 만들기",
+    "deleteTable": "테이블 삭제",
+    "deleteColumn": "열 삭제",
+    "deleteRelation": "관계 삭제",
+    "deleteTableConfirm": "테이블 「{{name}}」을(를) 삭제하시겠습니까?",
+    "deleteColumnConfirm": "「{{table}}」의 열 「{{column}}」을(를) 삭제하시겠습니까? 해당 열의 인덱스도 함께 삭제됩니다.",
+    "deleteRelationConfirm": "관계 {{relation}}을(를) 삭제하시겠습니까?",
+    "dependents": "다음 관계도 함께 제거됩니다:",
+    "changes_other": "변경 {{count}}건",
+    "discard": "취소",
+    "discardConfirm_other": "적용되지 않은 변경 {{count}}건을 취소하시겠습니까?",
+    "nameTaken": "데이터베이스에 이미 테이블 「{{name}}」이(가) 있습니다",
+    "renameBlocked": "다이어그램에서는 기존 열의 이름을 바꿀 수 없습니다. 탐색기에서 「이름 바꾸기…」를 사용하세요",
+    "relationsDropped_other": "더 이상 없는 열을 사용하던 관계 {{count}}개를 제거했습니다",
+    "viewScript": "스크립트 보기"
+  },
+  "relation": {
+    "title": "새 관계",
+    "name": "이름",
+    "onDelete": "삭제 시",
+    "onUpdate": "업데이트 시",
+    "engineDefault": "엔진이 결정하는 대로",
+    "sameColumn": "열은 자기 자신과 관계를 맺을 수 없습니다",
+    "exists": "이미 있는 관계입니다",
+    "typeMismatch": "타입이 일치하지 않습니다: {{from}}, {{to}}",
+    "targetNotUnique": "{{column}}은(는) 기본 키도 고유 키도 아닙니다. 엔진이 관계를 거부할 수 있습니다"
+  },
+  "review": {
+    "title": "변경 스크립트",
+    "intro": "{{where}}에서 실행됩니다.",
+    "openAsQuery": "쿼리로 열기",
+    "applied_other": "문 {{count}}개를 적용했습니다",
+    "lost": "데이터와 함께 삭제됩니다:",
+    "lostConfirm": "이 변경으로 테이블과 열이 데이터와 함께 삭제됩니다:"
   }
 }

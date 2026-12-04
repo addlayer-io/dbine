@@ -134,5 +134,8 @@
     "prodConfirm": "Dies ist eine Produktionsverbindung. Geben Sie „{{name}}“ ein, um die Änderungen anzuwenden.",
     "prodTitle": "Produktion",
     "prodMismatch": "Der Name stimmt nicht überein."
+  },
+  "draft": {
+    "apply": "Auf Diagramm anwenden"
   }
 }

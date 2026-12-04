@@ -67,7 +67,9 @@
     "file": "Plik",
     "fileTitle": "Otwarto z {{path}}. Nie zostanie zapisane po zamknięciu DBine, chyba że napiszesz w nim zapytanie lub wybierzesz: kliknij prawym przyciskiem › Zapisz połączenie.",
     "contexts": "Konteksty",
-    "noContexts": "Brak kontekstów: kliknij prawym przyciskiem › Nowy kontekst"
+    "noContexts": "Brak kontekstów: kliknij prawym przyciskiem › Nowy kontekst",
+    "diagrams": "Diagramy",
+    "noDiagrams": "Brak diagramów"
   },
   "confirm": {
     "deleteConnection": "Usunąć połączenie „{{name}}”?\n\nUsunięte zostaną też jego zapisane zapytania i hasło z pęku kluczy.",
@@ -124,7 +126,8 @@
     "useThisDatabase": "Użyj tej bazy",
     "saveConnection": "Zapisz połączenie",
     "closeFile": "Zamknij plik",
-    "saveSnapshot": "Zapisz snapshot schematu…"
+    "saveSnapshot": "Zapisz snapshot schematu…",
+    "newDiagram": "Nowy diagram"
   },
   "keySearch": {
     "placeholderPrefix": "Prefiks, na przykład /config/",

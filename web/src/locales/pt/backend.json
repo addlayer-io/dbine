@@ -22308,5 +22308,9 @@
   "no hay columnas donde buscar este valor": "não há colunas onde buscar este valor",
   "superó el límite de {0} s": "excedeu o limite de {0} s",
   "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
-  "«{0}» no es un nombre de índice": "“{0}” não é um nome de índice"
+  "«{0}» no es un nombre de índice": "“{0}” não é um nome de índice",
+  "el diagrama es demasiado grande para guardarlo (más de 4 MiB)": "o diagrama é grande demais para ser salvo (mais de 4 MiB)",
+  "el diagrama necesita un nombre": "o diagrama precisa de um nome",
+  "el diagrama no es válido": "o diagrama não é válido",
+  "el diagrama ya no existe": "o diagrama não existe mais"
 }

@@ -61,7 +61,9 @@
     "file": "Berkas",
     "fileTitle": "Dibuka dari {{path}}. Tidak tersimpan saat DBine ditutup, kecuali Anda menulis kueri di dalamnya atau memilih klik kanan › Simpan koneksi.",
     "contexts": "Konteks",
-    "noContexts": "Tanpa konteks: klik kanan › Konteks baru"
+    "noContexts": "Tanpa konteks: klik kanan › Konteks baru",
+    "diagrams": "Diagram",
+    "noDiagrams": "Tidak ada diagram"
   },
   "confirm": {
     "deleteConnection": "Hapus koneksi \"{{name}}\"?\n\nKueri tersimpan dan kata sandinya di keychain juga dihapus.",
@@ -118,7 +120,8 @@
     "useThisDatabase": "Gunakan basis data ini",
     "saveConnection": "Simpan koneksi",
     "closeFile": "Tutup berkas",
-    "saveSnapshot": "Simpan snapshot skema…"
+    "saveSnapshot": "Simpan snapshot skema…",
+    "newDiagram": "Diagram baru"
   },
   "keySearch": {
     "placeholderPrefix": "Prefiks, misalnya /config/",

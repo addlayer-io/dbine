@@ -20,15 +20,15 @@
     "database": "База данных: {{name}}",
     "errors_one": "{{count}} ошибка",
     "errors_few": "{{count}} ошибки",
+    "errors_many": "Ошибок: {{count}}",
     "errors_other": "{{count}} ошибки",
     "warnings_one": "{{count}} предупреждение",
     "warnings_few": "{{count}} предупреждения",
+    "warnings_many": "Предупреждений: {{count}}",
     "warnings_other": "{{count}} предупреждения",
     "openAsQuery": "Открыть как запрос",
     "openAsQueryTitle": "Открыть скрипт в новом запросе",
-    "create": "Создать",
-    "errors_many": "Ошибок: {{count}}",
-    "warnings_many": "Предупреждений: {{count}}"
+    "create": "Создать"
   },
   "columns": {
     "name": "Имя",
@@ -140,5 +140,8 @@
     "prodConfirm": "Это рабочее подключение. Введите «{{name}}», чтобы применить изменения.",
     "prodTitle": "Рабочая среда",
     "prodMismatch": "Имя не совпадает."
+  },
+  "draft": {
+    "apply": "Применить к диаграмме"
   }
 }

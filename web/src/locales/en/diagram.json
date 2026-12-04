@@ -31,9 +31,9 @@
     "nullable": "Allows NULL",
     "noColumns": "no columns",
     "moreColumns_one": "+{{count}} column",
+    "moreColumns_many": "+{{count}} columns",
     "moreColumns_other": "+{{count}} columns",
-    "showLess": "Show less",
-    "moreColumns_many": "+{{count}} columns"
+    "showLess": "Show less"
   },
   "empty": {
     "title": "No tables to show",
@@ -58,5 +58,67 @@
     "references": "References",
     "referencedBy": "Referenced by",
     "outside": "outside the diagram"
+  },
+  "saved": {
+    "defaultName": "Diagram",
+    "renamePrompt": "Diagram name",
+    "renameTitle": "Rename diagram",
+    "delete": "Delete diagram",
+    "deleteTitle": "Delete diagram",
+    "deleteConfirm": "Delete the diagram “{{name}}”? The database doesn't change.",
+    "gone": "The diagram no longer exists",
+    "save": "Save diagram…",
+    "saved": "Diagram “{{name}}” saved",
+    "tables": "Tables",
+    "allTables": "All tables",
+    "notes": "Notes",
+    "notesPlaceholder": "Notes for this table in the diagram"
+  },
+  "edit": {
+    "toggle": "Edit",
+    "done": "Finish editing",
+    "readOnly": "The connection is read-only: the diagram doesn't change the database",
+    "newTable": "New table",
+    "markNew": "new",
+    "markChanged": "modified",
+    "hint": "Double-click edits a table · double-click on the canvas adds one · drag from ● to another column to relate them",
+    "handle": "Drag to another column to create a relation",
+    "deleteTable": "Delete table",
+    "deleteColumn": "Delete column",
+    "deleteRelation": "Delete relation",
+    "deleteTableConfirm": "Delete the table “{{name}}”?",
+    "deleteColumnConfirm": "Delete the column “{{column}}” from “{{table}}”? Its indexes are deleted with it.",
+    "deleteRelationConfirm": "Delete the relation {{relation}}?",
+    "dependents": "These relations are removed too:",
+    "changes_one": "{{count}} change",
+    "changes_other": "{{count}} changes",
+    "discard": "Discard",
+    "discardConfirm_one": "Discard {{count}} unapplied change?",
+    "discardConfirm_other": "Discard {{count}} unapplied changes?",
+    "nameTaken": "There is already a table “{{name}}” in the database",
+    "renameBlocked": "In the diagram an existing column can't be renamed: use “Rename…” from the explorer",
+    "relationsDropped_one": "{{count}} relation that used columns no longer there was removed",
+    "relationsDropped_other": "{{count}} relations that used columns no longer there were removed",
+    "viewScript": "View script"
+  },
+  "relation": {
+    "title": "New relation",
+    "name": "Name",
+    "onDelete": "On delete",
+    "onUpdate": "On update",
+    "engineDefault": "Whatever the engine decides",
+    "sameColumn": "A column can't relate to itself",
+    "exists": "That relation already exists",
+    "typeMismatch": "The types don't match: {{from}} and {{to}}",
+    "targetNotUnique": "{{column}} is neither a primary key nor unique: the engine may reject the relation"
+  },
+  "review": {
+    "title": "Script of the changes",
+    "intro": "It runs on {{where}}.",
+    "openAsQuery": "Open as query",
+    "applied_one": "{{count}} statement applied",
+    "applied_other": "{{count}} statements applied",
+    "lost": "They are dropped, with their data:",
+    "lostConfirm": "These changes delete tables and columns with their data:"
   }
 }

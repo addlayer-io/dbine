@@ -65,7 +65,9 @@
     "file": "Fichier",
     "fileTitle": "Ouvert depuis {{path}}. Il n’est pas conservé à la fermeture de DBine, sauf si vous y écrivez une requête ou choisissez clic droit › Enregistrer la connexion.",
     "contexts": "Contextes",
-    "noContexts": "Aucun contexte : clic droit › Nouveau contexte"
+    "noContexts": "Aucun contexte : clic droit › Nouveau contexte",
+    "diagrams": "Diagrammes",
+    "noDiagrams": "Aucun diagramme"
   },
   "confirm": {
     "deleteConnection": "Supprimer la connexion \"{{name}}\" ?\n\nSes requêtes enregistrées et son mot de passe dans le trousseau sont aussi supprimés.",
@@ -122,7 +124,8 @@
     "useThisDatabase": "Utiliser cette base",
     "saveConnection": "Enregistrer la connexion",
     "closeFile": "Fermer le fichier",
-    "saveSnapshot": "Enregistrer le snapshot du schéma…"
+    "saveSnapshot": "Enregistrer le snapshot du schéma…",
+    "newDiagram": "Nouveau diagramme"
   },
   "keySearch": {
     "placeholderPrefix": "Préfixe, par exemple /config/",
