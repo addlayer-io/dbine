@@ -22248,6 +22248,7 @@
   "«{0}» no está en la revisión {1}": "\"{0}\" is not in revision {1}",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " It has the production tag “{0}”: over MCP it never goes beyond read.",
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "the connection “{0}” has the production tag “{1}”: the AI never goes beyond reading on it.",
+  "{0}: se dejó en la carpeta porque no es un script que DBine escribió tal cual": "{0}: left in the folder because it is not a script DBine wrote as is",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces has no user-defined functions",
   "este motor no informa los parámetros de sus rutinas": "this engine does not report the parameters of its routines",
   "este motor no tiene rutinas almacenadas con parámetros": "this engine has no stored routines with parameters"

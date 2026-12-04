@@ -22248,6 +22248,7 @@
   "«{0}» no está en la revisión {1}": "«{0}» non è nella revisione {1}",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Ha il tag di produzione “{0}”: tramite MCP non va mai oltre la lettura.",
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connessione “{0}” ha il tag di produzione “{1}”: l’IA non va mai oltre la lettura su di essa.",
+  "{0}: se dejó en la carpeta porque no es un script que DBine escribió tal cual": "{0}: lasciato nella cartella perché non è uno script che DBine ha scritto così com'è",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces non ha funzioni utente",
   "este motor no informa los parámetros de sus rutinas": "questo motore non riporta i parametri delle sue routine",
   "este motor no tiene rutinas almacenadas con parámetros": "questo motore non ha routine memorizzate con parametri"

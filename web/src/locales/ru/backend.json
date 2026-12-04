@@ -22248,6 +22248,7 @@
   "«{0}» no está en la revisión {1}": "«{0}» нет в ревизии {1}",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Имеет тег продакшена «{0}»: через MCP доступ никогда не выше чтения.",
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "у подключения «{0}» есть тег продакшена «{1}»: ИИ никогда не выходит за рамки чтения в нём.",
+  "{0}: se dejó en la carpeta porque no es un script que DBine escribió tal cual": "{0}: оставлен в папке, так как это не скрипт, записанный DBine без изменений",
   "Amazon Keyspaces no tiene funciones de usuario": "В Amazon Keyspaces нет пользовательских функций",
   "este motor no informa los parámetros de sus rutinas": "этот движок не сообщает параметры своих процедур",
   "este motor no tiene rutinas almacenadas con parámetros": "в этом движке нет хранимых процедур с параметрами"
