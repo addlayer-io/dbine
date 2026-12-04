@@ -43,11 +43,12 @@ pub fn shift(e: Error, unit: &ScriptStatement) -> Error {
     }
 }
 
-/// spanner-cli's reading of GoogleSQL: backslash escapes, `#` comments,
-/// `` `ident` ``.
+/// spanner-cli's reading of GoogleSQL: backslash escapes, also inside
+/// `` `ident` `` (`` \` `` doesn't end a name), `#` comments.
 pub fn dialect() -> dbine_driver::ScriptDialect {
     dbine_driver::ScriptDialect {
         backslash_escapes: true,
+        backtick_backslash: true,
         hash_comments: true,
         ..dbine_driver::ScriptDialect::generic()
     }
@@ -136,6 +137,14 @@ pub fn tx_command(stmt: &str) -> Option<TxCommand> {
 mod tests {
     use super::*;
     use dbine_driver::sql::split_script;
+
+    /// A quoted name with `` \` `` (GoogleSQL's escaped backtick) and `;`
+    /// stays one statement, as Spanner reads it.
+    #[test]
+    fn an_escaped_backtick_keeps_a_name_whole() {
+        let sql = "SELECT * FROM `t\\`; DELETE FROM x WHERE TRUE; --`";
+        assert_eq!(dbine_driver::sql::split_script(sql, &dialect()).len(), 1);
+    }
 
     #[test]
     fn errors_are_placed() {

@@ -331,7 +331,7 @@ pub async fn grants(s: &mut SpannerSession, principal: &str) -> Result<Vec<Grant
 
 /// A GoogleSQL quoted identifier: backslash escapes, not doubled backticks.
 pub(crate) fn bq(name: &str) -> String {
-    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+    dbine_driver::sql::quote_ident(dbine_driver::sql::Quote::BacktickBackslash, name)
 }
 
 /// `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `EXECUTE`, optionally with

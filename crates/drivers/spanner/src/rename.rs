@@ -61,7 +61,7 @@ pub(crate) fn script(req: &RenameRequest) -> Result<SyncScript> {
         unreachable!("only objects are allowed")
     };
     let schema = object.schema().filter(|s| !s.is_empty());
-    let old = qualified_name(Quote::Backtick, schema, &object.name);
+    let old = qualified_name(Quote::BacktickBackslash, schema, &object.name);
     let statements = if object.kind == kinds::VIEW {
         let def = req.definition.as_deref().ok_or_else(|| {
             Error::Unsupported(format!(
@@ -86,7 +86,10 @@ pub(crate) fn script(req: &RenameRequest) -> Result<SyncScript> {
     } else {
         // An unqualified new name would move the table to the default schema.
         let target = match schema {
-            Some(s) => format!("{}.{new}", qualified_name(Quote::Backtick, None, s)),
+            Some(s) => format!(
+                "{}.{new}",
+                qualified_name(Quote::BacktickBackslash, None, s)
+            ),
             None => new,
         };
         vec![format!("ALTER TABLE {old} RENAME TO {target};")]
@@ -157,6 +160,22 @@ mod tests {
         assert_eq!(
             stmts(&object(kinds::TABLE, "", "t", "mi tabla", None)),
             ["ALTER TABLE `t` RENAME TO `mi tabla`;"]
+        );
+    }
+
+    /// The old and new names quoted as GoogleSQL reads them: `\` and the
+    /// backtick escaped with a backslash, so neither ends the name early.
+    #[test]
+    fn hostile_names_stay_one_name() {
+        assert_eq!(
+            stmts(&object(
+                kinds::TABLE,
+                "s\\",
+                "t` RENAME TO x; --",
+                "n\\",
+                None
+            )),
+            ["ALTER TABLE `s\\\\`.`t\\` RENAME TO x; --` RENAME TO `s\\\\`.`n\\\\`;"]
         );
     }
 

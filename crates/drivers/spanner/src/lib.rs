@@ -963,7 +963,18 @@ fn fits(script: String) -> Result<String> {
 /// A GoogleSQL quoted name: `` `name` `` with a backslash written `\\` and
 /// a backtick `\``, the string escapes (doubling a backtick isn't one).
 fn bq(name: &str) -> String {
-    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+    dbine_driver::sql::quote_ident(Quote::BacktickBackslash, name)
+}
+
+/// The first `limit` rows of the table, quoted with [`bq`].
+fn browse_sql(obj: &ObjectRef, limit: u32) -> String {
+    select_top(
+        Quote::BacktickBackslash,
+        Limit::Limit,
+        obj.schema(),
+        &obj.name,
+        limit,
+    )
 }
 
 fn bq_qualified(schema: Option<&str>, name: &str) -> String {
@@ -1246,7 +1257,7 @@ fn update_script_typed(
 /// without columns is skipped (Spanner rejects a DELETE without WHERE).
 fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Json)>]) -> String {
     dbine_driver::ddl::delete_script_with(
-        Quote::Backtick,
+        Quote::BacktickBackslash,
         target.schema(),
         &target.name,
         keys,
@@ -1258,12 +1269,12 @@ fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Json)>]) -> String {
 /// GoogleSQL literals. LIKE has no ESCAPE clause there: patterns rely on
 /// the default `\` escape.
 fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Result<String> {
-    use dbine_driver::filter::{insert_where, sql_condition, FilterOp, SqlFilterStyle};
+    use dbine_driver::filter::{insert_where_in, sql_condition, FilterOp, SqlFilterStyle};
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
     let style = SqlFilterStyle {
-        quote: Quote::Backtick,
+        quote: Quote::BacktickBackslash,
         literal: &literal,
         like: "LIKE",
         true_literal: "TRUE",
@@ -1281,7 +1292,8 @@ fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Resu
             _ => c,
         });
     }
-    insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
+    // `\` escapes inside GoogleSQL's quotes: `` \` `` doesn't end a name.
+    insert_where_in(browse, &parts.join("\n  AND "), true).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })
 }
@@ -1537,13 +1549,7 @@ impl Session for SpannerSession {
     }
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
-        select_top(
-            Quote::Backtick,
-            Limit::Limit,
-            obj.schema(),
-            &obj.name,
-            limit,
-        )
+        browse_sql(obj, limit)
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
@@ -2663,6 +2669,45 @@ mod tests {
         assert_eq!(
             delete_script(&t, &keys),
             "DELETE FROM `Clientes` WHERE `Nombre` = 'O\\x27Brien' AND `Region` IS NULL;"
+        );
+    }
+
+    /// Names a remote client may send: ending in `\`, holding a backtick,
+    /// `;`, `--` or a quote. GoogleSQL escapes `\` and the backtick with a
+    /// backslash (a doubled backtick ends the name there): each stays one
+    /// name, in the browse, the grid's filters and the delete script.
+    #[test]
+    fn hostile_names_stay_one_name() {
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("s\\".into()),
+            name: "t` WHERE TRUE; --".into(),
+        };
+        let from = "`s\\\\`.`t\\` WHERE TRUE; --`";
+        assert_eq!(browse_sql(&t, 5), format!("SELECT *\nFROM {from}\nLIMIT 5"));
+        let keys = vec![vec![("k\\".into(), json!("it's \\"))]];
+        assert_eq!(
+            delete_script(&t, &keys),
+            format!("DELETE FROM {from} WHERE `k\\\\` = 'it\\x27s \\\\';")
+        );
+        let f = ColumnFilter {
+            column: "c` OR TRUE --".into(),
+            op: FilterOp::IsNull,
+            values: vec![],
+            sql: None,
+        };
+        // A browse already holding " WHERE " (here, in the name) isn't
+        // filtered on the server: refused, the grid filters.
+        assert!(filtered_browse(&browse_sql(&t, 5), std::slice::from_ref(&f)).is_err());
+        let t = ObjectRef {
+            name: "t`; DELETE FROM x --".into(),
+            ..t
+        };
+        let from = "`s\\\\`.`t\\`; DELETE FROM x --`";
+        assert_eq!(
+            filtered_browse(&browse_sql(&t, 5), &[f]).unwrap(),
+            format!("SELECT *\nFROM {from}\nWHERE `c\\` OR TRUE --` IS NULL\nLIMIT 5")
         );
     }
 
