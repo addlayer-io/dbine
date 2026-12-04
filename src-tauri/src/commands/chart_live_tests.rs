@@ -1364,6 +1364,15 @@ async fn pivot_live_clickhouse() {
         "v",
     )
     .await;
+    // A name ending in a backslash: ClickHouse escapes with it inside
+    // backticks, so the grouped statement escapes it too.
+    let q = "SELECT region AS `a\\\\`, v FROM dbine_pivot";
+    let named = pivot_run_with(d, s.as_mut(), q, &["a\\"], pivot_measures()).await;
+    assert_eq!(named.method, AggregateMethod::Server, "{named:?}");
+    assert_eq!(
+        named.groups.iter().map(|g| g.n).sum::<u64>(),
+        u64::from(ROWS)
+    );
     exec(setup.as_mut(), "DROP TABLE dbine_pivot").await;
 }
 

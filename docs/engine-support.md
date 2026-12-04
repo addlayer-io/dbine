@@ -200,7 +200,7 @@ the generated statement (SQL and CQL), or in the driver's read-only mode
 | Engine | Grouped charts | Reason |
 |---|---|---|
 | PostgreSQL and variants, DSQL, SQLite, libSQL, DuckDB, Trino, Presto, Athena, SAP HANA, Flight SQL, Dremio, Snowflake, Phoenix, InfluxDB 3 | server: `"…"`, `LIMIT n`, `AS q` (contract default) | tested live on PostgreSQL, SQLite and DuckDB; the rest by unit tests of the shared builder |
-| MySQL and variants, ClickHouse, BigQuery, Databricks, Spanner, Drill | server: `` `…` ``, `LIMIT n` (contract default) | tested live on MySQL and ClickHouse |
+| MySQL and variants, ClickHouse, BigQuery, Databricks, Spanner, Drill | server: `` `…` ``, `LIMIT n` (contract default); on ClickHouse, BigQuery and Spanner a backslash in a name is escaped too (it escapes inside backticks there) | tested live on MySQL and ClickHouse |
 | SQL Server, Azure SQL, Fabric, Babelfish | server: `SELECT TOP n`, `[…]`, `AVG(x * 1.0E0)` and `SUM(x * 1.0E0)` (T-SQL keeps the average and the sum of integers as integers: truncated, or overflowing past 2^31); the query's own `ORDER BY` is dropped unless it has `TOP` / `OFFSET` | tested live on SQL Server. A query starting with `WITH` is aggregated in DBine: T-SQL can't nest a CTE in a derived table |
 | Oracle | server: `FETCH FIRST n ROWS ONLY`, no `AS` before the alias | tested live |
 | Firebird | server, its own: `SELECT FIRST n` (2.x has no `FETCH FIRST`), average and sum in floating point | unit tests (no container running) |
