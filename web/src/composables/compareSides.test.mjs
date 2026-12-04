@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, writable,
+  canSync, projectPath, reportFormat, sideReady, sideScope, sideSpec, snapshotFileName, sourceOfStep, stepSource, writable,
 } from './compareSides.ts';
 
 test('sideSpec builds the backend side', () => {
@@ -56,4 +56,16 @@ test('report format, scope and file name', () => {
   assert.equal(snapshotFileName('ventas/2026'), 'ventas_2026.dbine-schema.json');
   assert.equal(snapshotFileName(''), 'esquema.dbine-schema.json');
   assert.equal(snapshotFileName('..'), 'esquema.dbine-schema.json');
+});
+
+test('a step source keeps the old shape when live', () => {
+  const live = { connection_id: 'a', database: 'main', schemas: [] };
+  assert.deepEqual(stepSource({ type: 'live' }, live), live);
+  assert.deepEqual(stepSource({ type: 'git', projectId: 'p', rev: '', path: 'x.dbine-schema.json' }, live), { type: 'git', project_id: 'p', rev: 'HEAD', path: 'x.dbine-schema.json' });
+  assert.deepEqual(stepSource({ type: 'snapshot', path: '/s/{date}.dbine-schema.json' }, live), { type: 'snapshot', path: '/s/{date}.dbine-schema.json' });
+  assert.deepEqual(sourceOfStep(live), { type: 'live' });
+  assert.deepEqual(sourceOfStep({ type: 'live', connection_id: 'a' }), { type: 'live' });
+  assert.deepEqual(sourceOfStep({ type: 'folder', path: '/f' }), { type: 'folder', path: '/f' });
+  assert.deepEqual(sourceOfStep({ type: 'git', project_id: 'p', rev: 'v1', path: 'x' }), { type: 'git', projectId: 'p', rev: 'v1', path: 'x' });
+  assert.deepEqual(sourceOfStep(undefined), { type: 'live' });
 });

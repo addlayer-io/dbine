@@ -12,7 +12,7 @@ export type Schedule =
 
 export type Notify = 'never' | 'failure' | 'always';
 export type OnError = 'stop' | 'continue';
-export type StepKind = 'run_script' | 'export' | 'compare_schemas' | 'backup' | 'send_mail' | 'document' | 'run_notebook' | 'send_message' | 'ai_agent';
+export type StepKind = 'run_script' | 'export' | 'compare_schemas' | 'save_snapshot' | 'backup' | 'send_mail' | 'document' | 'run_notebook' | 'send_message' | 'ai_agent';
 /** A step's "Solo si…" (`config.when`): the runner skips it otherwise. */
 export type StepWhen = 'always' | 'alert' | 'errors';
 export type RunStatus = 'running' | 'ok' | 'partial' | 'failed';
@@ -172,6 +172,7 @@ export function newStep(kind: StepKind): Step {
       source: { connection_id: '', database: '', schemas: [] }, target: { connection_id: '', database: '', schemas: [] },
       options: { ignore_case: false, ignore_schema: false, ignore_comments: true }, include_drops: false, folder: '', file_name: '{task}-{datetime}',
     },
+    save_snapshot: { connection_id: '', database: '', schemas: [], folder: '', file_name: '{task}-{date}' },
     backup: { connection_id: '', database: '', mode: 'native', options: {}, folder: '', file_name: '{task}-{datetime}', data: true },
     document: { connection_id: '', database: '', folder: '', file_name: '{task}-{date}', options: defaultDocOptions() },
     send_mail: { to: '', cc: '', subject: '{task}: {date}', body: '', html_body: '', attachments: [], when: 'always' },

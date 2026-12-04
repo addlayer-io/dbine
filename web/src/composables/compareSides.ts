@@ -82,3 +82,28 @@ export function snapshotFileName(database: string): string {
   return `${safe || 'esquema'}.dbine-schema.json`;
 }
 
+/** A live side as a scheduled step keeps it (`{ connection_id, database, schemas }`). */
+export interface StepLive { connection_id: string; database: string; schemas: string[] }
+
+/** A scheduled "Comparar esquemas" step's source: a live one keeps the old
+ *  shape (no `type`), so older versions still read it; the others are a
+ *  backend side. */
+export function stepSource(src: SideSource, live: StepLive): Record<string, unknown> {
+  if (src.type === 'live') return { connection_id: live.connection_id, database: live.database, schemas: live.schemas };
+  return sideSpec(src, '', '') as unknown as Record<string, unknown>;
+}
+
+/** The step's source back as a side (old configs and new ones). */
+export function sourceOfStep(cfg: Record<string, unknown> | undefined): SideSource {
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  switch (cfg?.type) {
+    case 'snapshot':
+      return { type: 'snapshot', path: str(cfg.path) };
+    case 'folder':
+      return { type: 'folder', path: str(cfg.path) };
+    case 'git':
+      return { type: 'git', projectId: str(cfg.project_id), rev: str(cfg.rev), path: str(cfg.path) };
+    default:
+      return { type: 'live' };
+  }
+}

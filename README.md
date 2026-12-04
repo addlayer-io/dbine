@@ -229,7 +229,8 @@ and queries are organized inside each database.
   CREATE, indexes, foreign keys, views and routines, data and triggers. It
   comes out in the right order for restoring, with each engine's adjustments
   (for example, `IDENTITY_INSERT` in SQL Server or resynchronizing sequences
-  in PostgreSQL).
+  in PostgreSQL). It can also write one file per object into a folder, in run
+  order, that schema compare reads.
 - **Migrate, clone and sync databases:** "Migrate…" in a database's menu moves
   its tables and data to another database, even of another engine. Only the
   modes that work for that pair of engines are enabled:
@@ -373,8 +374,8 @@ and queries are organized inside each database.
     reviewed before running it.
 
   Details: [`docs/backups.md`](docs/backups.md).
-- **Scheduled tasks:** scripts, exports, schema comparisons, backups, database
-  documentation, an AI agent that checks your databases and reports, and
+- **Scheduled tasks:** scripts, exports, schema comparisons, schema
+  snapshots, backups, database documentation, an AI agent that checks your databases and reports, and
   emails that run by themselves with DBine closed, with a system
   notification, history and prior approval of anything that changes data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
 - **Server jobs:** each server's own scheduled work next to DBine's tasks —

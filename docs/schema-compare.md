@@ -158,7 +158,10 @@ database: pick it in the side's first selector.
 - **Database:** a connection and a database, as before.
 - **Snapshot:** a `*.dbine-schema.json` file. **Save snapshot…** in a side's
   `⋯` menu saves that side's schema as it was loaded (filtered by its schema,
-  if one is chosen).
+  if one is chosen), **Save schema snapshot…** in a database's menu in the
+  explorer saves a whole database, and a scheduled task's **Save schema
+  snapshot** step saves one on a schedule
+  ([scheduled-tasks.md](scheduled-tasks.md)).
 - **Scripts folder:** a folder the script generator wrote with **One file per
   object**. DBine recognizes it by its `model.dbine-schema.json`; a folder of
   hand-written DDL is refused.
@@ -181,7 +184,8 @@ asks you to update DBine.
 
 ### Scripts folders
 
-**One file per object** writes `<schema>/<kind>/<name>.sql` (`.cql`, `.js`…
+In **Generate script…** (a database's menu), the destination **One file per
+object (folder)** writes `<schema>/<kind>/<name>.sql` (`.cql`, `.js`…
 by the engine's script language; no schema level on engines without
 schemas), one file per object in the order to run them: schemas, types and
 sequences, tables with their indexes, views and routines, foreign keys, then
@@ -189,7 +193,10 @@ triggers. `run-order.txt` lists them in that order, and
 `model.dbine-schema.json` holds the folder's model and each file's hash. When
 a file was edited by hand, or is missing, the comparison says so: an edited
 script isn't what the model describes, so it isn't reflected in the
-comparison. Line endings and a BOM don't count as edits.
+comparison. Line endings and a BOM don't count as edits. It never holds
+`DROP` statements or data. The folder must be empty, or one DBine generated:
+generating again rewrites its files, deletes the ones of objects no longer
+there, and never touches a file DBine didn't write.
 
 ### Git revisions
 

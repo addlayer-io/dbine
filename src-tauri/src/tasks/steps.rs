@@ -4,6 +4,7 @@
 
 use super::{Ctx, StepDone, Target, SCRIPT_MAX_ROWS};
 use crate::commands::compare::{self, LoadArgs, ObjectChange};
+use crate::commands::compare_sources::{self, SideSpec, SnapshotSaveArgs, SnapshotSource};
 use crate::error::{CommandError, CommandResult};
 use dbine_core::export::{ExportOptions, Exporter, Format, SourceStrings};
 use dbine_core::tasks::{expand, kinds, Step};
@@ -29,6 +30,7 @@ pub(super) async fn run(
         kinds::RUN_SCRIPT => run_script(ctx, step, vars).await,
         kinds::EXPORT => export(ctx, step, vars).await,
         kinds::COMPARE_SCHEMAS => compare_schemas(ctx, step, vars).await,
+        kinds::SAVE_SNAPSHOT => save_snapshot_step(ctx, step, vars).await,
         kinds::BACKUP => backup(ctx, step, vars).await,
         kinds::DOCUMENT => document(ctx, step, vars).await,
         kinds::SEND_MAIL => super::mail::step(ctx.state, step, vars).await,
@@ -290,10 +292,41 @@ struct Side {
     schemas: Vec<String>,
 }
 
+/// The compare step's expected side: a snapshot, a scripts folder or either
+/// at a git revision (`{ "type": … }`), or a live database in the shape it
+/// always had (no `type`), which older versions still read.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SourceSide {
+    Spec(SideSpec),
+    Live(Side),
+}
+
+impl SourceSide {
+    /// The side to load: a snapshot's or folder's path takes the task's
+    /// variables (`{date}`…).
+    fn spec(self, vars: &Vars) -> SideSpec {
+        match self {
+            SourceSide::Live(s) => SideSpec::Live {
+                connection_id: s.connection_id,
+                database: s.database,
+                schemas: s.schemas,
+            },
+            SourceSide::Spec(SideSpec::Snapshot { path }) => SideSpec::Snapshot {
+                path: expand(&path, vars),
+            },
+            SourceSide::Spec(SideSpec::Folder { path }) => SideSpec::Folder {
+                path: expand(&path, vars),
+            },
+            SourceSide::Spec(other) => other,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct CompareConfig {
     /// The reference: the script makes `target` like it.
-    source: Side,
+    source: SourceSide,
     target: Side,
     #[serde(default)]
     options: CompareOptions,
@@ -307,7 +340,15 @@ struct CompareConfig {
 
 async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDone> {
     let c: CompareConfig = config(step)?;
-    if c.source.connection_id.is_empty() || c.target.connection_id.is_empty() {
+    let source = c.source.spec(vars);
+    let named = match &source {
+        SideSpec::Live { connection_id, .. } => !connection_id.is_empty(),
+        SideSpec::Snapshot { path } | SideSpec::Folder { path } => !path.trim().is_empty(),
+        SideSpec::Git {
+            project_id, path, ..
+        } => !project_id.is_empty() && !path.trim().is_empty(),
+    };
+    if !named || c.target.connection_id.is_empty() {
         return Err(CommandError::BadRequest(
             "el paso necesita las dos bases".into(),
         ));
@@ -317,7 +358,7 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
         database: s.database.clone(),
         schemas: s.schemas.clone(),
     };
-    let left = compare::load_model(ctx.state, load(&c.source)).await?;
+    let left = compare_sources::load_side(ctx.state, &source).await?;
     let right = compare::load_model(ctx.state, load(&c.target)).await?;
     let result = dbine_schema::compare::compare(&left.model, &right.model, &c.options);
 
@@ -397,6 +438,11 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
     let mut done = StepDone::default();
     done.outputs
         .insert("differences".into(), differences.to_string());
+    // A git side: the commit it was compared at, whole.
+    if let Some(commit) = left.origin.commit.as_ref() {
+        done.outputs.insert("source_commit".into(), commit.clone());
+    }
+    // The folder's hand-edited or missing scripts come first.
     done.messages = left
         .warnings
         .iter()
@@ -409,6 +455,21 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
         } else {
             s.database.clone()
         }
+    };
+    let source_name = match &source {
+        SideSpec::Live {
+            connection_id,
+            database,
+            ..
+        } => {
+            if database.is_empty() {
+                connection_id.clone()
+            } else {
+                database.clone()
+            }
+        }
+        // `proyecto@abc1234:db/model.dbine-schema.json`, the file's name.
+        _ => left.origin.label.clone(),
     };
     if differences == 0 {
         done.summary = "Las bases tienen el mismo esquema.".into();
@@ -461,13 +522,65 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
     })?;
     let alert = format!(
         "«{}» y «{}» difieren en {}.",
-        names(&c.source),
+        source_name,
         names(&c.target),
         plural(differences as u64, "objeto", "objetos")
     );
     done.summary = format!("{alert} Script de sincronización: {}", shown(&path));
     done.alert = Some(alert);
     done.outputs.insert("file".into(), shown(&path));
+    Ok(done)
+}
+
+// -- save a schema snapshot ----------------------------------------------------
+
+#[derive(Deserialize)]
+struct SnapshotStepConfig {
+    connection_id: String,
+    #[serde(default)]
+    database: String,
+    #[serde(default)]
+    schemas: Vec<String>,
+    folder: String,
+    #[serde(default)]
+    file_name: String,
+}
+
+/// A database's schema saved as a snapshot (`*.dbine-schema.json`): what a
+/// later "Comparar esquemas" step, or the Compare view, checks against.
+async fn save_snapshot_step(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDone> {
+    let c: SnapshotStepConfig = config(step)?;
+    if c.connection_id.is_empty() {
+        return Err(CommandError::BadRequest("el paso no tiene conexión".into()));
+    }
+    let path = out_path(&c.folder, &c.file_name, "dbine-schema.json", vars)?;
+    let saved = compare_sources::save_snapshot(
+        ctx.state,
+        SnapshotSaveArgs {
+            path: shown(&path),
+            source: SnapshotSource::Live {
+                connection_id: c.connection_id.clone(),
+                database: c.database.clone(),
+                schemas: c.schemas,
+            },
+        },
+    )
+    .await?;
+    let db = if c.database.is_empty() {
+        c.connection_id
+    } else {
+        c.database
+    };
+    let mut done = StepDone {
+        summary: format!("Snapshot del esquema de «{db}»: {}", saved.path),
+        messages: saved.warnings,
+        ..Default::default()
+    };
+    done.outputs.insert("file".into(), saved.path);
+    done.outputs
+        .insert("tables".into(), saved.tables.to_string());
+    done.outputs
+        .insert("objects".into(), saved.objects.to_string());
     Ok(done)
 }
 
@@ -817,6 +930,35 @@ async fn run_notebook(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compare_step_reads_old_and_new_sources() {
+        let old: SourceSide =
+            serde_json::from_value(serde_json::json!({"connection_id": "a", "database": "main"}))
+                .unwrap();
+        assert!(
+            matches!(old.spec(&Vars::new()), SideSpec::Live { connection_id, .. } if connection_id == "a")
+        );
+        let git: SourceSide = serde_json::from_value(serde_json::json!(
+            {"type": "git", "project_id": "p", "rev": "v1", "path": "x.dbine-schema.json"}
+        ))
+        .unwrap();
+        assert!(matches!(git.spec(&Vars::new()), SideSpec::Git { rev, .. } if rev == "v1"));
+        let mut v = Vars::new();
+        v.insert("date".into(), "2026-12-04".into());
+        let s: SourceSide = serde_json::from_value(serde_json::json!(
+            {"type": "snapshot", "path": "/s/{date}.dbine-schema.json"}
+        ))
+        .unwrap();
+        assert!(
+            matches!(s.spec(&v), SideSpec::Snapshot { path } if path == "/s/2026-12-04.dbine-schema.json")
+        );
+        assert!(
+            serde_json::from_value::<SourceSide>(serde_json::json!({"type": "ftp", "path": "x"}))
+                .is_err(),
+            "an unknown kind of side isn't read as a live one"
+        );
+    }
 
     #[test]
     fn output_paths() {

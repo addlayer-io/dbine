@@ -67,6 +67,7 @@
     "run_script": "Ejecutar un script",
     "export": "Exportar a archivo",
     "compare_schemas": "Comparar esquemas",
+    "save_snapshot": "Guardar snapshot del esquema",
     "backup": "Backup",
     "document": "Documentar la base",
     "run_notebook": "Ejecutar notebook",
@@ -103,7 +104,8 @@
     "withData": "Con los datos",
     "folder": "Carpeta",
     "pickFolder": "Carpeta de destino",
-    "fileName": "Nombre del archivo"
+    "fileName": "Nombre del archivo",
+    "snapshotHint": "Guarda el esquema de la base (tablas, vistas, rutinas…, nunca datos) en un archivo .dbine-schema.json, para compararla después con «Comparar esquemas»."
   },
   "mail": {
     "to": "Para",
