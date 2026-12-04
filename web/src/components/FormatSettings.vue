@@ -9,8 +9,8 @@ import { formatCode } from '../composables/formatCode';
 import { formatErrorSummary } from '../composables/formatError';
 import {
   DEFAULT_PROFILE, DEFAULT_PROFILE_ID, FORMAT_ACTIVE_SETTING, FORMAT_BY_CONNECTION_SETTING, FORMAT_ON_PASTE_SETTING, FORMAT_PROFILES_SETTING,
-  PREVIEW_SQL, PROFILE_LIMITS,
-  exportProfiles, freeName, mergeProfiles, parseProfiles, profileNameError, storedProfiles,
+  NUMBER_FIELDS, PREVIEW_SQL,
+  exportProfiles, freeName, mergeProfiles, parseProfiles, profileNameError, storedProfiles, withUniqueNames,
   type FormatProfile,
 } from '../composables/formatProfiles';
 import { useSettingsStore } from '../stores/settings';
@@ -40,22 +40,29 @@ const builtIn = computed(() => !editable.value);
 const tabular = computed(() => profile.value.indentStyle !== 'standard');
 
 const nameError = computed(() => (editable.value ? profileNameError(list.value, editable.value.name, editable.value.id) : null));
-const anyNameError = () => list.value.some((p) => profileNameError(list.value, p.name, p.id));
 
 /** Saved a moment after the last change, never with a name to fix. */
 let timer: ReturnType<typeof setTimeout> | null = null;
-function saveNow() {
+/** Saved with every profile: a blank or repeated name is saved as the default
+ *  or a free one (the field still shows what was typed, and why it's wrong).
+ *  False when the setting couldn't be written. */
+async function saveNow(): Promise<boolean> {
   if (timer) clearTimeout(timer);
   timer = null;
-  if (anyNameError()) return;
-  void settings.set(FORMAT_PROFILES_SETTING, list.value.map((p) => ({ ...p })));
+  try {
+    await settings.set(FORMAT_PROFILES_SETTING, withUniqueNames(list.value, t('format:newName')));
+    return true;
+  } catch (err) {
+    ElMessage.error(errorMessage(err));
+    return false;
+  }
 }
 function save() {
   if (timer) clearTimeout(timer);
-  timer = setTimeout(saveNow, 400);
+  timer = setTimeout(() => { void saveNow(); }, 400);
 }
 watch(list, save, { deep: true });
-onBeforeUnmount(() => { if (timer) saveNow(); });
+onBeforeUnmount(() => { if (timer) void saveNow(); });
 
 function useAsDefault() {
   void settings.set(FORMAT_ACTIVE_SETTING, shown.value);
@@ -77,7 +84,7 @@ async function removeProfile() {
   } catch { return; }
   list.value = list.value.filter((x) => x.id !== p.id);
   shown.value = DEFAULT_PROFILE_ID;
-  saveNow();
+  void saveNow();
   if (settings.get<string>(FORMAT_ACTIVE_SETTING, DEFAULT_PROFILE_ID) === p.id) void settings.set(FORMAT_ACTIVE_SETTING, DEFAULT_PROFILE_ID);
   // The connections that used it fall back to the profile in use.
   const map = settings.get<Record<string, string>>(FORMAT_BY_CONNECTION_SETTING, {});
@@ -103,11 +110,10 @@ async function importFile(e: Event) {
     return;
   }
   try {
-    const incoming = parseProfiles(await file.text());
+    const incoming = parseProfiles(await file.text(), list.value);
     const r = mergeProfiles(list.value, incoming, () => crypto.randomUUID());
     list.value = r.profiles;
-    saveNow();
-    ElMessage.success(t('format:import.done', { added: r.added, replaced: r.replaced }));
+    if (await saveNow()) ElMessage.success(t('format:import.done', { added: r.added, replaced: r.replaced }));
   } catch (err) {
     ElMessage.error(errorMessage(err));
   }
@@ -193,7 +199,7 @@ const logical = ['before', 'after'] as const;
 
       <label>{{ $t('format:tabWidth') }}</label>
       <el-input-number
-        v-model="profile.tabWidth" size="small" :min="PROFILE_LIMITS.tabWidth[0]" :max="PROFILE_LIMITS.tabWidth[1]" :step="1" step-strictly
+        v-model="profile.tabWidth" v-bind="NUMBER_FIELDS.tabWidth" size="small" :precision="0"
         :disabled="builtIn || profile.useTabs || tabular" :aria-label="$t('format:tabWidth')"
       />
 
@@ -207,14 +213,14 @@ const logical = ['before', 'after'] as const;
 
       <label>{{ $t('format:expressionWidth') }}</label>
       <el-input-number
-        v-model="profile.expressionWidth" size="small" :min="PROFILE_LIMITS.expressionWidth[0]" :max="PROFILE_LIMITS.expressionWidth[1]" :step="5"
-        step-strictly :disabled="builtIn" :aria-label="$t('format:expressionWidth')"
+        v-model="profile.expressionWidth" v-bind="NUMBER_FIELDS.expressionWidth" size="small" :precision="0"
+        :disabled="builtIn" :aria-label="$t('format:expressionWidth')"
       />
 
       <label>{{ $t('format:linesBetweenQueries') }}</label>
       <el-input-number
-        v-model="profile.linesBetweenQueries" size="small" :min="PROFILE_LIMITS.linesBetweenQueries[0]" :max="PROFILE_LIMITS.linesBetweenQueries[1]"
-        :step="1" step-strictly :disabled="builtIn" :aria-label="$t('format:linesBetweenQueries')"
+        v-model="profile.linesBetweenQueries" v-bind="NUMBER_FIELDS.linesBetweenQueries" size="small" :precision="0"
+        :disabled="builtIn" :aria-label="$t('format:linesBetweenQueries')"
       />
 
       <label>{{ $t('format:denseOperators') }}</label>

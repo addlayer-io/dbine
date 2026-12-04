@@ -26,6 +26,8 @@ const {
   FORMAT_ON_PASTE_SETTING,
   FORMAT_PROFILES_SETTING,
   exportProfiles,
+  NUMBER_FIELDS,
+  PROFILE_LIMITS,
   freeName,
   mergeProfiles,
   normalizeProfile,
@@ -33,6 +35,7 @@ const {
   profileNameError,
   resolveProfile,
   withConnectionProfile,
+  withUniqueNames,
 } = await import('./formatProfiles.ts');
 
 test('a stored or imported profile is cleaned: bad values take the default, numbers are clamped', () => {
@@ -111,10 +114,44 @@ test('import rejects what is not a profiles file and cleans what it reads', () =
       profiles: [{ name: 'A', expressionWidth: 0, keywordCase: 'shout' }, { keywordCase: 'upper' }, 'x', { name: 'B' }, { name: 'b', tabWidth: 3 }],
     }),
   );
+  // Nothing that is a profile is lost: a nameless one gets the default name,
+  // a repeated name a free one (texts come back as their keys here).
   assert.deepEqual(got, [
     { ...omitId(DEFAULT_PROFILE), name: 'A', expressionWidth: 20 },
-    { ...omitId(DEFAULT_PROFILE), name: 'b', tabWidth: 3 },
+    { ...omitId(DEFAULT_PROFILE), name: 'format:newName', keywordCase: 'upper' },
+    { ...omitId(DEFAULT_PROFILE), name: 'B' },
+    { ...omitId(DEFAULT_PROFILE), name: 'b (2)', tabWidth: 3 },
   ]);
+  // Those new names are free among the user's profiles too, so they never
+  // replace one of them; a name the file gives on purpose still does.
+  const mine = [{ ...DEFAULT_PROFILE, id: 'm1', name: 'format:newName' }, { ...DEFAULT_PROFILE, id: 'm2', name: 'B (2)' }, { ...DEFAULT_PROFILE, id: 'm3', name: 'b' }];
+  const named = parseProfiles(
+    JSON.stringify({ dbine: 'format-profiles', profiles: [{ keywordCase: 'upper' }, { name: 'B' }, { name: 'b', tabWidth: 3 }, { name: '  ' }] }),
+    mine,
+  ).map((p) => p.name);
+  assert.deepEqual(named, ['format:newName (2)', 'B', 'b (3)', 'format:newName (3)']);
+});
+
+test('saved names are never empty or repeated: the default name, or a free one', () => {
+  const list = [
+    { ...DEFAULT_PROFILE, id: 'a', name: 'Equipo' },
+    { ...DEFAULT_PROFILE, id: 'b', name: ' equipo ' },
+    { ...DEFAULT_PROFILE, id: 'c', name: '   ' },
+    { ...DEFAULT_PROFILE, id: 'd', name: 'Equipo (2)' },
+  ];
+  const fixed = withUniqueNames(list, 'Nuevo perfil');
+  assert.deepEqual(fixed.map((p) => [p.id, p.name]), [['a', 'Equipo'], ['b', 'equipo (3)'], ['c', 'Nuevo perfil'], ['d', 'Equipo (2)']]);
+  assert.equal(list[1].name, ' equipo '); // a copy: the form keeps what was typed
+  // Every profile is kept, whatever its name.
+  assert.equal(withUniqueNames([{ ...DEFAULT_PROFILE, id: 'x', name: '' }, { ...DEFAULT_PROFILE, id: 'y', name: '' }], 'P').length, 2);
+});
+
+test("the settings' number fields never round a value a profile can hold (an imported 47 stays 47)", () => {
+  for (const [key, field] of Object.entries(NUMBER_FIELDS)) {
+    assert.deepEqual([field.min, field.max], [...PROFILE_LIMITS[key]], key);
+    assert.ok(!field.stepStrictly, `${key} must not snap to its step`);
+  }
+  assert.equal(normalizeProfile({ name: 'Importado', expressionWidth: 47 }, 'i').expressionWidth, 47);
 });
 
 test("a connection's profile, else the active one, else the built-in default", () => {

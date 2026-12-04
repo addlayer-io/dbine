@@ -160,14 +160,20 @@ export function resolveProfile(
   return (connectionId ? byId(profiles, byConnection[connectionId]) : null) ?? byId(profiles, active) ?? DEFAULT_PROFILE;
 }
 
-/** The user's profiles as stored, cleaned. */
+/** A profile object whose name is missing or blank, with `name` instead. */
+const named = (x: Record<string, unknown>, name: string) => (typeof x.name === 'string' && x.name.trim() ? x : { ...x, name });
+
+/** The user's profiles as stored, cleaned (one stored without a name keeps
+ *  its id, so its connections, with the default name). */
 export function storedProfiles(): FormatProfile[] {
   const raw = useSettingsStore().get<unknown>(FORMAT_PROFILES_SETTING, []);
   if (!Array.isArray(raw)) return [];
-  return raw
+  const fallback = rt('format:newName');
+  const read = raw
     .filter((x): x is { id: string } => !!x && typeof x === 'object' && typeof x.id === 'string' && x.id !== DEFAULT_PROFILE_ID)
-    .map((x) => normalizeProfile(x, x.id))
+    .map((x) => normalizeProfile(named(x, fallback), x.id))
     .filter((p): p is FormatProfile => !!p);
+  return withUniqueNames(read, fallback);
 }
 
 /** The profile a tab on `connectionId` formats with (none: the active one). */
@@ -194,10 +200,12 @@ export function exportProfiles(profiles: FormatProfile[]): string {
   return JSON.stringify({ dbine: FILE_KIND, version: 1, profiles: profiles.map(withoutId) }, null, 2) + '\n';
 }
 
-/** A profiles file read and cleaned: entries without a name are dropped, and
- *  of two with the same name (ignoring case) the last one stays, where it was.
- *  Throws `format:import.invalid` for anything that isn't such a file. */
-export function parseProfiles(text: string): Omit<FormatProfile, 'id'>[] {
+/** A profiles file read and cleaned. Every profile in it is kept: one without
+ *  a name gets the default name, one whose name came earlier in the file a
+ *  free one (`B (2)`), both free among `current` too, so they never replace
+ *  one of the user's. Throws `format:import.invalid` for anything that isn't
+ *  such a file. */
+export function parseProfiles(text: string, current: FormatProfile[] = []): Omit<FormatProfile, 'id'>[] {
   const invalid = () => new Error(rt('format:import.invalid'));
   let data: unknown;
   try {
@@ -208,9 +216,30 @@ export function parseProfiles(text: string): Omit<FormatProfile, 'id'>[] {
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw invalid();
   const file = data as { dbine?: unknown; profiles?: unknown };
   if (file.dbine !== FILE_KIND || !Array.isArray(file.profiles) || file.profiles.length > FILE_MAX_PROFILES) throw invalid();
-  const read = file.profiles.map((x) => normalizeProfile(x, '')).filter((p): p is FormatProfile => !!p);
-  const last = new Map(read.map((p, i) => [nameKey(p.name), i]));
-  return read.filter((p, i) => last.get(nameKey(p.name)) === i).map(withoutId);
+  const fallback = rt('format:newName');
+  const read: { profile: FormatProfile; named: boolean }[] = [];
+  for (const x of file.profiles) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) continue;
+    const hasName = typeof x.name === 'string' && !!x.name.trim();
+    const profile = normalizeProfile(named(x as Record<string, unknown>, fallback), '');
+    if (profile) read.push({ profile, named: hasName });
+  }
+  // The names the file gives on purpose (the first time each), and the user's.
+  const fileNames = new Set<string>();
+  const first = new Set<FormatProfile>();
+  for (const r of read) {
+    const key = nameKey(r.profile.name);
+    if (!r.named || fileNames.has(key)) continue;
+    fileNames.add(key);
+    first.add(r.profile);
+  }
+  const taken = new Set([...current.map((p) => nameKey(p.name)), ...fileNames]);
+  return read.map(({ profile }) => {
+    if (first.has(profile)) return withoutId(profile);
+    const name = freeNameIn(profile.name, taken);
+    taken.add(nameKey(name));
+    return withoutId({ ...profile, name });
+  });
 }
 
 /** Imported profiles merged into the user's: one with a name already used
@@ -249,11 +278,45 @@ export function profileNameError(profiles: FormatProfile[], name: string, id: st
 
 /** `base`, or `base (2)`, `base (3)`… : the first name no profile has. */
 export function freeName(base: string, profiles: FormatProfile[]): string {
-  const taken = new Set(profiles.map((p) => nameKey(p.name)));
+  return freeNameIn(base, new Set(profiles.map((p) => nameKey(p.name))));
+}
+
+function freeNameIn(base: string, taken: ReadonlySet<string>): string {
+  const b = base.trim().slice(0, NAME_MAX - 5).trim();
   let name = base.trim();
-  for (let n = 2; taken.has(nameKey(name)); n++) name = `${base.trim()} (${n})`;
+  for (let n = 2; taken.has(nameKey(name)); n++) name = `${b} (${n})`;
   return name;
 }
+
+/** The profiles as they are saved: a blank name becomes `fallback` and a name
+ *  an earlier profile has (ignoring case and spaces) a free one, so nothing
+ *  is ever dropped or ambiguous. Copies; the list is left as typed. */
+export function withUniqueNames(profiles: FormatProfile[], fallback: string): FormatProfile[] {
+  const keep = new Set<FormatProfile>();
+  const taken = new Set<string>();
+  for (const p of profiles) {
+    const key = nameKey(p.name);
+    if (key && !taken.has(key)) {
+      keep.add(p);
+      taken.add(key);
+    }
+  }
+  return profiles.map((p) => {
+    if (keep.has(p)) return { ...p };
+    const name = freeNameIn(nameKey(p.name) ? p.name : fallback, taken);
+    taken.add(nameKey(name));
+    return { ...p, name };
+  });
+}
+
+/** The settings' number fields: the profile's limits, and a step for the
+ *  arrows only. Never `stepStrictly`: it would snap a stored value (an
+ *  imported 47) to the step and save it changed. */
+export const NUMBER_FIELDS: Record<'tabWidth' | 'expressionWidth' | 'linesBetweenQueries', { min: number; max: number; step: number; stepStrictly?: boolean }> = {
+  tabWidth: { min: PROFILE_LIMITS.tabWidth[0], max: PROFILE_LIMITS.tabWidth[1], step: 1 },
+  expressionWidth: { min: PROFILE_LIMITS.expressionWidth[0], max: PROFILE_LIMITS.expressionWidth[1], step: 5 },
+  linesBetweenQueries: { min: PROFILE_LIMITS.linesBetweenQueries[0], max: PROFILE_LIMITS.linesBetweenQueries[1], step: 1 },
+};
 
 // -- per connection -------------------------------------------------------------------------------------
 

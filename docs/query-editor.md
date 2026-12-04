@@ -630,7 +630,11 @@ every SQL engine and on Cassandra). Each profile sets:
 - **Export…** saves your profiles as a JSON file and **Import…** reads one,
   to share a team's style. An imported profile whose name you already have
   (ignoring case) replaces yours and keeps its place, so the connections
-  that use it still do; the rest are added.
+  that use it still do; the rest are added. One without a name gets the
+  default name, and one whose name came earlier in the file a free one
+  (`Team (2)`).
+- A blank or repeated name is shown as an error and saved as the default
+  name or a free one, so no profile is ever lost.
 - Profiles are stored in the settings (`editor.format.*`), which travel with
   sync.
 - `{{parameters}}` of library scripts stay whole with any profile, on every
