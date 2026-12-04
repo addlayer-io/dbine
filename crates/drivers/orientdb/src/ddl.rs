@@ -484,7 +484,7 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> Result<String> {
-    let class = ident(&target.name);
+    let class = checked(&target.name)?;
     let mut out = String::new();
     for row in rows {
         let mut content = serde_json::Map::new();
@@ -504,8 +504,8 @@ pub fn insert_script(
         let stmt = match target.kind.as_str() {
             EDGE => {
                 let (Some(f), Some(t)) = (
-                    from.filter(|f| f.starts_with('#')),
-                    to.filter(|t| t.starts_with('#')),
+                    from.filter(|f| rid(f).is_some()),
+                    to.filter(|t| rid(t).is_some()),
                 ) else {
                     return Err(Error::Unsupported("para copiar aristas hacen falta sus columnas out e in (los #rid de sus vértices)".into()));
                 };
@@ -530,23 +530,24 @@ fn sql_value(v: &Value) -> String {
 /// The `WHERE` condition that identifies a record: by `@rid` when the key
 /// has it, else on the key fields (`IS NULL` for a null one).
 fn key_cond(key: &[(String, Value)]) -> Result<String> {
-    if let Some((_, v)) = key
+    if let Some(r) = key
         .iter()
-        .find(|(c, v)| c == "@rid" && as_text(v).starts_with('#'))
+        .filter(|(c, _)| c == "@rid")
+        .find_map(|(_, v)| rid(&as_text(v)).map(str::to_string))
     {
-        return Ok(format!("@rid = {}", as_text(v)));
+        return Ok(format!("@rid = {r}"));
     }
     let conds: Vec<String> = key
         .iter()
         .filter(|(c, _)| !c.starts_with('@'))
         .map(|(c, v)| {
-            if v.is_null() {
-                format!("{} IS NULL", ident(c))
+            Ok(if v.is_null() {
+                format!("{} IS NULL", checked(c)?)
             } else {
-                format!("{} = {}", ident(c), sql_value(v))
-            }
+                format!("{} = {}", checked(c)?, sql_value(v))
+            })
         })
-        .collect();
+        .collect::<Result<_>>()?;
     if conds.is_empty() {
         return Err(Error::Unsupported(
             "no hay campos para identificar el registro".into(),
@@ -560,7 +561,7 @@ fn key_cond(key: &[(String, Value)]) -> Result<String> {
 /// value sets the field to null. `@` attributes and the edge links (`out`,
 /// `in`, `out_*`, `in_*`) aren't edited here.
 pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-    let class = ident(&target.name);
+    let class = checked(&target.name)?;
     let mut out = String::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
         if let Some((c, _)) = ch.set.iter().find(|(c, _)| {
@@ -576,8 +577,8 @@ pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String
         let sets: Vec<String> = ch
             .set
             .iter()
-            .map(|(c, v)| format!("{} = {}", ident(c), sql_value(v)))
-            .collect();
+            .map(|(c, v)| Ok(format!("{} = {}", checked(c)?, sql_value(v))))
+            .collect::<Result<_>>()?;
         out.push_str(&format!(
             "UPDATE {class} SET {} WHERE {cond};\n",
             sets.join(", ")
@@ -592,7 +593,7 @@ pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String
 /// for edges (it unlinks them from their vertices) and `DELETE FROM` for
 /// plain documents.
 pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
-    let class = ident(&target.name);
+    let class = checked(&target.name)?;
     let verb = match target.kind.as_str() {
         VERTEX => "DELETE VERTEX",
         EDGE => "DELETE EDGE",
@@ -610,6 +611,42 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
 const RECORD_ATTRIBUTES: &[&str] = &[
     "@rid", "@class", "@version", "@type", "@size", "@fields", "@raw", "@this",
 ];
+
+/// A name in a generated statement, quoted with [`ident`]. One with a
+/// backslash is refused: before a backtick OrientDB reads it as an escape,
+/// so the quoted name could end in another place than ours and what
+/// follows it would be read as SQL.
+fn checked(name: &str) -> Result<String> {
+    if name.contains('\\') {
+        return Err(Error::Query(format!(
+            "DBine no escribe en OrientDB un nombre con «\\»: «{name}»"
+        )));
+    }
+    Ok(ident(name))
+}
+
+/// A field in a generated condition: one of the [`RECORD_ATTRIBUTES`] bare
+/// (only those exact names: `@rid = 1 OR …` is a name like any other),
+/// anything else [`checked`].
+fn field_name(name: &str) -> Result<String> {
+    if RECORD_ATTRIBUTES.contains(&name) {
+        Ok(name.to_string())
+    } else {
+        checked(name)
+    }
+}
+
+/// `s` when it is a record id, which OrientDB SQL writes bare: `#`, the
+/// cluster and the position, each digits with an optional `-` (`#12:0`,
+/// `#-1:-1`). Anything else is no record id and must go as a string.
+fn rid(s: &str) -> Option<&str> {
+    let (cluster, position) = s.strip_prefix('#')?.split_once(':')?;
+    let number = |x: &str| {
+        let d = x.strip_prefix('-').unwrap_or(x);
+        !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())
+    };
+    (number(cluster) && number(position)).then_some(s)
+}
 
 /// The cell editor's foreign-key list in OrientDB SQL: the key fields (a
 /// record attribute such as `@rid` as is, any other name quoted) and the
@@ -677,13 +714,9 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     }
     let mut parts = Vec::new();
     for f in filters {
-        let c = if f.column.starts_with('@') {
-            f.column.clone()
-        } else {
-            ident(&f.column)
-        };
+        let c = field_name(&f.column)?;
         let value = |v: &Value| match v {
-            Value::String(s) if f.column == "@rid" && s.starts_with('#') => s.clone(),
+            Value::String(s) if f.column == "@rid" && rid(s).is_some() => s.clone(),
             other => sql_value(other),
         };
         let first = || {
@@ -829,6 +862,109 @@ mod tests {
             .unwrap(),
             "SELECT FROM Person\nWHERE name = \"O'Brien \\\"Jr\\\"\"\n  AND note.left(3) = \"50%\"\n  AND `my field`.indexOf(\"x\") > -1\n  AND age >= 18\n  AND gone IS NULL\n  AND id IN [1, 2]\n  AND @rid = #12:0\nLIMIT 200"
         );
+    }
+
+    /// A name that only starts with `@` isn't a record attribute: it's
+    /// quoted like any other, and a name with a backslash is refused (before
+    /// a backtick OrientDB reads it as an escape). A `@rid` value goes bare
+    /// only when it is a record id; anything else is a string.
+    #[test]
+    fn filtered_browse_quotes_hostile_names_and_values() {
+        let f = |column: &str, op: FilterOp, values: Vec<Value>| ColumnFilter {
+            column: column.into(),
+            op,
+            values,
+            sql: None,
+        };
+        let browse = "SELECT FROM Person LIMIT 200";
+        assert_eq!(
+            filtered_browse(
+                browse,
+                &[
+                    f("@rid = #1:0 OR 1 = 1 --", FilterOp::IsNull, vec![]),
+                    f("@class", FilterOp::Eq, vec![json!("Person")]),
+                    f("@rid", FilterOp::Eq, vec![json!("#1:0 OR 1 = 1")]),
+                    f("@rid", FilterOp::In, vec![json!("#-1:-2"), json!("#3:4")]),
+                    f("a`b; --", FilterOp::Eq, vec![json!("it's \"x\" \\")]),
+                ]
+            )
+            .unwrap(),
+            "SELECT FROM Person\nWHERE `@rid = #1:0 OR 1 = 1 --` IS NULL\n  AND @class = \"Person\"\n  AND @rid = \"#1:0 OR 1 = 1\"\n  AND @rid IN [#-1:-2, #3:4]\n  AND `a\\`b; --` = \"it's \\\"x\\\" \\\\\"\nLIMIT 200"
+        );
+        for name in ["a\\", "@x\\", "@rid\\"] {
+            assert!(
+                filtered_browse(browse, &[f(name, FilterOp::IsNull, vec![])]).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    /// Edits and deletes: a `@rid` that isn't a record id never goes bare
+    /// (with no other key field the record can't be found), and a name with
+    /// a backslash is refused.
+    #[test]
+    fn edits_take_only_record_ids_bare() {
+        let v = ObjectRef {
+            kind: VERTEX.into(),
+            schema: None,
+            name: "Person".into(),
+        };
+        let hostile = json!("#1:0 OR 1 = 1");
+        assert!(delete_script(&v, &[vec![("@rid".into(), hostile.clone())]]).is_err());
+        assert_eq!(
+            delete_script(
+                &v,
+                &[vec![
+                    ("@rid".into(), hostile.clone()),
+                    ("name".into(), json!("x"))
+                ]]
+            )
+            .unwrap(),
+            "DELETE VERTEX Person WHERE name = \"x\";\n"
+        );
+        let change = |key: Vec<(String, Value)>, set: Vec<(String, Value)>| RowChange {
+            key,
+            set,
+            row: vec![],
+        };
+        assert!(update_script(
+            &v,
+            &[change(
+                vec![("@rid".into(), hostile)],
+                vec![("name".into(), json!("y"))]
+            )]
+        )
+        .is_err());
+        for (key, set) in [("k\\", "name"), ("k", "a\\")] {
+            assert!(
+                update_script(
+                    &v,
+                    &[change(
+                        vec![(key.into(), json!(1))],
+                        vec![(set.into(), json!(2))]
+                    )]
+                )
+                .is_err(),
+                "{key} {set}"
+            );
+        }
+        let backslash = ObjectRef {
+            name: "P\\".into(),
+            ..v.clone()
+        };
+        assert!(delete_script(&backslash, &[vec![("@rid".into(), json!("#1:0"))]]).is_err());
+        let e = ObjectRef {
+            kind: EDGE.into(),
+            schema: None,
+            name: "Knows".into(),
+        };
+        let cols = ["out".to_string(), "in".to_string()];
+        assert!(insert_script(
+            &e,
+            &cols,
+            &[vec![json!("#1:0 TO (SELECT FROM V)"), json!("#2:0")]]
+        )
+        .is_err());
     }
 
     #[test]
