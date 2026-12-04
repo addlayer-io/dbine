@@ -22211,5 +22211,8 @@
   "La consulta terminó en «{0}» ({1})": "「{0}」에서 쿼리가 끝났습니다({1})",
   "La consulta falló en «{0}»": "「{0}」에서 쿼리가 실패했습니다",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " 프로덕션 태그 “{0}”이(가) 있습니다. MCP로는 읽기를 넘어서지 않습니다.",
-  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다."
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "연결 “{0}”에 프로덕션 태그 “{1}”이(가) 있습니다. AI는 이 연결에서 읽기를 넘어서지 않습니다.",
+  "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces에는 사용자 정의 함수가 없습니다",
+  "este motor no informa los parámetros de sus rutinas": "이 엔진은 루틴의 매개변수 정보를 제공하지 않습니다",
+  "este motor no tiene rutinas almacenadas con parámetros": "이 엔진에는 매개변수가 있는 저장 루틴이 없습니다"
 }

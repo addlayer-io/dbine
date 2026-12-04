@@ -63,5 +63,16 @@
     "reject": "拒绝",
     "acceptAll": "全部接受",
     "rejectAll": "全部拒绝"
+  },
+  "star": {
+    "expand": "展开列"
+  },
+  "join": {
+    "fk": "指向 {{table}} 的外键",
+    "related": "通过外键与 {{table}} 关联"
+  },
+  "columnList": {
+    "insert": "要插入的列（不含标识列和计算列）",
+    "update": "要更新的列"
   }
 }

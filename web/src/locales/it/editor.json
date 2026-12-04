@@ -65,5 +65,16 @@
     "reject": "Rifiuta",
     "acceptAll": "Accetta tutto",
     "rejectAll": "Rifiuta tutto"
+  },
+  "star": {
+    "expand": "Espandi colonne"
+  },
+  "join": {
+    "fk": "Chiave esterna verso {{table}}",
+    "related": "Collegata tramite chiave esterna a {{table}}"
+  },
+  "columnList": {
+    "insert": "Colonne da inserire (senza identità né calcolate)",
+    "update": "Colonne da aggiornare"
   }
 }

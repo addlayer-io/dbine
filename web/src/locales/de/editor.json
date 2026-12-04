@@ -64,5 +64,16 @@
     "reject": "Ablehnen",
     "acceptAll": "Alle annehmen",
     "rejectAll": "Alle ablehnen"
+  },
+  "star": {
+    "expand": "Spalten erweitern"
+  },
+  "join": {
+    "fk": "Fremdschlüssel zu {{table}}",
+    "related": "Über Fremdschlüssel mit {{table}} verbunden"
+  },
+  "columnList": {
+    "insert": "Einzufügende Spalten (ohne Identity- und berechnete Spalten)",
+    "update": "Zu aktualisierende Spalten"
   }
 }

@@ -63,5 +63,16 @@
     "reject": "却下",
     "acceptAll": "すべて承認",
     "rejectAll": "すべて却下"
+  },
+  "star": {
+    "expand": "列を展開"
+  },
+  "join": {
+    "fk": "{{table}} への外部キー",
+    "related": "外部キーで {{table}} に関連"
+  },
+  "columnList": {
+    "insert": "挿入する列（IDENTITY 列と計算列を除く）",
+    "update": "更新する列"
   }
 }

@@ -63,5 +63,16 @@
     "reject": "Tolak",
     "acceptAll": "Terima semua",
     "rejectAll": "Tolak semua"
+  },
+  "star": {
+    "expand": "Perluas kolom"
+  },
+  "join": {
+    "fk": "Foreign key ke {{table}}",
+    "related": "Terkait melalui foreign key dengan {{table}}"
+  },
+  "columnList": {
+    "insert": "Kolom yang disisipkan (tanpa identity dan kolom terhitung)",
+    "update": "Kolom yang diperbarui"
   }
 }

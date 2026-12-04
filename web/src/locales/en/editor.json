@@ -64,5 +64,16 @@
     "reject": "Reject",
     "acceptAll": "Accept all",
     "rejectAll": "Reject all"
+  },
+  "star": {
+    "expand": "Expand columns"
+  },
+  "join": {
+    "fk": "Foreign key to {{table}}",
+    "related": "Related by foreign key to {{table}}"
+  },
+  "columnList": {
+    "insert": "Columns to insert (no identity or computed)",
+    "update": "Columns to update"
   }
 }

@@ -66,5 +66,16 @@
     "reject": "Odrzuć",
     "acceptAll": "Zaakceptuj wszystko",
     "rejectAll": "Odrzuć wszystko"
+  },
+  "star": {
+    "expand": "Rozwiń kolumny"
+  },
+  "join": {
+    "fk": "Klucz obcy do {{table}}",
+    "related": "Powiązana kluczem obcym z {{table}}"
+  },
+  "columnList": {
+    "insert": "Kolumny do wstawienia (bez tożsamości i obliczanych)",
+    "update": "Kolumny do zaktualizowania"
   }
 }

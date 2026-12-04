@@ -2721,6 +2721,9 @@
  "Amazon Keyspaces no renombra columnas, tablas ni keyspaces.": [
   "crates/drivers/cassandra/src/rename.rs"
  ],
+ "Amazon Keyspaces no tiene funciones de usuario": [
+  "crates/drivers/cassandra/src/lib.rs"
+ ],
  "Amazon Keyspaces no tiene vectores ni búsqueda vectorial": [
   "crates/drivers/cassandra/src/lib.rs"
  ],
@@ -60721,6 +60724,11 @@
   "crates/drivers/odbc/src/lib.rs",
   "crates/drivers/sqlserver/src/lib.rs"
  ],
+ "este motor no informa los parámetros de sus rutinas": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/odbc/src/functions.rs",
+  "crates/drivers/postgres/src/functions.rs"
+ ],
  "este motor no limita las filas en la consulta": [
   "src-tauri/src/commands/query_builder.rs"
  ],
@@ -60889,6 +60897,9 @@
  ],
  "este motor no tiene la opción de TLS antiguo": [
   "src-tauri/src/commands/connections.rs"
+ ],
+ "este motor no tiene rutinas almacenadas con parámetros": [
+  "crates/drivers/mysql/src/functions.rs"
  ],
  "este motor no tiene un planificador de jobs en la base": [
   "crates/drivers/odbc/src/jobs.rs"

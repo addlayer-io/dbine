@@ -22211,5 +22211,8 @@
   "La consulta terminó en «{0}» ({1})": "La requête s'est terminée sur « {0} » ({1})",
   "La consulta falló en «{0}»": "La requête a échoué sur « {0} »",
   " Tiene la etiqueta de producción «{0}»: por MCP nunca pasa de lectura.": " Elle a l’étiquette de production « {0} » : via MCP, elle ne dépasse jamais la lecture.",
-  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a l’étiquette de production « {1} » : l’IA ne dépasse jamais la lecture sur elle."
+  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a l’étiquette de production « {1} » : l’IA ne dépasse jamais la lecture sur elle.",
+  "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces n’a pas de fonctions utilisateur",
+  "este motor no informa los parámetros de sus rutinas": "ce moteur ne renseigne pas les paramètres de ses routines",
+  "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres"
 }
