@@ -4,7 +4,7 @@
 // app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_FORM, groupHits, hitFilters, markValue, searchArgs } from './valueSearch.ts';
+import { DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, statusNotes } from './valueSearch.ts';
 
 const t1 = { kind: 'table', schema: 'public', name: 'clients' };
 const t2 = { kind: 'table', schema: 'sales', name: 'orders' };
@@ -93,4 +93,43 @@ test('the default form searches every kind, containing, ignoring case', () => {
   assert.equal(DEFAULT_FORM.timeLimitS, 30);
   const a = searchArgs({ ...DEFAULT_FORM, value: 'x' }, 'c1', 'db', 's1');
   assert.deepEqual([a.mode, a.case_sensitive, a.kinds, a.schemas], ['contains', false, ['text', 'number', 'date', 'uuid', 'json'], []]);
+});
+
+test('a date without a key opens on the searched day, minute or second', () => {
+  const born = (value) => ({ table: t1, column: 'born', kind: 'date', value, whole: true, key: [] });
+  // Exact `10:15` found `10:15:30`: equality on the searched text finds nothing.
+  assert.deepEqual(hitFilters(born('2024-01-05 10:15:30'), { value: '2024-01-05 10:15', mode: 'exact' }), [
+    { column: 'born', op: 'ge', values: ['2024-01-05 10:15:00'] },
+    { column: 'born', op: 'lt', values: ['2024-01-05 10:16:00'] },
+  ]);
+  assert.deepEqual(hitFilters(born('2024-02-29T08:00:00Z'), { value: '2024-02-29', mode: 'contains' }), [
+    { column: 'born', op: 'ge', values: ['2024-02-29'] },
+    { column: 'born', op: 'lt', values: ['2024-03-01'] },
+  ]);
+  assert.deepEqual(hitFilters(born('2024-12-31 23:59:59.25'), { value: '2024-12-31T23:59:59.250', mode: 'exact' }), [
+    { column: 'born', op: 'ge', values: ['2024-12-31 23:59:59'] },
+    { column: 'born', op: 'lt', values: ['2025-01-01 00:00:00'] },
+  ]);
+  // With a key, the row.
+  assert.deepEqual(hitFilters({ ...born('2024-01-05'), key: [{ column: 'id', value: 7 }] }, { value: '2024-01-05', mode: 'exact' }), [{ column: 'id', op: 'eq', values: [7] }]);
+});
+
+test('a key-value search that stopped early says so', () => {
+  const keyspace = { kind: 'key', schema: null, name: 'user:*' };
+  const r = { cancelled: false, truncated: false, skipped: [], capped: [keyspace] };
+  assert.deepEqual(statusNotes(r, true), ['search:keysCapped']);
+  // Tables show their own `100+`.
+  assert.deepEqual(statusNotes({ ...r, capped: [t1] }, false), []);
+  assert.deepEqual(statusNotes({ cancelled: true, truncated: true, skipped: [{}, {}], capped: [] }, false), [
+    'search:cancelled', 'search:valuesTruncated', 'search:skipped',
+  ]);
+});
+
+test('a search whose panel closed while it was being prepared does not start', async () => {
+  let alive = true;
+  const checks = [async () => true, async () => { alive = false; return true; }];
+  assert.equal(await readyToSearch(checks, () => alive), false);
+  alive = true;
+  assert.equal(await readyToSearch([async () => true], () => alive), true);
+  assert.equal(await readyToSearch([async () => false, async () => assert.fail('asked again')], () => alive), false);
 });

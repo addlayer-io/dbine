@@ -12,7 +12,7 @@ import { useConnectionGate } from '../composables/connectionGate';
 import { openFiltered } from '../composables/fkJump';
 import { describe, type FilterState } from '../composables/gridFilter';
 import { isProdConnection } from '../composables/tags';
-import { ALL_KINDS, DEFAULT_FORM, groupHits, hitFilters, markValue, searchArgs, type ValueForm } from '../composables/valueSearch';
+import { ALL_KINDS, DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, statusNotes, type ValueForm } from '../composables/valueSearch';
 import { useConnectionsStore } from '../stores/connections';
 import { useTabsStore, type SearchTab } from '../stores/tabs';
 
@@ -51,6 +51,7 @@ let ran: ValueForm = { ...DEFAULT_FORM };
 
 const groups = computed(() => groupHits(hits.value, capped.value));
 const canSearch = computed(() => !!form.value.trim() && (keySearch.value || form.kinds.length > 0));
+const notes = computed(() => (result.value ? statusNotes({ ...result.value, skipped: skipped.value, capped: capped.value }, keySearch.value) : []));
 const found = computed(() => {
   const values = t('search:valuesFound', { count: hits.value.length });
   return keySearch.value ? values : `${values} ${t('search:inTables', { count: groups.value.length })}`;
@@ -64,12 +65,14 @@ onMounted(async () => {
 
 /** Connecting or waiting on the production notice: a second Enter doesn't start another search. */
 let preparing = false;
+/** The tab is open: a search confirmed after it closed (the production notice was up) doesn't start. */
+let alive = true;
 
 async function search() {
   if (!canSearch.value || running.value || preparing) return;
   preparing = true;
   try {
-    if (!(await ensureConnection()) || !(await prodConfirmed())) return;
+    if (!(await readyToSearch([ensureConnection, prodConfirmed], () => alive))) return;
   } finally {
     preparing = false;
   }
@@ -122,6 +125,7 @@ function cancel() {
   if (running.value && searchId) invoke('cancel_query', { args: { session_id: `search:${searchId}` } }).catch(() => {});
 }
 onUnmounted(() => {
+  alive = false;
   cancel();
   unlisten?.();
 });
@@ -206,9 +210,7 @@ const tableName = (r: ObjectRef) => (r.schema ? `${r.schema}.${r.name}` : r.name
       <template v-else-if="result">
         <span v-if="hits.length">{{ found }}</span>
         <span v-else>{{ $t('search:valuesNone') }}</span>
-        <span v-if="result.cancelled" class="vs-warn">· {{ $t('search:cancelled') }}</span>
-        <span v-if="result.truncated" class="vs-warn">· {{ $t('search:valuesTruncated') }}</span>
-        <span v-if="skipped.length" class="vs-warn">· {{ $t('search:skipped', { count: skipped.length }) }}</span>
+        <span v-for="n in notes" :key="n" class="vs-warn">· {{ $t(n, { count: skipped.length }) }}</span>
       </template>
     </div>
     <el-alert v-if="error" type="error" :title="error" :closable="false" show-icon class="vs-alert" />

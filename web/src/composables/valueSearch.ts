@@ -1,4 +1,4 @@
-import type { ObjectRef, ValueHit, ValueKind, ValueMatch, ValueSearchArgs } from '../api/types';
+import type { ObjectRef, SkippedTable, ValueHit, ValueKind, ValueMatch, ValueSearchArgs } from '../api/types';
 import type { ColumnFilter } from './gridFilter';
 
 // "Buscar en la base › Datos" (docs/search.md): the form, the args of
@@ -96,11 +96,37 @@ function exactNumber(text: string): number | null {
   return digits.length <= 15 ? n : null;
 }
 
+const pad = (n: number, w = 2) => String(n).padStart(w, '0');
+
+/** The range a searched date covers, as the backend's `date_range`: a day
+ *  (`YYYY-MM-DD`), a minute (`HH:MM`) or a second (`HH:MM:SS[.fff]`), the
+ *  upper bound exclusive; written as the grid's filters take them. null:
+ *  the value isn't a date. */
+export function dateRange(value: string): [string, string] | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?$/.exec(value.trim());
+  if (!m) return null;
+  const [y, mo, d, h, mi, sec] = m.slice(1).map((p) => (p === undefined ? undefined : Number(p)));
+  const start = new Date(Date.UTC(y!, mo! - 1, d!, h ?? 0, mi ?? 0, sec ?? 0));
+  // A day that doesn't exist (2023-02-29) moves on: not a date.
+  if (start.getUTCMonth() !== mo! - 1 || start.getUTCDate() !== d!) return null;
+  const day = (t: Date) => `${pad(t.getUTCFullYear(), 4)}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+  const time = (t: Date) => `${day(t)} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}:${pad(t.getUTCSeconds())}`;
+  if (h === undefined) {
+    const next = new Date(start);
+    next.setUTCDate(next.getUTCDate() + 1);
+    return [day(start), day(next)];
+  }
+  const next = new Date(start.getTime() + (sec === undefined ? 60_000 : 1000));
+  return [time(start), time(next)];
+}
+
 /** The grid filters a click opens the table with; null: open the object as
  *  is (a key). In order of preference:
  *  1. the whole value, by equality, for text, number and UUID columns;
  *  2. the row's primary key;
- *  3. the searched text with the search's mode (JSON: always contains). */
+ *  3. a date: the searched day, minute or second (the cell may be any
+ *     instant in it);
+ *  4. the searched text with the search's mode (JSON: always contains). */
 export function hitFilters(hit: ValueHit, form: Pick<ValueForm, 'value' | 'mode'>): ColumnFilter[] | null {
   if (hit.column === '') return null;
   if (hit.whole && (hit.kind === 'text' || hit.kind === 'uuid')) return [{ column: hit.column, op: 'eq', values: [hit.value] }];
@@ -111,8 +137,34 @@ export function hitFilters(hit: ValueHit, form: Pick<ValueForm, 'value' | 'mode'
   if (hit.key.length) return hit.key.map((k) => ({ column: k.column, op: 'eq', values: [k.value] }));
   // A number JavaScript can't hold: its text, as the engine shows it.
   if (hit.whole && hit.kind === 'number') return [{ column: hit.column, op: 'eq', values: [hit.value] }];
+  const range = hit.kind === 'date' ? dateRange(form.value) : null;
+  if (range) return [{ column: hit.column, op: 'ge', values: [range[0]] }, { column: hit.column, op: 'lt', values: [range[1]] }];
   const op = hit.kind === 'json' || form.mode === 'contains' ? 'contains' : form.mode === 'exact' ? 'eq' : 'starts_with';
   return [{ column: hit.column, op, values: [form.value.trim()] }];
+}
+
+/** What the status line adds after the count, as i18n keys: a key-value
+ *  search stopped early (its hits are per key, so no `100+` shows it), a
+ *  cancel, the 10,000-value cut, skipped tables. */
+export function statusNotes(
+  r: { cancelled: boolean; truncated: boolean; skipped: SkippedTable[] | unknown[]; capped: ObjectRef[] },
+  keySearch: boolean,
+): string[] {
+  const out: string[] = [];
+  if (keySearch && r.capped.length) out.push('search:keysCapped');
+  if (r.cancelled) out.push('search:cancelled');
+  if (r.truncated) out.push('search:valuesTruncated');
+  if (r.skipped.length) out.push('search:skipped');
+  return out;
+}
+
+/** Runs the steps before a search (connecting, the production notice) in
+ *  order; false when one says no or the panel closed meanwhile (`alive`). */
+export async function readyToSearch(checks: Array<() => Promise<boolean>>, alive: () => boolean): Promise<boolean> {
+  for (const check of checks) {
+    if (!(await check()) || !alive()) return false;
+  }
+  return alive();
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

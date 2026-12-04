@@ -55,6 +55,7 @@
   "inTables_other": "en {{count}} tablas",
   "capped": "{{count}}+",
   "valuesTruncated": "Se cortó en 10.000 valores",
+  "keysCapped": "Se detuvo antes de leer todas las claves: puede haber más",
   "valuesNone": "Ningún dato coincide.",
   "skippedTime": "omitida (tiempo)",
   "skippedError": "omitida (error)",
