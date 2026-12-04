@@ -2067,6 +2067,15 @@ impl Session for OracleSession {
         self.function_catalog_impl().await
     }
 
+    /// A routine's parameters from ALL_ARGUMENTS, package members included
+    /// (see `functions`).
+    async fn routine_parameters(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<dbine_driver::RoutineSignature>> {
+        self.routine_parameters_impl(routine).await
+    }
+
     /// One query: SESSION_PRIVS and SESSION_ROLES (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         let database = database.map(str::to_string);

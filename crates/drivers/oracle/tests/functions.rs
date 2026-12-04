@@ -1,15 +1,18 @@
 //! The function catalog against a real Oracle (`DBINE_TEST_ORACLE_ADMIN_URL`,
 //! a user with CREATE USER), skipped without it: the documented built-ins
 //! of the server's release, no undocumented internals from
-//! V$SQLFN_METADATA, the schema's standalone and package functions (not its
-//! procedures), and the same built-ins for a user who can't read the view.
+//! V$SQLFN_METADATA, the schema's standalone and package functions and
+//! procedures, the same built-ins for a user who can't read the view, and
+//! the routines' parameters.
 //!
 //! ```sh
 //! DBINE_TEST_ORACLE_ADMIN_URL=oracle://system:Secret123@localhost:25601/FREEPDB1 \
 //!   cargo test -p dbine-driver-oracle --test functions -- --ignored --nocapture
 //! ```
 
-use dbine_driver::{ConnectionConfig, FunctionKind, QueryOutcome, Session};
+use dbine_driver::{
+    ConnectionConfig, FunctionKind, ObjectRef, ParamMode, QueryOutcome, RoutineSignature, Session,
+};
 
 const SCHEMA: &str = "DBINE_FN";
 
@@ -112,7 +115,18 @@ async fn builtins_and_the_schemas_functions() {
         .expect("package function");
     assert_eq!(label.schema, "BILLING");
     assert_eq!(label.returns, "VARCHAR2");
-    assert!(!c.iter().any(|f| f.name == "TOUCH" || f.name == "CLEANUP"));
+    for (name, schema) in [("TOUCH", "BILLING"), ("CLEANUP", SCHEMA)] {
+        let p = c
+            .iter()
+            .find(|f| f.name == name)
+            .unwrap_or_else(|| panic!("{name} missing"));
+        assert_eq!(
+            (p.kind, p.schema.as_str()),
+            (FunctionKind::Procedure, schema)
+        );
+    }
+    let cleanup = c.iter().find(|f| f.name == "CLEANUP").unwrap();
+    assert_eq!(cleanup.args, "()");
 
     // A user who can't read V$SQLFN_METADATA gets the same built-ins.
     let mut low_cfg = config(&url);
@@ -130,4 +144,103 @@ async fn builtins_and_the_schemas_functions() {
     drop(s);
 
     admin.drop_database(SCHEMA).await.unwrap();
+}
+
+/// A function with a default, a procedure with an OUT argument and a
+/// package's procedure in a schema of their own, read through the catalog's
+/// own names; the schema is dropped before anything is asserted.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn routine_parameters_of_functions_procedures_and_package_members() {
+    const RP: &str = "DBINE_RP";
+    let Ok(url) = std::env::var("DBINE_TEST_ORACLE_ADMIN_URL") else {
+        eprintln!("DBINE_TEST_ORACLE_ADMIN_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_oracle::drivers().remove(0);
+    let mut admin: Box<dyn Session> = d.connect(&config(&url), None).await.unwrap();
+    let _ = admin.drop_database(RP).await;
+    admin.create_database(RP).await.unwrap();
+    run(
+        &mut admin,
+        "CREATE OR REPLACE FUNCTION dbine_rp.dbine_rp_f(a NUMBER, b VARCHAR2 DEFAULT 'x') \
+         RETURN NUMBER IS BEGIN RETURN a; END;",
+    )
+    .await;
+    run(
+        &mut admin,
+        "CREATE OR REPLACE PROCEDURE dbine_rp.dbine_rp_p(a IN NUMBER, b OUT NUMBER) \
+         IS BEGIN b := a; END;",
+    )
+    .await;
+    run(
+        &mut admin,
+        "CREATE OR REPLACE PACKAGE dbine_rp.dbine_rp_pkg AS PROCEDURE q(x NUMBER); END;",
+    )
+    .await;
+
+    let mut s = d.connect(&config(&url), Some(RP)).await.unwrap();
+    let c = s.function_catalog().await;
+    let mut read = Vec::new();
+    for name in ["DBINE_RP_F", "DBINE_RP_P", "Q"] {
+        let entry = c
+            .as_ref()
+            .ok()
+            .and_then(|c| c.iter().find(|f| f.name == name).cloned());
+        let params = match &entry {
+            Some(e) => Some(
+                s.routine_parameters(&ObjectRef {
+                    kind: if e.kind == FunctionKind::Procedure {
+                        "procedure"
+                    } else {
+                        "function"
+                    }
+                    .into(),
+                    schema: (!e.schema.is_empty()).then(|| e.schema.clone()),
+                    name: e.name.clone(),
+                })
+                .await,
+            ),
+            None => None,
+        };
+        read.push((name, entry, params));
+    }
+    drop(s);
+    admin.drop_database(RP).await.unwrap();
+
+    c.unwrap();
+    let sig = |i: usize| -> Vec<RoutineSignature> {
+        let (name, entry, params) = &read[i];
+        assert!(entry.is_some(), "{name} missing from the catalog");
+        let p = params.as_ref().unwrap().as_ref().unwrap().clone();
+        eprintln!("{name}: {p:?}");
+        p
+    };
+    let params = |s: &RoutineSignature| -> Vec<(String, String, ParamMode, bool)> {
+        s.params
+            .iter()
+            .map(|p| (p.name.clone(), p.data_type.clone(), p.mode, p.has_default))
+            .collect()
+    };
+    let t = |x: &str| x.to_string();
+    let f = sig(0);
+    assert_eq!(f.len(), 1);
+    assert_eq!(
+        params(&f[0]),
+        [
+            (t("A"), t("NUMBER"), ParamMode::In, false),
+            (t("B"), t("VARCHAR2"), ParamMode::In, true)
+        ]
+    );
+    assert_eq!(f[0].returns, "NUMBER");
+    let p = sig(1);
+    assert_eq!(
+        p[0].params.iter().map(|p| p.mode).collect::<Vec<_>>(),
+        [ParamMode::In, ParamMode::Out]
+    );
+    assert_eq!(p[0].returns, "");
+    assert_eq!(read[1].1.as_ref().unwrap().kind, FunctionKind::Procedure);
+    let q = sig(2);
+    assert_eq!(read[2].1.as_ref().unwrap().schema, "DBINE_RP_PKG");
+    assert_eq!(params(&q[0]), [(t("X"), t("NUMBER"), ParamMode::In, false)]);
 }

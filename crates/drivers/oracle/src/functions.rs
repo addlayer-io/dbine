@@ -10,29 +10,50 @@
 //! repeats the name, and it leaves out what the parser handles itself
 //! (`SYSDATE`, `XMLELEMENT`, `JSON_TABLE`).
 //!
-//! The schema's own functions come from `ALL_PROCEDURES` and
-//! `ALL_ARGUMENTS`: standalone functions (in `schema`, the owner) and the
-//! functions of its packages (in `schema`, the package), aggregates
-//! (`AGGREGATE`) and pipelined table functions.
+//! The schema's own routines come from `ALL_PROCEDURES` and
+//! `ALL_ARGUMENTS`: standalone functions and procedures (in `schema`, the
+//! owner) and those of its packages (in `schema`, the package), aggregates
+//! (`AGGREGATE`) and pipelined table functions. A routine's parameters
+//! ([`OracleSession::routine_parameters_impl`]) come from the same views,
+//! for that routine alone.
 
 use crate::{err, OracleSession};
-use dbine_driver::functions::{parse_catalog, shared};
-use dbine_driver::{FunctionInfo, FunctionKind, Result};
+use dbine_driver::functions::{parse_catalog, shared, signatures_from_rows, ParamMode, ParamRow};
+use dbine_driver::{FunctionInfo, FunctionKind, ObjectRef, Result, RoutineSignature};
 use oracledb::Connection;
 use std::collections::HashSet;
 
 /// The function names this server knows.
 const SERVER_NAMES: &str = "SELECT DISTINCT name FROM v$sqlfn_metadata";
 
-/// The schema's functions with their arguments, one row per argument;
-/// position 0 is the result (a group without it is a procedure).
+/// The schema's routines with their arguments, one row per argument (or
+/// one without, for a routine without any); position 0 is the result (a
+/// group without it is a procedure). A package's own row (no
+/// `procedure_name`) is left out.
 const USER_FUNCTIONS: &str = "SELECT p.object_name, p.procedure_name, p.object_type, p.aggregate,
        p.pipelined, p.subprogram_id, a.position, a.argument_name, a.data_type, a.in_out,
        a.defaulted, a.type_name
   FROM all_procedures p
-  JOIN all_arguments a
+  LEFT JOIN all_arguments a
     ON a.owner = p.owner AND a.object_id = p.object_id AND a.subprogram_id = p.subprogram_id
- WHERE p.owner = :1 AND p.object_type IN ('FUNCTION', 'PACKAGE') AND a.data_level = 0
+   AND a.data_level = 0
+ WHERE p.owner = :1 AND p.object_type IN ('FUNCTION', 'PROCEDURE', 'PACKAGE')
+   AND (p.object_type <> 'PACKAGE' OR p.procedure_name IS NOT NULL)
+ ORDER BY p.object_name, p.procedure_name, p.subprogram_id, a.sequence";
+
+/// One routine's arguments, as [`USER_FUNCTIONS`] reads them, by the names
+/// its catalog entry carries: `:2.:3` a package's member, or `:5` a
+/// standalone routine of owner `:4`; `:1` is the schema the catalog lists.
+const ROUTINE_ARGS: &str = "SELECT p.object_name, p.procedure_name, p.object_type, p.aggregate,
+       p.pipelined, p.subprogram_id, a.position, a.argument_name, a.data_type, a.in_out,
+       a.defaulted, a.type_name
+  FROM all_procedures p
+  LEFT JOIN all_arguments a
+    ON a.owner = p.owner AND a.object_id = p.object_id AND a.subprogram_id = p.subprogram_id
+   AND a.data_level = 0
+ WHERE p.owner = :1
+   AND ((p.object_type = 'PACKAGE' AND p.object_name = :2 AND p.procedure_name = :3)
+     OR (p.object_type IN ('FUNCTION', 'PROCEDURE') AND p.owner = :4 AND p.object_name = :5))
  ORDER BY p.object_name, p.procedure_name, p.subprogram_id, a.sequence";
 
 /// One `USER_FUNCTIONS` row.
@@ -88,12 +109,10 @@ pub(crate) fn user_functions(owner: &str, rows: &[ArgRow]) -> Vec<FunctionInfo> 
         let group = &rows[i..j];
         i = j;
         // Position 0 is the result: without it, a procedure.
-        let Some(ret) = group.iter().find(|a| a.position == 0) else {
-            continue;
-        };
+        let ret = group.iter().find(|a| a.position == 0);
         let args: Vec<String> = group
             .iter()
-            .filter(|a| a.position > 0)
+            .filter(|a| is_argument(a))
             .map(|a| {
                 let ty = type_of(a);
                 let mode = match a.in_out.as_deref() {
@@ -112,7 +131,9 @@ pub(crate) fn user_functions(owner: &str, rows: &[ArgRow]) -> Vec<FunctionInfo> 
                 }
             })
             .collect();
-        let kind = if first.aggregate {
+        let kind = if ret.is_none() {
+            FunctionKind::Procedure
+        } else if first.aggregate {
             FunctionKind::Aggregate
         } else if first.pipelined {
             FunctionKind::Table
@@ -126,11 +147,37 @@ pub(crate) fn user_functions(owner: &str, rows: &[ArgRow]) -> Vec<FunctionInfo> 
         out.push(
             FunctionInfo::new(name, kind)
                 .args(format!("({})", args.join(", ")))
-                .returns(type_of(ret))
+                .returns(ret.map(type_of).unwrap_or_default())
                 .schema(schema),
         );
     }
     out
+}
+
+/// A row that is one of the routine's arguments: not the result, not the
+/// join's miss, and not the empty row a routine without arguments has.
+fn is_argument(a: &ArgRow) -> bool {
+    a.position > 0 && (a.name.is_some() || a.data_type.is_some() || a.type_name.is_some())
+}
+
+/// One routine's rows as one signature per overload (per subprogram):
+/// position 0 is the result, `IN/OUT` passes in and out, `DEFAULTED` may
+/// be left out.
+pub(crate) fn oracle_signatures(rows: &[ArgRow]) -> Vec<RoutineSignature> {
+    let keys: Vec<String> = rows.iter().map(|a| a.subprogram.to_string()).collect();
+    let types: Vec<String> = rows.iter().map(type_of).collect();
+    signatures_from_rows(rows.iter().enumerate().map(|(i, a)| ParamRow {
+        overload: &keys[i],
+        position: match a.position {
+            0 => Some(0),
+            _ if is_argument(a) => i32::try_from(a.position).ok(),
+            _ => None,
+        },
+        name: a.name.as_deref().unwrap_or_default(),
+        data_type: &types[i],
+        mode: ParamMode::from_sql(a.in_out.as_deref().unwrap_or_default()),
+        has_default: a.defaulted,
+    }))
 }
 
 /// An argument's type: the object or collection type's name when it has
@@ -153,10 +200,10 @@ fn server_names(c: &Connection) -> Result<HashSet<String>> {
     Ok(out)
 }
 
-fn arg_rows(c: &Connection, owner: &str) -> Result<Vec<ArgRow>> {
+fn arg_rows(c: &Connection, sql: &str, params: &[&dyn oracledb::ToDbValue]) -> Result<Vec<ArgRow>> {
     let yes = |s: Option<String>| s.as_deref() == Some("YES");
     let mut out = Vec::new();
-    for row in c.query(USER_FUNCTIONS, &[&owner]).map_err(err)? {
+    for row in c.query(sql, params).map_err(err)? {
         let row = row.map_err(err)?;
         out.push(ArgRow {
             object: row.get(0).map_err(err)?,
@@ -184,11 +231,28 @@ impl OracleSession {
                 .inspect_err(|e| tracing::debug!("oracle: V$SQLFN_METADATA not read: {e}"))
                 .ok();
             let mut out = builtins(version.as_deref(), on_server.as_ref());
-            match arg_rows(c, &owner) {
+            match arg_rows(c, USER_FUNCTIONS, &[&owner]) {
                 Ok(rows) => out.extend(user_functions(&owner, &rows)),
                 Err(e) => tracing::debug!("oracle: user functions not read: {e}"),
             }
             Ok(out)
+        })
+        .await
+    }
+
+    /// The parameters of `routine` as its catalog entry names it: a
+    /// package's member (`schema` the package) or a standalone routine
+    /// (`schema` the owner, or none).
+    pub(crate) async fn routine_parameters_impl(
+        &mut self,
+        routine: &ObjectRef,
+    ) -> Result<Vec<RoutineSignature>> {
+        let owner = self.schema.clone();
+        let schema = routine.schema().unwrap_or(&owner).to_string();
+        let name = routine.name.clone();
+        self.run(move |c| {
+            let rows = arg_rows(c, ROUTINE_ARGS, &[&owner, &schema, &name, &schema, &name])?;
+            Ok(oracle_signatures(&rows))
         })
         .await
     }
@@ -197,6 +261,7 @@ impl OracleSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dbine_driver::RoutineParameter;
 
     fn names(c: &[FunctionInfo]) -> HashSet<&str> {
         c.iter().map(|f| f.name.as_str()).collect()
@@ -315,7 +380,10 @@ mod tests {
             agg,
             agg_in,
         ];
-        let c = user_functions("SALES", &rows);
+        let c: Vec<FunctionInfo> = user_functions("SALES", &rows)
+            .into_iter()
+            .filter(|f| f.kind != FunctionKind::Procedure)
+            .collect();
         assert_eq!(c.len(), 5, "{c:#?}");
         assert_eq!(c[0].name, "F_ADD");
         assert_eq!(c[0].schema, "SALES");
@@ -331,5 +399,109 @@ mod tests {
         assert_eq!(c[4].kind, FunctionKind::Aggregate);
         assert_eq!(c[4].args, "(v NUMBER)");
         assert!(c.iter().all(|f| f.description.is_empty()));
+    }
+
+    #[test]
+    fn procedures_are_kept_as_procedure() {
+        let mut out_arg = arg("PK", Some("P"), 2, 2, Some("Z"), "NUMBER");
+        out_arg.in_out = Some("OUT".into());
+        // A procedure without arguments: the join's miss.
+        let mut bare = arg("LIMPIAR", None, 1, -1, None, "");
+        bare.data_type = None;
+        bare.in_out = None;
+        let rows = vec![
+            arg("CERRAR_MES", None, 1, 1, Some("P_MES"), "DATE"),
+            arg("PK", Some("P"), 2, 1, Some("Y"), "NUMBER"),
+            out_arg,
+            bare,
+        ];
+        let c = user_functions("SALES", &rows);
+        assert_eq!(c.len(), 3, "{c:#?}");
+        assert!(c.iter().all(|f| f.kind == FunctionKind::Procedure));
+        assert_eq!(
+            (c[0].name.as_str(), c[0].schema.as_str(), c[0].args.as_str()),
+            ("CERRAR_MES", "SALES", "(p_mes DATE)")
+        );
+        assert_eq!(
+            (c[1].name.as_str(), c[1].schema.as_str(), c[1].args.as_str()),
+            ("P", "PK", "(y NUMBER, z OUT NUMBER)")
+        );
+        assert_eq!(c[1].returns, "");
+        assert_eq!((c[2].name.as_str(), c[2].args.as_str()), ("LIMPIAR", "()"));
+        assert!(USER_FUNCTIONS.contains("'FUNCTION', 'PROCEDURE', 'PACKAGE'"));
+    }
+
+    #[test]
+    fn package_members_resolve_by_package() {
+        let rows = vec![arg("DBINE_RP_PKG", Some("Q"), 1, 1, Some("X"), "NUMBER")];
+        let s = oracle_signatures(&rows);
+        assert_eq!(
+            s,
+            [RoutineSignature {
+                params: vec![RoutineParameter {
+                    name: "X".into(),
+                    data_type: "NUMBER".into(),
+                    mode: ParamMode::In,
+                    has_default: false
+                }],
+                returns: "".into()
+            }]
+        );
+        assert!(ROUTINE_ARGS.contains("p.object_type = 'PACKAGE'"));
+    }
+
+    #[test]
+    fn in_out_maps_to_in_out() {
+        let mut b = arg("P", None, 1, 2, Some("B"), "NUMBER");
+        b.in_out = Some("IN/OUT".into());
+        let mut c = arg("P", None, 1, 3, Some("C"), "NUMBER");
+        c.in_out = Some("OUT".into());
+        let rows = vec![arg("P", None, 1, 1, Some("A"), "NUMBER"), b, c];
+        let modes: Vec<ParamMode> = oracle_signatures(&rows)[0]
+            .params
+            .iter()
+            .map(|p| p.mode)
+            .collect();
+        assert_eq!(modes, [ParamMode::In, ParamMode::InOut, ParamMode::Out]);
+    }
+
+    #[test]
+    fn defaulted_marks_has_default() {
+        let mut b = arg("F", None, 1, 2, Some("B"), "VARCHAR2");
+        b.defaulted = true;
+        let rows = vec![
+            arg("F", None, 1, 0, None, "NUMBER"),
+            arg("F", None, 1, 1, Some("A"), "NUMBER"),
+            b,
+        ];
+        let s = oracle_signatures(&rows);
+        assert_eq!(s[0].returns, "NUMBER");
+        assert_eq!(
+            s[0].params
+                .iter()
+                .map(|p| p.has_default)
+                .collect::<Vec<_>>(),
+            [false, true]
+        );
+    }
+
+    #[test]
+    fn overloads_by_subprogram() {
+        let rows = vec![
+            arg("PK", Some("Q"), 1, 1, Some("X"), "NUMBER"),
+            arg("PK", Some("Q"), 2, 1, Some("X"), "VARCHAR2"),
+            // A procedure without arguments: one empty signature.
+            ArgRow {
+                object: "PK".into(),
+                procedure: Some("Q".into()),
+                subprogram: 3,
+                position: 1,
+                ..Default::default()
+            },
+        ];
+        let s = oracle_signatures(&rows);
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[1].params[0].data_type, "VARCHAR2");
+        assert_eq!(s[2], RoutineSignature::default());
     }
 }
