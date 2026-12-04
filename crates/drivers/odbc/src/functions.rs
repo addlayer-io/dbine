@@ -44,7 +44,7 @@
 use crate::design::{self, Eng};
 use crate::odbc::{Conn, StmtSlot};
 use crate::presets::Preset;
-use crate::{ffi, monitor, strip_version, OdbcSession, Rows};
+use crate::{connstr, ffi, monitor, strip_version, OdbcSession, Rows};
 use dbine_driver::functions::{parse_catalog, shared, signatures_from_rows, ParamMode, ParamRow};
 use dbine_driver::{Error, FunctionInfo, FunctionKind, ObjectRef, Result, RoutineSignature};
 use std::collections::{HashMap, HashSet};
@@ -1193,26 +1193,37 @@ fn ordinal(r: &[Option<String>], i: usize) -> Option<i32> {
 /// MonetDB's parameters of one routine: the function's id (one per
 /// overload) and type, then each argument's direction (0 result, 1 input),
 /// number, name and type. Without a schema: `sys` and `tmp`'s, which the
-/// catalog lists without one.
-fn monetdb_parameters_sql(kind: &str, schema: Option<&str>, name: &str) -> String {
+/// catalog lists without one. The schema and the name are bound (`?`, in
+/// the returned order), never written in: MonetDB's string literals read
+/// backslash escapes, so doubling quotes wouldn't keep a name inside one.
+fn monetdb_parameters_sql<'a>(
+    kind: &str,
+    schema: Option<&'a str>,
+    name: &'a str,
+) -> (String, Vec<&'a str>) {
+    let mut params = Vec::new();
     let schema = match schema {
-        Some(s) => format!("s.name = {}", lit(s)),
+        Some(s) => {
+            params.push(s);
+            "s.name = ?".to_string()
+        }
         None => "s.name IN ('sys', 'tmp')".to_string(),
     };
+    params.push(name);
     let routine_type = if kind == dbine_driver::kinds::PROCEDURE {
         "= 2"
     } else {
         "<> 2"
     };
-    format!(
+    let sql = format!(
         "SELECT f.id, f.type, a.inout, a.number, a.name, a.type
   FROM sys.functions f
   JOIN sys.schemas s ON s.id = f.schema_id
   LEFT JOIN sys.args a ON a.func_id = f.id
- WHERE {schema} AND f.name = {} AND f.type {routine_type}
- ORDER BY f.id, a.inout, a.number",
-        lit(name)
-    )
+ WHERE {schema} AND f.name = ? AND f.type {routine_type}
+ ORDER BY f.id, a.inout, a.number"
+    );
+    (sql, params)
 }
 
 /// [`monetdb_parameters_sql`] rows as one signature per function id: the
@@ -1382,16 +1393,30 @@ fn procedure_columns_signature(rows: &[Vec<Option<String>>]) -> RoutineSignature
     }
 }
 
-/// The SQLProcedureColumns rows of the routine `name` (the call takes a
-/// pattern, so others may come too; a `;1` version suffix doesn't count)
-/// as its one signature; none when there are no rows or they belong to
-/// overloads that can't be told apart.
-fn procedure_columns_signatures(rows: &[Vec<Option<String>>], name: &str) -> Vec<RoutineSignature> {
+/// SQLProcedureColumns' schema and procedure patterns for `schema` (any,
+/// when none) and `name` as written: `_` and `%` escaped with the driver's
+/// search escape (SQL_SEARCH_PATTERN_ESCAPE), which a driver without one
+/// can't do; the rows are checked by name either way.
+fn procedure_columns_patterns(schema: Option<&str>, name: &str, escape: &str) -> (String, String) {
+    (
+        schema.map_or_else(|| "%".to_string(), |s| connstr::escape_pattern(s, escape)),
+        connstr::escape_pattern(name, escape),
+    )
+}
+
+/// The SQLProcedureColumns rows of the routine `name` in `schema` (the call
+/// takes patterns, so others may come too: only the exact schema and name
+/// count; a `;1` version suffix doesn't) as its one signature; none when
+/// there are no rows or they belong to overloads that can't be told apart.
+fn procedure_columns_signatures(
+    rows: &[Vec<Option<String>>],
+    schema: Option<&str>,
+    name: &str,
+) -> Vec<RoutineSignature> {
     let mine: Vec<Vec<Option<String>>> = rows
         .iter()
-        .filter(|r| {
-            col(r, 2).is_some_and(|n| strip_version(&n).eq_ignore_ascii_case(strip_version(name)))
-        })
+        .filter(|r| schema.is_none_or(|s| col(r, 1).as_deref() == Some(s)))
+        .filter(|r| col(r, 2).is_some_and(|n| strip_version(&n) == strip_version(name)))
         .cloned()
         .collect();
     if mine.is_empty() {
@@ -1412,13 +1437,15 @@ fn procedure_columns_signatures(rows: &[Vec<Option<String>>], name: &str) -> Vec
     vec![procedure_columns_signature(&mine)]
 }
 
-/// The parameters of `routine` on `c`, from `source`.
+/// The parameters of `routine` on `c`, from `source` (`escape`: the
+/// driver's search-pattern escape).
 fn routine_parameters(
     c: &Conn,
     slot: &StmtSlot,
     preset: &Preset,
     source: RoutineSource,
     routine: &ObjectRef,
+    escape: &str,
 ) -> Result<Vec<RoutineSignature>> {
     let (kind, schema, name) = (routine.kind.as_str(), routine.schema(), &routine.name);
     match source {
@@ -1427,11 +1454,12 @@ fn routine_parameters(
             slot,
             &db2_parameters_sql(kind, schema, name),
         )?)),
-        RoutineSource::MonetDb => Ok(monetdb_signatures(&query(
-            c,
-            slot,
-            &monetdb_parameters_sql(kind, schema, name),
-        )?)),
+        RoutineSource::MonetDb => {
+            let (sql, params) = monetdb_parameters_sql(kind, schema, name);
+            let st = c.stmt(slot)?;
+            st.exec_params(&sql, &params)?;
+            Ok(monetdb_signatures(&st.text_rows()?))
+        }
         RoutineSource::SqlServer => Ok(mssql_signatures(&query(
             c,
             slot,
@@ -1441,9 +1469,10 @@ fn routine_parameters(
             if !preset.procedures {
                 return Err(unsupported());
             }
+            let (schema_pattern, name_pattern) = procedure_columns_patterns(schema, name, escape);
             let st = c.stmt(slot)?;
-            st.procedure_columns_of(schema.unwrap_or("%"), name)?;
-            Ok(procedure_columns_signatures(&st.text_rows()?, name))
+            st.procedure_columns_of(&schema_pattern, &name_pattern)?;
+            Ok(procedure_columns_signatures(&st.text_rows()?, schema, name))
         }
     }
 }
@@ -1607,7 +1636,8 @@ impl OdbcSession {
         let source = routine_source(eng).ok_or_else(unsupported)?;
         let preset = self.preset;
         let routine = routine.clone();
-        self.run(move |c, slot| routine_parameters(c, slot, preset, source, &routine))
+        let escape = self.escape.clone();
+        self.run(move |c, slot| routine_parameters(c, slot, preset, source, &routine, &escape))
             .await
     }
 }
@@ -2545,11 +2575,73 @@ mod tests {
         other[2] = Some("PX".into());
         let mut with_other = rows.clone();
         with_other.push(other);
-        assert_eq!(procedure_columns_signatures(&with_other, "p").len(), 1);
+        assert_eq!(
+            procedure_columns_signatures(&with_other, Some("SALES"), "P").len(),
+            1
+        );
         let mut twice = rows.clone();
         twice.push(column(Some("A2"), "1", "INTEGER", "1", None));
-        assert!(procedure_columns_signatures(&twice, "P").is_empty());
-        assert!(procedure_columns_signatures(&[], "P").is_empty());
+        assert!(procedure_columns_signatures(&twice, Some("SALES"), "P").is_empty());
+        assert!(procedure_columns_signatures(&[], Some("SALES"), "P").is_empty());
+    }
+
+    #[test]
+    fn procedure_columns_take_the_names_as_written() {
+        // The call takes patterns: `_` and `%` in a name or schema match
+        // anything unless escaped, and the rows that come back are checked.
+        assert_eq!(
+            procedure_columns_patterns(Some("my_sch%"), "dbine_rp_p", "\\"),
+            ("my\\_sch\\%".to_string(), "dbine\\_rp\\_p".to_string())
+        );
+        assert_eq!(
+            procedure_columns_patterns(None, "p_1", "\\"),
+            ("%".to_string(), "p\\_1".to_string())
+        );
+        // A driver without an escape: the patterns go as they are.
+        assert_eq!(
+            procedure_columns_patterns(Some("a_b"), "c_d", ""),
+            ("a_b".to_string(), "c_d".to_string())
+        );
+        let row = |schema: &str, name: &str| {
+            let mut row = vec![None; 19];
+            row[1] = Some(schema.to_string());
+            row[2] = Some(name.to_string());
+            row[3] = Some("@A".to_string());
+            row[4] = Some("1".to_string());
+            row[6] = Some("int".to_string());
+            row[17] = Some("1".to_string());
+            row
+        };
+        // `dbineXrp_p` matched the unescaped pattern; `other.dbine_rp_p` the
+        // schema left out; neither is the routine asked for.
+        let rows = vec![
+            row("dbo", "dbine_rp_p;1"),
+            row("dbo", "dbineXrp_p;1"),
+            row("other", "dbine_rp_p;1"),
+        ];
+        let s = procedure_columns_signatures(&rows, Some("dbo"), "dbine_rp_p");
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].params.len(), 1);
+        // Without a schema every schema's rows are the routine's, so two
+        // overloads can't be told apart.
+        assert!(procedure_columns_signatures(&rows, None, "dbine_rp_p").is_empty());
+    }
+
+    #[test]
+    fn monetdb_binds_the_routine_instead_of_quoting_it() {
+        // MonetDB's string literals read backslash escapes: `f\' OR 1=1 --`
+        // would close a quoted literal. The schema and name are bound.
+        let evil = "f\\' OR 1=1 --";
+        let (sql, params) = monetdb_parameters_sql("function", Some("sys"), evil);
+        assert!(
+            sql.contains("s.name = ?") && sql.contains("f.name = ?"),
+            "{sql}"
+        );
+        assert!(!sql.contains("OR 1=1") && !sql.contains("'sys'"), "{sql}");
+        assert_eq!(params, ["sys", evil]);
+        let (sql, params) = monetdb_parameters_sql("procedure", None, "p");
+        assert!(sql.contains("s.name IN ('sys', 'tmp')") && sql.contains("f.type = 2"));
+        assert_eq!(params, ["p"]);
     }
 
     #[test]
