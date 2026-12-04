@@ -82,8 +82,8 @@ pub(crate) fn supported(variant: Variant, numbers: (u16, u16, u16), version: &st
 
 /// Why `stmt` can't run as a protected read (the word that stops it), if
 /// anything stops it.
-pub(crate) fn refusal(stmt: &str, variant: Variant) -> Option<String> {
-    let dialect = crate::script_dialect(variant);
+pub(crate) fn refusal(stmt: &str, dialect: &dbine_driver::ScriptDialect) -> Option<String> {
+    let dialect = *dialect;
     if let Some(word) = dbine_driver::read_only::first_write_in(stmt, &dialect) {
         return Some(word);
     }
@@ -132,7 +132,7 @@ mod tests {
     use super::*;
 
     fn refused(sql: &str) -> Option<String> {
-        refusal(sql, Variant::MySql)
+        refusal(sql, &crate::script_dialect(Variant::MySql))
     }
 
     #[test]

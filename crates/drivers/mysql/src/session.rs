@@ -56,6 +56,11 @@ pub struct MySqlSession {
     /// user's connection keeps its FOUND_ROWS(), ROW_COUNT(), warnings and
     /// Manticore's SHOW META between the user's statements.
     lookups: Option<Conn>,
+    /// What the session's `sql_mode` changes in how a script reads:
+    /// (`NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`). `None`: to read again (at
+    /// connect, after a new connection or a statement that may change it;
+    /// see [`MySqlSession::dialect`]).
+    string_modes: Option<(bool, bool)>,
 }
 
 /// `opts` with a fresh cloud token when the session signs in with one.
@@ -129,7 +134,33 @@ impl MySqlSession {
             identity: None,
             vector_columns: Default::default(),
             lookups: None,
+            string_modes: None,
         }
+    }
+
+    /// How the server reads this session's scripts now: the mysql CLI's
+    /// reading with the session's `sql_mode` (no backslash escapes with
+    /// `NO_BACKSLASH_ESCAPES`, "…" names with `ANSI_QUOTES`). The split
+    /// and the read-only check both use it.
+    pub(crate) async fn dialect(&mut self) -> dbine_driver::ScriptDialect {
+        let (no_backslash, ansi_quotes) = match self.string_modes {
+            Some(m) => m,
+            None => {
+                let mode = self
+                    .conn
+                    .query_first::<String, _>("SELECT @@SESSION.sql_mode")
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default()
+                    .to_ascii_uppercase();
+                let has = |m: &str| mode.split(',').any(|x| x.trim() == m);
+                let m = (has("NO_BACKSLASH_ESCAPES"), has("ANSI_QUOTES"));
+                self.string_modes = Some(m);
+                m
+            }
+        };
+        crate::script_dialect_with(self.variant, no_backslash, ansi_quotes)
     }
 
     pub(crate) async fn rows(&mut self, sql: &str) -> Result<Vec<Row>> {
@@ -639,6 +670,8 @@ impl MySqlSession {
         .map_err(err)?;
         // Dropping the old one closes it.
         drop(std::mem::replace(&mut self.conn, conn));
+        // A new connection starts with the server's sql_mode.
+        self.string_modes = None;
         self.conn_id.store(self.conn.id(), Ordering::SeqCst);
         let mut setup = vec!["SET NAMES utf8mb4".to_string()];
         if let Some(db) = self
@@ -1068,18 +1101,18 @@ impl MySqlSession {
 
     /// `sql`'s statements, or `sql` itself when no word `use` is in it
     /// (no need to split: only USE is looked for).
-    fn statements_of(&self, sql: &str) -> Vec<String> {
+    async fn statements_of(&mut self, sql: &str) -> Vec<String> {
         if sql.to_ascii_lowercase().contains("use") {
-            self.statements(sql)
+            self.statements(sql).await
         } else {
             Vec::new()
         }
     }
 
     /// Statements of `sql` as the mysql CLI sends them (DELIMITER applied,
-    /// client commands left out).
-    fn statements(&self, sql: &str) -> Vec<String> {
-        let d = crate::script_dialect(self.variant);
+    /// client commands left out), read as the session's `sql_mode` says.
+    async fn statements(&mut self, sql: &str) -> Vec<String> {
+        let d = self.dialect().await;
         dbine_driver::sql::split_script(sql, &d)
             .into_iter()
             .filter(|u| u.kind != StatementKind::ClientCommand)
@@ -2220,7 +2253,7 @@ impl Session for MySqlSession {
                 "este motor no verifica la sintaxis en el servidor".into(),
             ));
         }
-        let d = crate::script_dialect(self.variant);
+        let d = self.dialect().await;
         let units = dbine_driver::sql::split_script(sql, &d);
         let mut report = dbine_driver::SyntaxReport::default();
         let deadline = dbine_driver::syntax::Deadline::start();
@@ -2436,6 +2469,10 @@ impl Session for MySqlSession {
         )
     }
 
+    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::ScriptDialect> {
+        Some(self.dialect().await)
+    }
+
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         // A protected read dropped half-way left the session read-only.
         self.settle_dropped_read().await?;
@@ -2455,7 +2492,7 @@ impl Session for MySqlSession {
             let stmts = if self.variant == Variant::Manticore {
                 manticore_statements(sql)
             } else {
-                self.statements(sql)
+                self.statements(sql).await
             };
             let mut res = Ok(());
             for stmt in stmts {
@@ -2488,15 +2525,22 @@ impl Session for MySqlSession {
         } else {
             self.run(sql, max_rows, out).await
         };
+        // A statement that may change the sql_mode: read it again.
+        if sql.to_ascii_lowercase().contains("sql_mode") {
+            self.string_modes = None;
+        }
         if self.cancelled.swap(false, Ordering::SeqCst) {
             return Err(Error::Cancelled);
         }
         // `USE other`: the tab follows the session's new database.
-        if !self.variant.single_namespace()
-            && self.statements_of(sql).iter().any(|s| {
-                leading_keyword(s, &crate::script_dialect(self.variant)).as_deref() == Some("use")
-            })
-        {
+        let d = self.dialect().await;
+        let uses = !self.variant.single_namespace()
+            && self
+                .statements_of(sql)
+                .await
+                .iter()
+                .any(|s| leading_keyword(s, &d).as_deref() == Some("use"));
+        if uses {
             let before = self.database.clone();
             if let Ok(rows) = self.rows("SELECT DATABASE()").await {
                 if let Some(db) = rows.first().and_then(|r| at(r, 0)) {
@@ -2528,7 +2572,7 @@ impl Session for MySqlSession {
             )));
         }
         let (sql, values) = statement.positional();
-        if has_delimiter_command(&sql) || self.statements(&sql).len() != 1 {
+        if has_delimiter_command(&sql) || self.statements(&sql).await.len() != 1 {
             return Err(Error::Unsupported(
                 "MySQL recibe los parámetros de una sentencia por vez".into(),
             ));
@@ -2585,7 +2629,8 @@ impl Session for MySqlSession {
                 "este motor no asegura lecturas de solo lectura en el servidor".into(),
             ));
         }
-        if let Some(word) = crate::read_only::refusal(statement, self.variant) {
+        let d = self.dialect().await;
+        if let Some(word) = crate::read_only::refusal(statement, &d) {
             return Err(Error::Query(format!(
                 "Lectura protegida: se bloqueó {word}. Solo se permite una lectura (SELECT, WITH, SHOW, EXPLAIN…), sin INTO OUTFILE ni bloqueos."
             )));

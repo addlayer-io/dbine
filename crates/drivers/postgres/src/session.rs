@@ -103,6 +103,11 @@ pub struct PgSession {
     pub(crate) tls_pin_seen: Option<String>,
     /// Metadata reads pinned to the server's own functions, when needed.
     pub(crate) shield: crate::shield::Shield,
+    /// '…' strings read backslash escapes in this session: always on
+    /// Redshift, and where `standard_conforming_strings` is off (a server,
+    /// database or role setting, or a SET). Read at connect and after a
+    /// statement that may change it ([`PgSession::read_string_mode`]).
+    pub(crate) backslash_strings: bool,
 }
 
 /// `$1`/`$2` (schema, name) resolved to a regclass; an empty schema means
@@ -139,7 +144,38 @@ impl PgSession {
             identity: None,
             tls_pin_seen: None,
             shield: Default::default(),
+            backslash_strings: false,
         }
+    }
+
+    /// How the server reads this session's scripts now: psql's reading,
+    /// with backslash escapes in '…' where strings take them
+    /// ([`PgSession::backslash_strings`]; "…" names never do). The split
+    /// and the read-only check both use it.
+    pub(crate) fn dialect(&self) -> dbine_driver::sql::ScriptDialect {
+        script::dialect(self.backslash_strings)
+    }
+
+    /// Whether '…' strings read backslash escapes: Redshift's always do;
+    /// elsewhere `SHOW standard_conforming_strings` says (off: they do). A
+    /// server that can't say keeps the standard reading, its default.
+    pub(crate) async fn read_string_mode(&mut self) {
+        self.backslash_strings = self.variant == Variant::Redshift || {
+            let off = async {
+                let rows = self
+                    .client
+                    .simple_query("SHOW standard_conforming_strings")
+                    .await
+                    .ok()?;
+                rows.iter().find_map(|m| match m {
+                    tokio_postgres::SimpleQueryMessage::Row(r) => {
+                        r.get(0).map(|v| v.eq_ignore_ascii_case("off"))
+                    }
+                    _ => None,
+                })
+            };
+            off.await.unwrap_or(false)
+        };
     }
 
     /// `pg_proc` filter for plain functions and procedures (no aggregates
@@ -864,7 +900,7 @@ impl PgSession {
                 v.info().name
             ));
         }
-        for stmt in dbine_driver::sql::split_script(sql, &script::DIALECT)
+        for stmt in dbine_driver::sql::split_script(sql, &self.dialect())
             .into_iter()
             .map(|u| u.text)
         {
@@ -1235,7 +1271,7 @@ impl Session for PgSession {
         let units = script::split(sql);
         let mut report = dbine_driver::SyntaxReport::default();
         let deadline = dbine_driver::syntax::Deadline::start();
-        for (i, u) in units_to_check(&units, &script::DIALECT, script::CHECKED) {
+        for (i, u) in units_to_check(&units, &self.dialect(), script::CHECKED) {
             if !report.in_time(deadline, i) {
                 continue;
             }
@@ -1587,107 +1623,15 @@ impl Session for PgSession {
     /// several statements, which the server runs as one implicit
     /// transaction (Materialize's go one by one, see [`one_by_one`]).
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
-        // The user's own statements run with the session's path.
-        let _ = self.unshield().await;
-        // Notices of earlier requests (catalog reads, the state probe).
-        while self.notices.try_recv().is_ok() {}
-        let (clean, commands) = script::client_commands(sql);
-        for c in &commands {
-            match c {
-                script::ClientCommand::Echo(text) => out.info(text.clone()),
-                script::ClientCommand::Ignored(cmd) => {
-                    out.warning(format!("Metacomando de psql ignorado: {cmd} (DBine ejecuta solo SQL)"))
-                }
-                script::ClientCommand::CopyData => {
-                    out.warning("Se omitieron los datos de COPY … FROM stdin: DBine no los envía (usá Importar datos).")
-                }
-                script::ClientCommand::Silent => {}
-                script::ClientCommand::Connect(db) => {
-                    // The rest of the script would run on the wrong database.
-                    return Err(Error::Statement(Box::new(
-                        ScriptError::new(format!(
-                            "\\connect {db}: DBine no cambia de base dentro de una sesión de PostgreSQL. \
-                             Abrí esa base en otra pestaña y ejecutá allí el resto del script."
-                        ))
-                        .fatal(),
-                    )));
-                }
-            }
-        }
-        let sql = clean.as_str();
-        let units = dbine_driver::sql::split_script(sql, &script::DIALECT);
-        if units.is_empty() && !commands.is_empty() {
-            return Ok(());
-        }
-        if let Some(u) = units
-            .iter()
-            .find(|u| script::copy_from_stdin(&u.text, &script::head(&u.text)))
-        {
-            return Err(Error::Statement(Box::new(ScriptError::new(format!(
-                "{}: COPY … FROM STDIN lee los datos desde psql y el editor no los envía. \
-                 Usá Importar datos, o COPY … FROM 'archivo' en el servidor.",
-                plan::short(&u.text)
-            )))));
-        }
-        if units.len() != 1 {
-            let res = match one_by_one(self.variant, &units) {
-                Some(stmts) => {
-                    let mut res = Ok(());
-                    for stmt in stmts {
-                        res = run_script(
-                            &self.client,
-                            &mut self.notices,
-                            &stmt,
-                            None,
-                            max_rows,
-                            None,
-                            out,
-                        )
-                        .await;
-                        if res.is_err() {
-                            break;
-                        }
-                    }
-                    res
-                }
-                None => {
-                    run_script(
-                        &self.client,
-                        &mut self.notices,
-                        sql,
-                        None,
-                        max_rows,
-                        None,
-                        out,
-                    )
-                    .await
-                }
-            };
-            self.drain_notices(out);
-            if units
-                .iter()
-                .any(|u| script::controls_transaction(&script::head(&u.text)))
-            {
-                self.tx_unsure = true;
-            } else if res.is_err() {
-                self.tx = script::next_state(self.variant, self.tx, &[], false);
-            }
-            return res;
-        }
-        let head = script::head(&units[0].text);
-        let rolls_back = self.tx == TxState::Failed && script::is_commit(&head);
-        let first = out.results.len();
-        let res = self.run_statement(sql, max_rows, out).await;
-        if res.is_ok() && rolls_back {
-            if let Some(r) = out.results[first..].last_mut() {
-                r.tag = Some("ROLLBACK".into());
-            }
-            out.warning("La transacción tenía un error: COMMIT la deshizo (ROLLBACK) y no se confirmó ningún cambio.");
-        }
-        if res.is_ok() && script::switches_database(&head) {
-            self.follow_database(out).await;
+        let res = self.execute_text(sql, max_rows, out).await;
+        if script::may_change_string_mode(sql) {
+            self.read_string_mode().await;
         }
         res
+    }
+
+    async fn effective_script_dialect(&mut self) -> Option<dbine_driver::sql::ScriptDialect> {
+        Some(self.dialect())
     }
 
     /// Plans per statement (the script is split with PostgreSQL's lexer).
@@ -1859,7 +1803,7 @@ impl Session for PgSession {
                 "esta conexión usa solo el protocolo simple de consultas: no se puede asegurar una sola sentencia de solo lectura".into(),
             ));
         }
-        if let Some(why) = read_only_refusal(statement) {
+        if let Some(why) = read_only_refusal(statement, &self.dialect()) {
             return Err(Error::Query(why));
         }
         // START TRANSACTION inside an open transaction joins it (with a
@@ -2817,11 +2761,11 @@ const OPEN_TRANSACTION: &str =
 /// does: not exactly one statement, or one whose effects a read-only
 /// transaction doesn't hold back or that would change the transaction or
 /// the session.
-fn read_only_refusal(sql: &str) -> Option<String> {
+fn read_only_refusal(sql: &str, dialect: &dbine_driver::sql::ScriptDialect) -> Option<String> {
     if sql.contains('\0') {
         return Some("La sentencia contiene un carácter nulo.".into());
     }
-    let units = dbine_driver::sql::split_script(sql, &script::DIALECT);
+    let units = dbine_driver::sql::split_script(sql, dialect);
     match units.len() {
         0 => return Some("No hay ninguna sentencia para ejecutar.".into()),
         1 => {}
@@ -3280,6 +3224,119 @@ async fn run_script(
     Ok(())
 }
 
+impl PgSession {
+    /// [`Session::execute`] without the follow-up of a statement that may
+    /// change how strings read ([`PgSession::read_string_mode`]).
+    async fn execute_text(
+        &mut self,
+        sql: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        // The user's own statements run with the session's path.
+        let _ = self.unshield().await;
+        // Notices of earlier requests (catalog reads, the state probe).
+        while self.notices.try_recv().is_ok() {}
+        let (clean, commands) = script::client_commands(sql);
+        for c in &commands {
+            match c {
+                script::ClientCommand::Echo(text) => out.info(text.clone()),
+                script::ClientCommand::Ignored(cmd) => {
+                    out.warning(format!("Metacomando de psql ignorado: {cmd} (DBine ejecuta solo SQL)"))
+                }
+                script::ClientCommand::CopyData => {
+                    out.warning("Se omitieron los datos de COPY … FROM stdin: DBine no los envía (usá Importar datos).")
+                }
+                script::ClientCommand::Silent => {}
+                script::ClientCommand::Connect(db) => {
+                    // The rest of the script would run on the wrong database.
+                    return Err(Error::Statement(Box::new(
+                        ScriptError::new(format!(
+                            "\\connect {db}: DBine no cambia de base dentro de una sesión de PostgreSQL. \
+                             Abrí esa base en otra pestaña y ejecutá allí el resto del script."
+                        ))
+                        .fatal(),
+                    )));
+                }
+            }
+        }
+        let sql = clean.as_str();
+        let units = dbine_driver::sql::split_script(sql, &self.dialect());
+        if units.is_empty() && !commands.is_empty() {
+            return Ok(());
+        }
+        if let Some(u) = units
+            .iter()
+            .find(|u| script::copy_from_stdin(&u.text, &script::head(&u.text)))
+        {
+            return Err(Error::Statement(Box::new(ScriptError::new(format!(
+                "{}: COPY … FROM STDIN lee los datos desde psql y el editor no los envía. \
+                 Usá Importar datos, o COPY … FROM 'archivo' en el servidor.",
+                plan::short(&u.text)
+            )))));
+        }
+        if units.len() != 1 {
+            let res = match one_by_one(self.variant, &units) {
+                Some(stmts) => {
+                    let mut res = Ok(());
+                    for stmt in stmts {
+                        res = run_script(
+                            &self.client,
+                            &mut self.notices,
+                            &stmt,
+                            None,
+                            max_rows,
+                            None,
+                            out,
+                        )
+                        .await;
+                        if res.is_err() {
+                            break;
+                        }
+                    }
+                    res
+                }
+                None => {
+                    run_script(
+                        &self.client,
+                        &mut self.notices,
+                        sql,
+                        None,
+                        max_rows,
+                        None,
+                        out,
+                    )
+                    .await
+                }
+            };
+            self.drain_notices(out);
+            if units
+                .iter()
+                .any(|u| script::controls_transaction(&script::head(&u.text)))
+            {
+                self.tx_unsure = true;
+            } else if res.is_err() {
+                self.tx = script::next_state(self.variant, self.tx, &[], false);
+            }
+            return res;
+        }
+        let head = script::head(&units[0].text);
+        let rolls_back = self.tx == TxState::Failed && script::is_commit(&head);
+        let first = out.results.len();
+        let res = self.run_statement(sql, max_rows, out).await;
+        if res.is_ok() && rolls_back {
+            if let Some(r) = out.results[first..].last_mut() {
+                r.tag = Some("ROLLBACK".into());
+            }
+            out.warning("La transacción tenía un error: COMMIT la deshizo (ROLLBACK) y no se confirmó ningún cambio.");
+        }
+        if res.is_ok() && script::switches_database(&head) {
+            self.follow_database(out).await;
+        }
+        res
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -3313,7 +3370,7 @@ mod tests {
             "TABLE t",
             "SELECT 'a;b'",
         ] {
-            assert_eq!(read_only_refusal(ok), None, "{ok}");
+            assert_eq!(read_only_refusal(ok, &script::DIALECT), None, "{ok}");
         }
         for bad in [
             "",
@@ -3337,7 +3394,7 @@ mod tests {
             "LOAD 'x'",
             "SELECT 1\0",
         ] {
-            assert!(read_only_refusal(bad).is_some(), "{bad}");
+            assert!(read_only_refusal(bad, &script::DIALECT).is_some(), "{bad}");
         }
     }
 
