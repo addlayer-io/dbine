@@ -3,7 +3,9 @@
 //! the designer and the templates. Also turns the dataset's
 //! INFORMATION_SCHEMA rows into [`TableSchema`]s.
 
-use dbine_driver::filter::{insert_where, sql_condition, ColumnFilter, FilterOp, SqlFilterStyle};
+use dbine_driver::filter::{
+    insert_where_in, sql_condition, ColumnFilter, FilterOp, SqlFilterStyle,
+};
 use dbine_driver::sql::Quote;
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Field, FieldKind, ForeignKeyDef,
@@ -21,7 +23,7 @@ pub const CLUSTER_BY: &str = "cluster_by";
 
 /// `` `name` `` (GoogleSQL escapes with a backslash).
 pub fn ident(name: &str) -> String {
-    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+    dbine_driver::sql::quote_ident(Quote::BacktickBackslash, name)
 }
 
 pub(crate) fn table_name(t: &TableSchema) -> String {
@@ -394,7 +396,7 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
         return Ok(browse.to_string());
     }
     let style = SqlFilterStyle {
-        quote: Quote::Backtick,
+        quote: Quote::BacktickBackslash,
         literal: &value,
         like: "LIKE",
         true_literal: "TRUE",
@@ -412,7 +414,8 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
             _ => c,
         });
     }
-    insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
+    // `\` escapes inside GoogleSQL's quotes: `` \` `` doesn't end a name.
+    insert_where_in(browse, &parts.join("\n  AND "), true).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })
 }
@@ -754,6 +757,22 @@ mod tests {
             )
             .unwrap(),
             "SELECT *\nFROM `ds`.`t`\nWHERE `nombre` = 'O\\'Brien'\n  AND `nota` LIKE 'a\\\\_b%'\n  AND `n` > 5\n  AND `baja` IS NULL\n  AND `id` NOT IN (1, 2)\nLIMIT 200"
+        );
+        // Hostile names: a column ending in `\` or holding a backtick, a
+        // table whose name holds `` \` ``, `;` and `--`; values with quotes
+        // and backslashes. Each name stays one, the WHERE goes after the
+        // table.
+        let browse = "SELECT *\nFROM `ds`.`t\\` x; --`\nLIMIT 200";
+        assert_eq!(
+            filtered_browse(
+                browse,
+                &[
+                    f("a\\", FilterOp::Eq, vec![json!("it's \\")]),
+                    f("b` OR TRUE --", FilterOp::IsNull, vec![]),
+                ]
+            )
+            .unwrap(),
+            "SELECT *\nFROM `ds`.`t\\` x; --`\nWHERE `a\\\\` = 'it\\'s \\\\'\n  AND `b\\` OR TRUE --` IS NULL\nLIMIT 200"
         );
     }
 

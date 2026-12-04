@@ -7,11 +7,13 @@ use dbine_driver::sql::{split_script, ScriptDialect, ScriptStatement};
 use dbine_driver::ScriptError;
 
 /// The console's reading: backslash escapes (in strings and in
-/// `` `ident` ``: quoted identifiers take the same escapes), `#` comments.
+/// `` `ident` ``: quoted identifiers take the same escapes), triple-quoted
+/// strings, `#` comments.
 pub fn dialect() -> ScriptDialect {
     ScriptDialect {
         backslash_escapes: true,
         backtick_backslash: true,
+        triple_quotes: true,
         hash_comments: true,
         ..ScriptDialect::generic()
     }

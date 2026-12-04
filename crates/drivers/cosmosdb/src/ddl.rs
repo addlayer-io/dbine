@@ -876,8 +876,19 @@ pub fn parse_admin(stmt: &str) -> Result<Option<Admin>> {
     }))
 }
 
-/// Splits a script on `;` outside quotes, comments and JSON bodies (where
-/// `\"` escapes a quote); see [`split_located`].
+/// How [`split_located`] reads a script, for the read-only check: backslash
+/// escapes in '…' and "…", no backtick names.
+pub fn dialect() -> dbine_driver::ScriptDialect {
+    dbine_driver::ScriptDialect {
+        backslash_escapes: true,
+        backtick_idents: false,
+        ..dbine_driver::ScriptDialect::generic()
+    }
+}
+
+/// Splits a script on `;` outside quotes (where a backslash escapes, as in
+/// Cosmos DB's strings and JSON), comments and JSON bodies; see
+/// [`split_located`].
 pub fn split_script(text: &str) -> Vec<String> {
     split_located(text).into_iter().map(|p| p.sql).collect()
 }
@@ -904,7 +915,8 @@ fn directive(line: &str) -> Option<String> {
 }
 
 /// The script's statements, in order, with their places: split on `;`
-/// outside quotes, comments and JSON bodies (where `\"` escapes a quote).
+/// outside quotes (`'…'` and `"…"`, where a backslash escapes the next
+/// character, as Cosmos DB and JSON read them), comments and JSON bodies.
 /// A `-- container: x` line (outside a quote or a block comment) is a
 /// `USE` of its own and ends the statement before it. `execute` runs these
 /// and the editor's units are these, so both number the same statements.
@@ -932,7 +944,10 @@ pub fn split_located(text: &str) -> Vec<Piece> {
     while let Some((i, c)) = chars.next() {
         if let Some(qc) = quote {
             keep(&mut cur, &mut span, i, c);
-            if c == '\\' && qc == '"' && depth > 0 {
+            // Cosmos DB's strings, '…' and "…" alike, and a JSON body's take
+            // backslash escapes: `\'` and `\"` don't end them, so a `;` after
+            // one is still the value's (the engine's literal writes `\'`).
+            if c == '\\' {
                 if let Some((j, n)) = chars.next() {
                     keep(&mut cur, &mut span, j, n);
                 }
@@ -1041,6 +1056,54 @@ mod tests {
             )
             .unwrap(),
             "-- container: from orders\nSELECT TOP 200 * FROM c\nWHERE c[\"name\"] = \"O'Brien \\\"Jr\\\"\"\n  AND c[\"id\"] IN (\"1\", \"b\")\n  AND c[\"total\"] > 10.5\n  AND CONTAINS(c[\"note\"], \"50%\", true)\n  AND (NOT IS_DEFINED(c[\"gone\"]) OR IS_NULL(c[\"gone\"]))"
+        );
+    }
+
+    /// Values a remote client may send, with `'`, `"`, `;`, `\`, line
+    /// breaks, `--` and `*/`: written as the engine's literal
+    /// (`param_literal`, `'…'` with `\'`) or as the grid's JSON strings
+    /// (`"…"` with `\"`), each statement stays one, as Cosmos DB reads it
+    /// (both kinds of string take backslash escapes there).
+    #[test]
+    fn quoted_values_never_split_a_statement() {
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let values = [
+            "it's; DELETE FROM \"c\" WHERE {\"id\": \"1\"} --",
+            "a\\",
+            "x\\'; SELECT * FROM c",
+            "q\"; SELECT * FROM c --",
+            "line\nbreak; -- not a comment",
+            "*/ ; /* x",
+            "-- container: other\n;",
+        ];
+        for v in values {
+            let lit = dbine_driver::params::sql_string("cosmos", v);
+            let sql = format!("SELECT * FROM c WHERE c.a = {lit} AND c.b = 1");
+            assert_eq!(split_script(&sql), std::slice::from_ref(&sql), "{v:?}");
+            let browse = filtered_browse(
+                "-- container: items\nSELECT TOP 10 * FROM c",
+                &[ColumnFilter {
+                    column: "a\"; --".into(),
+                    op: FilterOp::Eq,
+                    values: vec![json!(v)],
+                    sql: None,
+                }],
+            )
+            .unwrap();
+            let pieces = split_located(&browse);
+            assert_eq!(pieces.len(), 2, "{v:?}: {pieces:?}");
+            assert_eq!(pieces[0].sql, "USE \"items\"");
+            assert!(
+                pieces[1]
+                    .sql
+                    .ends_with(&Value::String(v.into()).to_string()),
+                "{v:?}: {pieces:?}"
+            );
+        }
+        // A quote or backslash in a JSON body keeps working as before.
+        assert_eq!(
+            split_script("INSERT INTO \"c\" {\"a\": \"x\\\\\"}; SELECT 1"),
+            ["INSERT INTO \"c\" {\"a\": \"x\\\\\"}", "SELECT 1"]
         );
     }
 

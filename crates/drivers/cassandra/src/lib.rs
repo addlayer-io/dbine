@@ -256,6 +256,8 @@ impl Driver for CassandraDriver {
     fn script_dialect(&self) -> dbine_driver::ScriptDialect {
         dbine_driver::ScriptDialect {
             dollar_quotes: true,
+            // `$$` only: CQL has no `$tag$`.
+            plain_dollar_quotes: true,
             backtick_idents: false,
             compound_blocks: false,
             slash_comments: true,

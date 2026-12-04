@@ -867,7 +867,7 @@ pub(crate) fn drop_other(driver: &dyn Driver, obj: &ObjectRef, if_exists: bool) 
     let quote = match dialect {
         "mssql" | "sybase" => dbine_driver::sql::Quote::Bracket,
         "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql" | "databricks"
-        | "orientdb" | "tdengine" => dbine_driver::sql::Quote::Backtick,
+        | "orientdb" | "tdengine" => dbine_driver::sql::Quote::backtick_for(dialect),
         _ => dbine_driver::sql::Quote::Double,
     };
     // These don't take (or may not take) `IF EXISTS` in DROP (Oracle only

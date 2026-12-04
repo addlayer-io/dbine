@@ -771,6 +771,14 @@ pub enum Call {
         session: u64,
         sql: String,
     },
+    /// How the session's server reads a script now
+    /// (`Session::effective_script_dialect`: runtime modes such as
+    /// PostgreSQL's `standard_conforming_strings` or MySQL's `sql_mode`).
+    /// A host published before it answers `Unsupported`, which the app
+    /// reads as the driver's dialect.
+    EffectiveScriptDialect {
+        session: u64,
+    },
 }
 
 /// Host → app.
@@ -905,6 +913,8 @@ pub enum Reply {
     LookupRows(Vec<dbine_driver::LookupRow>),
     /// `check_syntax`: the issues and the statements the server parsed.
     SyntaxIssues(dbine_driver::SyntaxReport),
+    /// `effective_script_dialect`: `None` for the driver's own.
+    Dialect(Option<dbine_driver::ScriptDialect>),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -973,6 +983,11 @@ pub struct DriverMeta {
     /// host's) falls back to that default instead of failing the manifest.
     #[serde(default, deserialize_with = "lenient")]
     pub script_dialect: Option<dbine_driver::ScriptDialect>,
+    /// Every dialect a session of the driver can read a script with,
+    /// runtime modes included (`Driver::script_dialects`). Absent in older
+    /// manifests (see `RemoteDriver::script_dialects`); read leniently.
+    #[serde(default, deserialize_with = "lenient")]
+    pub script_dialects: Option<Vec<dbine_driver::ScriptDialect>>,
     #[serde(default, deserialize_with = "lenient")]
     pub script_mode: Option<dbine_driver::ScriptMode>,
     #[serde(default, deserialize_with = "lenient")]
@@ -1072,6 +1087,7 @@ impl DriverMeta {
             atomic_writes: d.atomic_writes(),
             schema_spec: d.schema_spec(),
             script_dialect: Some(d.script_dialect()),
+            script_dialects: Some(d.script_dialects()),
             script_mode: Some(d.script_mode()),
             script_defaults: Some(d.script_defaults()),
             supports_manual_transactions: d.supports_manual_transactions(),
@@ -2149,6 +2165,11 @@ mod tests {
                     sql: "SELECT 1".into(),
                 },
                 "CheckSyntax",
+            ),
+            (
+                71,
+                Call::EffectiveScriptDialect { session: 3 },
+                "EffectiveScriptDialect",
             ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();

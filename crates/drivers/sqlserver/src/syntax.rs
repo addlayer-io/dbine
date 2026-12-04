@@ -18,6 +18,8 @@ use tiberius::{MessageItem, ServerMessage};
 
 /// Under PARSEONLY it gives no row; a row means the server ran it.
 pub(crate) const PROBE: &str = "SELECT 1 AS dbine_parse_only_probe";
+/// [`PROBE`]'s column: its own row, not a plan's, says statements run.
+pub(crate) const PROBE_COLUMN: &str = "dbine_parse_only_probe";
 
 const NOT_HONOURED: &str =
     "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor";
@@ -80,12 +82,31 @@ fn find_word(text: &str, word: &str) -> Option<usize> {
     })
 }
 
+/// Whether the connection runs statements again after a check or a plan:
+/// `SET … OFF` went through (`off`) and the probe after it ran as a
+/// statement (`probe`: [`probe_runs`], `None` when it failed).
+pub(crate) fn reset_confirmed(off: bool, probe: Option<bool>) -> bool {
+    off && probe == Some(true)
+}
+
 /// What the server answered to one batch under PARSEONLY.
 #[derive(Default)]
 struct Answer {
     errors: Vec<ServerMessage>,
     /// A result set or a row count: what only running gives.
     ran: bool,
+    /// Each result set's column names.
+    sets: Vec<Vec<String>>,
+    /// Rows, in every set.
+    rows: usize,
+}
+
+/// The probe ran as a statement: one result set, [`PROBE_COLUMN`]'s, with
+/// its row, and no error. Under PARSEONLY nothing comes back; under
+/// SHOWPLAN the plan's row does, in a column of its own; under STATISTICS
+/// XML the plan comes as one more set.
+fn probe_runs(a: &Answer) -> bool {
+    a.errors.is_empty() && a.rows > 0 && a.sets == [vec![PROBE_COLUMN.to_string()]]
 }
 
 impl SqlServerSession {
@@ -106,6 +127,14 @@ impl SqlServerSession {
         if todo.is_empty() {
             return Ok(report);
         }
+        self.settle().await?;
+        // Until the reset is confirmed the connection may only parse: a call
+        // dropped half-way (the app's time limit, a closed tab) or a reset
+        // the server refuses leaves this set, and the next call sets the
+        // connection straight or replaces it before running anything
+        // ([`SqlServerSession::settle`]). Through DBine Enterprise the
+        // session outlives the call, so nothing else would.
+        self.mode_pending = Some("PARSEONLY");
         // Each SET alone in its batch; one the server refuses: unsupported.
         let on = self.answer("SET PARSEONLY ON").await?;
         let res = if on.errors.is_empty() && !on.ran {
@@ -113,11 +142,53 @@ impl SqlServerSession {
         } else {
             Err(Error::Unsupported(NOT_HONOURED.into()))
         };
-        // Always switched off (the command drops the session anyway).
-        if let Err(e) = self.batch("SET PARSEONLY OFF").await {
-            tracing::debug!("could not reset PARSEONLY: {e}");
+        // Always switched off, and confirmed.
+        let settled = self.settle().await;
+        match (res, settled) {
+            (Err(e), _) | (Ok(_), Err(e)) => Err(e),
+            (Ok(r), Ok(())) => Ok(r),
         }
-        res
+    }
+
+    /// Before a call uses the connection: when a syntax check or a plan
+    /// left its SET option possibly on (`mode_pending`), `SET … OFF` and the
+    /// probe, which gives its own row back only when statements run again.
+    /// Unless both confirm it, the connection is replaced and the call
+    /// fails saying the session's state (an open transaction, #temp tables,
+    /// SET) was lost: a COMMIT then never "succeeds" on a fresh connection
+    /// with the work gone. A session that can't get a new connection keeps
+    /// the mark and fails, never running a statement on one that only
+    /// parses or plans.
+    pub(crate) async fn settle(&mut self) -> Result<()> {
+        let Some(option) = self.mode_pending else {
+            return Ok(());
+        };
+        let off = async {
+            self.client
+                .simple_query(format!("SET {option} OFF"))
+                .await?
+                .into_results()
+                .await
+        }
+        .await;
+        let probe = match &off {
+            Ok(_) => match self.answer(PROBE).await {
+                Ok(a) => Some(probe_runs(&a)),
+                // `answer` already replaced a broken connection, and said so.
+                Err(e) if self.mode_pending.is_none() => return Err(e),
+                Err(_) => None,
+            },
+            Err(e) => {
+                tracing::warn!("could not switch {option} off: {e}");
+                None
+            }
+        };
+        if reset_confirmed(off.is_ok(), probe) {
+            self.mode_pending = None;
+            return Ok(());
+        }
+        tracing::warn!("{option} wasn't confirmed off: opening a new connection");
+        Err(self.lost_connection().await)
     }
 
     async fn parse_batches(
@@ -167,7 +238,15 @@ impl SqlServerSession {
         while let Some(item) = stream.try_next().await.map_err(err)? {
             match item {
                 MessageItem::Error(m) => a.errors.push(m),
-                MessageItem::Metadata(_) | MessageItem::Row(_) => a.ran = true,
+                MessageItem::Metadata(m) => {
+                    a.ran = true;
+                    a.sets
+                        .push(m.columns().iter().map(|c| c.name().to_string()).collect());
+                }
+                MessageItem::Row(_) => {
+                    a.ran = true;
+                    a.rows += 1;
+                }
                 MessageItem::Done(d) if d.rows.is_some_and(|n| n > 0) => a.ran = true,
                 _ => {}
             }
@@ -235,5 +314,48 @@ mod tests {
         assert_eq!(sent, [0, 3, 8]);
         let skipped: Vec<usize> = skipped.iter().map(|(i, _)| *i).collect();
         assert_eq!(skipped, [1, 2, 4, 5, 6, 7]);
+    }
+
+    /// The session keeps its connection after a check only when `SET
+    /// PARSEONLY OFF` went through and the probe after it gave its row
+    /// back; anything else (the reset failed, the probe failed or came back
+    /// empty, as it does under PARSEONLY) replaces the connection.
+    /// The probe confirms only its own result: one set with its column and
+    /// a row. Under SHOWPLAN_XML the server answers with the plan (a row of
+    /// another column); under STATISTICS XML the plan comes as one more set.
+    #[test]
+    fn only_the_probes_own_row_says_statements_run() {
+        let a = |sets: &[&[&str]], rows: usize| Answer {
+            errors: Vec::new(),
+            ran: rows > 0,
+            sets: sets
+                .iter()
+                .map(|s| s.iter().map(|c| c.to_string()).collect())
+                .collect(),
+            rows,
+        };
+        assert!(probe_runs(&a(&[&[PROBE_COLUMN]], 1)));
+        assert!(!probe_runs(&a(&[], 0)), "PARSEONLY: nothing");
+        assert!(
+            !probe_runs(&a(&[&["Microsoft SQL Server 2005 XML Showplan"]], 1)),
+            "SHOWPLAN_XML: the plan's row"
+        );
+        assert!(
+            !probe_runs(&a(
+                &[&[PROBE_COLUMN], &["Microsoft SQL Server 2005 XML Showplan"]],
+                2
+            )),
+            "STATISTICS XML: one more set"
+        );
+        assert!(!probe_runs(&a(&[&[PROBE_COLUMN]], 0)));
+    }
+
+    #[test]
+    fn only_a_confirmed_reset_keeps_the_connection() {
+        assert!(reset_confirmed(true, Some(true)));
+        assert!(!reset_confirmed(true, Some(false)), "still parsing only");
+        assert!(!reset_confirmed(true, None), "the probe failed");
+        assert!(!reset_confirmed(false, Some(true)), "the reset failed");
+        assert!(!reset_confirmed(false, None));
     }
 }

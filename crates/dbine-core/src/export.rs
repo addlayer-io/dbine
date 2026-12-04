@@ -64,6 +64,12 @@ pub struct ExportOptions {
     /// ([`SourceStrings::of`]); without a connection it stays `Unknown`.
     #[serde(skip)]
     pub source: SourceStrings,
+    /// SQL: the source engine's dialect ([`dbine_driver::DriverInfo::dialect`]),
+    /// set with `source` ([`ExportOptions::set_source`]): "backtick" names
+    /// are escaped as that engine reads them (with a backslash on
+    /// ClickHouse, BigQuery and Spanner). Empty: MySQL's doubled backtick.
+    #[serde(skip)]
+    pub dialect: String,
     /// SQL: the user says the script goes to an engine that reads strings
     /// the standard way, so backslashes are written as they are. It only
     /// matters when the source is `Unknown` (no connection, or an engine
@@ -97,6 +103,7 @@ impl Default for ExportOptions {
             rows_per_insert: 100,
             quote: "double".into(),
             source: SourceStrings::Unknown,
+            dialect: String::new(),
             standard_strings: false,
             sheet: "Resultado".into(),
             xml_root: "rows".into(),
@@ -451,7 +458,7 @@ impl Exporter {
             Format::Sql => {
                 let q = match self.opts.quote.as_str() {
                     "bracket" => Quote::Bracket,
-                    "backtick" => Quote::Backtick,
+                    "backtick" => Quote::backtick_for(&self.opts.dialect),
                     _ => Quote::Double,
                 };
                 // Firebird takes one row per INSERT … VALUES.
@@ -692,6 +699,18 @@ pub enum SourceStrings {
     Dremio,
 }
 
+impl ExportOptions {
+    /// The source engine, from the connection's driver (`None`: no
+    /// connection, or it's gone): how strings and names are written in an
+    /// SQL export ([`Self::source`], [`Self::dialect`]).
+    pub fn set_source(&mut self, driver: Option<&dyn dbine_driver::Driver>) {
+        self.source = driver.map_or(SourceStrings::Unknown, SourceStrings::of);
+        self.dialect = driver
+            .map(|d| d.info().dialect.to_string())
+            .unwrap_or_default();
+    }
+}
+
 impl SourceStrings {
     /// From the connection's driver.
     pub fn of(driver: &dyn dbine_driver::Driver) -> Self {
@@ -706,6 +725,11 @@ impl SourceStrings {
     /// From the driver id, its dialect hint and whether its scripts read
     /// backslash escapes.
     pub fn from_parts(id: &str, dialect: &str, backslash_escapes: bool) -> Self {
+        // Cosmos DB has no INSERT … VALUES: the script never runs on it and
+        // the target decides, whatever its own strings read.
+        if dialect == "cosmos" {
+            return Self::Unknown;
+        }
         // Redshift shares PostgreSQL's lexer but its strings read `\'` as an
         // escaped quote.
         if backslash_escapes || id == "redshift" {
@@ -753,7 +777,7 @@ impl Literal {
         // Backtick identifiers are MySQL's (and its kin's): the script goes
         // to an engine that reads backslash escapes and has neither `chr` nor
         // `||` as concatenation.
-        if quote == Quote::Backtick {
+        if matches!(quote, Quote::Backtick | Quote::BacktickBackslash) {
             return Self::DualSafe;
         }
         match source {
@@ -1258,6 +1282,29 @@ mod tests {
         assert!(lines
             .lines()
             .all(|l| serde_json::from_str::<Value>(l).is_ok()));
+    }
+
+    /// "backtick" names as the source engine reads them: with a backslash
+    /// on ClickHouse, BigQuery and Spanner (a name ending in `\` stays
+    /// one), doubled elsewhere.
+    #[test]
+    fn backtick_names_follow_the_source_engine() {
+        for (dialect, table) in [
+            ("clickhouse", "`d`.`t\\\\`"),
+            ("bigquery", "`d`.`t\\\\`"),
+            ("mysql", "`d`.`t\\`"),
+            ("", "`d`.`t\\`"),
+        ] {
+            let s = run(Format::Sql, |o| {
+                o.table = "d.t\\".into();
+                o.quote = "backtick".into();
+                o.dialect = dialect.into();
+            });
+            assert!(
+                s.contains(&format!("INSERT INTO {table} (")),
+                "{dialect}: {s}"
+            );
+        }
     }
 
     #[test]

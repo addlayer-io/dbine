@@ -628,14 +628,27 @@ impl Driver for PgDriver {
         &self.info
     }
 
+    /// psql's reading; Redshift's strings always read backslash escapes.
+    /// A session where `standard_conforming_strings` is off says so itself
+    /// (`Session::effective_script_dialect`).
     fn script_dialect(&self) -> dbine_driver::sql::ScriptDialect {
-        script::DIALECT
+        script::dialect(self.variant == Variant::Redshift)
+    }
+
+    /// Standard strings, and backslash escapes where
+    /// `standard_conforming_strings` is off (Redshift: always).
+    fn script_dialects(&self) -> Vec<dbine_driver::sql::ScriptDialect> {
+        if self.variant == Variant::Redshift {
+            vec![script::dialect(true)]
+        } else {
+            vec![script::dialect(false), script::dialect(true)]
+        }
     }
 
     /// The lexer's units, plus what psql reads outside SQL: meta-command
     /// lines and `COPY … FROM stdin` data (see [`script::split`]).
     fn split_script(&self, text: &str) -> Vec<dbine_driver::sql::ScriptStatement> {
-        script::split(text)
+        script::split_in(text, &self.script_dialect())
     }
 
     /// One statement per simple query, as psql sends them; the session
@@ -1172,6 +1185,8 @@ impl Driver for PgDriver {
 
         let mut session = PgSession::new(client, tls, v, version, dbname, notices);
         session.simple = simple;
+        // How its strings read: the split and the read-only check use it.
+        session.read_string_mode().await;
         // First connection without a pin: the certificate it trusted, for
         // the app to pin.
         session.tls_pin_seen = pin

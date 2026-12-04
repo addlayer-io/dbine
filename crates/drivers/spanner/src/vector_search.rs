@@ -78,11 +78,11 @@ pub fn search(
             _ => None,
         });
     let approx = element.filter(|_| indexed == Some(m) && req.filters.is_empty());
-    let col = quote_ident(Quote::Backtick, &req.column);
+    let col = quote_ident(Quote::BacktickBackslash, &req.column);
     let score = if higher { "score" } else { "distance" };
     let base = format!(
         "SELECT *\nFROM {}",
-        qualified_name(Quote::Backtick, target.schema(), &target.name)
+        qualified_name(Quote::BacktickBackslash, target.schema(), &target.name)
     );
     let q = if req.filters.is_empty() {
         base.clone()
@@ -226,6 +226,25 @@ mod tests {
         );
         let elsewhere = |_: &str| Ok("SELECT *\nFROM `x`\nWHERE `cat` IS NULL".to_string());
         assert!(search(&target(), &r, &elsewhere).is_err());
+    }
+
+    /// The vector column and the table quoted as GoogleSQL reads them.
+    #[test]
+    fn hostile_names_stay_one_name() {
+        let mut r = req(&[1.0]);
+        r.column = "e\\".into();
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("s`".into()),
+            name: "t\\` WHERE TRUE --".into(),
+        };
+        let s = search(&t, &r, &where_is_null).unwrap();
+        assert!(
+            s.text
+                .contains("FROM `s\\``.`t\\\\\\` WHERE TRUE --`\nWHERE `e\\\\` IS NOT NULL"),
+            "{}",
+            s.text
+        );
     }
 
     #[test]

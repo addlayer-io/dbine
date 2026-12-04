@@ -1315,10 +1315,8 @@ pub async fn data_compare_export(
         })?;
     let mut options = args.options;
     // String literals of an SQL export follow the left side's engine.
-    options.source = match crate::commands::schema::driver_of(&state, &d.left.connection_id) {
-        Ok(driver) => dbine_core::export::SourceStrings::of(driver.as_ref()),
-        Err(_) => dbine_core::export::SourceStrings::Unknown,
-    };
+    let source = crate::commands::schema::driver_of(&state, &d.left.connection_id).ok();
+    options.set_source(source.map(|d| d.as_ref()));
     let path = std::path::PathBuf::from(&args.path);
     let rows = tokio::task::spawn_blocking(move || {
         let mut e = dbine_core::export::Exporter::new(&path, 0, options);

@@ -680,6 +680,7 @@ impl SqlServerSession {
         changes: &BTreeMap<String, String>,
     ) -> Result<()> {
         let statements = alter(self.variant, database, changes)?;
+        self.settle().await?;
         for (i, sql) in statements.iter().enumerate() {
             let r = match self.client.simple_query(sql.as_str()).await {
                 Ok(s) => s.into_results().await.map(|_| ()),

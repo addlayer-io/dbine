@@ -95,6 +95,7 @@ pub(crate) async fn dependents(
 /// the view). A broken connection is replaced and the read retried, like
 /// any catalog read.
 async fn modules(s: &mut SqlServerSession, params: &[&str]) -> Result<Option<Vec<Row>>> {
+    s.settle().await?;
     let mut r = s.try_rows(MODULES_SQL, params).await;
     if matches!(&r, Err(e) if is_desync(e)) {
         s.reconnect().await?;

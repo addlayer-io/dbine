@@ -15,9 +15,7 @@
 
 use crate::model::ResultColumn;
 use crate::read_only::first_write_in;
-use crate::sql::{
-    leading_keyword, quote_ident, quote_ident_backslash, Quote, ScriptDialect, ScriptStatement,
-};
+use crate::sql::{leading_keyword, quote_ident, Quote, ScriptDialect, ScriptStatement};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -418,10 +416,6 @@ pub struct SqlShape {
     /// that overflows past 2^31 (T-SQL's error 8115). The column goes
     /// through `* 1.0E0` first for both.
     pub float_avg: bool,
-    /// A backslash escapes inside backticks (BigQuery, Spanner,
-    /// ClickHouse): names escape it, and the backtick, with one
-    /// ([`crate::sql::quote_ident_backslash`]).
-    pub backslash: bool,
     /// A derived table may have an `ORDER BY` (T-SQL refuses it without
     /// `TOP` / `OFFSET`: it is dropped there, it doesn't change the groups).
     pub derived_order_by: bool,
@@ -437,7 +431,6 @@ impl SqlShape {
             limit: RowLimit::Limit,
             alias_as: true,
             float_avg: false,
-            backslash: false,
             derived_order_by: true,
             derived_with: true,
         }
@@ -488,9 +481,9 @@ impl SqlShape {
                 limit: RowLimit::First,
                 ..base
             },
+            // Their quoted names read backslash escapes.
             "bigquery" | "clickhouse" | "spanner" => Self {
-                quote: Quote::Backtick,
-                backslash: true,
+                quote: Quote::BacktickBackslash,
                 ..base
             },
             "mysql" | "hive" | "sparksql" | "databricks" | "drill" => Self {
@@ -559,13 +552,7 @@ fn has_top(query: &str) -> bool {
 /// `GROUP BY`.
 pub fn grouped_sql(shape: &SqlShape, query: &str, spec: &AggregateSpec) -> Result<String> {
     let spec = validate(spec)?;
-    let q = |c: &str| {
-        if shape.backslash {
-            quote_ident_backslash(c)
-        } else {
-            quote_ident(shape.quote, c)
-        }
-    };
+    let q = |c: &str| quote_ident(shape.quote, c);
     let lead = query
         .trim_start()
         .get(..4)
@@ -1494,8 +1481,9 @@ mod tests {
     fn backslash_escaping_dialects_escape_it_in_names() {
         let s = spec("a\\", Some("b`c"), vec![m(None, AggFn::Count)], 10);
         for d in ["bigquery", "clickhouse", "spanner"] {
-            let sql =
-                grouped_sql(&SqlShape::for_dialect(d).unwrap(), "SELECT * FROM t", &s).unwrap();
+            let shape = SqlShape::for_dialect(d).unwrap();
+            assert_eq!(shape.quote, Quote::BacktickBackslash, "{d}");
+            let sql = grouped_sql(&shape, "SELECT * FROM t", &s).unwrap();
             assert!(
                 sql.contains("`a\\\\` AS `dbine_g0`, `b\\`c` AS `dbine_g1`"),
                 "{d}: {sql}"

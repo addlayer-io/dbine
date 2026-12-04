@@ -190,14 +190,15 @@ impl Sql {
     }
 }
 
-/// A name as `dialect` quotes it: ClickHouse's and GoogleSQL's quoted
-/// names read backslash escapes, so a `\` in one is doubled there;
-/// elsewhere [`quote_ident`].
+/// A name as `dialect` quotes it: `q` is the dialect's
+/// (`SqlShape::for_dialect`), [`Quote::BacktickBackslash`] where quoted
+/// names read backslash escapes (ClickHouse, BigQuery, Spanner).
 fn ident(dialect: &str, q: Quote, name: &str) -> String {
-    match dialect {
-        "clickhouse" | "bigquery" | "spanner" => quote_ident(q, &name.replace('\\', "\\\\")),
-        _ => quote_ident(q, name),
-    }
+    let q = match q {
+        Quote::Backtick => Quote::backtick_for(dialect),
+        q => q,
+    };
+    quote_ident(q, name)
 }
 
 /// A type's name, lowercased, without its size (`char(10)` → `char`).
@@ -1032,9 +1033,17 @@ mod tests {
             .literal_text(&|v| params::literal(Language::Sql, "clickhouse", "", v))
             .unwrap();
         assert!(
-            ch.contains("`a``b;\\\\`") && ch.contains("FROM `d\\\\b`.`t`"),
+            ch.contains("`a\\`b;\\\\`") && ch.contains("FROM `d\\\\b`.`t`"),
             "{ch}"
         );
+        // GoogleSQL: a doubled backtick isn't an escape there.
+        for d in ["bigquery", "spanner"] {
+            let g = dollars(&statement(d, d, &s).unwrap());
+            assert!(
+                g.contains("`a\\`b;\\\\`") && g.contains("FROM `d\\\\b`.`t`"),
+                "{d}: {g}"
+            );
+        }
         assert!(
             first_write_in(&ch, &guard_dialect("clickhouse")).is_none(),
             "{ch}"

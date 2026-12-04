@@ -564,8 +564,8 @@ fn lit(s: &str) -> String {
 pub(crate) fn jobs_sql(project: &str, location: &str, shape: &JobsShape) -> String {
     let view = format!(
         "{}.{}.INFORMATION_SCHEMA.JOBS_BY_PROJECT",
-        quote_ident(Quote::Backtick, project),
-        quote_ident(Quote::Backtick, &format!("region-{location}"))
+        quote_ident(Quote::BacktickBackslash, project),
+        quote_ident(Quote::BacktickBackslash, &format!("region-{location}"))
     );
     let mine = |p: &str, d: &str| {
         format!(
@@ -651,8 +651,8 @@ pub(crate) enum JobsWhy {
 pub(crate) fn text_sql(project: &str, dataset: &str, needle: Option<&str>) -> String {
     let is = format!(
         "{}.{}.INFORMATION_SCHEMA",
-        quote_ident(Quote::Backtick, project),
-        quote_ident(Quote::Backtick, dataset)
+        quote_ident(Quote::BacktickBackslash, project),
+        quote_ident(Quote::BacktickBackslash, dataset)
     );
     let filter = needle
         .map(|n| format!(" AND STRPOS(LOWER(ddl), LOWER({})) > 0", lit(n)))
@@ -671,8 +671,8 @@ SELECT routine_name, routine_type, ddl FROM {is}.ROUTINES WHERE TRUE{filter}
 pub(crate) fn foreign_keys_sql(project: &str, dataset: &str, parent: Option<&str>) -> String {
     let is = format!(
         "{}.{}.INFORMATION_SCHEMA",
-        quote_ident(Quote::Backtick, project),
-        quote_ident(Quote::Backtick, dataset)
+        quote_ident(Quote::BacktickBackslash, project),
+        quote_ident(Quote::BacktickBackslash, dataset)
     );
     let filter = parent
         .map(|p| format!(" AND u.table_name = {}", lit(p)))
@@ -1525,6 +1525,19 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     // -- the pieces -----------------------------------------------------------------------
+
+    /// GoogleSQL names escape `\` and the backtick with a backslash: a
+    /// dataset or project name ending in `\` stays one name.
+    #[test]
+    fn catalog_queries_escape_names_with_a_backslash() {
+        let t = text_sql("p\\", "d`) --", None);
+        assert!(
+            t.contains("FROM `p\\\\`.`d\\`) --`.INFORMATION_SCHEMA.TABLES"),
+            "{t}"
+        );
+        let f = foreign_keys_sql("p", "d\\", None);
+        assert!(f.contains("`p`.`d\\\\`.INFORMATION_SCHEMA"), "{f}");
+    }
 
     #[test]
     fn names_are_written_as_data_lineage_does() {

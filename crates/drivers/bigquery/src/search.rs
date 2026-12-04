@@ -45,8 +45,8 @@ fn source_sql(
     let (cond, t) = narrow(q);
     let sql = format!(
         "SELECT {name_col}, ddl IS NULL, IF({cond}, ddl, NULL) FROM {}.{}.INFORMATION_SCHEMA.{view}",
-        quote_ident(Quote::Backtick, project),
-        quote_ident(Quote::Backtick, dataset)
+        quote_ident(Quote::BacktickBackslash, project),
+        quote_ident(Quote::BacktickBackslash, dataset)
     );
     let params = t.map(|t| json!([{ "name": "t", "parameterType": { "type": "STRING" }, "parameterValue": { "value": t } }]));
     (sql, params)
@@ -171,7 +171,7 @@ mod tests {
         );
         assert_eq!(
             sql,
-            "SELECT table_name, ddl IS NULL, IF(STRPOS(ddl, @t) > 0, ddl, NULL) FROM `my-proj`.`ds``1`.INFORMATION_SCHEMA.TABLES"
+            "SELECT table_name, ddl IS NULL, IF(STRPOS(ddl, @t) > 0, ddl, NULL) FROM `my-proj`.`ds\\`1`.INFORMATION_SCHEMA.TABLES"
         );
         assert_eq!(
             p.unwrap().pointer("/0/parameterValue/value"),
@@ -192,5 +192,15 @@ mod tests {
         );
         let (sql, p) = source_sql("p", "d", "ROUTINES", "routine_name", &q("Año", false));
         assert!(sql.contains("IF(TRUE, ddl, NULL)") && p.is_none(), "{sql}");
+    }
+
+    /// A dataset name ending in `\` can't swallow its closing backtick.
+    #[test]
+    fn a_hostile_dataset_stays_one_name() {
+        let (sql, _) = source_sql("p", "d\\", "TABLES", "table_name", &q("x", true));
+        assert!(
+            sql.ends_with("FROM `p`.`d\\\\`.INFORMATION_SCHEMA.TABLES"),
+            "{sql}"
+        );
     }
 }

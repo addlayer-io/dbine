@@ -165,3 +165,159 @@ async fn the_server_honours_parse_only() {
     );
     assert_eq!(scalar(&mut s, "SELECT 7").await, "7");
 }
+
+/// A check cut short (the app's time limit, a closed tab: the call is
+/// dropped after `SET PARSEONLY ON` and before the reset) or a reset that
+/// didn't go through leaves the connection only parsing: every statement
+/// "succeeds" without running. Through DBine Enterprise the session stays,
+/// so the next call has to replace the connection first: a SELECT then
+/// gives its row back.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_check_cut_short_never_leaves_the_session_parsing_only() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, Some("master")).await.unwrap();
+    // Many batches, so the check is still going when it's cut.
+    let script = "SELECT 1\nGO\n".repeat(3000);
+    let mut cut = 0;
+    for wait in [1u64, 2, 5, 10, 20, 50, 100] {
+        let check = tokio::time::timeout(
+            std::time::Duration::from_millis(wait),
+            s.check_syntax(&script),
+        )
+        .await;
+        if check.is_err() {
+            cut += 1;
+        }
+        // A connection the cut left broken mid-answer is replaced by the
+        // first call, which says so; the one after it runs.
+        let mut out = QueryOutcome::default();
+        if s.execute("SELECT 7 AS v", 10, &mut out).await.is_err() || out.error.is_some() {
+            out = QueryOutcome::default();
+            s.execute("SELECT 7 AS v", 10, &mut out)
+                .await
+                .unwrap_or_else(|e| panic!("after {wait} ms: {e}"));
+        }
+        assert!(out.error.is_none(), "after {wait} ms: {:?}", out.error);
+        assert_eq!(
+            out.results
+                .first()
+                .and_then(|r| r.rows.first())
+                .map(|r| r[0].to_string()),
+            Some("7".to_string()),
+            "after {wait} ms the session only parses: {out:?}"
+        );
+    }
+    assert!(cut > 0, "no check was cut short; nothing was checked");
+    // A whole check still resets the session as before.
+    let r = s.check_syntax("SELECT 1").await.unwrap();
+    assert!(r.issues.is_empty(), "{r:?}");
+    assert_eq!(scalar(&mut s, "SELECT 8 AS v").await, "8");
+}
+
+/// An estimated plan cut short (SHOWPLAN_XML still on: statements only give
+/// plans) never leaves the session there: the next call switches it off and
+/// checks it with the probe's own column, not just any row.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn an_explain_cut_short_never_leaves_the_session_planning_only() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, Some("master")).await.unwrap();
+    let script = "SELECT 1\nGO\n".repeat(3000);
+    let mut cut = 0;
+    for wait in [1u64, 2, 5, 10, 20, 50, 100] {
+        let mut out = QueryOutcome::default();
+        let explain = tokio::time::timeout(
+            std::time::Duration::from_millis(wait),
+            s.explain(&script, false, 10, &mut out),
+        )
+        .await;
+        if explain.is_err() {
+            cut += 1;
+        }
+        let mut out = QueryOutcome::default();
+        if s.execute("SELECT 7 AS v", 10, &mut out).await.is_err() || out.error.is_some() {
+            out = QueryOutcome::default();
+            s.execute("SELECT 7 AS v", 10, &mut out)
+                .await
+                .unwrap_or_else(|e| panic!("after {wait} ms: {e}"));
+        }
+        assert_eq!(
+            out.results
+                .first()
+                .and_then(|r| r.rows.first())
+                .map(|r| r[0].to_string()),
+            Some("7".to_string()),
+            "after {wait} ms the session only plans: {out:?}"
+        );
+    }
+    assert!(cut > 0, "no plan was cut short; nothing was checked");
+}
+
+/// A check cut short while a manual transaction is open: the next call
+/// either finds the transaction still there (the reset was confirmed on the
+/// same connection) or fails saying the session's state was lost. Never a
+/// fresh connection that answers as if nothing happened, where a COMMIT
+/// would "succeed" with the work gone.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_check_cut_short_never_loses_a_transaction_silently() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let mut s = driver().connect(&c, Some("tempdb")).await.unwrap();
+    let script = "SELECT 1\nGO\n".repeat(3000);
+    for wait in [1u64, 2, 5, 10, 20, 50, 100] {
+        s.set_autocommit(false).await.unwrap();
+        run(
+            &mut s,
+            "CREATE TABLE #dbine_tx (a int); INSERT INTO #dbine_tx VALUES (1)",
+        )
+        .await;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_millis(wait),
+            s.check_syntax(&script),
+        )
+        .await;
+        let mut out = QueryOutcome::default();
+        let r = s
+            .execute(
+                "SELECT @@TRANCOUNT AS n, COUNT(*) AS c FROM #dbine_tx",
+                10,
+                &mut out,
+            )
+            .await;
+        match (r, &out.error) {
+            (Ok(()), None) => {
+                let row = &out.results[0].rows[0];
+                assert_eq!(
+                    (row[0].to_string(), row[1].to_string()),
+                    ("1".to_string(), "1".to_string()),
+                    "after {wait} ms: the transaction and its row are there"
+                );
+            }
+            (Err(e), _) => assert!(
+                e.to_string().contains("Se perdió el estado de la sesión"),
+                "after {wait} ms: {e}"
+            ),
+            (Ok(()), Some(e)) => panic!("after {wait} ms: {e:?}"),
+        }
+        let _ = s.rollback().await;
+        let _ = s.set_autocommit(true).await;
+        let mut out = QueryOutcome::default();
+        let _ = s
+            .execute(
+                "IF OBJECT_ID('tempdb..#dbine_tx') IS NOT NULL DROP TABLE #dbine_tx",
+                10,
+                &mut out,
+            )
+            .await;
+    }
+}

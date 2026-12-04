@@ -260,8 +260,8 @@ impl BigQuerySession {
         }
         let base = format!(
             "{}.{}.INFORMATION_SCHEMA",
-            quote_ident(Quote::Backtick, &self.api.project),
-            quote_ident(Quote::Backtick, &ds)
+            quote_ident(Quote::BacktickBackslash, &self.api.project),
+            quote_ident(Quote::BacktickBackslash, &ds)
         );
         match self
             .page_from(&format!("{base}.TABLES"), &format!("{base}.ROUTINES"), q)

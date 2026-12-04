@@ -716,10 +716,29 @@ pub(crate) async fn run_changes(
         Ok(None) => {}
         Err(e) => tracing::warn!(%e, "script_changes failed: the language default asks"),
     }
-    let dialect = driver.script_dialect();
+    // Read as the session reads it now, runtime modes included
+    // (PostgreSQL's `standard_conforming_strings`, MySQL's `sql_mode`). A
+    // session that can't tell: the whole run asks.
+    let dialect = match dbine_driver::read_only::session_dialect(driver, session).await {
+        Ok(d) => d,
+        Err(e) => {
+            tracing::warn!(%e, "effective_script_dialect failed: the whole run asks");
+            let keyword = sql::leading_keyword(sql, &driver.script_dialect())
+                .map_or_else(|| "SQL".to_string(), |k| k.to_uppercase());
+            return (!sql.trim().is_empty())
+                .then(|| Change::at(sql, keyword, 0, sql.len()))
+                .into_iter()
+                .collect();
+        }
+    };
     // Exposing keeps the offsets, and makes MySQL's `/*!… */` code a unit of
     // its own rather than a comment a splitter drops.
-    let units = driver.split_script(&sql::expose_versioned(sql, &dialect));
+    let exposed = sql::expose_versioned(sql, &dialect);
+    let units = if dialect == driver.script_dialect() {
+        driver.split_script(&exposed)
+    } else {
+        sql::split_script(&exposed, &dialect)
+    };
     default_changes(driver.info().language, &dialect, &units)
 }
 
@@ -2425,6 +2444,72 @@ select
                 "{id}"
             );
         }
+    }
+
+    /// A session with no `script_changes` answer that reads scripts as its
+    /// `effective_script_dialect` says.
+    struct ReadsAs(fn() -> dbine_driver::Result<Option<sql::ScriptDialect>>);
+
+    #[async_trait]
+    impl Session for ReadsAs {
+        async fn server_version(&mut self) -> dbine_driver::Result<String> {
+            unimplemented!()
+        }
+        async fn list_databases(&mut self) -> dbine_driver::Result<Vec<String>> {
+            unimplemented!()
+        }
+        async fn list_objects(&mut self) -> dbine_driver::Result<Vec<DbObject>> {
+            unimplemented!()
+        }
+        async fn columns(&mut self, _: &ObjectRef) -> dbine_driver::Result<Vec<ColumnInfo>> {
+            unimplemented!()
+        }
+        async fn definition(&mut self, _: &ObjectRef) -> dbine_driver::Result<Option<String>> {
+            unimplemented!()
+        }
+        fn browse_query(&self, _: &ObjectRef, _: u32) -> String {
+            unimplemented!()
+        }
+        async fn execute(
+            &mut self,
+            _: &str,
+            _: usize,
+            _: &mut QueryOutcome,
+        ) -> dbine_driver::Result<()> {
+            unimplemented!()
+        }
+        async fn effective_script_dialect(
+            &mut self,
+        ) -> dbine_driver::Result<Option<sql::ScriptDialect>> {
+            (self.0)()
+        }
+    }
+
+    /// A production run is read as the session reads it now: a DELETE only
+    /// PostgreSQL with `standard_conforming_strings` off sees asks there;
+    /// a session that can't tell how it reads asks the whole run.
+    #[tokio::test]
+    async fn production_changes_read_with_the_sessions_mode() {
+        let pg = d("postgres");
+        let hidden = "SELECT '\\''; DELETE FROM t; -- '";
+        let mut standard = ReadsAs(|| Ok(None));
+        assert!(run_changes(pg, &mut standard, hidden).await.is_empty());
+        let mut backslash = ReadsAs(|| {
+            Ok(dbine_drivers::find("postgres")
+                .unwrap()
+                .script_dialects()
+                .into_iter()
+                .find(|d| d.backslash_escapes))
+        });
+        assert_eq!(
+            kw_lines(&run_changes(pg, &mut backslash, hidden).await),
+            [("DELETE", 1)]
+        );
+        let mut unknown = ReadsAs(|| Err(Error::Query("x".into())));
+        assert_eq!(
+            kw_lines(&run_changes(pg, &mut unknown, "SELECT 1").await),
+            [("SELECT", 1)]
+        );
     }
 
     #[tokio::test]

@@ -89,7 +89,7 @@ pub struct ScriptDialect {
     /// backslash escapes in `E'…'` strings.
     pub dollar_quotes: bool,
     /// With `dollar_quotes`, only `$$ … $$`: a `$name` is a variable, never
-    /// a quote's tag (Snowflake).
+    /// a quote's tag, and `E'…'` isn't a string of its own (Snowflake, CQL).
     pub plain_dollar_quotes: bool,
     /// `\'` escapes a quote inside '…' and "…" (MySQL, ClickHouse).
     pub backslash_escapes: bool,
@@ -136,6 +136,16 @@ pub struct ScriptDialect {
     /// `--` starts a comment only when a space, a control character or the
     /// end follows it (MySQL: `a--1` is `a - -1`).
     pub dash_comment_space: bool,
+    /// `\"` escapes a quote inside "…" even where '…' takes no backslash
+    /// escapes (DynamoDB: PartiQL's '…', and DBine's JSON bodies in "…").
+    pub dquote_backslash: bool,
+    /// `'''…'''` and `"""…"""` are strings that hold their own quote
+    /// (GoogleSQL: BigQuery, Spanner), with backslash escapes.
+    pub triple_quotes: bool,
+    /// A line starting with `\` (outside quotes, comments and bodies) is a
+    /// psql meta-command (`\echo`, `\set`…): a client command that ends at
+    /// its newline and ends the statement before it, as psql reads it.
+    pub psql_meta: bool,
 }
 
 impl Default for ScriptDialect {
@@ -170,6 +180,9 @@ impl ScriptDialect {
             compound_blocks: true,
             tsql_blocks: false,
             dash_comment_space: false,
+            dquote_backslash: false,
+            triple_quotes: false,
+            psql_meta: false,
         }
     }
 
@@ -192,12 +205,14 @@ impl ScriptDialect {
         }
     }
 
-    /// psql: dollar quotes, `E'…'` escapes, nested comments.
+    /// psql: dollar quotes, `E'…'` escapes, nested comments, meta-command
+    /// lines.
     pub const fn postgres() -> Self {
         Self {
             dollar_quotes: true,
             nested_comments: true,
             backtick_idents: false,
+            psql_meta: true,
             ..Self::generic()
         }
     }
@@ -999,6 +1014,9 @@ impl Scanner<'_> {
             b'#' if self.d.hash_comments => (Tok::LineComment, self.comment_end(i)),
             b'/' if n == b'/' && self.d.slash_comments => (Tok::LineComment, self.comment_end(i)),
             b'/' if n == b'*' => (Tok::BlockComment, self.block_comment_end(i)),
+            b'\'' | b'"' if self.d.triple_quotes && n == c && self.at(i + 2) == c => {
+                (Tok::Quoted, self.triple_end(i + 3, c))
+            }
             b'\'' => (
                 Tok::Quoted,
                 self.quote_end(i + 1, b'\'', self.d.backslash_escapes),
@@ -1008,7 +1026,7 @@ impl Scanner<'_> {
                 self.quote_end(
                     i + 1,
                     b'"',
-                    self.d.backslash_escapes && !self.d.dquote_idents,
+                    (self.d.backslash_escapes && !self.d.dquote_idents) || self.d.dquote_backslash,
                 ),
             ),
             b'`' if self.d.backtick_idents => (
@@ -1064,14 +1082,35 @@ impl Scanner<'_> {
             if self.at(j) == b'/' && self.at(j + 1) == b'*' {
                 if depth == 0 || self.d.nested_comments {
                     depth += 1;
+                    j += 2;
+                } else {
+                    // Inside a comment that doesn't nest, `/*` is two plain
+                    // characters: the `*` may start the `*/` that ends it
+                    // (`/* x /*/`).
+                    j += 1;
                 }
-                j += 2;
             } else if self.at(j) == b'*' && self.at(j + 1) == b'/' {
                 depth -= 1;
                 j += 2;
                 if depth == 0 {
                     return j;
                 }
+            } else {
+                j += 1;
+            }
+        }
+        self.b.len()
+    }
+
+    /// After a closing triple quote (GoogleSQL's `'''…'''` and `"""…"""`),
+    /// from `j` inside. A backslash escapes the next character, in raw
+    /// strings too (a quote after one doesn't end them either).
+    fn triple_end(&self, mut j: usize, q: u8) -> usize {
+        while j < self.b.len() {
+            if self.b[j] == b'\\' {
+                j += 2;
+            } else if self.b[j] == q && self.at(j + 1) == q && self.at(j + 2) == q {
+                return j + 3;
             } else {
                 j += 1;
             }
@@ -1105,7 +1144,12 @@ impl Scanner<'_> {
             return None;
         }
         let c = self.at(i).to_ascii_lowercase();
-        if self.d.dollar_quotes && c == b'e' && self.at(i + 1) == b'\'' {
+        // PostgreSQL's E'…' (not where only `$$` quotes: CQL, Snowflake).
+        if self.d.dollar_quotes
+            && !self.d.plain_dollar_quotes
+            && c == b'e'
+            && self.at(i + 1) == b'\''
+        {
             return Some(self.quote_end(i + 2, b'\'', true));
         }
         if self.d.q_quotes {
@@ -1674,6 +1718,24 @@ impl<'a> Splitter<'a> {
                 }
             }
             BatchLine::None => {}
+        }
+        if self.sc.d.psql_meta && line.trim_start().starts_with('\\') {
+            // A psql meta-command: the statement before it ends here, and
+            // the line is the client's.
+            self.track.other(true);
+            let kind = self.kind_at_end();
+            self.finish(i, kind, 1);
+            let st = i + (line.len() - line.trim_start().len());
+            self.out.push(ScriptStatement {
+                text: trimmed.to_string(),
+                start: st,
+                end: st + trimmed.len(),
+                line: self.line_of(st),
+                kind: StatementKind::ClientCommand,
+                repeat: 1,
+                error: None,
+            });
+            return Some(next);
         }
         if self.sc.d.delimiter_command && self.start.is_none() {
             let mut parts = trimmed.split_whitespace();

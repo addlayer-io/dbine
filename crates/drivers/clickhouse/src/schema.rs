@@ -214,7 +214,7 @@ pub fn templates(flavor: Flavor) -> Vec<CreateTemplate> {
 /// backslash escapes too, so `\` is escaped as well as the backtick: a name
 /// ending in `\` can't swallow the closing quote.
 pub(crate) fn q(name: &str) -> String {
-    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
+    dbine_driver::sql::quote_ident(Quote::BacktickBackslash, name)
 }
 
 /// Text for a `--` comment line: a server-controlled name can't end the
@@ -263,12 +263,14 @@ pub fn literal(v: &Value) -> String {
 /// `table(stream)` one of Timeplus). Literals take backslash escapes, so
 /// LIKE patterns rely on the default `\` escape: no ESCAPE clause.
 pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Result<String> {
-    use dbine_driver::filter::{insert_where, FilterOp, SqlFilterStyle};
+    use dbine_driver::filter::{insert_where_in, sql_condition, FilterOp, SqlFilterStyle};
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    // Quoted as [`q`] does: ClickHouse reads `\` as an escape inside
+    // backticks, so a name ending in one can't swallow its closing quote.
     let style = SqlFilterStyle {
-        quote: Quote::Backtick,
+        quote: Quote::BacktickBackslash,
         literal: &literal,
         like: "LIKE",
         true_literal: "true",
@@ -276,7 +278,7 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
     };
     let mut parts = Vec::new();
     for f in filters {
-        let c = condition(f, &style)?;
+        let c = sql_condition(std::slice::from_ref(f), &style)?;
         let like = matches!(
             f.op,
             FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith
@@ -286,39 +288,9 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
             _ => c,
         });
     }
-    insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
+    // A `\` escapes inside ClickHouse's quotes: `` \` `` doesn't end a name.
+    insert_where_in(browse, &parts.join("\n  AND "), true).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
-    })
-}
-
-/// One filter as a condition, with the column quoted by [`q`]. The shared
-/// builder's backtick quoting is MySQL's, which leaves `\` alone, while
-/// ClickHouse reads it as an escape inside backticks: a column name ending
-/// in `\` would swallow the closing quote. So the condition is built for a
-/// placeholder column named `\` and the placeholder is swapped for `q(column)`.
-/// The literal's output can't contain `` `\` ``: every backslash in it comes
-/// doubled or before a quote. A raw "SQL condition" is the user's text and is
-/// left alone; after the column, only the leading placeholder is replaced.
-fn condition(
-    f: &dbine_driver::ColumnFilter,
-    style: &dbine_driver::filter::SqlFilterStyle,
-) -> Result<String> {
-    use dbine_driver::filter::{sql_condition, FilterOp};
-    const PLACEHOLDER: &str = "\\";
-    let held = dbine_driver::ColumnFilter {
-        column: PLACEHOLDER.into(),
-        ..f.clone()
-    };
-    let c = match sql_condition(std::slice::from_ref(&held), style) {
-        Ok(c) => c,
-        // The error names the real column.
-        Err(_) => return sql_condition(std::slice::from_ref(f), style),
-    };
-    let held = dbine_driver::sql::quote_ident(Quote::Backtick, PLACEHOLDER);
-    Ok(match f.op {
-        FilterOp::Sql => c,
-        FilterOp::SqlRight => c.replacen(&held, &q(&f.column), 1),
-        _ => c.replace(&held, &q(&f.column)),
     })
 }
 
@@ -1403,6 +1375,16 @@ mod tests {
         assert_eq!(
             filtered_browse("SELECT *\nFROM `t`", &odd).unwrap(),
             "SELECT *\nFROM `t`\nWHERE `a\\\\` = '`\\\\`'\n  AND (`b\\`\\\\` IS NOT NULL AND `b\\`\\\\` <> '')\n  AND `c\\\\` LIKE 'x\\\\\\\\%'\n  AND `d\\\\` = '`\\`'"
+        );
+        // A table name with an escaped backtick, `;` and `--`: the WHERE goes
+        // after the whole name, never inside it.
+        assert_eq!(
+            filtered_browse(
+                "SELECT *\nFROM `db`.`t\\\\\\` x; --`\nLIMIT 100",
+                &[f("c`", FilterOp::Eq, vec![json!(1)])]
+            )
+            .unwrap(),
+            "SELECT *\nFROM `db`.`t\\\\\\` x; --`\nWHERE `c\\`` = 1\nLIMIT 100"
         );
         let e =
             filtered_browse("SELECT *\nFROM `t`", &[f("e\\", FilterOp::Eq, vec![])]).unwrap_err();

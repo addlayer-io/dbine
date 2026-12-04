@@ -1064,6 +1064,7 @@ async fn trancount(s: &mut SqlServerSession) -> Result<i64> {
 }
 
 async fn read_script(s: &mut SqlServerSession, script: &str) -> Result<(Vec<(u32, String)>, Ran)> {
+    s.settle().await?;
     let mut errors = Vec::new();
     let mut ran = Ran::default();
     let broken = {

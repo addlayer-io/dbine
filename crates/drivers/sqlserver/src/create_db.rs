@@ -409,6 +409,7 @@ impl SqlServerSession {
         o: &BTreeMap<String, String>,
     ) -> Result<()> {
         let batches = batches(self.variant, name, o)?;
+        self.settle().await?;
         for (i, sql) in batches.iter().enumerate() {
             let sent = self.client.simple_query(sql.as_str()).await;
             let r = match sent {

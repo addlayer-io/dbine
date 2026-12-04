@@ -22418,5 +22418,6 @@
   "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": "koneksi itu tidak ada: gunakan nama atau id koneksi tersimpan, bukan string koneksi",
   "opción desconocida «--{0}»: mirá «dbine --help»": "opsi tidak dikenal «--{0}»: lihat «dbine --help»",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} berubah sementara itu dan bukan lagi tautan ke DBine: tidak diubah",
-  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» adalah koneksi produksi untuk proyek «{1}» (lingkungannya «{2}» meminta konfirmasi): skrip mengubah data atau struktur dan tidak dijalankan. Tambahkan --yes-production untuk menjalankannya."
+  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» adalah koneksi produksi untuk proyek «{1}» (lingkungannya «{2}» meminta konfirmasi): skrip mengubah data atau struktur dan tidak dijalankan. Tambahkan --yes-production untuk menjalankannya.",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine tidak menulis nama yang berisi “\\” ke OrientDB: “{0}”"
 }

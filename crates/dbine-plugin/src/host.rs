@@ -414,6 +414,7 @@ impl Call {
             | StatementProgress { session, .. }
             | StatementStats { session, .. }
             | CheckSyntax { session, .. }
+            | EffectiveScriptDialect { session }
             | CreateDatabaseChoices { session }
             | CreateDatabaseWith { session, .. }
             | DatabaseProperties { session, .. }
@@ -1345,6 +1346,14 @@ impl State {
                     .lock()
                     .await
                     .check_syntax(&sql)
+                    .await?,
+            ),
+            Call::EffectiveScriptDialect { session } => Reply::Dialect(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .effective_script_dialect()
                     .await?,
             ),
             Call::CreateDatabaseChoices { session } => Reply::Choices(
@@ -2377,6 +2386,7 @@ mod tests {
             json!({"IndexUsage": {"session": s, "table": obj()}}),
             json!({"KeyRange": {"session": s, "table": obj(), "column": "id"}}),
             json!({"TransactionState": {"session": s}}),
+            json!({"EffectiveScriptDialect": {"session": s}}),
             json!({"ScriptChanges": {"session": s, "text": "x"}}),
             json!({"ListSchemas": {"session": s}}),
             json!({"ListObjectsPage": {"session": s, "query": {"kind": "table"}}}),

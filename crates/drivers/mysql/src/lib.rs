@@ -35,6 +35,7 @@ mod rename_db;
 mod scheduler;
 mod security;
 mod session;
+mod sql_mode;
 mod stats;
 mod structure;
 mod transfer;
@@ -594,6 +595,15 @@ impl Driver for MySqlDriver {
         script_dialect(self.variant)
     }
 
+    /// Its sql_mode's readings: with and without backslash escapes
+    /// (`NO_BACKSLASH_ESCAPES`), "…" as strings or names (`ANSI_QUOTES`).
+    fn script_dialects(&self) -> Vec<ScriptDialect> {
+        [(false, false), (true, false), (false, true), (true, true)]
+            .into_iter()
+            .map(|(nbe, ansi)| script_dialect_with(self.variant, nbe, ansi))
+            .collect()
+    }
+
     /// One statement per request on the tab's connection, as the mysql CLI
     /// sends them: USE, SET, @vars and temporary tables carry over.
     fn script_mode(&self) -> ScriptMode {
@@ -897,6 +907,9 @@ impl Driver for MySqlDriver {
             }
         }
         let mut session = MySqlSession::new(conn, opts, self.product, db);
+        // Before any statement of the user's: read later, it would reset
+        // their FOUND_ROWS(), ROW_COUNT() and warnings.
+        session.read_string_modes().await;
         if let Some(login) = cloud {
             session.identity = login.identity;
             let mut again = cfg.clone();
@@ -1101,6 +1114,21 @@ pub(crate) fn script_dialect(v: Variant) -> ScriptDialect {
     }
 }
 
+/// [`script_dialect`] as a session's `sql_mode` makes the server read it:
+/// no backslash escapes with `NO_BACKSLASH_ESCAPES`, "…" names with
+/// `ANSI_QUOTES`.
+pub(crate) fn script_dialect_with(
+    v: Variant,
+    no_backslash: bool,
+    ansi_quotes: bool,
+) -> ScriptDialect {
+    ScriptDialect {
+        backslash_escapes: !no_backslash,
+        dquote_idents: ansi_quotes,
+        ..script_dialect(v)
+    }
+}
+
 /// What "Verificar sintaxis" prepares: queries and DML (DDL is never
 /// sent).
 pub(crate) const CHECKED: &[&str] = &["select", "with", "insert", "update", "delete", "replace"];
@@ -1213,6 +1241,25 @@ pub(crate) fn error_position(sql: &str, message: &str) -> (Option<usize>, Option
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With `NO_BACKSLASH_ESCAPES` a `\` is a character: `'a\'` ends there
+    /// and what follows runs (`INTO OUTFILE` writes a file); with
+    /// `ANSI_QUOTES` "…" is a name, where `\` never escapes. The session's
+    /// reading sees it; the default one doesn't.
+    #[test]
+    fn the_sql_mode_changes_the_reading() {
+        use dbine_driver::read_only::first_write_for;
+        let outfile = r"SELECT 'a\' --1 INTO OUTFILE '/var/lib/mysql-files/x'";
+        let plain = script_dialect(Variant::MySql);
+        assert_eq!(first_write_for(outfile, &plain), None);
+        let no_bs = script_dialect_with(Variant::MySql, true, false);
+        assert!(first_write_for(outfile, &no_bs).is_some());
+        let ansi = r#"SELECT "a\"; DELETE FROM t; -- ""#;
+        assert_eq!(first_write_for(ansi, &plain), None);
+        let quotes = script_dialect_with(Variant::MySql, false, true);
+        assert_eq!(first_write_for(ansi, &quotes).as_deref(), Some("DELETE"));
+        assert_eq!(script_dialect_with(Variant::MySql, false, false), plain);
+    }
     use dbine_driver::kinds;
 
     /// The scripts take a result's types as the wire names them

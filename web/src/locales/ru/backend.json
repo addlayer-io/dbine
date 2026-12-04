@@ -22418,5 +22418,6 @@
   "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": "такого подключения не существует: используйте имя или id сохранённого подключения, а не строку подключения",
   "opción desconocida «--{0}»: mirá «dbine --help»": "неизвестный параметр «--{0}»: см. «dbine --help»",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} изменился за это время и больше не является ссылкой на DBine: он не тронут",
-  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» — производственное подключение для проекта «{1}» (его окружение «{2}» требует подтверждения): скрипт изменяет данные или структуру и не был выполнен. Добавьте --yes-production, чтобы выполнить его."
+  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» — производственное подключение для проекта «{1}» (его окружение «{2}» требует подтверждения): скрипт изменяет данные или структуру и не был выполнен. Добавьте --yes-production, чтобы выполнить его.",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine не записывает в OrientDB имя с «\\»: «{0}»"
 }

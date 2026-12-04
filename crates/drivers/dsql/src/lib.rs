@@ -1602,12 +1602,12 @@ mod tests {
         let up = d.update_script_typed(&t, &[change], &types).unwrap();
         assert_eq!(
             up,
-            r#"UPDATE "public"."dbine_cv" SET "b" = '\x00ff' WHERE "id" = 1;"#
+            r#"UPDATE "public"."dbine_cv" SET "b" = E'\\x00ff' WHERE "id" = 1;"#
         );
         let ins = d
             .insert_script_typed(&t, &types, &[vec![Json::from(1), Json::from("0x00FF")]])
             .unwrap();
-        assert!(ins.contains(r"(1, '\x00ff')"), "{ins}");
+        assert!(ins.contains(r"(1, E'\\x00ff')"), "{ins}");
     }
 
     #[test]

@@ -63,7 +63,7 @@ fn split_ident(s: &str, q: Quote) -> Option<(&str, &str)> {
     let (open, close) = match q {
         Quote::Double => ('"', '"'),
         Quote::Bracket => ('[', ']'),
-        Quote::Backtick => ('`', '`'),
+        Quote::Backtick | Quote::BacktickBackslash => ('`', '`'),
     };
     let mut chars = s.char_indices();
     if chars.next()?.1 != open {

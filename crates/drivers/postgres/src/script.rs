@@ -18,6 +18,43 @@ use tokio_postgres::error::{DbError, ErrorPosition, Severity, SqlState};
 /// psql's lexer.
 pub(crate) const DIALECT: ScriptDialect = ScriptDialect::postgres();
 
+/// psql's lexer for a session whose '…' strings read backslash escapes
+/// (`backslash`: Redshift, or `standard_conforming_strings` off) or not.
+/// "…" names never take them.
+pub(crate) const fn dialect(backslash: bool) -> ScriptDialect {
+    if backslash {
+        ScriptDialect {
+            backslash_escapes: true,
+            dquote_idents: true,
+            ..DIALECT
+        }
+    } else {
+        DIALECT
+    }
+}
+
+/// `sql` may change whether strings read backslash escapes: it names
+/// `standard_conforming_strings` or `set_config`, or one of its statements
+/// sets or resets settings (`SET`, `RESET ALL`, `DISCARD ALL`) or ends a
+/// transaction (`COMMIT`, `ROLLBACK`, `ABORT`, `END`: a rollback undoes a
+/// `SET` made inside the transaction). The session reads the mode again
+/// after it.
+pub(crate) fn may_change_string_mode(sql: &str) -> bool {
+    let l = sql.to_ascii_lowercase();
+    if ["standard_conforming_strings", "set_config"]
+        .iter()
+        .any(|w| l.contains(w))
+    {
+        return true;
+    }
+    sql::split_script(sql, &DIALECT).iter().any(|u| {
+        matches!(
+            sql::leading_keyword(&u.text, &DIALECT).as_deref(),
+            Some("set" | "reset" | "discard" | "commit" | "rollback" | "abort" | "end")
+        )
+    })
+}
+
 /// In front of the describe that gets a query's column types (see
 /// `PgSession::run_statement`), so monitors can tell it from the query;
 /// the profiler leaves it out.
@@ -205,6 +242,11 @@ pub(crate) fn client_commands(text: &str) -> (String, Vec<ClientCommand>) {
 /// pg_dump's `\restrict` / `\unrestrict`, which need nothing. COPY data is
 /// a client unit: the app doesn't send it, and its COPY already says why.
 pub(crate) fn split(text: &str) -> Vec<ScriptStatement> {
+    split_in(text, &DIALECT)
+}
+
+/// [`split`] with a session's reading ([`dialect`]).
+pub(crate) fn split_in(text: &str, dialect: &ScriptDialect) -> Vec<ScriptStatement> {
     /// Ends the text the lexer sees: whether it comes back as a unit of its
     /// own tells if the text ended outside quotes, comments and bodies.
     const PROBE: &str = "\n;dbine_probe";
@@ -225,10 +267,10 @@ pub(crate) fn split(text: &str) -> Vec<ScriptStatement> {
         let (units, cut) = loop {
             let mut seg = text[pos..cut].to_string();
             if cut == text.len() {
-                break (sql::split_script(&seg, &DIALECT), cut);
+                break (sql::split_script(&seg, dialect), cut);
             }
             seg.push_str(PROBE);
-            let mut units = sql::split_script(&seg, &DIALECT);
+            let mut units = sql::split_script(&seg, dialect);
             let clean = units
                 .last()
                 .is_some_and(|u| u.text == PROBE[2..] && u.start == cut - pos + 2);
@@ -698,6 +740,44 @@ fn line_of(text: &str, offset: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With `standard_conforming_strings` off (and on Redshift) '…' reads
+    /// backslash escapes: `'a\''` ends after the quote and the DELETE is a
+    /// statement of its own. The session's reading sees it; the standard
+    /// one reads a single string.
+    #[test]
+    fn backslash_strings_change_the_reading() {
+        use dbine_driver::read_only::first_write_for;
+        let sql = r"SELECT 'a\''; DELETE FROM t WHERE TRUE; -- '";
+        assert_eq!(first_write_for(sql, &dialect(false)), None);
+        assert_eq!(
+            first_write_for(sql, &dialect(true)).as_deref(),
+            Some("DELETE")
+        );
+        assert_eq!(split_in(sql, &dialect(true)).len(), 2);
+        // "…" names never take escapes.
+        let name = r#"SELECT "a\"; DELETE FROM t; -- ""#;
+        assert_eq!(
+            first_write_for(name, &dialect(true)).as_deref(),
+            Some("DELETE")
+        );
+        for s in [
+            "SET standard_conforming_strings = off",
+            "RESET ALL",
+            "DISCARD ALL",
+            "SELECT set_config('standard_conforming_strings', 'off', false)",
+        ] {
+            assert!(may_change_string_mode(s), "{s}");
+        }
+        // A rollback undoes a SET of its transaction.
+        for s in ["ROLLBACK", "commit", "SELECT 1; ABORT", "END"] {
+            assert!(may_change_string_mode(s), "{s}");
+        }
+        assert!(!may_change_string_mode("SELECT 1"));
+        assert!(!may_change_string_mode(
+            "SELECT CASE WHEN a THEN 1 END FROM t"
+        ));
+    }
 
     fn h(s: &str) -> Vec<String> {
         head(s)

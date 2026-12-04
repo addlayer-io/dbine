@@ -211,6 +211,7 @@ async fn try_query(
     sql: &str,
     params: &[&str],
 ) -> Result<std::result::Result<Vec<Row>, String>> {
+    s.settle().await?;
     let mut r = s.try_rows(sql, params).await;
     if matches!(&r, Err(e) if is_desync(e)) {
         s.reconnect().await?;

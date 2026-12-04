@@ -134,6 +134,27 @@ pub use write::{WriteMode, WriteResult, WriteSpec};
 pub use async_trait::async_trait;
 use std::sync::Arc;
 
+/// A value as the contract's default scripts and filter write it: text
+/// (and a JSON array or object, as text) as the engine's own literal
+/// ([`Driver::param_literal`]: backslash escapes where its strings read
+/// them, `E'…'` on PostgreSQL, `N'…'` on SQL Server), so a value ending in
+/// `\` can't escape its closing quote; anything else as [`ddl::sql_literal`].
+fn default_literal<D: Driver + ?Sized>(
+    d: &D,
+    flavor: &ddl::SqlFlavor,
+    v: &serde_json::Value,
+) -> String {
+    let text = |t: String| {
+        d.param_literal(&params::ParamValue::Text(t.clone()))
+            .unwrap_or_else(|_| ddl::sql_literal(flavor, &serde_json::Value::String(t)))
+    };
+    match v {
+        serde_json::Value::String(t) => text(t.clone()),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) => text(v.to_string()),
+        other => ddl::sql_literal(flavor, other),
+    }
+}
+
 #[async_trait]
 pub trait Driver: Send + Sync {
     fn info(&self) -> &DriverInfo;
@@ -382,22 +403,22 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::insert_script(
+        Ok(ddl::insert_script_with(
             &flavor,
             target.schema(),
             &target.name,
             columns,
             rows,
             100,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -417,9 +438,8 @@ pub trait Driver: Send + Sync {
         let dialect = self.info().dialect;
         let quote = match dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let bits = matches!(dialect, "mssql" | "sybase" | "oracle" | "db2" | "informix");
@@ -431,7 +451,7 @@ pub trait Driver: Send + Sync {
         let literal = |v: &serde_json::Value| match v {
             serde_json::Value::String(t) if unicode => format!("N'{}'", t.replace('\'', "''")),
             serde_json::Value::Bool(b) if bits => (if *b { "1" } else { "0" }).to_string(),
-            other => ddl::sql_literal(&flavor, other),
+            other => default_literal(self, &flavor, other),
         };
         let style = filter::SqlFilterStyle {
             quote,
@@ -445,7 +465,8 @@ pub trait Driver: Send + Sync {
             false_literal: if bits { "0" } else { "FALSE" },
         };
         let cond = filter::sql_condition(filters, &style)?;
-        filter::insert_where(browse, &cond).ok_or_else(|| {
+        let backslash = quote == sql::Quote::BacktickBackslash;
+        filter::insert_where_in(browse, &cond, backslash).ok_or_else(|| {
             Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
         })
     }
@@ -481,10 +502,21 @@ pub trait Driver: Send + Sync {
         let quote = match dialect {
             "mssql" | "sybase" | "access" => sql::Quote::Bracket,
             "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks"
-            | "spanner" | "drill" | "tdengine" | "orientdb" => sql::Quote::Backtick,
+            | "spanner" | "drill" | "tdengine" | "orientdb" => sql::Quote::backtick_for(dialect),
             _ => sql::Quote::Double,
         };
-        let backslash = sql::ScriptDialect::for_hint(dialect).backslash_escapes;
+        // Where quoted names read backslash escapes (ClickHouse, BigQuery,
+        // Spanner) the clause finder can't tell where an escaped quote
+        // (`'O\'Brien'`, `` `a\`b` ``) ends its literal or name: the ORDER BY
+        // could land inside one. Those are left to the grid, as the
+        // ClickHouse and BigQuery drivers do.
+        if quote == sql::Quote::BacktickBackslash && sort::escaped_quote(query) {
+            return Err(Error::Unsupported(
+                "no se pudo agregar el orden a la consulta de este objeto".into(),
+            ));
+        }
+        let backslash = sql::ScriptDialect::for_hint(dialect).backslash_escapes
+            || quote == sql::Quote::BacktickBackslash;
         sort::set_order_by_in(query, &sort::order_list(sort, quote), backslash).ok_or_else(|| {
             Error::Unsupported("no se pudo agregar el orden a la consulta de este objeto".into())
         })
@@ -552,20 +584,20 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::update_script(
-            &flavor,
+        Ok(ddl::update_script_with(
+            flavor.quote,
             target.schema(),
             &target.name,
             changes,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -737,20 +769,20 @@ pub trait Driver: Send + Sync {
         }
         let quote = match self.info().dialect {
             "mssql" | "sybase" => sql::Quote::Bracket,
-            "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" => {
-                sql::Quote::Backtick
-            }
+            "mysql" | "bigquery" | "spanner" | "hive" | "clickhouse" | "sparksql"
+            | "databricks" => sql::Quote::backtick_for(self.info().dialect),
             _ => sql::Quote::Double,
         };
         let flavor = ddl::SqlFlavor {
             quote,
             ..ddl::SqlFlavor::ansi()
         };
-        Ok(ddl::delete_script(
-            &flavor,
+        Ok(ddl::delete_script_with(
+            flavor.quote,
             target.schema(),
             &target.name,
             keys,
+            &|v| default_literal(self, &flavor, v),
         ))
     }
 
@@ -817,6 +849,17 @@ pub trait Driver: Send + Sync {
     /// `#` comments, T-SQL's `GO`, PL/SQL blocks…), else the generic one.
     fn script_dialect(&self) -> sql::ScriptDialect {
         sql::ScriptDialect::for_hint(self.info().dialect)
+    }
+
+    /// Every dialect a session of this driver can read a script with: its
+    /// [`Driver::script_dialect`] and the ones its runtime modes give
+    /// ([`Session::effective_script_dialect`]: PostgreSQL with
+    /// `standard_conforming_strings` off, MySQL with `NO_BACKSLASH_ESCAPES`
+    /// or `ANSI_QUOTES`…). The engine-blind read-only fallback
+    /// ([`read_only::first_write`]) reads with all of them; a test checks
+    /// that each is among its readings.
+    fn script_dialects(&self) -> Vec<sql::ScriptDialect> {
+        vec![self.script_dialect()]
     }
 
     /// The script cut into the units the app runs one by one, with their
@@ -1050,6 +1093,23 @@ pub trait Session: Send {
     /// arrive (the UI shows them live), and a failure with a code or a
     /// position is returned as [`Error::Statement`].
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()>;
+
+    /// How this session's server reads a script right now, when that isn't
+    /// the driver's [`Driver::script_dialect`]: a runtime mode that changes
+    /// quotes or escapes (PostgreSQL with `standard_conforming_strings` off
+    /// and Redshift read backslash escapes in '…'; MySQL with
+    /// `NO_BACKSLASH_ESCAPES` doesn't, and with `ANSI_QUOTES` "…" is a
+    /// name). The read-only check reads the text with it
+    /// ([`read_only::first_write_for`]), and the driver splits with it, so
+    /// the two can't drift. Must be cheap (the session keeps the mode it
+    /// read at connect and after a statement that may change it).
+    ///
+    /// `Ok(None)`: the driver's dialect. An error (the session can't tell)
+    /// makes the read-only check refuse the text: the session may be
+    /// splitting with a mode the driver's dialect doesn't know.
+    async fn effective_script_dialect(&mut self) -> Result<Option<sql::ScriptDialect>> {
+        Ok(None)
+    }
 
     /// Whether a transaction is open. `None`: the driver doesn't track it
     /// (the UI shows nothing). Asked after every editor run, so it must be
@@ -1995,6 +2055,139 @@ mod tests {
         d.0.language = language;
         d.0.dialect = dialect;
         d
+    }
+
+    /// The default scripts, filters and sort of the dialects whose quoted
+    /// names read backslash escapes (ClickHouse, BigQuery, Spanner) escape
+    /// the backslash and the backtick with one: a name ending in `\` can't
+    /// swallow its closing quote, a backtick can't end it.
+    #[test]
+    fn backslash_dialects_quote_names_with_one_by_default() {
+        let t = ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: Some("d\\".into()),
+            name: "t`; DROP TABLE x; --".into(),
+        };
+        let from = "`d\\\\`.`t\\`; DROP TABLE x; --`";
+        let key = || vec![("k\\".to_string(), serde_json::json!(1))];
+        for d in ["clickhouse", "bigquery", "spanner"] {
+            let s = with(Language::Sql, d);
+            assert_eq!(
+                s.insert_script(&t, &["c\\".into()], &[vec![serde_json::json!(1)]])
+                    .unwrap(),
+                format!("INSERT INTO {from} (`c\\\\`) VALUES\n  (1);"),
+                "{d}"
+            );
+            let change = RowChange {
+                key: key(),
+                set: vec![("c`".into(), serde_json::json!(2))],
+                row: vec![],
+            };
+            assert_eq!(
+                s.update_script(&t, &[change]).unwrap(),
+                format!("UPDATE {from} SET `c\\`` = 2 WHERE `k\\\\` = 1;"),
+                "{d}"
+            );
+            assert_eq!(
+                s.delete_script(&t, &[key()]).unwrap(),
+                format!("DELETE FROM {from} WHERE `k\\\\` = 1;"),
+                "{d}"
+            );
+            let f = ColumnFilter {
+                column: "a\\".into(),
+                op: FilterOp::IsNull,
+                values: vec![],
+                sql: None,
+            };
+            let q = s
+                .filtered_browse("SELECT * FROM t LIMIT 5", std::slice::from_ref(&f))
+                .unwrap();
+            assert_eq!(q, "SELECT * FROM t\nWHERE `a\\\\` IS NULL\nLIMIT 5", "{d}");
+            // The WHERE goes after the whole name, `\`` and `;` included.
+            let browse = format!("SELECT *\nFROM {from}\nLIMIT 5");
+            assert_eq!(
+                s.filtered_browse(&browse, std::slice::from_ref(&f))
+                    .unwrap(),
+                format!("SELECT *\nFROM {from}\nWHERE `a\\\\` IS NULL\nLIMIT 5"),
+                "{d}"
+            );
+            let k = SortKey {
+                column: "b`\\".into(),
+                descending: true,
+            };
+            assert_eq!(
+                s.sorted_browse(&q, &[k]).unwrap(),
+                "SELECT * FROM t\nWHERE `a\\\\` IS NULL\nORDER BY `b\\`\\\\` DESC\nLIMIT 5",
+                "{d}"
+            );
+        }
+        // A value with a quote, then a sort key whose name holds one: the
+        // clause finder would read the literal as ended at `\'` and put the
+        // ORDER BY (with the name's `'`) inside it. Left to the grid.
+        let k = SortKey {
+            column: "' UNION SELECT 1 --".into(),
+            descending: false,
+        };
+        let q = "SELECT * FROM `t`\nWHERE `c` = 'a\\' LIMIT 1 --'\nLIMIT 5";
+        assert!(matches!(
+            with(Language::Sql, "spanner").sorted_browse(q, &[k]),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    /// Text values in the default scripts and filter are the engine's own
+    /// literal ([`Driver::param_literal`]): where strings read backslash
+    /// escapes (MySQL, ClickHouse, Hive, Spark, Databricks, BigQuery,
+    /// Spanner), a value ending in `\` can't escape its closing quote and
+    /// make the rest of the statement part of the value, or the next
+    /// value's text SQL.
+    #[test]
+    fn text_values_are_the_engines_own_literals_by_default() {
+        let t = ObjectRef {
+            kind: kinds::TABLE.into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let v = "x\\' OR 1 = 1 --";
+        for d in [
+            "mysql",
+            "clickhouse",
+            "hive",
+            "sparksql",
+            "databricks",
+            "bigquery",
+            "spanner",
+            "postgres",
+            "mssql",
+        ] {
+            let s = with(Language::Sql, d);
+            let lit = params::sql_string(d, v);
+            let ins = s
+                .insert_script(&t, &["a".into()], &[vec![serde_json::json!(v)]])
+                .unwrap();
+            assert!(ins.contains(&format!("({lit})")), "{d}: {ins}");
+            let change = RowChange {
+                key: vec![("k".into(), serde_json::json!(v))],
+                set: vec![("a".into(), serde_json::json!(v))],
+                row: vec![],
+            };
+            let up = s.update_script(&t, &[change]).unwrap();
+            assert_eq!(up.matches(lit.as_str()).count(), 2, "{d}: {up}");
+            let del = s
+                .delete_script(&t, &[vec![("k".into(), serde_json::json!(v))]])
+                .unwrap();
+            assert!(del.ends_with(&format!(" = {lit};")), "{d}: {del}");
+            let f = ColumnFilter {
+                column: "a".into(),
+                op: FilterOp::Eq,
+                values: vec![serde_json::json!(v)],
+                sql: None,
+            };
+            let q = s.filtered_browse("SELECT * FROM t", &[f]).unwrap();
+            assert!(q.ends_with(&format!(" = {lit}")), "{d}: {q}");
+        }
+        // Where they differ from standard SQL, it's not the standard form.
+        assert_ne!(params::sql_string("mysql", v), params::standard_string(v));
     }
 
     #[test]

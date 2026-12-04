@@ -711,11 +711,12 @@ impl Dialect for ClickHouse {
             }
         }
         let key = || match pk.as_slice() {
-            [one] => quote_ident(Quote::Backtick, one),
+            // ClickHouse reads `\` as an escape inside backticks.
+            [one] => quote_ident(Quote::BacktickBackslash, one),
             many => format!(
                 "({})",
                 many.iter()
-                    .map(|c| quote_ident(Quote::Backtick, c))
+                    .map(|c| quote_ident(Quote::BacktickBackslash, c))
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
@@ -1459,5 +1460,24 @@ pub(super) mod tests {
             Some("versioned_kv")
         );
         assert!(!t.options.contains_key("engine"));
+    }
+
+    /// The sorting key names its columns quoted as ClickHouse reads them: a
+    /// name ending in `\` or holding a backtick stays one name.
+    #[test]
+    fn the_sorting_key_escapes_names_with_a_backslash() {
+        let mut t = table();
+        t.columns[0].name = "id\\".into();
+        t.columns[1].name = "d`) ENGINE = Memory --".into();
+        t.primary_key = Some(KeyDef {
+            name: None,
+            columns: vec!["id\\".into(), "d`) ENGINE = Memory --".into()],
+        });
+        let mut rep = Report::default();
+        ch().finalize(&mut t, &mut rep);
+        assert_eq!(
+            t.options.get("order_by").map(String::as_str),
+            Some("(`id\\\\`, `d\\`) ENGINE = Memory --`)")
+        );
     }
 }

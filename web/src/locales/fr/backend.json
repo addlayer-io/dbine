@@ -22418,5 +22418,6 @@
   "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": "cette connexion n'existe pas : utilisez le nom ou l'id d'une connexion enregistrée, pas une chaîne de connexion",
   "opción desconocida «--{0}»: mirá «dbine --help»": "option inconnue « --{0} » : voir « dbine --help »",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} a changé entre-temps et n'est plus un lien vers DBine : il n'a pas été modifié",
-  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "« {0} » est une connexion de production pour le projet « {1} » (son environnement « {2} » demande une confirmation) : le script modifie des données ou la structure et n'a pas été exécuté. Ajoutez --yes-production pour l'exécuter."
+  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "« {0} » est une connexion de production pour le projet « {1} » (son environnement « {2} » demande une confirmation) : le script modifie des données ou la structure et n'a pas été exécuté. Ajoutez --yes-production pour l'exécuter.",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine n’écrit pas dans OrientDB un nom contenant « \\ » : « {0} »"
 }

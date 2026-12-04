@@ -240,6 +240,13 @@ impl Driver for CosmosDriver {
         units(text)
     }
 
+    /// What `split_script` reads, for the read-only check: backslash
+    /// escapes in '…' and "…", no backtick names, `--` and `/* */`
+    /// comments.
+    fn script_dialect(&self) -> dbine_driver::ScriptDialect {
+        ddl::dialect()
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }

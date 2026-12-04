@@ -22418,5 +22418,6 @@
   "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": "该连接不存在：请使用已保存连接的名称或 id，而不是连接字符串",
   "opción desconocida «--{0}»: mirá «dbine --help»": "未知选项“--{0}”：请参阅“dbine --help”",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} 在此期间已更改，不再是指向 DBine 的链接：未做修改",
-  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "“{0}”是项目“{1}”的生产连接（其环境“{2}”要求确认）：该脚本会更改数据或结构，因此未执行。添加 --yes-production 以执行。"
+  "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "“{0}”是项目“{1}”的生产连接（其环境“{2}”要求确认）：该脚本会更改数据或结构，因此未执行。添加 --yes-production 以执行。",
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine 不会向 OrientDB 写入包含“\\”的名称：“{0}”"
 }

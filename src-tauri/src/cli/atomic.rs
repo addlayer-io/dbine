@@ -119,13 +119,34 @@ fn controls_transaction_at_start(w: &[&str]) -> Option<usize> {
 /// PL/SQL block), one that can't run inside a transaction (`CREATE
 /// DATABASE`, `VACUUM`, `ALTER SYSTEM`…), or, on MySQL and MariaDB, a
 /// versioned comment (`/*! … */`), code the server runs or skips by its
-/// version.
+/// version. The script is read every way a session of the driver can read
+/// it ([`Driver::script_dialects`]: MySQL's `sql_mode`, PostgreSQL's
+/// `standard_conforming_strings`), since the run's session may be in any of
+/// those modes: a `COMMIT` that only one of them reads outside a string
+/// refuses the script.
 pub(crate) fn refusal(driver: &dyn Driver, sql: &str) -> Option<String> {
-    let d = driver.script_dialect();
+    let default = driver.script_dialect();
+    driver.script_dialects().into_iter().find_map(|d| {
+        let units = if d == default {
+            driver.split_script(sql)
+        } else {
+            dbine_driver::sql::split_script(sql, &d)
+        };
+        refusal_in(driver, &d, sql, units)
+    })
+}
+
+/// [`refusal`] with one reading: `units` is `sql` split with `d`.
+fn refusal_in(
+    driver: &dyn Driver,
+    d: &ScriptDialect,
+    sql: &str,
+    units: Vec<ScriptStatement>,
+) -> Option<String> {
     if driver.info().dialect == "mysql" {
         // The first byte the markers turned into spaces (none when `/*!`
         // is only in a string or a comment of another kind).
-        let open = expose_versioned(sql, &d);
+        let open = expose_versioned(sql, d);
         if let Some(at) = sql.bytes().zip(open.bytes()).position(|(a, b)| a != b) {
             let line = 1 + sql[..at].matches('\n').count();
             return Some(format!(
@@ -133,11 +154,11 @@ pub(crate) fn refusal(driver: &dyn Driver, sql: &str) -> Option<String> {
             ));
         }
     }
-    for unit in driver.split_script(sql) {
+    for unit in units {
         if unit.kind == StatementKind::ClientCommand {
             continue;
         }
-        let wa = words_at(&unit.text, &d);
+        let wa = words_at(&unit.text, d);
         let w: Vec<String> = wa.iter().map(|(w, _)| w.clone()).collect();
         let ws: Vec<&str> = w.iter().map(String::as_str).collect();
         let shown = |n: usize| ws[..n.min(ws.len())].join(" ").to_uppercase();
@@ -750,6 +771,25 @@ mod tests {
         .unwrap();
         assert!(e.contains("línea 3"), "{e}");
         assert_eq!(refused("postgres", "/*! nota */ DELETE FROM t;"), None);
+    }
+
+    /// The run's session may read strings in a runtime mode of its own: a
+    /// `COMMIT` that any of the driver's modes reads outside a string
+    /// refuses the script.
+    #[test]
+    fn a_commit_hidden_from_one_string_mode_is_refused() {
+        // PostgreSQL with standard_conforming_strings off: `\'` escapes.
+        let e = refused("postgres", "SELECT '\\''; COMMIT; -- '").unwrap();
+        assert!(e.contains("COMMIT"), "{e}");
+        // MySQL with NO_BACKSLASH_ESCAPES: `\` is a plain character.
+        let e = refused("mysql", "SELECT 'a\\' ; COMMIT; # '").unwrap();
+        assert!(e.contains("COMMIT"), "{e}");
+        // A string every mode reads the same way stays text.
+        assert_eq!(
+            refused("postgres", "INSERT INTO t VALUES ('commit');"),
+            None
+        );
+        assert_eq!(refused("mysql", "INSERT INTO t VALUES ('commit');"), None);
     }
 
     /// A procedure can commit: what ran up to a CALL or EXEC isn't known,

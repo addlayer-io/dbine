@@ -171,11 +171,7 @@ impl BigQuerySession {
         }
         // Tables and their size, from the dataset's __TABLES__ (needs
         // read access to the dataset's metadata; left out otherwise).
-        let sql = format!(
-            "SELECT CAST(COUNT(*) AS STRING), CAST(COALESCE(SUM(size_bytes), 0) AS STRING), CAST(COALESCE(SUM(row_count), 0) AS STRING) FROM `{}`.`{}`.__TABLES__",
-            self.api.project.replace('`', ""),
-            database.replace('`', "")
-        );
+        let sql = tables_summary_sql(&self.api.project, database);
         if let Ok(r) = self.query(&sql, 1, None).await {
             if let Some(row) = r.rows.first() {
                 let c = |i: usize| {
@@ -342,6 +338,17 @@ impl BigQuerySession {
     }
 }
 
+/// How many tables the dataset has, their bytes and rows, from its
+/// `__TABLES__`. The names quoted as GoogleSQL reads them: a backslash
+/// escapes inside backticks, so a name ending in one stays one name.
+fn tables_summary_sql(project: &str, dataset: &str) -> String {
+    format!(
+        "SELECT CAST(COUNT(*) AS STRING), CAST(COALESCE(SUM(size_bytes), 0) AS STRING), CAST(COALESCE(SUM(row_count), 0) AS STRING) FROM {}.{}.__TABLES__",
+        crate::ddl::ident(project),
+        crate::ddl::ident(dataset)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,6 +358,14 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn the_tables_summary_keeps_hostile_names_whole() {
+        assert_eq!(
+            tables_summary_sql("p", "d\\` UNION ALL SELECT 1 --"),
+            "SELECT CAST(COUNT(*) AS STRING), CAST(COALESCE(SUM(size_bytes), 0) AS STRING), CAST(COALESCE(SUM(row_count), 0) AS STRING) FROM `p`.`d\\\\\\` UNION ALL SELECT 1 --`.__TABLES__"
+        );
     }
 
     #[test]

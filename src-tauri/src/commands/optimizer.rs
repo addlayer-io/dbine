@@ -57,10 +57,11 @@ async fn structure(
 }
 
 /// The statement writes (SQL only; other languages are refused by the
-/// read-only session itself).
+/// read-only session itself), in any mode the driver's sessions can read
+/// in: it's asked before the session opens.
 pub(crate) fn writes(driver: &dyn Driver, sql: &str) -> bool {
     driver.info().language == Language::Sql
-        && dbine_driver::read_only::first_write_in(sql, &driver.script_dialect()).is_some()
+        && dbine_driver::read_only::first_write_for_driver(driver, sql).is_some()
 }
 
 /// CREATE INDEX in the driver's language; a plain one when the driver

@@ -509,9 +509,20 @@ fn preferred_quote(d: &ScriptDialect) -> Quote {
     if d.bracket_idents {
         Quote::Bracket
     } else if d.backtick_idents && d.backslash_escapes {
-        Quote::Backtick
+        backtick(d)
     } else {
         Quote::Double
+    }
+}
+
+/// The dialect's backtick quote: escaped with a backslash where a
+/// backslash escapes inside backticks (ClickHouse, BigQuery, Spanner),
+/// doubled elsewhere (MySQL, Spark…).
+fn backtick(d: &ScriptDialect) -> Quote {
+    if d.backtick_backslash {
+        Quote::BacktickBackslash
+    } else {
+        Quote::Backtick
     }
 }
 
@@ -627,9 +638,21 @@ fn hit(t: &Tok<'_>, name: &str, d: &ScriptDialect, fold: Fold) -> Hit {
 fn replacement(t: &Tok<'_>, new: &str, d: &ScriptDialect, fold: Fold) -> String {
     match t.quote {
         Some(b'[') => quote_ident(Quote::Bracket, new),
-        Some(b'`') => quote_ident(Quote::Backtick, new),
-        Some(_) => quote_ident(Quote::Double, new),
+        Some(b'`') => quote_ident(backtick(d), new),
+        Some(_) => double_quoted(new, d),
         None => quote_new(new, d, fold, false),
+    }
+}
+
+/// `"name"` as the dialect reads it: where a backslash escapes inside
+/// "…" (ClickHouse's double-quoted names), `\` and `"` go escaped with one,
+/// so a name ending in `\` can't swallow the closing quote; elsewhere
+/// `"` doubled.
+fn double_quoted(new: &str, d: &ScriptDialect) -> String {
+    if d.backslash_escapes && !d.dquote_idents {
+        format!("\"{}\"", new.replace('\\', "\\\\").replace('"', "\\\""))
+    } else {
+        quote_ident(Quote::Double, new)
     }
 }
 
@@ -2548,6 +2571,67 @@ mod tests {
             "`select`"
         );
         assert_eq!(quote_new("x", &pg, Fold::Lower, true), "\"x\"");
+        // Where a backslash escapes inside backticks, the new name escapes
+        // it and the backtick with one: it can't end the name early.
+        let gsql = ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            ..ScriptDialect::generic()
+        };
+        assert_eq!(quote_new("n\\", &gsql, Fold::None, false), "`n\\\\`");
+        assert_eq!(
+            quote_new("n`; DROP TABLE x; --", &gsql, Fold::None, true),
+            "`n\\`; DROP TABLE x; --`"
+        );
+        assert_eq!(
+            quote_new("n\\", &ScriptDialect::mysql(), Fold::None, false),
+            "`n\\`"
+        );
+    }
+
+    /// A double-quoted reference where "…" reads backslash escapes
+    /// (ClickHouse): the new name's `\` and `"` escaped with one, so
+    /// `n\" FROM system.users --` stays one name. Elsewhere, `"` doubled.
+    #[test]
+    fn a_double_quoted_new_name_is_escaped_as_the_dialect_reads_it() {
+        let ch = ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            ..ScriptDialect::generic()
+        };
+        assert_eq!(
+            double_quoted("n\\\" FROM system.users --", &ch),
+            "\"n\\\\\\\" FROM system.users --\""
+        );
+        assert_eq!(
+            double_quoted("a\"b\\", &ScriptDialect::postgres()),
+            "\"a\"\"b\\\""
+        );
+        let sf = ScriptDialect {
+            backslash_escapes: true,
+            dquote_idents: true,
+            ..ScriptDialect::generic()
+        };
+        assert_eq!(double_quoted("a\"b", &sf), "\"a\"\"b\"");
+    }
+
+    #[test]
+    fn a_backticked_reference_takes_the_new_name_escaped_as_the_dialect_reads_it() {
+        let gsql = ScriptDialect {
+            backslash_escapes: true,
+            backtick_backslash: true,
+            ..ScriptDialect::generic()
+        };
+        let r = rw(
+            "CREATE VIEW v AS SELECT * FROM `d`.`t`",
+            &gsql,
+            &table("d", "t"),
+            "n\\` UNION SELECT 1 --",
+        );
+        assert_eq!(
+            r.text,
+            "CREATE VIEW v AS SELECT * FROM `d`.`n\\\\\\` UNION SELECT 1 --`"
+        );
     }
 
     #[test]

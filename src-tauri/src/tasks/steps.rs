@@ -6,7 +6,7 @@ use super::{Ctx, StepDone, Target, SCRIPT_MAX_ROWS};
 use crate::commands::compare::{self, LoadArgs};
 use crate::commands::compare_sources::{self, SideSpec, SnapshotSaveArgs, SnapshotSource};
 use crate::error::{CommandError, CommandResult};
-use dbine_core::export::{ExportOptions, Format, SourceStrings};
+use dbine_core::export::{ExportOptions, Format};
 use dbine_core::tasks::{expand, kinds, Step};
 use dbine_driver::{BackupAction, ObjectRef};
 use dbine_schema::compare::CompareOptions;
@@ -216,8 +216,8 @@ async fn export(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDo
         })?
     };
     // String literals of an SQL export follow the source engine.
-    options.source = crate::commands::schema::driver_of(ctx.state, &c.target.connection_id)
-        .map_or(SourceStrings::Unknown, |d| SourceStrings::of(d.as_ref()));
+    let source = crate::commands::schema::driver_of(ctx.state, &c.target.connection_id).ok();
+    options.set_source(source.map(|d| d.as_ref()));
     let path = out_path(&c.folder, &c.file_name, extension(options.format), vars)?;
     let key = format!("{}:{}", ctx.run_key, step.id);
     let rows = crate::commands::export::export_unattended(

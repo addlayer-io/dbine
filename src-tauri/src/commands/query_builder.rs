@@ -258,6 +258,9 @@ pub struct Dialect {
     pub bit_booleans: bool,
     /// Cosmos DB: a field is `c["name"]` of the container's alias.
     pub cosmos: bool,
+    /// OrientDB: a name with a backslash is refused (its lexer could end
+    /// the quoted name at a later backtick than ours).
+    pub no_backslash_names: bool,
     /// InfluxQL: `MEAN`, `COUNT(DISTINCT(x))`.
     pub influxql: bool,
     /// IoTDB: `MIN_VALUE` / `MAX_VALUE`.
@@ -275,16 +278,20 @@ impl Dialect {
     /// with [`SENTINEL`] rows). `sqlite_version`: the server's, on SQLite
     /// (RIGHT and FULL joins arrived in 3.39).
     pub fn resolve(info: &DriverInfo, sample: &str, sqlite_version: Option<&str>) -> Self {
-        let target = from_target(sample).map(|t| t.1).unwrap_or_default();
-        let quote = if target.contains('[') {
-            Quote::Bracket
-        } else if target.contains('`') {
-            Quote::Backtick
-        } else if target.contains('"') {
-            Quote::Double
-        } else {
-            default_quote(info.dialect)
-        };
+        // The engine's dialect decides; only an unknown one reads the quote
+        // the browse query opens its table with (never a character inside
+        // the name: a `[` in a ClickHouse table's name would make every
+        // column an array literal).
+        let quote = known_quote(info.dialect).unwrap_or_else(|| {
+            let target = from_target(sample, backslash_quotes(info.dialect))
+                .map(|t| t.1)
+                .unwrap_or_default();
+            match target.chars().find(|c| matches!(c, '[' | '`' | '"')) {
+                Some('[') => Quote::Bracket,
+                Some('`') => Quote::Backtick,
+                _ => Quote::Double,
+            }
+        });
         let limit = limit_style(sample);
         let mut features = features(info, sqlite_version);
         features.limit = limit != RowLimit::None;
@@ -299,6 +306,7 @@ impl Dialect {
                 "mssql" | "sybase" | "oracle" | "db2" | "informix"
             ),
             cosmos: info.dialect == "cosmos",
+            no_backslash_names: info.dialect == "orientdb",
             influxql: info.dialect == "influxql",
             iotdb: info.dialect == "iotdb",
             cql: info.language == Language::Cql,
@@ -308,14 +316,26 @@ impl Dialect {
     }
 }
 
-/// The quote of identifiers when the browse query didn't quote its table.
-fn default_quote(dialect: &str) -> Quote {
-    match dialect {
+/// The quote of identifiers of a dialect the builder knows; `None` for the
+/// others (they keep the one their browse query uses). ClickHouse, BigQuery
+/// and Spanner escape `\` and the backtick with a backslash; OrientDB
+/// escapes the backtick with one too (names with a backslash are refused,
+/// see [`Dialect::no_backslash_names`]).
+fn known_quote(dialect: &str) -> Option<Quote> {
+    Some(match dialect {
         "mssql" | "sybase" | "access" => Quote::Bracket,
+        "orientdb" => Quote::BacktickBackslash,
         "mysql" | "bigquery" | "hive" | "clickhouse" | "sparksql" | "databricks" | "spanner"
-        | "n1ql" | "ksql" | "orientdb" | "iotdb" | "tdengine" | "drill" => Quote::Backtick,
-        _ => Quote::Double,
-    }
+        | "n1ql" | "ksql" | "iotdb" | "tdengine" | "drill" => Quote::backtick_for(dialect),
+        "postgres" | "oracle" | "db2" | "sqlite" | "snowflake" | "duckdb" | "trino"
+        | "informix" | "cql" => Quote::Double,
+        _ => return None,
+    })
+}
+
+/// The dialect's quoted names and strings read backslash escapes.
+fn backslash_quotes(dialect: &str) -> bool {
+    Quote::backtick_for(dialect) == Quote::BacktickBackslash || dialect == "orientdb"
 }
 
 fn limit_style(sample: &str) -> RowLimit {
@@ -451,7 +471,7 @@ pub struct TableRef {
 
 /// `(prefix, target)` of a browse query: its leading comment lines, and the
 /// first `FROM`'s target up to unquoted whitespace or `;`.
-fn from_target(browse: &str) -> Option<(String, String)> {
+fn from_target(browse: &str, backslash: bool) -> Option<(String, String)> {
     let prefix: Vec<&str> = browse
         .lines()
         .take_while(|l| l.trim_start().starts_with("--"))
@@ -462,7 +482,9 @@ fn from_target(browse: &str) -> Option<(String, String)> {
     while i < chars.len() {
         let c = chars[i];
         if let Some(q) = close {
-            if c == q {
+            if backslash && q != ']' && c == '\\' {
+                i += 1;
+            } else if c == q {
                 close = None;
             }
         } else if c == '-' && chars.get(i + 1) == Some(&'-') {
@@ -490,6 +512,7 @@ fn from_target(browse: &str) -> Option<(String, String)> {
             while j < chars.len() {
                 let c = chars[j];
                 match close {
+                    Some(q) if backslash && q != ']' && c == '\\' => j += 1,
                     Some(q) if c == q => close = None,
                     Some(_) => {}
                     None if c.is_whitespace() || c == ';' => break,
@@ -509,7 +532,7 @@ fn from_target(browse: &str) -> Option<(String, String)> {
 
 impl TableRef {
     fn of(browse: &str, quote: Quote, table: &SpecTable) -> Self {
-        match from_target(browse) {
+        match from_target(browse, quote == Quote::BacktickBackslash) {
             Some((prefix, target)) => Self { target, prefix },
             None => Self::plain(quote, table),
         }
@@ -547,6 +570,34 @@ pub fn generate(
             tables[0].name
         ));
         tables.truncate(1);
+    }
+    if d.no_backslash_names {
+        let names = spec
+            .tables
+            .iter()
+            .flat_map(|t| {
+                [
+                    Some(t.name.as_str()),
+                    t.schema.as_deref(),
+                    Some(t.alias.as_str()),
+                ]
+            })
+            .flatten()
+            .chain(
+                spec.columns
+                    .iter()
+                    .flat_map(|c| [c.column.as_str(), c.alias.as_str()]),
+            )
+            .chain(spec.joins.iter().flat_map(|j| {
+                j.on.iter()
+                    .flat_map(|p| [p.left.as_str(), p.right.as_str()])
+            }));
+        if let Some(n) = names.into_iter().find(|n| n.contains('\\')) {
+            warn.push(format!(
+                "DBine no escribe en OrientDB un nombre con «\\»: «{n}»"
+            ));
+            return (String::new(), warn);
+        }
     }
     let multi = tables.len() > 1;
     let q = |s: &str| quote_ident(d.quote, s);
@@ -1295,6 +1346,61 @@ mod tests {
     use super::*;
     use dbine_driver::{Family, ObjectKindInfo};
 
+    /// Where quoted names read backslash escapes (ClickHouse, BigQuery,
+    /// Spanner) the builder's names escape `\` and the backtick with one.
+    #[test]
+    fn backslash_dialects_quote_with_a_backslash() {
+        for d in ["clickhouse", "bigquery", "spanner", "orientdb"] {
+            assert_eq!(known_quote(d), Some(Quote::BacktickBackslash), "{d}");
+        }
+        assert_eq!(known_quote("mysql"), Some(Quote::Backtick));
+    }
+
+    /// The quote comes from the engine, never from a character inside the
+    /// table's name: a ClickHouse table named `a[b` keeps backticks (in
+    /// brackets a column would be an array literal, evaluated).
+    #[test]
+    fn the_quote_comes_from_the_engine_not_the_name() {
+        let ch = dialect(
+            "clickhouse",
+            "clickhouse",
+            "SELECT *\nFROM `db`.`a[b`\nLIMIT 7919",
+        );
+        assert_eq!(ch.quote, Quote::BacktickBackslash);
+        let pg = dialect(
+            "postgres",
+            "postgres",
+            "SELECT *\nFROM \"a`b[c\"\nLIMIT 7919",
+        );
+        assert_eq!(pg.quote, Quote::Double);
+        // An unknown dialect: the quote its browse opens the table with.
+        let odbc = dialect("odbc", "standard", "SELECT *\nFROM \"a[b\"\nLIMIT 7919");
+        assert_eq!(odbc.quote, Quote::Double);
+        let odbc = dialect("odbc", "standard", "SELECT *\nFROM [a\"b]\nLIMIT 7919");
+        assert_eq!(odbc.quote, Quote::Bracket);
+    }
+
+    /// Where `\` escapes inside quotes, `` \` `` doesn't end the table's
+    /// name, nor does a space or `;` after it.
+    #[test]
+    fn the_target_keeps_an_escaped_backtick() {
+        let (_, t) = from_target("SELECT *\nFROM `db`.`a\\` b; c`\nLIMIT 5", true).unwrap();
+        assert_eq!(t, "`db`.`a\\` b; c`");
+        let (_, t) = from_target("SELECT *\nFROM `a\\`\nLIMIT 5", false).unwrap();
+        assert_eq!(t, "`a\\`");
+    }
+
+    /// OrientDB: a name with a backslash is refused, not written.
+    #[test]
+    fn orientdb_refuses_names_with_a_backslash() {
+        let d = dialect("orientdb", "orientdb", "SELECT FROM V LIMIT 7919");
+        let mut s = one_table("");
+        s.columns[0].column = "a\\` = 1 OR 1 = 1 --".into();
+        let (sql, warnings) = gen(&s, &d);
+        assert!(sql.is_empty(), "{sql}");
+        assert!(warnings[0].contains("un nombre con «\\»"), "{warnings:?}");
+    }
+
     fn info(id: &'static str, language: Language, dialect: &'static str) -> DriverInfo {
         DriverInfo {
             tls: Default::default(),
@@ -1436,9 +1542,9 @@ mod tests {
         let ddb = dialect("dynamodb", "partiql", "SELECT * FROM \"t\"");
         assert_eq!(ddb.limit, RowLimit::None);
         assert!(!ddb.features.limit);
-        // An unquoted name: the dialect's quote.
+        // OrientDB: a backtick escaped with a backslash.
         let orient = dialect("orientdb", "orientdb", "SELECT FROM V LIMIT 7919");
-        assert_eq!(orient.quote, Quote::Backtick);
+        assert_eq!(orient.quote, Quote::BacktickBackslash);
     }
 
     #[test]
@@ -1680,28 +1786,37 @@ mod tests {
     #[test]
     fn browse_targets_are_reused() {
         assert_eq!(
-            from_target("SELECT *\nFROM `p`.`ds`.`t`\nLIMIT 5")
+            from_target("SELECT *\nFROM `p`.`ds`.`t`\nLIMIT 5", false)
                 .unwrap()
                 .1,
             "`p`.`ds`.`t`"
         );
         assert_eq!(
-            from_target("SELECT META(d).id AS _id, d.*\nFROM `b`.`s`.`c` AS d\nLIMIT 5")
-                .unwrap()
-                .1,
+            from_target(
+                "SELECT META(d).id AS _id, d.*\nFROM `b`.`s`.`c` AS d\nLIMIT 5",
+                false
+            )
+            .unwrap()
+            .1,
             "`b`.`s`.`c`"
         );
         assert_eq!(
-            from_target("SELECT *\nFROM root.sg.d1\nORDER BY time DESC\nLIMIT 5")
-                .unwrap()
-                .1,
+            from_target(
+                "SELECT *\nFROM root.sg.d1\nORDER BY time DESC\nLIMIT 5",
+                false
+            )
+            .unwrap()
+            .1,
             "root.sg.d1"
         );
         assert_eq!(
-            from_target("SELECT * FROM \"my from\" LIMIT 5").unwrap().1,
+            from_target("SELECT * FROM \"my from\" LIMIT 5", false)
+                .unwrap()
+                .1,
             "\"my from\""
         );
-        let (prefix, target) = from_target("-- container: people\nSELECT TOP 5 * FROM c").unwrap();
+        let (prefix, target) =
+            from_target("-- container: people\nSELECT TOP 5 * FROM c", false).unwrap();
         assert_eq!(
             (prefix.as_str(), target.as_str()),
             ("-- container: people", "c")

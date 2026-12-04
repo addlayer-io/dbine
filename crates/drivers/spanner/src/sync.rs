@@ -107,7 +107,7 @@ pub fn sync_script(changes: &[TableChange]) -> Result<SyncScript> {
     let cd = |_: &TableSchema, c: &ColumnDef| crate::column_def(c);
     let dd = |t: &TableSchema, p: DdlParts| Ok(crate::table_ddl(t, p));
     let st = AlterStyle {
-        quote: Quote::Backtick,
+        quote: Quote::BacktickBackslash,
         // The whole column after ALTER COLUMN: type, NOT NULL and DEFAULT go together.
         column: ColumnAlter::Modify {
             keyword: "ALTER COLUMN",
@@ -165,6 +165,19 @@ mod tests {
             on_delete: None,
             on_update: None,
         }
+    }
+
+    /// A table and columns whose names end in `\` or hold a backtick: the
+    /// compare's script quotes them as GoogleSQL reads them.
+    #[test]
+    fn hostile_names_stay_one_name() {
+        let old = table(
+            "t\\",
+            vec![col("Id", "INT64", false), col("a`", "INT64", true)],
+        );
+        let new = table("t\\", vec![col("Id", "INT64", false)]);
+        let s = sync_script(&[TableChange::Alter { old, new }]).unwrap();
+        assert_eq!(s.statements, ["ALTER TABLE `t\\\\` DROP COLUMN `a\\``;"]);
     }
 
     #[test]
