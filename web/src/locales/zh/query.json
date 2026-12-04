@@ -46,10 +46,8 @@
     "commitTip": "提交未完成的事务（COMMIT）",
     "rollbackTip": "回滚未完成的事务（ROLLBACK）"
   },
-  "unsafe": {
-    "title": "不带 WHERE 的 UPDATE 或 DELETE",
-    "intro_other": "这些语句没有 WHERE：它们会修改其表的每一行。",
-    "run": "仍然运行"
+  "confirmRun": {
+    "runAnyway": "仍然运行"
   },
   "status": {
     "ready": "就绪",

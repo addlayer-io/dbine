@@ -46,10 +46,8 @@
     "commitTip": "開いているトランザクションをコミット(COMMIT)",
     "rollbackTip": "開いているトランザクションをロールバック(ROLLBACK)"
   },
-  "unsafe": {
-    "title": "WHERE のない UPDATE または DELETE",
-    "intro_other": "次の文には WHERE がなく、テーブルのすべての行を変更します。",
-    "run": "それでも実行"
+  "confirmRun": {
+    "runAnyway": "それでも実行"
   },
   "status": {
     "ready": "準備完了",

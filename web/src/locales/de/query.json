@@ -46,11 +46,8 @@
     "commitTip": "Die offene Transaktion committen (COMMIT)",
     "rollbackTip": "Die offene Transaktion zurückrollen (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE oder DELETE ohne WHERE",
-    "intro_one": "Diese Anweisung hat kein WHERE: Sie ändert jede Zeile der Tabelle.",
-    "intro_other": "Diese Anweisungen haben kein WHERE: Sie ändern jede Zeile ihrer Tabellen.",
-    "run": "Trotzdem ausführen"
+  "confirmRun": {
+    "runAnyway": "Trotzdem ausführen"
   },
   "status": {
     "ready": "Bereit",

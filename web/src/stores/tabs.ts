@@ -310,6 +310,10 @@ export const busyTabs = new Set<string>();
 /** Query tabs running a statement right now. QueryView keeps it up to date. */
 export const runningTabs = new Set<string>();
 
+/** Query tabs where "No volver a preguntar en esta pestaña" quieted the
+ *  production confirmation, until they close. */
+export const prodQuietTabs = new Set<string>();
+
 /** What each running query tab runs and since when, by tab: DBine
  *  Enterprise's warnings before access ends name it. QueryView keeps it. */
 export const runningStatements = new Map<string, { connectionId: string; sql: string; since: number }>();
@@ -1111,7 +1115,10 @@ export const useTabsStore = defineStore('tabs', {
         }
         return;
       }
-      if (closing) forgetResults(t);
+      if (closing) {
+        forgetResults(t);
+        prodQuietTabs.delete(t.id);
+      }
       api.closeSession(t.id).catch(() => {});
     },
   },

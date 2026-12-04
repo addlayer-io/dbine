@@ -6,7 +6,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { api, errorMessage } from '../api/client';
 import { locale, t } from '../i18n';
 import { tb } from '../i18n/backend';
-import type { QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, UnsafeDml } from '../api/types';
+import type { QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue';
 import ResultsPane from '../components/ResultsPane.vue';
@@ -18,7 +18,7 @@ import { useConnectionGate } from '../composables/connectionGate';
 import { dbKey, objKey, useConnectionsStore } from '../stores/connections';
 import { useOutputStore } from '../stores/output';
 import { useSettingsStore } from '../stores/settings';
-import { baseName, busyTabs, closeGuards, disconnectGuards, runningStatements, runningTabs, useTabsStore, type FileTab, type QueryTab } from '../stores/tabs';
+import { baseName, busyTabs, closeGuards, disconnectGuards, prodQuietTabs, runningStatements, runningTabs, useTabsStore, type FileTab, type QueryTab } from '../stores/tabs';
 import { compareWithPicks } from '../composables/queryCompare';
 import { useProjectsStore } from '../stores/projects';
 import {
@@ -32,6 +32,9 @@ import { formatCode, formatUnavailable, keepTrailingNewlines, preloadFormatter, 
 import { FORMAT_ON_PASTE_SETTING, profileFor } from '../composables/formatProfiles';
 import { formatErrorSummary } from '../composables/formatError';
 import MultiDbRunDialog from '../components/MultiDbRunDialog.vue';
+import RunConfirmDialog from '../components/RunConfirmDialog.vue';
+import { asksChanges, confirmRows, type ConfirmRow } from '../composables/runConfirm';
+import { isProdConnection } from '../composables/tags';
 import { confirmMultiDb, multiDbOutcome, rememberSelection, runSummary, startMultiDbRun, type MultiDbLive } from '../composables/multiDb';
 import { formatDuration, useTasksStore } from '../stores/tasks';
 import { estimateLabel, estimateTip, runningEta, runningLabel, runningTip, summarize, type EngineReport, type RunningEta } from '../composables/runEta';
@@ -641,17 +644,28 @@ async function confirmEnvironment(): Promise<boolean> {
 onBeforeUnmount(() => {
   closeGuards.delete(props.tab.id);
   txAsk.value?.resolve(false);
+  confirmAsk.value?.resolve(false);
 });
 
-// -- UPDATE / DELETE without WHERE: "Ejecutar igual" / "Cancelar" ---------------------------
-const unsafeAsk = ref<{ items: { keyword: string; line: number; text: string }[]; resolve: (ok: boolean) => void } | null>(null);
-function confirmUnsafe(script: string, found: UnsafeDml[], offset: number | null): Promise<boolean> {
-  const items = found.map((u) => ({ keyword: u.keyword, line: u.line + (offset ?? 0), text: script.slice(u.start, u.end).trim() }));
-  return new Promise<boolean>((resolve) => { unsafeAsk.value = { items, resolve }; });
+// -- the run's confirmation (docs/script-execution.md): DROP, TRUNCATE and
+// UPDATE/DELETE without WHERE on every connection; on production, any change ---------------
+/** A production database: a production tag on the connection, or bound to a
+ *  project environment that asks before running. */
+const prod = computed(() => isProdConnection(conn.value, props.tab.database));
+const confirmAsk = ref<{ mode: 'destructive' | 'production'; where: string; rows: ConfirmRow[]; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+function confirmRun(mode: 'destructive' | 'production', script: string, items: ConfirmItem[], offset: number | null): Promise<boolean> {
+  const where = `${conn.value?.name ?? ''} › ${props.tab.database || t('query:defaultDatabase')}`;
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { mode, where, rows: confirmRows(script, items, offset), resolve };
+    confirmOpen.value = true;
+  });
 }
-function answerUnsafe(ok: boolean) {
-  unsafeAsk.value?.resolve(ok);
-  unsafeAsk.value = null;
+/** "No volver a preguntar en esta pestaña" quiets production until the tab closes. */
+function answerConfirm(ok: boolean, quiet: boolean) {
+  if (quiet) prodQuietTabs.add(props.tab.id);
+  confirmAsk.value?.resolve(ok);
+  confirmAsk.value = null;
 }
 
 // -- live progress (query-progress / query-message of this tab's session) --------------------
@@ -1175,7 +1189,12 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
   liveRunId.value = r.id;
   liveFrom = 0;
   const where = `${conn.value?.name ?? ''} · ${props.tab.database || t('query:defaultDatabase')}`;
-  let unsafe: UnsafeDml[] | null = null;
+  let unsafe: ConfirmItem[] | null = null;
+  // Production asks once per run: not when the user already agreed, the tab
+  // was quieted, or the project environment's own confirmation just asked.
+  const confirmChanges = !confirmedUnsafe && asksChanges({
+    prod: prod.value, quiet: prodQuietTabs.has(props.tab.id), envAsked: !!runEnv.value?.confirm_run,
+  });
   try {
     const o = await api.executeQuery({
       sessionId: props.tab.id, connectionId: props.tab.connectionId, database: props.tab.database,
@@ -1183,6 +1202,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
       mode: 'auto',
       continueOnError: perStatement.value ? continueOnError.value : null,
       confirmedUnsafe,
+      confirmChanges,
       autocommit: offersManualTx.value ? !manualTx.value : null,
       store: storing.value && !split ? storeArgs(r, props.tab.id, resultsSpace(settings.values[RESULTS_SPACE_SETTING])) : null,
     }).finally(() => { ui.historySeq++; });
@@ -1234,7 +1254,9 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     stopClock();
   }
   if (!unsafe) trimRuns(r);
-  if (unsafe && (await confirmUnsafe(script, unsafe, into ? into.lineOffset : lineOffset))) await execute(script, plan, true, into, naming);
+  if (unsafe && (await confirmRun(confirmChanges ? 'production' : 'destructive', script, unsafe, into ? into.lineOffset : lineOffset))) {
+    await execute(script, plan, true, into, naming);
+  }
 }
 
 /** A statement of the editor, with where its code starts (past the
@@ -2160,24 +2182,14 @@ function runOverflow(i: number) {
       </template>
     </el-dialog>
 
-    <el-dialog
-      :model-value="!!unsafeAsk"
-      :title="$t('query:unsafe.title')"
-      width="620px"
-      append-to-body
-      :close-on-click-modal="false"
-      @update:model-value="(v: boolean) => { if (!v) answerUnsafe(false); }"
-    >
-      <p class="qv-dialog-text">{{ $t('query:unsafe.intro', { count: unsafeAsk?.items.length ?? 0 }) }}</p>
-      <div v-for="(u, i) in unsafeAsk?.items ?? []" :key="i" class="qv-unsafe">
-        <div class="qv-unsafe-line">{{ $t('results:messages.line', { line: u.line }) }}</div>
-        <pre class="qv-unsafe-code nm-selectable">{{ u.text }}</pre>
-      </div>
-      <template #footer>
-        <el-button @click="answerUnsafe(false)">{{ $t('common:cancel') }}</el-button>
-        <el-button type="danger" @click="answerUnsafe(true)">{{ $t('query:unsafe.run') }}</el-button>
-      </template>
-    </el-dialog>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      :mode="confirmAsk.mode"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
   </div>
 </template>
 
@@ -2307,7 +2319,4 @@ function runOverflow(i: number) {
 .qv-st.error { color: var(--nm-danger); }
 .qv-dialog-text { margin: 0 0 10px; color: var(--nm-text); }
 .qv-dialog-error { margin-top: 8px; padding: 6px 10px; border-radius: 3px; color: var(--nm-text); white-space: pre-wrap; border: 1px solid color-mix(in srgb, var(--nm-danger) 50%, transparent); background: color-mix(in srgb, var(--nm-danger) 10%, transparent); }
-.qv-unsafe { margin-bottom: 8px; }
-.qv-unsafe-line { font-size: 11.5px; color: var(--nm-text-dim); margin-bottom: 2px; }
-.qv-unsafe-code { margin: 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border: 1px solid var(--nm-border); border-radius: 4px; background: var(--ide-editor, var(--nm-bg-elev)); font-family: var(--nm-mono); font-size: 12.5px; color: var(--nm-text-strong); white-space: pre-wrap; }
 </style>

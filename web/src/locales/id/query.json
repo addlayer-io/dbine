@@ -46,10 +46,8 @@
     "commitTip": "Komit transaksi yang terbuka (COMMIT)",
     "rollbackTip": "Batalkan transaksi yang terbuka (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE atau DELETE tanpa WHERE",
-    "intro_other": "Pernyataan ini tidak memiliki WHERE: mengubah semua baris pada tabelnya.",
-    "run": "Tetap jalankan"
+  "confirmRun": {
+    "runAnyway": "Tetap jalankan"
   },
   "status": {
     "ready": "Siap",

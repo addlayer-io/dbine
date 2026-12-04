@@ -7,7 +7,7 @@ import { notebookApi, type PreviewLimits } from '../api/notebook';
 import { projectsApi } from '../api/projects';
 import type {
   FileApprovalRequest, FileDecision, FileStat, LoadedTable, LocalSource, Notebook, NotebookCell, NotebookParameter, NotebookParamValue, NotebookTarget, QueryOutcome, RunParams,
-  TxState, UnsafeDml, WriteCell, WriteMode, WritePlan, WriteTargetInfo,
+  TxState, ConfirmItem, WriteCell, WriteMode, WritePlan, WriteTargetInfo,
 } from '../api/types';
 import type { WriteArgs } from '../api/notebook';
 import { t } from '../i18n';
@@ -19,6 +19,7 @@ import NotebookFileGrants from '../components/notebook/NotebookFileGrants.vue';
 import NotebookWriteCell, { type FrameColumn } from '../components/notebook/NotebookWriteCell.vue';
 import NotebookWriteConfirm from '../components/notebook/NotebookWriteConfirm.vue';
 import { isProdConnection } from '../composables/tags';
+import { confirmRows, REASON_KEYS } from '../composables/runConfirm';
 import NotebookParamsPanel from '../components/notebook/NotebookParams.vue';
 import NotebookParamsDialog from '../components/notebook/NotebookParamsDialog.vue';
 import {
@@ -869,13 +870,19 @@ const settingsMaxRows = computed(() => settings.get<number>('query.maxRows', 500
 
 const sessionOf = (connectionId: string, database: string) => `${props.tab.id}:${connectionId}:${database}`;
 
-function confirmUnsafe(script: string, found: UnsafeDml[]): Promise<boolean> {
-  const items = found.map((u) => h('div', { class: 'nb-unsafe' }, [
-    h('div', { class: 'nb-unsafe-line' }, t('results:messages.line', { line: u.line })),
-    h('pre', { class: 'nb-unsafe-code' }, script.slice(u.start, u.end).trim()),
+/** A cell's DROP, TRUNCATE or UPDATE/DELETE without WHERE: "Ejecutar igual"
+ *  or "Cancelar" (cells never send `confirmChanges`: the production
+ *  confirmation is the editor's; write cells have their own). */
+function confirmUnsafe(script: string, found: ConfirmItem[]): Promise<boolean> {
+  const items = confirmRows(script, found, null).map((r) => h('div', { class: 'nb-unsafe' }, [
+    h('div', { class: 'nb-unsafe-line' }, [
+      t('results:messages.line', { line: r.line }),
+      r.reason ? h('span', { class: 'nb-unsafe-reason' }, ` · ${t(REASON_KEYS[r.reason])}`) : null,
+    ]),
+    h('pre', { class: 'nb-unsafe-code' }, r.more ? `${r.text} …` : r.text),
   ]));
-  return ElMessageBox.confirm(h('div', [h('p', t('query:unsafe.intro', { count: found.length })), ...items]), t('query:unsafe.title'), {
-    type: 'warning', confirmButtonText: t('query:unsafe.run'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger', customClass: 'nb-unsafe-box',
+  return ElMessageBox.confirm(h('div', [h('p', t('query:confirmRun.destructiveIntro', { count: found.length })), ...items]), t('query:confirmRun.destructiveTitle'), {
+    type: 'warning', confirmButtonText: t('query:confirmRun.runAnyway'), cancelButtonText: t('common:cancel'), confirmButtonClass: 'el-button--danger', customClass: 'nb-unsafe-box',
   }).then(() => true, () => false);
 }
 
@@ -1830,5 +1837,6 @@ const breadcrumbDir = computed(() => {
 .nb-unsafe-box { width: 620px; max-width: 92vw; }
 .nb-unsafe { margin-bottom: 8px; }
 .nb-unsafe-line { font-size: 11.5px; color: var(--nm-text-dim); margin-bottom: 2px; }
+.nb-unsafe-reason { color: var(--nm-danger); }
 .nb-unsafe-code { margin: 0; padding: 8px 10px; max-height: 30vh; overflow: auto; border: 1px solid var(--nm-border); border-radius: 4px; font-family: var(--nm-mono); font-size: 12.5px; white-space: pre-wrap; }
 </style>

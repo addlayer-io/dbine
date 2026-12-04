@@ -46,13 +46,8 @@
     "commitTip": "Zatwierdź otwartą transakcję (COMMIT)",
     "rollbackTip": "Wycofaj otwartą transakcję (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE lub DELETE bez WHERE",
-    "intro_one": "Ta instrukcja nie ma WHERE: zmienia wszystkie wiersze tabeli.",
-    "intro_few": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "intro_many": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "intro_other": "Te instrukcje nie mają WHERE: zmieniają wszystkie wiersze swoich tabel.",
-    "run": "Uruchom mimo to"
+  "confirmRun": {
+    "runAnyway": "Uruchom mimo to"
   },
   "status": {
     "ready": "Gotowe",

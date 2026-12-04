@@ -46,12 +46,8 @@
     "commitTip": "Conferma la transazione aperta (COMMIT)",
     "rollbackTip": "Annulla la transazione aperta (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE o DELETE senza WHERE",
-    "intro_one": "Questa istruzione non ha WHERE: modifica tutte le righe della tabella.",
-    "intro_many": "Queste istruzioni non hanno WHERE: modificano tutte le righe delle loro tabelle.",
-    "intro_other": "Queste istruzioni non hanno WHERE: modificano tutte le righe delle loro tabelle.",
-    "run": "Esegui comunque"
+  "confirmRun": {
+    "runAnyway": "Esegui comunque"
   },
   "status": {
     "ready": "Pronto",

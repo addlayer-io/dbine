@@ -46,12 +46,8 @@
     "commitTip": "Commit the open transaction (COMMIT)",
     "rollbackTip": "Roll back the open transaction (ROLLBACK)"
   },
-  "unsafe": {
-    "title": "UPDATE or DELETE without WHERE",
-    "intro_one": "This statement has no WHERE: it modifies every row of the table.",
-    "intro_many": "These statements have no WHERE: they modify every row of their tables.",
-    "intro_other": "These statements have no WHERE: they modify every row of their tables.",
-    "run": "Run anyway"
+  "confirmRun": {
+    "runAnyway": "Run anyway"
   },
   "status": {
     "ready": "Ready",

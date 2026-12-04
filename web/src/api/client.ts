@@ -225,12 +225,15 @@ export const api = {
     /** Keep it in the history (runs from the editor). */
     record?: boolean;
     /** 'auto' from the editor: statement by statement when the driver
-     *  allows, progress events, UPDATE/DELETE check, transaction state. */
+     *  allows, progress events, the destructive check, transaction state. */
     mode?: RunMode;
     /** Go on after a failed statement; omitted: the engine's default. */
     continueOnError?: boolean | null;
     /** The user confirmed the `needs_confirmation` statements. */
     confirmedUnsafe?: boolean;
+    /** Ask before any statement that changes data or structure: the editor
+     *  on a production database (docs/script-execution.md). */
+    confirmChanges?: boolean;
     /** The tab's transactions: false = manual. Omitted: unchanged. */
     autocommit?: boolean | null;
     /** The project file being run (its timeline); omitted: the one open in
@@ -248,7 +251,7 @@ export const api = {
         session_id: a.sessionId, connection_id: a.connectionId, database: a.database,
         sql: a.sql, max_rows: a.maxRows ?? null, query_id: a.queryId ?? null, plan: a.plan ?? 'none',
         record: a.record ?? false, mode: a.mode ?? 'whole', continue_on_error: a.continueOnError ?? null,
-        confirmed_unsafe: a.confirmedUnsafe ?? false, autocommit: a.autocommit ?? null,
+        confirmed_unsafe: a.confirmedUnsafe ?? false, confirm_changes: a.confirmChanges ?? false, autocommit: a.autocommit ?? null,
         project_id: file?.projectId ?? null, file_path: file?.path ?? null, params: a.params ?? null,
         store: a.store ?? null,
       },

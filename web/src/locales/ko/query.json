@@ -46,10 +46,8 @@
     "commitTip": "열려 있는 트랜잭션 커밋(COMMIT)",
     "rollbackTip": "열려 있는 트랜잭션 롤백(ROLLBACK)"
   },
-  "unsafe": {
-    "title": "WHERE 없는 UPDATE 또는 DELETE",
-    "intro_other": "다음 문에는 WHERE가 없어 테이블의 모든 행을 수정합니다.",
-    "run": "그래도 실행"
+  "confirmRun": {
+    "runAnyway": "그래도 실행"
   },
   "status": {
     "ready": "준비됨",
