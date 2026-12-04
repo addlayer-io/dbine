@@ -20,7 +20,7 @@ use crate::aggregate::{RowLimit, SqlShape};
 use crate::info::{DriverInfo, Language};
 use crate::model::StatementResult;
 use crate::params::{BoundPart, BoundStatement, ParamValue};
-use crate::sql::{qualified_name, quote_ident, Quote};
+use crate::sql::{quote_ident, Quote};
 use crate::{Driver, Error, QueryOutcome, Result, Session};
 use serde_json::Value;
 
@@ -189,6 +189,16 @@ impl Sql {
     }
 }
 
+/// A name as `dialect` quotes it: ClickHouse's and GoogleSQL's quoted
+/// names read backslash escapes, so a `\` in one is doubled there;
+/// elsewhere [`quote_ident`].
+fn ident(dialect: &str, q: Quote, name: &str) -> String {
+    match dialect {
+        "clickhouse" | "bigquery" | "spanner" => quote_ident(q, &name.replace('\\', "\\\\")),
+        _ => quote_ident(q, name),
+    }
+}
+
 /// A type's name, lowercased, without its size (`char(10)` → `char`).
 fn base_type(data_type: &str) -> String {
     data_type
@@ -269,7 +279,7 @@ fn predicate(
     let esc = Escape::of(dialect);
     let mode = search.mode.effective();
     let ci = !search.case_sensitive;
-    let col = quote_ident(q, &c.name);
+    let col = ident(dialect, q, &c.name);
     let like_pattern = |x: &str, ci_here: bool, pat: String, values: &mut Values| {
         let i = values.index(ParamValue::Text(pat));
         let mut p = Sql::default();
@@ -372,7 +382,7 @@ fn build(dialect: &str, driver_id: &str, search: &ValueSearch) -> Result<(BoundS
 
     let mut select: Vec<String> = used
         .iter()
-        .map(|&i| quote_ident(q, &search.columns[i].name))
+        .map(|&i| ident(dialect, q, &search.columns[i].name))
         .collect();
     let mut keys = Vec::new();
     for k in &search.key_columns {
@@ -380,7 +390,7 @@ fn build(dialect: &str, driver_id: &str, search: &ValueSearch) -> Result<(BoundS
             Some(at) => keys.push((k.clone(), at)),
             None => {
                 keys.push((k.clone(), select.len()));
-                select.push(quote_ident(q, k));
+                select.push(ident(dialect, q, k));
             }
         }
     }
@@ -401,12 +411,19 @@ fn build(dialect: &str, driver_id: &str, search: &ValueSearch) -> Result<(BoundS
     for (j, p) in preds.iter().enumerate() {
         sql.text(", CASE WHEN ").append(p).text(&format!(
             " THEN 1 ELSE 0 END AS {}",
-            quote_ident(q, &format!("dbine_m{}", j + 1))
+            ident(dialect, q, &format!("dbine_m{}", j + 1))
         ));
     }
     sql.text(&format!(
         "\nFROM {}\nWHERE ",
-        qualified_name(q, table.schema(), &table.name)
+        match table.schema() {
+            Some(schema) => format!(
+                "{}.{}",
+                ident(dialect, q, schema),
+                ident(dialect, q, &table.name)
+            ),
+            None => ident(dialect, q, &table.name),
+        }
     ));
     for (j, p) in preds.iter().enumerate() {
         if j > 0 {
@@ -820,7 +837,13 @@ mod tests {
     fn guard_dialect(d: &str) -> ScriptDialect {
         let base = ScriptDialect::for_hint(d);
         match d {
-            "clickhouse" | "bigquery" | "snowflake" | "databricks" | "hive" => ScriptDialect {
+            // ClickHouse reads them in quoted names too.
+            "clickhouse" => ScriptDialect {
+                backslash_escapes: true,
+                backtick_backslash: true,
+                ..base
+            },
+            "bigquery" | "snowflake" | "databricks" | "hive" => ScriptDialect {
                 backslash_escapes: true,
                 ..base
             },
@@ -913,6 +936,31 @@ mod tests {
             assert!(first_write_in(&sql, &dialect).is_none(), "{d}: {sql}");
             assert_eq!(split_script(&sql, &dialect.statements()).len(), 1, "{d}");
         }
+    }
+
+    #[test]
+    fn backslashes_in_names_are_escaped_where_quoted_names_read_them() {
+        let s = ValueSearch {
+            table: table("d\\b", "t"),
+            columns: vec![col("a`b;\\", "String", ValueKind::Text)],
+            value: "v".into(),
+            ..Default::default()
+        };
+        let ch = statement("clickhouse", "clickhouse", &s)
+            .unwrap()
+            .literal_text(&|v| params::literal(Language::Sql, "clickhouse", "", v))
+            .unwrap();
+        assert!(
+            ch.contains("`a``b;\\\\`") && ch.contains("FROM `d\\\\b`.`t`"),
+            "{ch}"
+        );
+        assert!(
+            first_write_in(&ch, &guard_dialect("clickhouse")).is_none(),
+            "{ch}"
+        );
+        // MySQL's backticks read no escapes.
+        let my = dollars(&statement("mysql", "mysql", &s).unwrap());
+        assert!(my.contains("`a``b;\\`"), "{my}");
     }
 
     /// Answers `execute` with fixed rows and records its text.
