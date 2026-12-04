@@ -232,6 +232,60 @@ async fn finds_values_literally() {
     result.unwrap();
 }
 
+/// `money` compares as a number, and a Greek word ending in `Σ` is found
+/// without case (the server folds it to `σ`, never to `ς`).
+#[tokio::test]
+#[ignore]
+async fn money_and_greek_words_are_found() {
+    let Some(c) = cfg("DBINE_TEST_POSTGRES_URL", "postgres") else {
+        return;
+    };
+    let d = driver();
+    let mut rw = d.connect(&c, None).await.unwrap();
+    let name = unique("dbine_vs");
+    let t = table(&name);
+    let result = async {
+        exec(
+            &mut rw,
+            &format!("CREATE TABLE public.{name} (id int PRIMARY KEY, street text, price money)"),
+        )
+        .await?;
+        exec(
+            &mut rw,
+            &format!(
+                "INSERT INTO public.{name} VALUES (1, 'ΟΔΟΣ ΑΘΗΝΩΝ', 42), (2, 'other', 1420.50)"
+            ),
+        )
+        .await?;
+        let mut ro = read_only(d.as_ref(), &c).await;
+        let cols = ro.columns(&t).await.map_err(|e| e.to_string())?;
+        for (value, mode, want) in [
+            ("42", ValueMatch::Exact, set(&[("1", "price")])),
+            ("1420.5", ValueMatch::Exact, set(&[("2", "price")])),
+            (
+                "42",
+                ValueMatch::Contains,
+                set(&[("1", "price"), ("2", "price")]),
+            ),
+            ("ΟΔΟΣ", ValueMatch::Contains, set(&[("1", "street")])),
+            ("οδοσ αθ", ValueMatch::StartsWith, set(&[("1", "street")])),
+        ] {
+            let sv = search(&t, &cols, value, mode, false, &[]);
+            let r = sql::run(ro.as_mut(), d.as_ref(), &sv)
+                .await
+                .map_err(|e| format!("{value} {mode:?}: {e}"))?;
+            check(
+                hits(&r) == want,
+                format!("{value} {mode:?}: {:?}", hits(&r)),
+            )?;
+        }
+        Ok::<(), String>(())
+    }
+    .await;
+    let _ = exec(&mut rw, &format!("DROP TABLE IF EXISTS public.{name}")).await;
+    result.unwrap();
+}
+
 #[tokio::test]
 #[ignore]
 async fn by_filter_runs_through_the_grid_filters() {

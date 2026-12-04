@@ -14,7 +14,7 @@
 //! literals ([`crate::Driver::param_literal`]). LIKE's wildcards in the
 //! value are escaped for the dialect, and identifiers are quoted.
 
-use super::{date_range, hit, uuid_text, value_matches};
+use super::{date_range, hit, lower_chars, uuid_text, value_matches};
 use super::{KeyPart, ValueColumn, ValueKind, ValueMatch, ValueSearch, ValueSearchReport};
 use crate::aggregate::{RowLimit, SqlShape};
 use crate::info::{DriverInfo, Language};
@@ -126,10 +126,11 @@ impl Escape {
     }
 }
 
-/// `value` as a LIKE pattern of `mode`, lowercased when `lower`.
+/// `value` as a LIKE pattern of `mode`, lowercased character by
+/// character (as `LOWER(x)` folds the column) when `lower`.
 fn pattern(esc: Escape, value: &str, mode: ValueMatch, lower: bool) -> String {
     let v = if lower {
-        value.to_lowercase()
+        lower_chars(value)
     } else {
         value.to_string()
     };
@@ -255,15 +256,30 @@ fn text_of(dialect: &str, c: &str, json: bool) -> String {
     }
 }
 
+/// The dialect has `ILIKE`, which folds both sides itself.
+fn has_ilike(dialect: &str) -> bool {
+    matches!(dialect, "postgres" | "clickhouse" | "snowflake")
+}
+
 /// `x LIKE`, or case-insensitive: `x ILIKE` where the dialect has it,
 /// else `LOWER(x) LIKE` (the pattern is lowercased then).
 fn like(dialect: &str, x: &str, ci: bool) -> String {
     if !ci {
         format!("{x} LIKE ")
-    } else if matches!(dialect, "postgres" | "clickhouse" | "snowflake") {
+    } else if has_ilike(dialect) {
         format!("{x} ILIKE ")
     } else {
         format!("LOWER({x}) LIKE ")
+    }
+}
+
+/// A column as the predicates compare it: PostgreSQL's `money` has no
+/// operators with a number, so it goes as `numeric`.
+fn compared(dialect: &str, col: &str, data_type: &str) -> String {
+    if dialect == "postgres" && base_type(data_type) == "money" {
+        format!("CAST({col} AS numeric)")
+    } else {
+        col.to_string()
     }
 }
 
@@ -280,14 +296,18 @@ fn predicate(
     let mode = search.mode.effective();
     let ci = !search.case_sensitive;
     let col = ident(dialect, q, &c.name);
-    let like_pattern = |x: &str, ci_here: bool, pat: String, values: &mut Values| {
-        let i = values.index(ParamValue::Text(pat));
-        let mut p = Sql::default();
-        p.text(&like(dialect, x, ci_here))
-            .param(i)
-            .text(esc.suffix());
-        p
-    };
+    // The pattern of `value` in `mode`, matched against `x`: lowercased
+    // only where `LOWER(x)` folds the column.
+    let like_pattern =
+        |x: &str, ci_here: bool, value: &str, mode: ValueMatch, values: &mut Values| {
+            let pat = pattern(esc, value, mode, ci_here && !has_ilike(dialect));
+            let i = values.index(ParamValue::Text(pat));
+            let mut p = Sql::default();
+            p.text(&like(dialect, x, ci_here))
+                .param(i)
+                .text(esc.suffix());
+            p
+        };
     Some(match c.kind {
         ValueKind::Text | ValueKind::Other => {
             let base = base_type(&c.data_type);
@@ -301,31 +321,35 @@ fn predicate(
             // Sybase refuses LOWER on text and unitext.
             let ci_here =
                 ci && !(dialect == "sybase" && matches!(base.as_str(), "text" | "unitext"));
-            like_pattern(&x, ci_here, pattern(esc, &search.value, mode, ci), values)
+            like_pattern(&x, ci_here, &search.value, mode, values)
         }
         // A UUID's hex digits mean the same in either case.
         ValueKind::Uuid => like_pattern(
             &text_of(dialect, &col, false),
             true,
-            pattern(esc, &uuid_text(&search.value), mode, true),
+            &uuid_text(&search.value),
+            mode,
             values,
         ),
         ValueKind::Json => like_pattern(
             &text_of(dialect, &col, true),
             ci,
-            pattern(esc, &search.value, ValueMatch::Contains, ci),
+            &search.value,
+            ValueMatch::Contains,
             values,
         ),
         ValueKind::Number if mode == ValueMatch::Exact => {
             let i = values.index(ParamValue::number(&search.value)?);
             let mut p = Sql::default();
-            p.text(&format!("{col} = ")).param(i);
+            p.text(&format!("{} = ", compared(dialect, &col, &c.data_type)))
+                .param(i);
             p
         }
         ValueKind::Number => like_pattern(
-            &text_of(dialect, &col, false),
+            &text_of(dialect, &compared(dialect, &col, &c.data_type), false),
             false,
-            pattern(esc, &search.value, mode, ci),
+            &search.value,
+            mode,
             values,
         ),
         ValueKind::Date => {
@@ -786,8 +810,15 @@ mod tests {
             b.values,
             [
                 ParamValue::Text("550E8400E29B41D4A716446655440000".into()),
-                ParamValue::Text("550e8400-e29b-41d4-a716-446655440000".into())
+                // ILIKE folds the case itself.
+                ParamValue::Text("550E8400-E29B-41D4-A716-446655440000".into())
             ]
+        );
+        // Elsewhere `LOWER(x)` folds the column, so the pattern is lowercased.
+        let b = statement("mysql", "mysql", &s).unwrap();
+        assert_eq!(
+            b.values[1],
+            ParamValue::Text("550e8400-e29b-41d4-a716-446655440000".into())
         );
     }
 
@@ -802,10 +833,60 @@ mod tests {
     }
 
     #[test]
+    fn case_folds_as_the_server_does() {
+        // ILIKE folds both sides itself: the pattern goes as typed. A
+        // pattern lowercased in DBine would end `Σ` as `ς` (Rust's final
+        // sigma), which ILIKE never matches against the server's `σ`.
+        assert_eq!(
+            contains("postgres", "ΟΔΟΣ").values,
+            [ParamValue::Text("%ΟΔΟΣ%".into())]
+        );
+        // LOWER(x) folds the column character by character: so does the
+        // pattern.
+        assert_eq!(
+            contains("mysql", "ΟΔΟΣ").values,
+            [ParamValue::Text("%οδοσ%".into())]
+        );
+        // Sybase's text columns go without LOWER: the pattern as typed, so
+        // their case is the collation's.
+        let s = ValueSearch {
+            table: table("dbo", "t"),
+            columns: vec![col("t", "text", ValueKind::Text)],
+            value: "Acme".into(),
+            ..Default::default()
+        };
+        let b = statement("sybase", "sybase", &s).unwrap();
+        assert_eq!(b.values, [ParamValue::Text("%Acme%".into())]);
+        assert!(dollars(&b).contains("WHERE [t] LIKE $1"), "{}", dollars(&b));
+    }
+
+    #[test]
+    fn postgres_money_compares_as_numeric() {
+        // `money = 42` has no operator in PostgreSQL.
+        let s = |mode: ValueMatch| ValueSearch {
+            table: table("public", "t"),
+            columns: vec![col("m", "money", ValueKind::Number)],
+            value: "42".into(),
+            mode,
+            ..Default::default()
+        };
+        let text = dollars(&statement("postgres", "postgres", &s(ValueMatch::Exact)).unwrap());
+        assert!(text.contains("WHERE CAST(\"m\" AS numeric) = $1"), "{text}");
+        let text = dollars(&statement("postgres", "postgres", &s(ValueMatch::Contains)).unwrap());
+        assert!(
+            text.contains("WHERE CAST(CAST(\"m\" AS numeric) AS text) LIKE $1"),
+            "{text}"
+        );
+        // SQL Server compares money with a number as it is.
+        let text = dollars(&statement("mssql", "sqlserver", &s(ValueMatch::Exact)).unwrap());
+        assert!(text.contains("WHERE [m] = $1"), "{text}");
+    }
+
+    #[test]
     fn like_wildcards_in_the_value_are_literal() {
         assert_eq!(
             contains("postgres", "50%_Off!").values,
-            [ParamValue::Text("%50!%!_off!!%".into())]
+            [ParamValue::Text("%50!%!_Off!!%".into())]
         );
         assert_eq!(
             contains("mssql", "a[b]_").values,

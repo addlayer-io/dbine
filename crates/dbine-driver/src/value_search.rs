@@ -603,14 +603,26 @@ pub(crate) fn cell_text(cell: &Value) -> Cow<'_, str> {
     }
 }
 
+/// Lowercased character by character, as a server's `LOWER` does (Rust's
+/// `to_lowercase` would end a word's `Σ` as `ς`).
+pub(crate) fn lower_chars(s: &str) -> String {
+    s.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// `s` folded for comparing without case: [`lower_chars`], with `ς` as `σ`,
+/// so DBine's check is never stricter than the server's comparison.
+fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| if c == 'ς' { 'σ' } else { c })
+        .collect()
+}
+
 fn text_matches(text: &str, value: &str, mode: ValueMatch, case_sensitive: bool) -> bool {
     let (t, v) = if case_sensitive {
         (Cow::Borrowed(text), Cow::Borrowed(value))
     } else {
-        (
-            Cow::Owned(text.to_lowercase()),
-            Cow::Owned(value.to_lowercase()),
-        )
+        (Cow::Owned(fold(text)), Cow::Owned(fold(value)))
     };
     match mode {
         // A blank-padded type's padding isn't part of the value.
@@ -712,15 +724,16 @@ pub fn value_matches(cell: &Value, kind: ValueKind, search: &ValueSearch) -> boo
 
 /// The character index of `value`'s first case-insensitive match in `text`.
 fn find_ignoring_case(text: &str, value: &str) -> Option<usize> {
-    let needle = value.to_lowercase();
+    let needle = fold(value);
     if needle.is_empty() {
         return None;
     }
     let mut lower = String::with_capacity(text.len());
     let mut starts = Vec::with_capacity(text.len());
+    let mut buf = [0u8; 4];
     for c in text.chars() {
         starts.push(lower.len());
-        lower.extend(c.to_lowercase());
+        lower.push_str(&fold(c.encode_utf8(&mut buf)));
     }
     let at = lower.find(&needle)?;
     Some(starts.partition_point(|&s| s <= at) - 1)
@@ -1371,6 +1384,21 @@ mod tests {
                 &search("null", contains, false)
             ));
         }
+    }
+
+    #[test]
+    fn greek_final_sigma_folds_as_sigma() {
+        // Rust's `to_lowercase` ends a word's `Σ` as `ς`; servers fold it
+        // to `σ` character by character. DBine's check folds both to `σ`.
+        let text = |cell: &str, s: &ValueSearch| value_matches(&json!(cell), ValueKind::Text, s);
+        assert!(text("ΟΔΟΣΑ", &search("ΟΔΟΣ", ValueMatch::Contains, false)));
+        assert!(text("οδος", &search("ΟΔΟΣ", ValueMatch::Exact, false)));
+        assert!(text(
+            "ΟΔΟΣ 12",
+            &search("οδοσ", ValueMatch::StartsWith, false)
+        ));
+        assert!(!text("ΟΔΟΣ", &search("οδος", ValueMatch::Exact, true)));
+        assert_eq!(find_ignoring_case("x ΟΔΟΣΑ", "ΟΔΟΣ"), Some(2));
     }
 
     #[test]
