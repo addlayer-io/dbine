@@ -495,6 +495,11 @@ async fn session_calls(a: &mut Box<dyn Session>, b: &mut Box<dyn Session>) {
         ..Default::default()
     };
     both!("list_objects_page", list_objects_page(&page));
+    let keys = vec!["id".to_string()];
+    both!(
+        "lookup_rows",
+        lookup_rows(&t, &keys, Some("nombre"), "an", 50)
+    );
     both!("list_databases", list_databases());
     both!("definition", definition(&t));
     both!("transaction_state", transaction_state());

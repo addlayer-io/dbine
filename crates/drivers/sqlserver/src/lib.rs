@@ -1774,6 +1774,28 @@ impl Session for SqlServerSession {
         self.batch("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION").await
     }
 
+    /// The cell editor's foreign-key list: `TOP n`, the search bound as
+    /// `@P1`, `[` escaped with the other LIKE wildcards.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "mssql",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         let mut b = schema::Builder::default();
         for r in self.catalog_rows(schema::TABLES_SQL, &[]).await? {

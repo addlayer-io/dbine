@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "the DataFrames this cell reads have changed since it ran: run it again to calculate the pivot table over its whole result",
   "no hay consulta para la tabla dinámica": "there is no query for the pivot table",
   "se agrupa por {0} columnas como máximo": "grouping is limited to {0} columns",
-  "«{0}» está dos veces entre filas y columnas": "“{0}” appears twice among rows and columns"
+  "«{0}» está dos veces entre filas y columnas": "“{0}” appears twice among rows and columns",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate doesn't search \"{0}\" within \"{1}\" on the server: in a text split into words it searches a whole word or a piece of one, and it doesn't search * or ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "this engine doesn't list rows to choose a foreign key value",
+  "la búsqueda de filas necesita las columnas de la clave": "the row search needs the key columns",
+  "la búsqueda de filas no devolvió la columna «{0}»": "the row search didn't return the column \"{0}\"",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: couldn't read the enum values: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: couldn't read the enum labels: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine doesn't know how \"{0}\" writes text, so it doesn't send the search: choose that engine's own connection type to search",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB doesn't look up rows by a name containing «\\»: «{0}»",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine doesn't know how \"{0}\" quotes names, so it doesn't look up rows by a name containing «\\»: «{1}»"
 }

@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame, які читає ця комірка, змінилися після виконання: виконайте її знову, щоб обчислити зведену таблицю за всім результатом",
   "no hay consulta para la tabla dinámica": "немає запиту для зведеної таблиці",
   "se agrupa por {0} columnas como máximo": "групування обмежено {0} стовпцями",
-  "«{0}» está dos veces entre filas y columnas": "«{0}» трапляється двічі серед рядків і стовпців"
+  "«{0}» está dos veces entre filas y columnas": "«{0}» трапляється двічі серед рядків і стовпців",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate не шукає «{0}» у «{1}» на сервері: у тексті, розбитому на слова, він шукає слово повністю або його частину, а * і ? не підтримує",
+  "este motor no lista filas para elegir el valor de una clave foránea": "цей рушій не виводить список рядків для вибору значення зовнішнього ключа",
+  "la búsqueda de filas necesita las columnas de la clave": "для пошуку рядків потрібні стовпці ключа",
+  "la búsqueda de filas no devolvió la columna «{0}»": "пошук рядків не повернув стовпець «{0}»",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: не вдалося прочитати значення enum: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: не вдалося прочитати мітки enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine не знає, як «{0}» записує текст, і не надсилає пошук: виберіть тип підключення цього рушія, щоб виконати пошук",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB не шукає рядки за назвою з «\\»: «{0}»",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine не знає, як «{0}» беруть імена в лапки, і не шукає рядки за назвою з «\\»: «{1}»"
 }

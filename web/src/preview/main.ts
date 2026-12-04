@@ -41,6 +41,7 @@
 //   billed engine: preview/explorer-filter-samples.ts)
 // |nbwrite&set=vectors (a write cell's preview with a vector column)|datagen&set=vectors (test data's sample with a vector column)
 // |vecwork[&tab=data|indexes|datacompare][&usage=vector][&vtype=…] (the workbench over a fake pgvector backend: preview/vecwork-samples.ts)
+// |cellpick[&nolookup=1][&billed=1] (the cell editor's list: a foreign key's rows, an enum's and a SET's values: preview/cellpick-samples.ts)
 import './lang';
 import I18NextVue from 'i18next-vue';
 import i18next, { i18nReady } from '../i18n';
@@ -124,6 +125,7 @@ import { applyThemeClass } from '../composables/appearance';
 import { mapPreview } from './map-samples';
 import { pivotPreview } from './pivot-samples';
 import { messagesPreview } from './messages-samples';
+import { cellPickPreview } from './cellpick-samples';
 import { chartPreview, installWholeMock, notebookCellPreview } from './chart-samples';
 import { notebookResultsPreview } from './nbx-samples';
 import { notebookWritePreview } from './nbwrite-samples';
@@ -583,6 +585,7 @@ const app = createApp({
         : view === 'nbparams' ? notebookParamsPreview(params)
         : view === 'filters' ? filtersView()
         : view === 'fkjump' ? fkJumpView()
+        : view === 'cellpick' ? cellPickPreview(params)
         : view === 'docs-edit' ? docsEditView()
         : view === 'adddoc' ? addDocView()
         : view === 'datagen' ? dataGenView()

@@ -694,6 +694,28 @@ impl Session for SqliteSession {
         res
     }
 
+    /// The cell editor's foreign-key list: `LOWER(…) LIKE LOWER(?1)` (SQLite
+    /// folds ASCII letters only), the search bound.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "sqlite",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         self.with(|c| schema::read_schema(c).map_err(err)).await
     }

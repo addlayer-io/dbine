@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "このセルが読み取る DataFrame は実行後に変更されました。もう一度実行して、結果全体でピボットテーブルを計算してください",
   "no hay consulta para la tabla dinámica": "ピボットテーブル用のクエリがありません",
   "se agrupa por {0} columnas como máximo": "グループ化できる列は最大{0}個です",
-  "«{0}» está dos veces entre filas y columnas": "「{0}」が行と列の両方に含まれています"
+  "«{0}» está dos veces entre filas y columnas": "「{0}」が行と列の両方に含まれています",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate はサーバー上で「{1}」内の「{0}」を検索しません。単語に分割されたテキストでは、単語全体またはその一部を検索し、* や ? は検索できません",
+  "este motor no lista filas para elegir el valor de una clave foránea": "このエンジンは外部キーの値を選ぶための行を一覧表示しません",
+  "la búsqueda de filas necesita las columnas de la clave": "行の検索にはキーの列が必要です",
+  "la búsqueda de filas no devolvió la columna «{0}»": "行の検索で列「{0}」が返されませんでした",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: enum の値を読み取れませんでした: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum のラベルを読み取れませんでした: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBineは「{0}」のテキストの書き込み方法を認識できないため、検索を送信しません。検索するには、そのエンジン専用の接続タイプを選択してください",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDBは「\\」を含む名前では行を検索しません：「{0}」",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBineは「{0}」が名前を引用する方法を認識できないため、「\\」を含む名前では行を検索しません：「{1}」"
 }

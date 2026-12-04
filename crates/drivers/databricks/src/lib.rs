@@ -65,6 +65,22 @@ pub fn drivers() -> Vec<Arc<dyn Driver>> {
 const AZURE_DATABRICKS_SCOPE: &str = "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default";
 const ENTRA_LOGIN: &str = "https://login.microsoftonline.com";
 
+/// The cell editor's foreign-key list: backticks, `ILIKE … ESCAPE '!'`,
+/// `LIMIT`.
+fn lookup_style() -> dbine_driver::lookup::LookupStyle {
+    dbine_driver::lookup::LookupStyle {
+        quote: Quote::Backtick,
+        limit: dbine_driver::aggregate::RowLimit::Limit,
+        contains: dbine_driver::lookup::Contains::Ilike,
+    }
+}
+
+/// The search as a Spark SQL string, whose backslash and quote escape with
+/// `\`.
+fn lookup_literal(s: &str) -> String {
+    dbine_driver::params::sql_string("databricks", s)
+}
+
 fn info(azure: bool) -> DriverInfo {
     let mut fields = vec![
         Field::new("host", "Workspace", FieldKind::Text)
@@ -1110,6 +1126,35 @@ impl Session for DatabricksSession {
             .and_then(|r| r.into_iter().next().flatten()))
     }
 
+    /// The cell editor's foreign-key list ([`lookup_style`]), the table
+    /// named in full as the browse does.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let from = self.fq(table)?;
+        let statement = dbine_driver::lookup::lookup_statement(
+            &lookup_style(),
+            &from,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
+        dbine_driver::lookup::run_lookup(
+            self,
+            &statement,
+            &lookup_literal,
+            key_columns,
+            label_column,
+        )
+        .await
+    }
+
     /// The catalog's information_schema: tables, columns, primary and
     /// foreign keys (informational in Unity Catalog), four queries in all.
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
@@ -1638,6 +1683,33 @@ fn cell(ty: &str, v: &Json) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The foreign-key list's query (no emulator: checked here): `ILIKE`
+    /// with backticks, the search one Spark SQL string (backslash and quote
+    /// escaped with `\`).
+    #[test]
+    fn databricks_lookup_sql_escapes_the_search() {
+        use dbine_driver::lookup::lookup_statement;
+        let s = lookup_statement(
+            &lookup_style(),
+            "`main`.`default`.`dbine_lk_parent`",
+            &["id".into()],
+            Some("nom'bre"),
+            "a'b\"c\\d;e%f_g!h[i",
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => Ok(lookup_literal(t)),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT `id`, `nom'bre` FROM `main`.`default`.`dbine_lk_parent` WHERE `nom'bre` ILIKE '%a\\'b\"c\\\\d;e!%f!_g!!h[i%' ESCAPE '!' ORDER BY `id` LIMIT 50"
+        );
+    }
 
     /// Always https: a bare host becomes an https URL.
     #[test]

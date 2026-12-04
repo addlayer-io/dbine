@@ -346,5 +346,14 @@
     "queryName": "{{table}} 中的相似项",
     "failed": "无法查找相似项：{{error}}",
     "noFilters": "此引擎不会将网格筛选与向量搜索结合：会搜索整张表。"
+  },
+  "picker": {
+    "loading": "正在搜索…",
+    "none": "没有匹配的行",
+    "serverSearch": "在服务器上搜索“{{text}}”",
+    "error": "无法读取 {{table}} 的行：{{error}}",
+    "setHelp": "Enter 选中或取消选中；Tab 保存",
+    "first_other": "{{table}} 的前 {{count}} 行：输入以搜索",
+    "noSearch_other": "{{table}} 的前 {{count}} 行（没有可搜索的文本列）"
   }
 }

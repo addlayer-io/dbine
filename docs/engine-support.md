@@ -1358,6 +1358,151 @@ row, and the child filtered by a parent's key gives the rows that reference
 it. `crates/dbine-drivers/tests/fk_jump_support.rs` checks that every
 engine without foreign keys is listed here.
 
+## Foreign-key lookup and enum values
+
+Editing a cell of a foreign-key column lists rows of the referenced table to
+pick from, and a column with a fixed set of values offers them
+([query-editor.md](query-editor.md#picking-a-value-while-editing-a-cell)).
+The foreign keys and the values come from `Session::database_schema` (the ER
+diagram's, read once per database and kept for five minutes; the values are
+`ColumnDef::enum_values`). The rows come from `Session::lookup_rows`: the key
+columns and a label column of the referenced table, at most 50 rows ordered
+by the key, only those whose label contains the search. The search reaches
+the server as a bound parameter where the driver binds one, and otherwise as
+the engine's own string literal; a `%`, `_` or `!` in it matches itself. The
+table and column names are quoted the engine's way (GoogleSQL's backticks
+escape with `\` on BigQuery and Spanner), since they can come from any
+client, through a DBine Enterprise gateway too. A label that is one of the
+key's columns (a text key with no other text column) is selected once.
+
+The list is offered on every engine with the
+[jump by foreign key](#jump-by-foreign-key) whose grid edits cells:
+PostgreSQL and its variants with foreign keys, MySQL, MariaDB and their
+variants with foreign keys, SQL Server, Azure SQL Database, Babelfish,
+Fabric Data Warehouse, Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA,
+BigQuery, Spanner, Snowflake, Databricks, the ODBC presets that report
+foreign keys, Weaviate (a cross-reference's target collection, by `id`),
+HelixDB (an edge label's end, by `$id`), OrientDB (a link's target, by
+`@rid`) and KDB+ (a linked column's keyed table).
+
+### Search per engine
+
+| Engine | Search |
+|---|---|
+| PostgreSQL and its variants, Snowflake, DuckDB, Databricks, Vertica (ODBC) | `label ILIKE '%…%' ESCAPE '!'` |
+| MySQL, MariaDB and their variants, SQL Server, Azure SQL Database, Babelfish, Fabric Data Warehouse, Oracle, SAP HANA, SQLite, libSQL, the other ODBC presets | `LOWER(label) LIKE LOWER('%…%') ESCAPE '!'`; on SQL Server, Babelfish, Sybase and SQL Anywhere `[` is escaped too. SQLite and libSQL fold only ASCII letters |
+| Firebird | `label CONTAINING …`: the engine's own case-insensitive contains, with no wildcards |
+| BigQuery, Spanner | GoogleSQL `LOWER(label) LIKE LOWER('%…%')`, its wildcards escaped with `\` |
+| Microsoft Access (ODBC) | `LIKE`, the wildcards in brackets, case-insensitive by the engine; not checked live |
+| Weaviate | `Like` on the label property, as its tokenization allows (see below) |
+| OrientDB | the label lowercased, `indexOf` the search lowercased |
+| KDB+ | `(lower label) like "*…*"`, ASCII letters lowercased, the wildcards in brackets |
+| HelixDB | `contains`, which is case-sensitive |
+
+The rows are limited the dialect's way: `TOP` (SQL Server, Sybase, SQL
+Anywhere, Teradata, Microsoft Access), `FETCH FIRST` (Oracle, Db2), `FIRST`
+(Firebird, Informix) or `LIMIT` (the rest). A generic ODBC connection takes
+the style its browse uses, from the DBMS name the driver reports.
+
+- **Generic ODBC connections** can't bind the search, so it goes in as a
+  string literal written the way the backend the driver names reads strings:
+  backslashes escaped on MySQL, MariaDB, Snowflake and Spark/Databricks,
+  `N'…'` and `[` escaped on SQL Server and Sybase, as the matching preset
+  does elsewhere. For a backend DBine doesn't recognize, the list shows the
+  first rows but doesn't search: choose that engine's own connection type to
+  search.
+- **BigQuery** bills each query, so the list reads a table's first 50 rows
+  once and keeps them for five minutes (opening the editor again on that
+  table reads nothing), and typing filters those rows in DBine. The server
+  is searched only when you choose **Search "…" on the server**, the list's
+  last item.
+- **OrientDB** names a record attribute (`@rid`, `@class`…) bare and quotes
+  every other name; a name with a backslash isn't searched, since OrientDB
+  would read it as an escape in a quoted name.
+- **Weaviate** searches a text property as its tokenization splits it:
+  - `word` (the default): word by word, ignoring case. The search has to be
+    letters and digits only: one word or a piece of one.
+  - `lowercase` and `whitespace`: word by word, a search without spaces;
+    `lowercase` ignores case, `whitespace` doesn't.
+  - `field`: the whole value as one piece, case included.
+
+  A search those rules don't allow (spaces, punctuation on a `word` text),
+  or one holding `*` or `?` (`Like`'s own wildcards), can't run on the
+  server: the list shows that as its error instead of rows.
+- **HelixDB** finds only the label's exact case.
+
+### Engines without the lookup
+
+- The [engines without the jump](#engines-without-the-jump) have no list
+  either: without foreign keys there is no referenced table to read.
+- **Power BI** reports its relationships, but its grid is read-only (it
+  generates no update code), so there is no cell editor to show the list in.
+- A driver host published before the list, or a DBine Enterprise gateway
+  that doesn't forward it yet, answers that it has none: the cell edits with
+  a plain input, as before.
+
+### Enum values
+
+| Engine | Source |
+|---|---|
+| PostgreSQL, CockroachDB, YugabyteDB, the Greenplum family, TimescaleDB, EDB and the other variants with `pg_enum` | `pg_enum`, in the type's order |
+| H2 | `INFORMATION_SCHEMA.ENUM_VALUES` |
+| MySQL and its variants that read `information_schema` (MariaDB, TiDB, OceanBase, SingleStore…) | the column's `COLUMN_TYPE`: `ENUM(…)`, and `SET(…)` for several values at once |
+| ClickHouse | the column's type, `Enum8(…)` and `Enum16(…)`, also inside `Nullable(…)` and `LowCardinality(…)` |
+| DuckDB | the column's `ENUM(…)` type, and a named enum type's values from `enum_range` |
+| MongoDB (and FerretDB, Amazon DocumentDB) | a `$jsonSchema` validator's `enum` on a top-level field, when all its members are strings; the cell editor reads only the edited collection's definition, not the database's structure (which samples every collection) |
+| ODBC presets | the catalog's type text, when it spells `ENUM('…', …)` or `SET('…', …)`, as CUBRID's does; not checked live |
+
+The values keep their declared order. A value can hold commas, quotes,
+backslashes or semicolons: the type text is read as the engine quotes it
+(`''` or `\'`), and ClickHouse's `= n` is not part of the value.
+
+### Engines without enum values
+
+- **No enum type:** SQL Server, SQLite, Firebird, SAP HANA, Db2, Snowflake,
+  BigQuery, Databricks, the Trino family, Cassandra and the other engines
+  whose columns can't list their values.
+- **Oracle 23ai enumeration domains:** each name stands for a value of its
+  own, which a list of values to store doesn't cover.
+- **Spanner `ENUM`:** its values live in a proto bundle, not in the column's
+  type.
+- **`CHECK (x IN (…))`** is never read as an enum: a check can say more
+  than a list, and it constrains the value without making the column an
+  enumerated type.
+- **Arrays of an enum and domains over an enum:** they offer no values.
+
+### Tested against real servers
+
+`tests/lookup.rs` in each driver crate builds a parent table whose label
+column is `nom'bre` (`nombre` where a name can't hold a quote: BigQuery,
+Spanner, KDB+; `name` and `code` on Weaviate and HelixDB), with a row
+holding `a'b"c\d;e%f_g!h[i`, a child with a foreign key to it where the
+engine has them, and a parent with a composite key `(region, num)` where the
+engine has composite keys. Searching `ARG` finds `Argentina` (and nothing on
+HelixDB, whose `contains` tells capitals apart); the quotes, backslash,
+semicolon, `%`, `_`, `!` and `[` of a search match themselves; an empty
+search gives every row in key order; without a label the search is ignored;
+the limit holds; and the composite key gives both columns. Each test drops
+what it creates, also when a step fails. The enum tests create a type or
+column whose values hold a quote, a comma, a backslash, a semicolon and a
+double quote, and read them back from `database_schema`. On SQL Server and
+Oracle, `currency(code char(3) PRIMARY KEY, rate decimal)` checks a key
+that is its own label: selected once, searched and returned as the label.
+
+- **Checked live:** PostgreSQL, CockroachDB, YugabyteDB, H2, MySQL,
+  MariaDB, TiDB, SQL Server, Babelfish, Oracle, SQLite, DuckDB, libSQL,
+  Firebird, BigQuery and Spanner (their emulators), Db2 through ODBC,
+  ClickHouse and MongoDB (enum values), OrientDB, KDB+, Weaviate and
+  HelixDB.
+- **Not checked live** (unit tests only): SAP HANA, Snowflake, Databricks,
+  OceanBase (its test container doesn't start); the ODBC presets other than
+  Db2, among them Microsoft Access, SQL Anywhere, Informix, Teradata and
+  Vertica, whose search or row limit differs from Db2's; and CUBRID's
+  `ENUM`.
+
+`crates/dbine-drivers/tests/fk_lookup_support.rs` checks that every engine
+that reports foreign keys but edits no cells is listed here.
+
 ## Sort by column
 
 A click on a column header of a table's data sorts by that column

@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "les DataFrames lus par cette cellule ont changé depuis son exécution : exécutez-la à nouveau pour calculer le tableau croisé dynamique sur tout son résultat",
   "no hay consulta para la tabla dinámica": "il n’y a aucune requête pour le tableau croisé dynamique",
   "se agrupa por {0} columnas como máximo": "le regroupement est limité à {0} colonnes",
-  "«{0}» está dos veces entre filas y columnas": "« {0} » apparaît deux fois entre lignes et colonnes"
+  "«{0}» está dos veces entre filas y columnas": "« {0} » apparaît deux fois entre lignes et colonnes",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate ne recherche pas « {0} » dans « {1} » sur le serveur : dans un texte découpé en mots, il cherche un mot entier ou un fragment de mot, et ne cherche pas * ni ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "ce moteur ne liste pas de lignes pour choisir la valeur d'une clé étrangère",
+  "la búsqueda de filas necesita las columnas de la clave": "la recherche de lignes a besoin des colonnes de la clé",
+  "la búsqueda de filas no devolvió la columna «{0}»": "la recherche de lignes n'a pas renvoyé la colonne « {0} »",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2 : impossible de lire les valeurs de l'enum : {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0} : impossible de lire les libellés de l'enum : {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine ne sait pas comment « {0} » écrit les textes et n'envoie pas la recherche : choisissez le type de connexion de ce moteur pour rechercher",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB ne recherche pas de lignes par un nom contenant «\\» : « {0} »",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine ne sait pas comment « {0} » délimite les noms et ne recherche pas de lignes par un nom contenant «\\» : « {1} »"
 }

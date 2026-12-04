@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "die DataFrames, die diese Zelle liest, haben sich seit der Ausführung geändert: führen Sie sie erneut aus, um die Pivot-Tabelle über ihr gesamtes Ergebnis zu berechnen",
   "no hay consulta para la tabla dinámica": "es gibt keine Abfrage für die Pivot-Tabelle",
   "se agrupa por {0} columnas como máximo": "die Gruppierung ist auf {0} Spalten begrenzt",
-  "«{0}» está dos veces entre filas y columnas": "„{0}“ kommt in Zeilen und Spalten doppelt vor"
+  "«{0}» está dos veces entre filas y columnas": "„{0}“ kommt in Zeilen und Spalten doppelt vor",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate sucht „{0}“ in „{1}“ nicht auf dem Server: In einem in Wörter zerlegten Text sucht es ein ganzes Wort oder einen Wortteil, nicht aber * oder ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "diese Engine listet keine Zeilen zur Auswahl eines Fremdschlüsselwerts auf",
+  "la búsqueda de filas necesita las columnas de la clave": "die Zeilensuche benötigt die Schlüsselspalten",
+  "la búsqueda de filas no devolvió la columna «{0}»": "die Zeilensuche hat die Spalte „{0}“ nicht zurückgegeben",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: Die Enum-Werte konnten nicht gelesen werden: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: Die Enum-Bezeichnungen konnten nicht gelesen werden: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine weiß nicht, wie „{0}“ Texte schreibt, und sendet die Suche nicht: Wählen Sie zum Suchen den Verbindungstyp dieser Engine",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB sucht Zeilen nicht anhand eines Namens mit „\\“: „{0}“",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine weiß nicht, wie „{0}“ Namen begrenzt, und sucht Zeilen nicht anhand eines Namens mit „\\“: „{1}“"
 }

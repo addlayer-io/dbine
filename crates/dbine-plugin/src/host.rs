@@ -446,6 +446,7 @@ impl Call {
             | FunctionCatalog { session }
             | RoutineParameters { session, .. }
             | ListObjectsPage { session, .. }
+            | LookupRows { session, .. }
             | ExecuteBound { session, .. } => Some(*session),
             CloneScript { from, .. } => Some(*from),
             // Closing the source stops the copy (the target's close waits for it).
@@ -1640,6 +1641,27 @@ impl State {
                     .list_objects_page(&query)
                     .await?,
             ),
+            Call::LookupRows {
+                session,
+                table,
+                key_columns,
+                label_column,
+                search,
+                limit,
+            } => Reply::LookupRows(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .lookup_rows(
+                        &table,
+                        &key_columns,
+                        label_column.as_deref(),
+                        &search,
+                        limit,
+                    )
+                    .await?,
+            ),
         })
     }
 }
@@ -2322,6 +2344,7 @@ mod tests {
             json!({"ScriptChanges": {"session": s, "text": "x"}}),
             json!({"ListSchemas": {"session": s}}),
             json!({"ListObjectsPage": {"session": s, "query": {"kind": "table"}}}),
+            json!({"LookupRows": {"session": s, "table": obj(), "key_columns": ["id"], "limit": 50}}),
             json!({"DatabaseSchema": {"session": s}}),
         ] {
             // Some have a default answer (an empty list, `None`); none fails

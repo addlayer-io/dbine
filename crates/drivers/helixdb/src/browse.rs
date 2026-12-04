@@ -265,6 +265,37 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     Ok(native::console_text(&request))
 }
 
+/// The cell editor's foreign-key list: the label's browse, at most
+/// [`dbine_driver::lookup::LOOKUP_MAX`] elements sorted by the key and,
+/// with a search and a label, only those whose label `contains` it (which
+/// is case-sensitive), the search one JSON string.
+pub fn lookup_query(
+    obj: &ObjectRef,
+    key_columns: &[String],
+    label: Option<&str>,
+    search: &str,
+    limit: u32,
+) -> Result<String> {
+    let mut q = browse_query(obj, dbine_driver::lookup::clamp_limit(limit));
+    if let (Some(l), false) = (label, search.is_empty()) {
+        let contains = ColumnFilter {
+            column: l.into(),
+            op: FilterOp::Contains,
+            values: vec![Value::String(search.into())],
+            sql: None,
+        };
+        q = filtered_browse(&q, &[contains])?;
+    }
+    let sort: Vec<SortKey> = key_columns
+        .iter()
+        .map(|c| SortKey {
+            column: c.clone(),
+            descending: false,
+        })
+        .collect();
+    sorted_browse(&q, &sort)
+}
+
 pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
     let mut request = parse(query)?;
     let slot = scan_slot(&mut request).ok_or_else(no_scan)?;
@@ -307,6 +338,43 @@ mod tests {
             },
             100,
         )
+    }
+
+    #[test]
+    fn lookup_query_holds_the_search_once() {
+        let doc = ObjectRef {
+            kind: crate::LABEL.into(),
+            schema: None,
+            name: "Doc".into(),
+        };
+        let q = lookup_query(&doc, &["$id".into()], Some("name"), "a'b\"c\\d;e", 500).unwrap();
+        let c = q.replace(char::is_whitespace, "");
+        // One JSON string, its quote and backslash escaped.
+        assert_eq!(
+            c.matches(r#"{"constant":{"string":"a'b\"c\\d;e"}}"#)
+                .count(),
+            1,
+            "{q}"
+        );
+        assert_eq!(c.matches("a'b").count(), 1, "{q}");
+        assert!(
+            c.contains(r#"{"contains":{"value":{"property":"name"}"#),
+            "{q}"
+        );
+        assert!(
+            c.contains(r#""property":"$id","order":"asc""#),
+            "ordered by the key: {q}"
+        );
+        // At most 50 rows, whatever was asked.
+        assert_eq!(
+            q.replace(char::is_whitespace, ""),
+            lookup_query(&doc, &["$id".into()], Some("name"), "a'b\"c\\d;e", 50)
+                .unwrap()
+                .replace(char::is_whitespace, "")
+        );
+        // Without a label the search is ignored.
+        let q = lookup_query(&doc, &["$id".into()], None, "x", 50).unwrap();
+        assert!(!q.contains("contains"), "{q}");
     }
 
     fn filter(column: &str, op: FilterOp, values: Vec<Value>) -> ColumnFilter {

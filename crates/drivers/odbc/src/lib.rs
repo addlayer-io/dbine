@@ -1737,6 +1737,39 @@ impl Session for OdbcSession {
         Some(Arc::new(move || inner.slot.cancel(api)))
     }
 
+    /// The cell editor's foreign-key list in the preset's SQL, the search
+    /// one string literal of its dialect (the generic preset's: its
+    /// backend's, [`design::lookup_text`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{rows_of, LOOKUP_MAX};
+        let text = design::lookup_text(
+            self.preset,
+            &self.dbms,
+            self.quote,
+            self.limit,
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
+        let mut out = QueryOutcome::default();
+        self.execute(&text, LOOKUP_MAX as usize, &mut out).await?;
+        Ok(out
+            .results
+            .iter()
+            .find(|r| !r.columns.is_empty())
+            .map(|r| rows_of(r, key_columns, label_column))
+            .unwrap_or_default())
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         let preset = self.preset;
         let esc = self.escape.clone();
@@ -2592,9 +2625,12 @@ fn build_schema(preset: &'static Preset, raw: RawSchema) -> Vec<TableSchema> {
                         }
                     }
                 }
+                let data_type = format_type(&base, sql_type, num(r, 6), num(r, 8));
                 let def = ColumnDef {
                     name: col(r, 3).unwrap_or_default(),
-                    data_type: format_type(&base, sql_type, num(r, 6), num(r, 8)),
+                    // A type text that spells its list (CUBRID's `ENUM('a','b')`).
+                    enum_values: dbine_driver::enum_values_of_type(&data_type),
+                    data_type,
                     nullable: col(r, 10).as_deref().map(str::trim) != Some("0"),
                     default_value: col(r, 12).filter(|d| !d.trim().is_empty()),
                     auto_increment: auto,
@@ -2837,6 +2873,42 @@ mod tests {
 
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
+    }
+
+    #[test]
+    fn enum_types_in_the_catalog_text_give_values() {
+        let some = |s: &str| Some(s.to_string());
+        let column = |name: &str, ty: &str, ord: &str| {
+            let mut r: Vec<Option<String>> = vec![None; 18];
+            r[1] = some("public");
+            r[2] = some("t");
+            r[3] = some(name);
+            r[4] = some("12");
+            r[5] = some(ty);
+            r[16] = some(ord);
+            r
+        };
+        let raw = RawSchema {
+            tables: vec![vec![None, some("public"), some("t"), some("TABLE"), None]],
+            columns: vec![
+                column("e", "ENUM('ok','it''s','a,b')", "1"),
+                column("v", "VARCHAR", "2"),
+                column("bare", "ENUM", "3"),
+            ],
+            per_table: vec![(Vec::new(), Vec::new(), Vec::new())],
+        };
+        let t = build_schema(preset("cubrid"), raw);
+        let c = |n: &str| t[0].columns.iter().find(|c| c.name == n).unwrap();
+        assert_eq!(
+            c("e").enum_values,
+            Some(vec![
+                "ok".to_string(),
+                "it's".to_string(),
+                "a,b".to_string()
+            ])
+        );
+        assert_eq!(c("v").enum_values, None);
+        assert_eq!(c("bare").enum_values, None, "no list in the type text");
     }
 
     #[test]

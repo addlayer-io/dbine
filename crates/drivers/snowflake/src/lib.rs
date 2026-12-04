@@ -49,6 +49,10 @@ use serde_json::{json, Value as Json};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// The cell editor's foreign-key list: `ILIKE … ESCAPE '!'`, the search one
+/// string literal with its backslashes escaped (Snowflake reads them).
+const LOOKUP_DIALECT: &str = "snowflake";
+
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![Arc::new(SnowflakeDriver { info: info() })]
 }
@@ -1468,6 +1472,27 @@ impl Session for SnowflakeSession {
         Ok((!defs.is_empty()).then(|| defs.join("\n\n")))
     }
 
+    /// The cell editor's foreign-key list ([`LOOKUP_DIALECT`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            LOOKUP_DIALECT,
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     /// INFORMATION_SCHEMA for tables and columns; keys aren't there, so
     /// `SHOW … KEYS IN DATABASE` (one each for the whole database).
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
@@ -2133,6 +2158,38 @@ fn timestamp_tz(s: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The foreign-key list's query (no emulator: checked here): `ILIKE`,
+    /// the search one string whose backslash Snowflake would otherwise read
+    /// as an escape.
+    #[test]
+    fn snowflake_lookup_sql_escapes_the_search() {
+        use dbine_driver::lookup::{lookup_statement, LookupStyle};
+        let style = LookupStyle::for_dialect(LOOKUP_DIALECT).unwrap();
+        let from =
+            dbine_driver::sql::qualified_name(style.quote, Some("PUBLIC"), "dbine_lk_parent");
+        let s = lookup_statement(
+            &style,
+            &from,
+            &["id".into()],
+            Some("nom'bre"),
+            "a'b\"c\\d;e%f_g!h[i",
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => {
+                    Ok(dbine_driver::params::sql_string(LOOKUP_DIALECT, t))
+                }
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT \"id\", \"nom'bre\" FROM \"PUBLIC\".\"dbine_lk_parent\" WHERE \"nom'bre\" ILIKE '%a''b\"c\\\\d;e!%f!_g!!h[i%' ESCAPE '!' ORDER BY \"id\" LIMIT 50"
+        );
+    }
 
     /// Always https: an account name becomes an https URL.
     #[test]

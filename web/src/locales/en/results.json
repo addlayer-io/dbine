@@ -382,5 +382,16 @@
     "queryName": "Similar in {{table}}",
     "failed": "Couldn't find similar rows: {{error}}",
     "noFilters": "This engine doesn't combine the grid filters with the vector search: it searches the whole table."
+  },
+  "picker": {
+    "loading": "Searching…",
+    "none": "No rows match",
+    "serverSearch": "Search \"{{text}}\" on the server",
+    "error": "Couldn't read the rows of {{table}}: {{error}}",
+    "setHelp": "Enter checks or unchecks; Tab saves",
+    "first_one": "1 row of {{table}}: type to search",
+    "noSearch_one": "1 row of {{table}} (it has no text column to search)",
+    "first_other": "First {{count}} rows of {{table}}: type to search",
+    "noSearch_other": "First {{count}} rows of {{table}} (it has no text column to search)"
   }
 }

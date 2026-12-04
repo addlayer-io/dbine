@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "이 셀이 읽는 DataFrame이 실행 이후 변경되었습니다. 다시 실행하여 전체 결과 기준으로 피벗 테이블을 계산하세요",
   "no hay consulta para la tabla dinámica": "피벗 테이블에 사용할 쿼리가 없습니다",
   "se agrupa por {0} columnas como máximo": "최대 {0}개 열까지 그룹화할 수 있습니다",
-  "«{0}» está dos veces entre filas y columnas": "'{0}'이(가) 행과 열에 두 번 있습니다"
+  "«{0}» está dos veces entre filas y columnas": "'{0}'이(가) 행과 열에 두 번 있습니다",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate는 서버에서 \"{1}\" 안의 \"{0}\"을(를) 검색하지 않습니다. 단어로 나뉜 텍스트에서는 전체 단어 또는 단어의 일부를 검색하며 * 및 ?는 검색하지 않습니다",
+  "este motor no lista filas para elegir el valor de una clave foránea": "이 엔진은 외래 키 값을 선택하기 위한 행 목록을 제공하지 않습니다",
+  "la búsqueda de filas necesita las columnas de la clave": "행 검색에는 키 열이 필요합니다",
+  "la búsqueda de filas no devolvió la columna «{0}»": "행 검색에서 \"{0}\" 열이 반환되지 않았습니다",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: enum 값을 읽을 수 없습니다: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum 레이블을 읽을 수 없습니다: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine이 「{0}」의 텍스트 기록 방식을 알 수 없어 검색을 보내지 않습니다. 검색하려면 해당 엔진의 연결 유형을 선택하세요",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB는 「\\」가 포함된 이름으로 행을 검색하지 않습니다: 「{0}」",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine은 「{0}」가 이름을 인용하는 방식을 알 수 없어 「\\」가 포함된 이름으로 행을 검색하지 않습니다: 「{1}」"
 }

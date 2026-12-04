@@ -1006,6 +1006,37 @@ impl Session for WeaviateSession {
         result
     }
 
+    /// The cell editor's foreign-key list: a reference's target collection,
+    /// by `id`, through the browse ([`browse::lookup_query`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{clamp_limit, rows_by_name, LOOKUP_MAX};
+        if key_columns.is_empty() {
+            return Err(Error::Query(
+                "la búsqueda de filas necesita las columnas de la clave".into(),
+            ));
+        }
+        let browse = self.browse_query(table, clamp_limit(limit));
+        let q = browse::lookup_query(&browse, key_columns, label_column, search)?;
+        let mut out = QueryOutcome::default();
+        self.execute(&q, LOOKUP_MAX as usize, &mut out).await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => rows_by_name(r, key_columns, label_column),
+            _ => Ok(Vec::new()),
+        }
+    }
+
     /// Every collection with its properties, vectors, indexes and settings
     /// (see [`ddl`] and [`schema`]).
     async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {

@@ -1394,6 +1394,28 @@ impl Session for OracleSession {
         .await
     }
 
+    /// The cell editor's foreign-key list: `FETCH FIRST n ROWS ONLY`, the
+    /// search bound as `:1`.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "oracle",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         let owner = self.schema.clone();
         let shared = self.shared.clone();

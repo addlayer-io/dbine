@@ -355,7 +355,7 @@ impl MySqlSession {
     /// A catalog query of the lookups, on their own connection (see
     /// `lookups`); on the user's only when a second one can't be opened.
     /// Empty when the engine can't answer it.
-    async fn lookup_rows(&mut self, sql: &str) -> Vec<Row> {
+    async fn catalog_lookup_rows(&mut self, sql: &str) -> Vec<Row> {
         if self.lookups.as_ref().is_none_or(Conn::is_disconnected) {
             self.lookups = None;
             if let Ok(opts) = fresh_opts(&self.opts, self.relogin.as_deref()).await {
@@ -387,7 +387,7 @@ impl MySqlSession {
     pub(crate) async fn look_up_vectors(&mut self, schema: &str) {
         let mut cols = crate::vectors::SchemaColumns::new();
         let rows = self
-            .lookup_rows(&crate::vectors::columns_query(&lit(schema)))
+            .catalog_lookup_rows(&crate::vectors::columns_query(&lit(schema)))
             .await;
         for r in rows {
             if let (Some(t), Some(c), Some(ty)) = (at(&r, 0), at(&r, 1), at(&r, 2)) {
@@ -407,7 +407,7 @@ impl MySqlSession {
             for (schema, table) in tables {
                 let sql = format!("DESCRIBE {}", quote_ident(Quote::Backtick, table));
                 let cols = self
-                    .lookup_rows(&sql)
+                    .catalog_lookup_rows(&sql)
                     .await
                     .iter()
                     .filter_map(|r| {
@@ -428,7 +428,7 @@ impl MySqlSession {
         for (schema, names) in by_schema {
             let literals: Vec<String> = names.iter().map(|t| lit(&t.to_lowercase())).collect();
             let rows = self
-                .lookup_rows(&crate::vectors::table_columns_query(
+                .catalog_lookup_rows(&crate::vectors::table_columns_query(
                     &lit(schema),
                     &literals,
                 ))
@@ -1344,6 +1344,8 @@ impl MySqlSession {
                 .filter(|t| !t.is_empty())
                 .or_else(|| named(&r, &["DATA_TYPE"]))
                 .unwrap_or_default();
+            // `enum('a','b')` / `set('r','w')`, before a suffix is added.
+            let enum_values = dbine_driver::enum_values_of_type(&ty);
             if v == Variant::MySql && !maria {
                 // A spatial column's SRID (MySQL 8), which its spatial index needs.
                 if let Some(srid) = named(&r, &["SRS_ID"]).filter(|s| !s.is_empty()) {
@@ -1383,6 +1385,7 @@ impl MySqlSession {
                 default_value,
                 auto_increment: extra_l.contains("auto_increment"),
                 comment: named(&r, &["COLUMN_COMMENT"]).filter(|c| !c.is_empty()),
+                enum_values,
                 ..Default::default()
             };
             cols.push((table, ord, def, key));
@@ -2849,6 +2852,29 @@ impl Session for MySqlSession {
 
     async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
         crate::backup::history(self, database).await
+    }
+
+    /// The cell editor's foreign-key list: `LOWER(…) LIKE LOWER(?)`, the
+    /// search bound (a string literal with its backslashes escaped where the
+    /// engine doesn't bind).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "mysql",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
     }
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {

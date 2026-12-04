@@ -369,5 +369,16 @@
     "queryName": "Ähnliche in {{table}}",
     "failed": "Ähnliche konnten nicht gesucht werden: {{error}}",
     "noFilters": "Diese Engine kombiniert die Rasterfilter nicht mit der Vektorsuche: Sie sucht in der ganzen Tabelle."
+  },
+  "picker": {
+    "loading": "Suche läuft…",
+    "none": "Keine Zeilen gefunden",
+    "serverSearch": "„{{text}}“ auf dem Server suchen",
+    "error": "Die Zeilen von {{table}} konnten nicht gelesen werden: {{error}}",
+    "setHelp": "Eingabe setzt oder entfernt die Markierung; Tab speichert",
+    "first_one": "1 Zeile von {{table}}: zum Suchen eingeben",
+    "noSearch_one": "1 Zeile von {{table}} (keine Textspalte zum Suchen vorhanden)",
+    "first_other": "Erste {{count}} Zeilen von {{table}}: zum Suchen eingeben",
+    "noSearch_other": "Erste {{count}} Zeilen von {{table}} (keine Textspalte zum Suchen vorhanden)"
   }
 }

@@ -2363,6 +2363,30 @@ impl Session for RemoteSession {
             _ => Err(unexpected()),
         }
     }
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        match self
+            .host
+            .call(Call::LookupRows {
+                session: self.id,
+                table: table.clone(),
+                key_columns: key_columns.to_vec(),
+                label_column: label_column.map(str::to_string),
+                search: search.to_string(),
+                limit,
+            })
+            .await?
+        {
+            Reply::LookupRows(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
     async fn job_script(&mut self, id: &str) -> Result<String> {
         match self
             .host

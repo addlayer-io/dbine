@@ -1578,6 +1578,28 @@ impl Session for SpannerSession {
         Ok(())
     }
 
+    /// The cell editor's foreign-key list in GoogleSQL: `LOWER(…) LIKE
+    /// LOWER(…)`, whose wildcards escape with `\`, the search one string.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "spanner",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     /// INFORMATION_SCHEMA in three queries: columns (with interleaving),
     /// index columns (primary key included; FK backing indexes left out)
     /// and foreign key columns. Spanner has no comments.
@@ -2157,6 +2179,23 @@ fn typed(v: &Json, t: &Json) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The foreign-key list quotes names as Spanner's own scripts do
+    /// (`security::bq`): a backtick escaped with `\`, never doubled, so a
+    /// name a remote client sends can't end early and add a statement.
+    #[test]
+    fn spanner_lookup_names_cant_break_out() {
+        use dbine_driver::lookup::{lookup_from, lookup_ident, lookup_statement, LookupStyle};
+        let style = LookupStyle::for_dialect("spanner").unwrap();
+        let label = "n\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ";
+        assert_eq!(lookup_ident(&style, label), security::bq(label));
+        let from = lookup_from(&style, Some("s`"), "t");
+        let s = lookup_statement(&style, &from, &["id".into()], Some(label), "", 50).unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT `id`, `n\\\\\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ` FROM `s\\``.`t` ORDER BY `id` LIMIT 50"
+        );
+    }
 
     /// The Google API is https (verified by reqwest's roots); only a typed
     /// emulator endpoint changes the scheme.

@@ -346,5 +346,14 @@
     "queryName": "{{table}}의 유사 항목",
     "failed": "유사 항목을 검색할 수 없습니다: {{error}}",
     "noFilters": "이 엔진은 그리드 필터를 벡터 검색과 결합하지 않으며 테이블 전체에서 검색합니다."
+  },
+  "picker": {
+    "loading": "검색 중…",
+    "none": "일치하는 행이 없습니다",
+    "serverSearch": "서버에서 \"{{text}}\" 검색",
+    "error": "{{table}}의 행을 읽을 수 없습니다: {{error}}",
+    "setHelp": "Enter로 선택 또는 해제하고 Tab으로 저장합니다",
+    "first_other": "{{table}}의 처음 {{count}}개 행: 입력하여 검색",
+    "noSearch_other": "{{table}}의 처음 {{count}}개 행(검색할 텍스트 열이 없습니다)"
   }
 }

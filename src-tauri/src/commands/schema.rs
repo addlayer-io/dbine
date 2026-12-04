@@ -4,6 +4,7 @@
 use crate::commands::typed_scripts;
 use crate::error::{CommandError, CommandResult};
 use crate::state::{meta_key, AppState};
+use dbine_driver::lookup::{self, LookupRow};
 use dbine_driver::{DdlParts, Driver, Language, ObjectRef, ResultColumn, RowChange, TableSchema};
 use serde::Deserialize;
 use serde_json::Value;
@@ -200,6 +201,79 @@ fn update_script_for(driver: &dyn Driver, args: &UpdateScriptArgs) -> CommandRes
         .filter(|p| !p.trim().is_empty())
         .collect::<Vec<_>>()
         .join(&format!("\n{sep}\n")))
+}
+
+/// How long the cell editor waits for a foreign key's rows.
+pub const LOOKUP_TIME: std::time::Duration = std::time::Duration::from_secs(15);
+
+#[derive(Deserialize)]
+pub struct LookupRowsArgs {
+    pub connection_id: String,
+    pub database: String,
+    /// The referenced table.
+    pub table: ObjectRef,
+    /// Its key columns, in the foreign key's order.
+    pub key_columns: Vec<String>,
+    #[serde(default)]
+    pub label_column: Option<String>,
+    /// A case-insensitive contains on the label; empty for all rows.
+    #[serde(default)]
+    pub search: String,
+    /// At most `LOOKUP_MAX` (the default).
+    #[serde(default)]
+    pub limit: Option<u32>,
+}
+
+/// Unsupported (engine, driver host or Bastion without the call) → Ok(None); other errors stay.
+fn lookup_or_none(
+    read: dbine_driver::Result<Vec<LookupRow>>,
+) -> dbine_driver::Result<Option<Vec<LookupRow>>> {
+    match read {
+        Ok(rows) => Ok(Some(rows)),
+        Err(dbine_driver::Error::Unsupported(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Rows of the table a foreign key points to, for the cell editor's list
+/// (`Session::lookup_rows`): a read on the metadata session. `None` where
+/// the engine has no lookup.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn lookup_rows(
+    state: State<'_, AppState>,
+    args: LookupRowsArgs,
+) -> CommandResult<Option<Vec<LookupRow>>> {
+    if args.key_columns.is_empty() {
+        return Err(CommandError::BadRequest(
+            "la búsqueda de filas necesita las columnas de la clave".into(),
+        ));
+    }
+    let limit = lookup::clamp_limit(args.limit.unwrap_or(lookup::LOOKUP_MAX));
+    let LookupRowsArgs {
+        connection_id,
+        database,
+        table,
+        key_columns,
+        label_column,
+        search,
+        ..
+    } = args;
+    state
+        .meta_read(&connection_id, &database, LOOKUP_TIME, move |s| {
+            Box::pin(async move {
+                lookup_or_none(
+                    s.lookup_rows(
+                        &table,
+                        &key_columns,
+                        label_column.as_deref(),
+                        &search,
+                        limit,
+                    )
+                    .await,
+                )
+            })
+        })
+        .await
 }
 
 #[derive(Deserialize)]
@@ -511,6 +585,28 @@ pub async fn drop_objects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_driver_without_lookup_answers_none() {
+        assert_eq!(
+            lookup_or_none(Err(dbine_driver::Error::Unsupported("x".into()))).unwrap(),
+            None
+        );
+        assert_eq!(lookup_or_none(Ok(vec![])).unwrap(), Some(vec![]));
+        assert!(lookup_or_none(Err(dbine_driver::Error::Cancelled)).is_err());
+    }
+
+    #[test]
+    fn lookup_args_take_their_defaults() {
+        let a: LookupRowsArgs = serde_json::from_value(serde_json::json!({"connection_id": "c",
+            "database": "d", "table": {"kind": "table", "schema": null, "name": "paises"},
+            "key_columns": ["id"]}))
+        .unwrap();
+        assert_eq!(
+            (a.label_column, a.search.as_str(), a.limit),
+            (None, "", None)
+        );
+    }
 
     fn drop_of(driver: &str, kind: &str) -> Option<String> {
         let d = dbine_drivers::find(driver).unwrap();

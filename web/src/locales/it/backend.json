@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "i DataFrame letti da questa cella sono cambiati dopo l’esecuzione: eseguila di nuovo per calcolare la tabella pivot sull’intero risultato",
   "no hay consulta para la tabla dinámica": "non c’è nessuna query per la tabella pivot",
   "se agrupa por {0} columnas como máximo": "il raggruppamento è limitato a {0} colonne",
-  "«{0}» está dos veces entre filas y columnas": "«{0}» compare due volte tra righe e colonne"
+  "«{0}» está dos veces entre filas y columnas": "«{0}» compare due volte tra righe e colonne",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate non cerca «{0}» in «{1}» sul server: in un testo suddiviso in parole cerca una parola intera o una parte di essa, e non cerca * né ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "questo motore non elenca righe per scegliere il valore di una chiave esterna",
+  "la búsqueda de filas necesita las columnas de la clave": "la ricerca di righe richiede le colonne della chiave",
+  "la búsqueda de filas no devolvió la columna «{0}»": "la ricerca di righe non ha restituito la colonna «{0}»",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: impossibile leggere i valori dell'enum: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: impossibile leggere le etichette dell'enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine non sa come «{0}» scrive i testi e non invia la ricerca: scegli il tipo di connessione di quel motore per cercare",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB non cerca righe per un nome contenente «\\»: «{0}»",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine non sa come «{0}» delimita i nomi e non cerca righe per un nome contenente «\\»: «{1}»"
 }

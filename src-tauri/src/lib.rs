@@ -495,6 +495,7 @@ pub fn run() {
             commands::schema::table_ddl,
             commands::schema::insert_script,
             commands::schema::update_script,
+            commands::schema::lookup_rows,
             commands::library::list_library,
             commands::library::save_library_script,
             commands::library::delete_library_script,

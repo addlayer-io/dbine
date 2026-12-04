@@ -834,6 +834,19 @@ impl Session for ReadOnlySession {
     ) -> Result<Vec<crate::RoutineSignature>> {
         self.inner.routine_parameters(routine).await
     }
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<crate::LookupRow>> {
+        // A read: the inner driver builds the SELECT.
+        self.inner
+            .lookup_rows(table, key_columns, label_column, search, limit)
+            .await
+    }
     async fn scheduler_info(&mut self) -> Result<crate::SchedulerInfo> {
         self.inner.scheduler_info().await
     }
@@ -1501,6 +1514,23 @@ mod tests {
                 .push(format!("routine {}", routine.name));
             Ok(vec![crate::RoutineSignature::default()])
         }
+        async fn lookup_rows(
+            &mut self,
+            table: &crate::model::ObjectRef,
+            _: &[String],
+            _: Option<&str>,
+            _: &str,
+            _: u32,
+        ) -> crate::error::Result<Vec<crate::LookupRow>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("lookup {}", table.name));
+            Ok(vec![crate::LookupRow {
+                key: vec![serde_json::json!(1)],
+                label: None,
+            }])
+        }
     }
 
     #[test]
@@ -1522,6 +1552,25 @@ mod tests {
             vec![crate::RoutineSignature::default()]
         );
         assert_eq!(*log.lock().unwrap(), ["routine f"]);
+    }
+
+    #[test]
+    fn lookup_rows_pass_through_read_only() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let t = crate::model::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "paises".into(),
+        };
+        assert_eq!(
+            ready(ro.lookup_rows(&t, &["id".into()], None, "", 50))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(*log.lock().unwrap(), ["lookup paises"]);
     }
 
     #[test]

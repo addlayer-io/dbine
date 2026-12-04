@@ -738,6 +738,18 @@ pub enum Call {
         target: ObjectRef,
         request: dbine_driver::VectorSearch,
     },
+    /// Rows of a table to pick a foreign key's value from (`Session::lookup_rows`). A host published
+    /// before it answers `Unsupported` (by `unknown_call`): the cell editor then shows no list.
+    LookupRows {
+        session: u64,
+        table: ObjectRef,
+        key_columns: Vec<String>,
+        #[serde(default)]
+        label_column: Option<String>,
+        #[serde(default)]
+        search: String,
+        limit: u32,
+    },
 }
 
 /// Host → app.
@@ -866,6 +878,8 @@ pub enum Reply {
     Routines(Vec<dbine_driver::RoutineSignature>),
     ObjectPage(dbine_driver::ObjectPage),
     VectorSearch(dbine_driver::VectorSearchScript),
+    /// Only ever answers `Call::LookupRows`, which only an app that knows it sends.
+    LookupRows(Vec<dbine_driver::LookupRow>),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -1993,6 +2007,22 @@ mod tests {
                 },
                 "RoutineParameters",
             ),
+            (
+                63,
+                Call::LookupRows {
+                    session: 3,
+                    table: ObjectRef {
+                        kind: "table".into(),
+                        schema: Some("public".into()),
+                        name: "paises".into(),
+                    },
+                    key_columns: vec!["id".into()],
+                    label_column: Some("nombre".into()),
+                    search: "ar".into(),
+                    limit: 50,
+                },
+                "LookupRows",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -2683,5 +2713,68 @@ mod tests {
             rmp_serde::from_slice(&rmp_serde::to_vec_named(&old).unwrap()).unwrap();
         assert_eq!(o.messages, vec!["PRINT"]);
         assert!(o.log.is_empty() && o.errors.is_empty());
+    }
+
+    #[test]
+    fn lookup_rows_round_trip() {
+        let rows = vec![
+            dbine_driver::LookupRow {
+                key: vec![json!(1), json!("sur")],
+                label: Some("Sur 1".into()),
+            },
+            dbine_driver::LookupRow {
+                key: vec![json!(2), json!("norte")],
+                label: None,
+            },
+        ];
+        let body = rmp_serde::to_vec_named(&Reply::LookupRows(rows.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::LookupRows(back) => assert_eq!(back, rows),
+            o => panic!("{o:?}"),
+        }
+        // An app's call with only the required fields still reads (defaults).
+        let call = rmp_serde::to_vec_named(&json!({"LookupRows": {"session": 3,
+            "table": {"kind": "table", "schema": null, "name": "paises"},
+            "key_columns": ["id"], "limit": 50}}))
+        .unwrap();
+        assert!(matches!(
+            rmp_serde::from_slice::<Call>(&call).unwrap(),
+            Call::LookupRows { label_column: None, ref search, .. } if search.is_empty()
+        ));
+    }
+
+    #[test]
+    fn enum_values_cross_older_peers() {
+        #[derive(Serialize, Deserialize)]
+        struct OldColumnDef {
+            name: String,
+            data_type: String,
+            nullable: bool,
+            default_value: Option<String>,
+            auto_increment: bool,
+            comment: Option<String>,
+            options: std::collections::BTreeMap<String, String>,
+        }
+        let new = dbine_driver::ColumnDef {
+            name: "estado".into(),
+            data_type: "enum('a','b')".into(),
+            enum_values: Some(vec!["a".into(), "b".into()]),
+            ..Default::default()
+        };
+        // An app older than enum_values reads a new host's column (Reply::Schema carries these).
+        let old: OldColumnDef =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&new).unwrap()).unwrap();
+        assert_eq!(old.data_type, "enum('a','b')");
+        // A host older than it: no values.
+        let back: dbine_driver::ColumnDef =
+            rmp_serde::from_slice(&rmp_serde::to_vec_named(&old).unwrap()).unwrap();
+        assert_eq!(back.enum_values, None);
+        // Nothing extra on the wire for a column without values.
+        let plain = rmp_serde::to_vec_named(&dbine_driver::ColumnDef {
+            name: "x".into(),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(!String::from_utf8_lossy(&plain).contains("enum_values"));
     }
 }

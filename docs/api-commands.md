@@ -28,8 +28,8 @@ Each driver includes, besides what it already reported:
 | `database_schema` | `{ connection_id, database }` | `TableSchema[]` |
 | `table_ddl` | `{ connection_id, table: TableSchema, parts: DdlParts }` | `string` |
 | `insert_script` | `{ connection_id, target: ObjectRef, columns: string[], rows: Cell[][] }` | `string` |
-
 | `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]] }] }` | `string` |
+| `lookup_rows` | `{ connection_id, database, table: ObjectRef, key_columns, label_column?, search?, limit? }` | `LookupRow[] \| null` |
 
 `DdlParts` is `{ drop, if_exists, create, indexes, foreign_keys }`, all booleans.
 
@@ -44,6 +44,17 @@ Each driver includes, besides what it already reported:
 - DBine only generates the code: it appends it to the query or opens it in a
   new one, and the user decides whether to run it.
 - An engine that can't update rows returns `bad_request` with the reason.
+
+`lookup_rows` lists the rows a foreign key can point to, for the cell
+editor's list. Each `LookupRow` is `{ key: Cell[], label?: string }`: the key's
+values in `key_columns` order and the label column's value as text.
+
+- Up to 50 rows, ordered by the key.
+- `search` is a case-insensitive contains on the label column; without a label
+  column it is ignored.
+- `null` where the engine (or its driver host) has no lookup: the editor then
+  shows no list.
+- A read on the metadata session, with a 15 s limit.
 
 ## Charts over the whole result (`chart_aggregate`)
 

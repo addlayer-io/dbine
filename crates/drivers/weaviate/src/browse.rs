@@ -742,6 +742,45 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     ))
 }
 
+/// The cell editor's foreign-key list from a collection's browse: sorted
+/// by the key (`id`) and, with a search and a label, only the objects whose
+/// label is `Like` it (as the grid's "contains" filter: case-insensitive on
+/// a word-tokenized text). A search Weaviate can't run on the server is an
+/// error the list shows, not "no list on this engine".
+pub fn lookup_query(
+    browse: &str,
+    key_columns: &[String],
+    label: Option<&str>,
+    search: &str,
+) -> Result<String> {
+    let mut q = browse.to_string();
+    if let (Some(l), false) = (label, search.is_empty()) {
+        let contains = ColumnFilter {
+            column: l.into(),
+            op: FilterOp::Contains,
+            values: vec![Value::String(search.into())],
+            sql: None,
+        };
+        q = filtered_browse(&q, &[contains]).map_err(|e| match e {
+            Error::Unsupported(_) => Error::Query(format!(
+                "Weaviate no busca «{search}» dentro de «{l}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?"
+            )),
+            e => e,
+        })?;
+    }
+    let sort: Vec<SortKey> = key_columns
+        .iter()
+        .map(|c| SortKey {
+            column: c.clone(),
+            descending: false,
+        })
+        .collect();
+    match sorted_browse(&q, &sort) {
+        Err(Error::Unsupported(_)) => Ok(q),
+        sorted => sorted,
+    }
+}
+
 /// The browse sorted by the grid's columns: the `SEARCH`'s `sortBy`, or
 /// the `Get`'s `sort`.
 pub fn sorted_browse(query: &str, sort: &[SortKey]) -> Result<String> {
@@ -802,6 +841,41 @@ mod tests {
             values,
             sql: None,
         }
+    }
+
+    #[test]
+    fn lookup_query_holds_the_search_once() {
+        let author = crate::class::parse(
+            &J::parse(
+                r#"{"class":"Author","properties":[
+                    {"dataType":["text"],"name":"code","tokenization":"field"},
+                    {"dataType":["text"],"name":"name","tokenization":"word"}]}"#,
+            )
+            .unwrap(),
+        );
+        let b = browse(&author, None, 50);
+        let id = ["id".to_string()];
+        let q = lookup_query(&b, &id, Some("code"), "a'b\"c\\d;e").unwrap();
+        // One JSON string, its quote and backslash escaped.
+        assert_eq!(q.matches(r#""*a'b\"c\\d;e*""#).count(), 1, "{q}");
+        assert_eq!(q.matches("a'b").count(), 1, "{q}");
+        let s = SearchText::read(&q).unwrap();
+        assert_eq!(
+            s.get("sortBy").unwrap().compact(),
+            r#"[{"path":["_id"],"ascending":true}]"#
+        );
+        // Without a search, or a label, only the order.
+        let q = lookup_query(&b, &id, None, "x").unwrap();
+        assert!(
+            SearchText::read(&q).unwrap().get("filters").is_none(),
+            "{q}"
+        );
+        // Word by word, a search across words can't run on the server: an
+        // error to show, not "no lookup here".
+        assert!(matches!(
+            lookup_query(&b, &id, Some("name"), "a b"),
+            Err(Error::Query(_))
+        ));
     }
 
     /// The `where` argument of a filtered browse, without spaces.

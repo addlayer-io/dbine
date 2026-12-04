@@ -4029,7 +4029,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-helixdb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4099,7 +4099,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-lancedb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -4118,7 +4118,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-libsql"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4134,7 +4134,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-milvus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4149,7 +4149,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mongodb"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4221,7 +4221,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-orientdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4382,7 +4382,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "dbine-driver",
  "rusqlite",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-weaviate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

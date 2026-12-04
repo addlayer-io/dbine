@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "此单元格读取的 DataFrame 在其运行后已更改：请重新运行，以基于整个结果计算数据透视表",
   "no hay consulta para la tabla dinámica": "没有可用于数据透视表的查询",
   "se agrupa por {0} columnas como máximo": "最多按 {0} 列分组",
-  "«{0}» está dos veces entre filas y columnas": "“{0}”在行和列中出现了两次"
+  "«{0}» está dos veces entre filas y columnas": "“{0}”在行和列中出现了两次",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate 不在服务器上于“{1}”中搜索“{0}”：在按单词拆分的文本中，它搜索完整单词或单词的一部分，不支持 * 和 ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "此引擎不列出行来选择外键的值",
+  "la búsqueda de filas necesita las columnas de la clave": "行搜索需要键的列",
+  "la búsqueda de filas no devolvió la columna «{0}»": "行搜索未返回列“{0}”",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2：无法读取枚举值：{0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine 不清楚“{0}”如何写入文本，因此不会发送搜索：请选择该引擎自己的连接类型后再搜索",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB 不支持按包含“\\”的名称查找行：“{0}”",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine 不知道“{0}”如何引用名称，因此不支持按包含“\\”的名称查找行：“{1}”"
 }

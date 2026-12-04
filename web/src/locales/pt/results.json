@@ -392,5 +392,18 @@
     "queryName": "Similares em {{table}}",
     "failed": "Não foi possível buscar similares: {{error}}",
     "noFilters": "Este motor não combina os filtros da grade com a busca vetorial: busca na tabela inteira."
+  },
+  "picker": {
+    "loading": "Buscando…",
+    "none": "Nenhuma linha corresponde",
+    "serverSearch": "Buscar \"{{text}}\" no servidor",
+    "error": "Não foi possível ler as linhas de {{table}}: {{error}}",
+    "setHelp": "Enter marca ou desmarca; Tab salva",
+    "first_one": "1 linha de {{table}}: digite para buscar",
+    "noSearch_one": "1 linha de {{table}} (não tem uma coluna de texto para buscar)",
+    "first_many": "Primeiras {{count}} linhas de {{table}}: digite para buscar",
+    "noSearch_many": "Primeiras {{count}} linhas de {{table}} (não tem uma coluna de texto para buscar)",
+    "first_other": "Primeiras {{count}} linhas de {{table}}: digite para buscar",
+    "noSearch_other": "Primeiras {{count}} linhas de {{table}} (não tem uma coluna de texto para buscar)"
   }
 }

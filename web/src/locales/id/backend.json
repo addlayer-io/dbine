@@ -22262,5 +22262,14 @@
   "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame yang dibaca sel ini telah berubah sejak dijalankan: jalankan lagi untuk menghitung tabel pivot dari seluruh hasilnya",
   "no hay consulta para la tabla dinámica": "tidak ada kueri untuk tabel pivot",
   "se agrupa por {0} columnas como máximo": "pengelompokan dibatasi hingga {0} kolom",
-  "«{0}» está dos veces entre filas y columnas": "“{0}” muncul dua kali di antara baris dan kolom"
+  "«{0}» está dos veces entre filas y columnas": "“{0}” muncul dua kali di antara baris dan kolom",
+  "Weaviate no busca «{0}» dentro de «{1}» en el servidor: en un texto separado en palabras busca una palabra entera o un pedazo de una, y no busca * ni ?": "Weaviate tidak mencari \"{0}\" di dalam \"{1}\" pada server: pada teks yang dipecah menjadi kata, pencarian dilakukan pada satu kata utuh atau sebagian kata, dan tidak mencari * maupun ?",
+  "este motor no lista filas para elegir el valor de una clave foránea": "mesin ini tidak menampilkan daftar baris untuk memilih nilai kunci asing",
+  "la búsqueda de filas necesita las columnas de la clave": "pencarian baris memerlukan kolom kunci",
+  "la búsqueda de filas no devolvió la columna «{0}»": "pencarian baris tidak mengembalikan kolom \"{0}\"",
+  "H2: no se pudieron leer los valores del enum: {0}": "H2: tidak dapat membaca nilai enum: {0}",
+  "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: tidak dapat membaca label enum: {1}",
+  "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine tidak tahu cara \"{0}\" menulis teks sehingga pencarian tidak dikirim: pilih jenis koneksi milik mesin tersebut untuk mencari",
+  "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB tidak mencari baris berdasarkan nama yang mengandung «\\»: «{0}»",
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine tidak tahu cara «{0}» mengutip nama dan tidak mencari baris berdasarkan nama yang mengandung «\\»: «{1}»"
 }

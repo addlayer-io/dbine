@@ -1036,6 +1036,64 @@ WHERE created >= date_trunc('month', now());
 Names are saved with the results when DBine closes
 ([results-store.md](results-store.md)).
 
+## Picking a value while editing a cell
+
+When you edit a cell of a foreign-key column, or of a column with a fixed
+set of values, a list opens under the input with the values it can take.
+The list only helps: the input keeps the focus, and you can still type any
+value, also one the list doesn't have. It works wherever cells can be
+edited (a table's data, and the results of a query on one table), also in
+rows you added.
+
+- **A foreign key.** The list shows rows of the referenced table: each
+  row's key (a composite key's parts joined with ` · `) and a text label.
+  The label is a text column of that table outside the key: the first one
+  that leads an index, else the first one that can't be NULL, else the
+  first one. When the key is itself a single text column and there is no
+  other, the key is its own label; when there is no text column at all,
+  rows show only their key.
+- **Which rows.** The first 50, ordered by the key. A row whose key has a
+  NULL is never offered.
+- **Searching.** Typing searches the label column on the server for rows
+  that contain the text, ignoring case on almost every engine (HelixDB and
+  some Weaviate texts tell capitals apart), 300 ms after you stop typing.
+  Each answer is kept while the editor is open, and an answer that comes
+  back after a newer search is dropped. Without a label column the list
+  shows the first 50 rows and doesn't search.
+- **Keys and mouse.** Only ↓ enters the list, ↑ from its first item goes
+  back to the input, and Enter picks the highlighted row. Enter with
+  nothing highlighted saves what you typed, as without the list; Tab and
+  leaving the cell save what you typed too, without picking the
+  highlighted row, and Esc cancels. A click picks a row.
+- **Composite keys.** The list is offered when every column of the foreign
+  key is in the result, on any of them. Picking a row fills each of those
+  columns with its own part of the key, in whatever order the result has
+  them. A key with a column that can't be edited gets no list.
+- **Enumerated columns.** A column whose type lists its values (an `ENUM`,
+  ClickHouse's `Enum8` and `Enum16`, a MongoDB validator's `enum`) offers
+  them in their declared order. Typing filters them; Enter or a click sets
+  the value.
+- **SET columns** (MySQL, MariaDB and their variants) show the values with
+  checkboxes, the ones the cell holds already checked. Enter on a value
+  checks or unchecks it, the input shows the checked values comma-joined in
+  their declared order, and Tab or leaving the cell saves them.
+- **Engines that bill each query** (BigQuery). A table's first 50 rows are
+  read once and kept for five minutes, so opening the editor again on the
+  same table doesn't read them again; typing filters those rows without
+  asking the server. To search the whole table, choose **Search "…" on the
+  server**, the list's last item.
+- **The structure is read once.** The first cell edit of a result builds
+  its lists from the database's structure (its foreign keys and column
+  types), which is read once per database, as the ER diagram and the jump
+  by foreign key do, and kept for five minutes. On an engine that bills
+  each query and has no foreign keys it isn't read for this, and on MongoDB
+  (and FerretDB and Amazon DocumentDB) only the edited collection's
+  validator is read.
+
+An engine without the list, or an older driver that doesn't offer it, edits
+the cell with a plain input, as before. Per engine:
+[engine-support.md](engine-support.md#foreign-key-lookup-and-enum-values).
+
 ## Search in results
 
 **⌘F** (Ctrl+F on Windows and Linux) with the focus in a result's grid, or

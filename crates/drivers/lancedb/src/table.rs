@@ -160,6 +160,7 @@ pub fn table_schema(name: &str, schema: &Schema, indexes: &[IndexInfo]) -> Table
                 auto_increment: false,
                 comment: None,
                 options: BTreeMap::new(),
+                enum_values: None,
             })
             .collect(),
         primary_key: (!pk.is_empty()).then_some(KeyDef {

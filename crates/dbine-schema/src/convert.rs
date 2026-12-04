@@ -557,6 +557,7 @@ fn column(
             auto_increment: auto,
             comment,
             options,
+            enum_values: None,
         },
         mapping,
     )

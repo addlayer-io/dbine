@@ -72,6 +72,10 @@ struct HanaDriver {
 /// key and shown with SAP's name.
 const ENCRYPT: &str = "hana_encrypt";
 
+/// The cell editor's foreign-key list in HANA SQL: `LOWER(…) LIKE LOWER(…)
+/// ESCAPE '!'` and `LIMIT`, the search one standard string literal.
+const LOOKUP_DIALECT: &str = "standard";
+
 /// SAP's `encrypt`: TLS, verified unless `validateCertificate` is off. New
 /// connections encrypt; one saved before the option keeps its "encrypt"
 /// checkbox.
@@ -1365,6 +1369,27 @@ impl Session for HanaSession {
         }))
     }
 
+    /// The cell editor's foreign-key list ([`LOOKUP_DIALECT`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            LOOKUP_DIALECT,
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         schema::database_schema(self).await
     }
@@ -1923,6 +1948,36 @@ fn format_type(ty: &str, len: Option<i64>, scale: Option<i64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// The foreign-key list's query (no HANA container: checked here): the
+    /// search one standard string, its LIKE wildcards escaped with `!`.
+    #[test]
+    fn hana_lookup_sql_escapes_the_search() {
+        use dbine_driver::lookup::{lookup_statement, LookupStyle};
+        use dbine_driver::ParamValue;
+        let style = LookupStyle::for_dialect(super::LOOKUP_DIALECT).unwrap();
+        let s = lookup_statement(
+            &style,
+            "\"S\".\"dbine_lk_parent\"",
+            &["id".into()],
+            Some("nom'bre"),
+            "a'b\"c\\d;e%f_g!h[i",
+            500,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                ParamValue::Text(t) => {
+                    Ok(dbine_driver::params::sql_string(super::LOOKUP_DIALECT, t))
+                }
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT \"id\", \"nom'bre\" FROM \"S\".\"dbine_lk_parent\" WHERE LOWER(\"nom'bre\") LIKE LOWER('%a''b\"c\\d;e!%f!_g!!h[i%') ESCAPE '!' ORDER BY \"id\" LIMIT 50"
+        );
+    }
+
     /// Issue #240: a sink's run reads a LOB whole, the grid up to its cap.
     #[test]
     fn lobs_are_read_whole_for_a_sink() {

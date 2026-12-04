@@ -35,6 +35,11 @@ export interface ColumnDef {
   comment: string | null;
   /** Engine-specific column options, keyed like `DesignerSpec.column_options`. */
   options: Record<string, string>;
+  /** The values an enumerated column takes, in the engine's order (enum types, MySQL `ENUM`/`SET`,
+   *  ClickHouse `Enum8`/`Enum16`, DuckDB/H2 `ENUM`, a MongoDB validator's `enum` of strings); absent
+   *  for any other column. The cell editor offers them; a column whose `data_type` starts with
+   *  `set(` takes several, comma-joined. */
+  enum_values?: string[] | null;
 }
 
 export interface KeyDef {

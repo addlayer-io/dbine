@@ -392,5 +392,18 @@
     "queryName": "Similaires dans {{table}}",
     "failed": "Impossible de rechercher des similaires : {{error}}",
     "noFilters": "Ce moteur ne combine pas les filtres de la grille avec la recherche vectorielle : il cherche dans toute la table."
+  },
+  "picker": {
+    "loading": "Recherche…",
+    "none": "Aucune ligne ne correspond",
+    "serverSearch": "Rechercher « {{text}} » sur le serveur",
+    "error": "Impossible de lire les lignes de {{table}} : {{error}}",
+    "setHelp": "Entrée coche ou décoche ; Tab enregistre",
+    "first_one": "1 ligne de {{table}} : saisissez pour rechercher",
+    "noSearch_one": "1 ligne de {{table}} (aucune colonne de texte où rechercher)",
+    "first_many": "{{count}} premières lignes de {{table}} : saisissez pour rechercher",
+    "noSearch_many": "{{count}} premières lignes de {{table}} (aucune colonne de texte où rechercher)",
+    "first_other": "{{count}} premières lignes de {{table}} : saisissez pour rechercher",
+    "noSearch_other": "{{count}} premières lignes de {{table}} (aucune colonne de texte où rechercher)"
   }
 }

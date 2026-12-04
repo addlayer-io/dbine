@@ -975,6 +975,36 @@ impl Session for KdbSession {
             .collect())
     }
 
+    /// The cell editor's foreign-key list ([`edit::lookup_query`]), run as
+    /// the grid's queries are: inside `reval` on a read-only connection
+    /// whose server has it.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let r = names::resolved(table)?;
+        let q = edit::lookup_query(&r.name, key_columns, label_column, search, limit)?;
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        let mut out = QueryOutcome::default();
+        self.run(&q, dbine_driver::lookup::LOOKUP_MAX as usize, &mut out)
+            .await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => {
+                dbine_driver::lookup::rows_by_name(r, key_columns, label_column)
+            }
+            _ => Ok(Vec::new()),
+        }
+    }
+
     /// Every table with its columns, key and foreign keys, in one round
     /// trip ([`SCHEMA`]). A linked column (`meta`'s `f`, an enumeration
     /// over a keyed table: `` `t2$ ``) is a foreign key to that table's key;
