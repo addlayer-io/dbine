@@ -242,6 +242,7 @@ pub(crate) async fn make_copy(
         target_driver: None,
         data_tables: None,
         per_object: false,
+        managed: false,
     };
     let key = format!("script:{}", args.backup_id);
     let entry = state

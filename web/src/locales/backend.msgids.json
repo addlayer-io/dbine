@@ -73446,6 +73446,9 @@
  "{0}: se cortó la respuesta ({1})": [
   "crates/dbine-ai/src/openai.rs"
  ],
+ "{0}: se dejó en la carpeta porque no es un script que DBine escribió tal cual": [
+  "src-tauri/src/commands/scripts.rs"
+ ],
  "{0}: se guarda como float32.": [
   "crates/dbine-schema/src/dialect/databend.rs",
   "crates/dbine-schema/src/dialect/greptimedb.rs",

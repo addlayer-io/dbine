@@ -200,8 +200,12 @@ a file was edited by hand, or is missing, the comparison says so: an edited
 script isn't what the model describes, so it isn't reflected in the
 comparison. Line endings and a BOM don't count as edits. It never holds
 `DROP` statements or data. The folder must be empty, or one DBine generated:
-generating again rewrites its files, deletes the ones of objects no longer
-there, and never touches a file DBine didn't write.
+generating again rewrites its files and never touches a file DBine didn't
+write. The scripts of objects no longer there are deleted only when they're
+still as DBine wrote them; one edited by hand stays, and the task lists it.
+A folder generated from a DBine Enterprise connection keeps that company's AI
+rule, and while you're signed in to a profile that doesn't allow the AI,
+**Find renames with AI** is refused when a side is a file or a git revision.
 
 ### Git revisions
 

@@ -170,6 +170,11 @@ pub struct AiRenamesArgs {
     /// connections: the same policy applies.
     #[serde(default)]
     pub company_snapshot: bool,
+    /// A side is a file (a snapshot, a folder or a git revision): while a
+    /// signed-in profile forbids the AI, it counts as the company's whatever
+    /// the file says.
+    #[serde(default)]
+    pub file_side: bool,
 }
 
 /// Probable renames the structure can't tell (`nombre` and `name`), asked of
@@ -185,7 +190,7 @@ pub async fn schema_compare_ai_renames(
     for c in &args.connections {
         crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
     }
-    crate::enterprise::refuse_ai_for_company_snapshot(args.company_snapshot)?;
+    crate::enterprise::refuse_ai_for_company_snapshot(args.company_snapshot, args.file_side)?;
     let result = dbine_schema::compare::compare(&args.left, &args.right, &args.options);
     let Some(question) = renames::question(&args.left, &args.right, &result, &result.renames)
     else {

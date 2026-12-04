@@ -145,8 +145,9 @@ impl Snapshot {
         parse_capped(bytes, MAX_BYTES)
     }
 
-    /// Reads a snapshot file, refusing one above [`MAX_BYTES`] before
-    /// reading it.
+    /// Reads a snapshot file, refusing one above [`MAX_BYTES`]: by its
+    /// length before reading, and by what it gives while reading (a file
+    /// that reports no length, like procfs's, can still be endless).
     pub fn read(path: &Path) -> Result<Snapshot, SnapshotError> {
         let io = |e: std::io::Error| SnapshotError::Io(e.to_string());
         let meta = std::fs::metadata(path).map_err(io)?;
@@ -156,7 +157,7 @@ impl Snapshot {
         if meta.len() > MAX_BYTES {
             return Err(SnapshotError::TooLarge);
         }
-        let bytes = std::fs::read(path).map_err(io)?;
+        let bytes = read_capped(std::fs::File::open(path).map_err(io)?, MAX_BYTES)?;
         Snapshot::from_slice(&bytes)
     }
 
@@ -275,6 +276,20 @@ fn sort_scope(scope: &mut Scope) {
         v.sort();
         v.dedup();
     }
+}
+
+/// At most `cap` bytes of `r`: one more and it's `TooLarge`, whatever its
+/// length said.
+fn read_capped(r: impl std::io::Read, cap: u64) -> Result<Vec<u8>, SnapshotError> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    r.take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| SnapshotError::Io(e.to_string()))?;
+    if bytes.len() as u64 > cap {
+        return Err(SnapshotError::TooLarge);
+    }
+    Ok(bytes)
 }
 
 fn parse_capped(bytes: &[u8], cap: u64) -> Result<Snapshot, SnapshotError> {
@@ -516,6 +531,13 @@ mod tests {
     #[test]
     fn snapshot_size_is_capped_before_reading() {
         assert_eq!(parse_capped(&[b' '; 11], 10), Err(SnapshotError::TooLarge));
+        // A source that reports no length and never ends (procfs): the read
+        // stops one byte past the cap.
+        assert_eq!(
+            read_capped(std::io::repeat(b' '), 10),
+            Err(SnapshotError::TooLarge)
+        );
+        assert_eq!(read_capped(&b"abc"[..], 3).unwrap(), b"abc");
         let p = std::env::temp_dir().join(format!(
             "dbine-snap-cap-{}.dbine-schema.json",
             std::process::id()

@@ -306,6 +306,9 @@ impl SourceSide {
     /// The side to load: a snapshot's or folder's path takes the task's
     /// variables (`{date}`…).
     fn spec(self, vars: &Vars) -> SideSpec {
+        // As `out_path`: what a database wrote (`{results}`, an agent's
+        // answer) never picks the file that's read.
+        let vars = &super::without_db_text(vars);
         match self {
             SourceSide::Live(s) => SideSpec::Live {
                 connection_id: s.connection_id,
@@ -958,6 +961,19 @@ mod tests {
                 .is_err(),
             "an unknown kind of side isn't read as a live one"
         );
+        // Database text in the variables doesn't choose the file.
+        let mut v = Vars::new();
+        v.insert("results".into(), "/etc/passwd".into());
+        v.insert("steps.1.answer".into(), "/tmp/x".into());
+        for path in ["{results}", "/s/{steps.1.answer}.dbine-schema.json"] {
+            let s: SourceSide =
+                serde_json::from_value(serde_json::json!({"type": "folder", "path": path}))
+                    .unwrap();
+            assert!(
+                matches!(s.spec(&v), SideSpec::Folder { path: p } if p == path),
+                "{path}"
+            );
+        }
     }
 
     #[test]

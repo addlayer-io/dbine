@@ -110,15 +110,33 @@ pub fn refuse_ai_if_not_allowed(store: &StateStore, id: &str) -> CommandResult<(
     Ok(())
 }
 
-/// A schema saved from one of the company's connections (a snapshot or a
-/// scripts folder marked `managed`): the same AI rule as the connection.
-pub fn refuse_ai_for_company_snapshot(managed: bool) -> CommandResult<()> {
-    if managed && !get().is_ok_and(|e| e.allows("allow_ai")) {
+/// A schema read from a file (a snapshot, a scripts folder or either at a
+/// git revision): `managed` when the file says it was taken from one of the
+/// company's connections, `file_side` when any side is a file at all. The
+/// file's own word can be edited away, so while a signed-in profile forbids
+/// the AI, every file side is treated as the company's.
+pub fn refuse_ai_for_company_snapshot(managed: bool, file_side: bool) -> CommandResult<()> {
+    let session = get()
+        .ok()
+        .map(|e| (e.status.lock().unwrap().signed_in, e.allows("allow_ai")));
+    if ai_refused_for_files(managed, file_side, session) {
         return Err(CommandError::BadRequest(
             "la empresa no permite usar el asistente de IA con sus conexiones".into(),
         ));
     }
     Ok(())
+}
+
+/// [`refuse_ai_for_company_snapshot`]'s rule. `session`: DBine Enterprise
+/// here, as (signed in, the company allows the AI).
+pub(crate) fn ai_refused_for_files(
+    managed: bool,
+    file_side: bool,
+    session: Option<(bool, bool)>,
+) -> bool {
+    let allowed = session.is_some_and(|(_, allows)| allows);
+    let profile_forbids = session.is_some_and(|(signed_in, allows)| signed_in && !allows);
+    (managed && !allowed) || (file_side && profile_forbids)
 }
 
 /// The managed connection's id for a profile.

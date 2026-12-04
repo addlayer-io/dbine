@@ -161,7 +161,7 @@ How it works from the UI: `docs/schema-compare.md`.
 | `schema_snapshot_save` | `{ path, source: { from: "live", connection_id, database, schemas } \| { from: "model", model: DbModel, database, engine_version?, scope?, managed } }` | `{ path, tables, objects, warnings }` |
 | `schema_compare` | `{ left: DbModel, right: DbModel, options: { ignore_case, ignore_schema, ignore_comments } }` | `{ tables: TableDiff[], objects: ObjectDiff[] }` |
 | `schema_compare_report` | `{ path, format: "html" \| "markdown", left: DbModel, right: DbModel, left_origin, right_origin, options, warnings, labels }` | `{ path, added, removed, changed }`: the differences as a self-contained HTML page (no external resource, no script, every text escaped) or Markdown, each object with its DDL diff (`-` left, `+` right); `labels` are the UI's `compare:report.*` texts |
-| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id }, connections, company_snapshot? }` | `RenameHint[]` from the AI (names and types only) |
+| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id }, connections, company_snapshot?, file_side? }` | `RenameHint[]` from the AI (names and types only) |
 | `schema_compare_convert` | `{ from_driver, to_driver, tables, target_schema }` | `{ tables, warnings }` |
 | `schema_sync_script` | `{ connection_id, tables: TableChange[], objects: ObjectChange[], views: CodeObject[] }` | `{ statements, warnings }` |
 | `schema_sync_run` | `{ connection_id, database, statements, run_id, atomic? }` | `{ done, failed: [index, error] \| null, rolled_back }` |
@@ -184,7 +184,13 @@ rev-parse --verify --end-of-options`; `origin.commit` is the full hash.
 `"all"` or a list (`objects` as `{ schema, kind, name }`): `schema_compare`
 leaves out whatever lies outside either side's scope, so it's neither added
 nor removed. `company_snapshot: true` in `schema_compare_ai_renames` applies
-the company's AI policy to a side taken from a DBine Enterprise connection.
+the company's AI policy to a side taken from a DBine Enterprise connection
+(the snapshot's `managed`, which the generator sets from the saved
+connection). `file_side: true` says a side is a file at all: since a file's
+`managed` can be edited away, while a signed-in Enterprise profile forbids the
+AI every file side is refused too. A side's listed scripts are hashed as
+they're read and only their digests kept, at most 256 MiB in all per side; a
+link that leads out of the folder counts as missing.
 
 The types:
 
@@ -395,13 +401,17 @@ The statements' durations are recorded when each one ends (the
     and CRLF as LF) and `run-order.txt`. It's refused with `drop` or `data`,
     and in a non-empty folder without a DBine model. Files go to
     `<file>.dbine-new` and are renamed into place only when the run ends
-    well; a file DBine didn't write is never overwritten, and only the stale
-    files the previous model lists are deleted. No header comment and no
-    date go in, so an unchanged database gives the same files.
+    well, and never through a link at that name (a link there is replaced);
+    a file DBine didn't write is never overwritten. Of the previous model's
+    files that weren't written again, only those with the shape of DBine's
+    scripts (`<schema>/<kind>/<name>.<ext>`) and the content it wrote (their
+    hash) are deleted: the rest stay, and `notes` lists them. No header
+    comment and no date go in, so an unchanged database gives the same
+    files.
 - **Returns:** `{ script: string | null, objects: number, rows: number, files?: number, notes?: string[] }`:
   with `per_object`, `files` is how many were written and `notes` what a
   single script says in its header comments (definitions that couldn't be
-  read, conversion losses).
+  read, conversion losses) and the previous run's files it kept.
 - **Script order:**
   1. the DROPs, if requested;
   2. all the tables: CREATE and indexes;

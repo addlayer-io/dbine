@@ -798,6 +798,35 @@ pub async fn blob_at(
     path: &str,
     max: u64,
 ) -> CommandResult<Option<Vec<u8>>> {
+    match blob_within(store, id, commit, path, max).await? {
+        Blob::Bytes(b) => Ok(Some(b)),
+        Blob::Missing => Ok(None),
+        Blob::TooLarge => {
+            let short = &commit[..commit.len().min(7)];
+            Err(CommandError::BadRequest(format!(
+                "«{path}» en {short} supera el tamaño máximo"
+            )))
+        }
+    }
+}
+
+/// What [`blob_within`] found at a path.
+pub enum Blob {
+    Bytes(Vec<u8>),
+    Missing,
+    /// Above the limit: not read.
+    TooLarge,
+}
+
+/// [`blob_at`] with "too large" as an answer of its own (a caller with a
+/// budget for several files refuses the whole read).
+pub async fn blob_within(
+    store: &StateStore,
+    id: &str,
+    commit: &str,
+    path: &str,
+    max: u64,
+) -> CommandResult<Blob> {
     rel_ok(path)?;
     check_hash(commit)?;
     let (_, root) = repo_root(store, id).await?;
@@ -809,17 +838,14 @@ pub async fn blob_at(
     )
     .await?;
     if !size.ok() {
-        return Ok(None);
+        return Ok(Blob::Missing);
     }
     let size: u64 = String::from_utf8_lossy(&size.stdout)
         .trim()
         .parse()
         .map_err(|_| CommandError::Internal("git no devolvió el tamaño del archivo".into()))?;
     if size > max {
-        let short = &commit[..commit.len().min(7)];
-        return Err(CommandError::BadRequest(format!(
-            "«{path}» en {short} supera el tamaño máximo"
-        )));
+        return Ok(Blob::TooLarge);
     }
     let out = git_cli::output(
         &root,
@@ -831,7 +857,11 @@ pub async fn blob_at(
     )
     .await?;
     // A folder at that path isn't a file.
-    Ok(out.ok().then_some(out.stdout))
+    Ok(if out.ok() {
+        Blob::Bytes(out.stdout)
+    } else {
+        Blob::Missing
+    })
 }
 
 // -- commit -----------------------------------------------------------------------------
@@ -2121,6 +2151,38 @@ mod tests {
         );
         assert!(at("HEAD~1", "s.dbine-schema.json").await.is_err());
         assert!(at("HEAD", "../s.dbine-schema.json").await.is_err());
+        // The scripts are read up to a budget in all, one at a time: many
+        // references to big blobs are refused, not held in memory.
+        std::fs::write(root.join("db/public/table/a.sql"), "x".repeat(100)).unwrap();
+        std::fs::write(root.join("db/public/table/b.sql"), "y".repeat(100)).unwrap();
+        let mut m = Snapshot::new(
+            model_with(&["a"]),
+            "ventas",
+            "2026-12-03T10:00:00Z",
+            "1.9.0",
+        );
+        m.files = ["a", "b"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| FileEntry {
+                path: format!("public/table/{n}.sql"),
+                sha256: "0".repeat(64),
+                order: i as u32 + 1,
+                object: None,
+            })
+            .collect();
+        std::fs::write(root.join("db/model.dbine-schema.json"), m.to_json()).unwrap();
+        w.commit(&id, "grandes").await;
+        use crate::commands::compare_sources::load_git_side_within;
+        let e = load_git_side_within(&w.store, &id, "HEAD", "db/model.dbine-schema.json", 150)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("256 MiB"), "{e}");
+        assert!(
+            load_git_side_within(&w.store, &id, "HEAD", "db/model.dbine-schema.json", 200)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

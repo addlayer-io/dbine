@@ -2,7 +2,7 @@
 //! data, into the editor or a file) and run a script file (restore a dump).
 //! See docs/api-commands.md.
 
-use crate::commands::compare_sources::{content_hash, write_atomic};
+use crate::commands::compare_sources::{content_hash, hash_reader, write_atomic};
 use crate::commands::schema::driver_of;
 use crate::commands::{typed_scripts, vectors};
 use crate::error::{CommandError, CommandResult};
@@ -13,7 +13,7 @@ use dbine_driver::{
 };
 use dbine_schema::compare::{CodeObject, DbModel};
 use dbine_schema::scope::{ObjectKey, Pick, Scope};
-use dbine_schema::snapshot::{FileEntry, Snapshot, FOLDER_MODEL, RUN_ORDER};
+use dbine_schema::snapshot::{FileEntry, Snapshot, FOLDER_MODEL, MAX_BYTES, RUN_ORDER};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -64,6 +64,20 @@ pub struct GenerateArgs {
     /// `model.dbine-schema.json` and `run-order.txt`. No DROP, no data.
     #[serde(default)]
     pub per_object: bool,
+    /// Read from one of the company's connections (DBine Enterprise): a
+    /// folder's model says so, and its AI rule follows it. Set here from
+    /// the saved connection ([`with_company_flag`]), never by the caller.
+    #[serde(skip)]
+    pub managed: bool,
+}
+
+/// `args` with [`GenerateArgs::managed`] as the saved connection says.
+pub(crate) fn with_company_flag(
+    store: &dbine_core::StateStore,
+    mut args: GenerateArgs,
+) -> CommandResult<GenerateArgs> {
+    args.managed = store.is_managed_connection(&args.connection_id)?;
+    Ok(args)
 }
 
 #[derive(Serialize, Debug)]
@@ -253,12 +267,14 @@ impl FolderOut {
             order: self.written.len() as u32 + 1,
             object: Some(key),
         });
-        std::fs::write(&tmp, text)
+        write_new(&tmp, text.as_bytes())
     }
 
     /// Everything into place: the files, the model and the run order, then
     /// the previous run's files that weren't written again are deleted.
-    fn commit(&mut self, mut model: Snapshot) -> CommandResult<usize> {
+    /// The files written, and what was kept of the previous run's (not a
+    /// file DBine writes, or edited since).
+    fn commit(&mut self, mut model: Snapshot) -> CommandResult<(usize, Vec<String>)> {
         let io = |e: std::io::Error| CommandError::Internal(e.to_string());
         self.finish_current().map_err(io)?;
         let ours: HashSet<String> = self
@@ -288,14 +304,41 @@ impl FolderOut {
             .collect();
         write_atomic(&self.root.join(RUN_ORDER), &order)?;
         self.committed = true;
+        // The previous run's files that weren't written again go, but only
+        // a file with the shape DBine gives its scripts and the content it
+        // wrote: the old model is a file anyone can edit, so it never picks
+        // what's deleted (`.git/index`, a README), and a script edited by
+        // hand stays.
         let now: HashSet<String> = self.written.iter().map(|f| f.path.to_lowercase()).collect();
+        let mut kept = Vec::new();
         for f in self.old.iter().flat_map(|o| &o.files) {
+            if now.contains(&f.path.to_lowercase()) {
+                continue;
+            }
             let stale = self.root.join(&f.path);
-            if !now.contains(&f.path.to_lowercase()) && inside(&self.root, &stale) {
+            let Ok(meta) = stale.symlink_metadata() else {
+                continue;
+            };
+            let ours = generated_shape(&f.path)
+                && meta.is_file()
+                && inside(&self.root, &stale)
+                && std::fs::File::open(&stale)
+                    .ok()
+                    .and_then(|file| {
+                        let mut budget = MAX_BYTES;
+                        hash_reader(file, &mut budget).ok().flatten()
+                    })
+                    .is_some_and(|h| h == f.sha256);
+            if ours {
                 let _ = std::fs::remove_file(&stale);
+            } else {
+                kept.push(format!(
+                    "{}: se dejó en la carpeta porque no es un script que DBine escribió tal cual",
+                    f.path
+                ));
             }
         }
-        Ok(self.written.len())
+        Ok((self.written.len(), kept))
     }
 }
 
@@ -333,27 +376,81 @@ fn path_segment(s: &str) -> String {
             }
         })
         .collect();
-    let mut n = n.trim().trim_matches('.').to_string();
-    if n.is_empty() {
-        n = "_".into();
-    }
-    let stem = n.split('.').next().unwrap_or("").to_ascii_uppercase();
-    let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit()
-            && stem.as_bytes()[3] != b'0');
-    if device {
-        n.insert(0, '_');
-    }
+    let edge = |c: char| c == '.' || c.is_whitespace();
+    let mut n = n.trim_matches(edge).to_string();
     if n.len() > 120 {
         let mut cut = 120;
         while !n.is_char_boundary(cut) {
             cut -= 1;
         }
         n.truncate(cut);
+        n = n.trim_matches(edge).to_string();
+    }
+    if n.is_empty() {
+        n = "_".into();
+    }
+    if windows_device(&n) {
+        n.insert(0, '_');
     }
     n
+}
+
+/// A name Windows keeps for a device, whatever follows its first dot and
+/// whatever spaces or dots end that stem (`NUL .x`): CON, PRN, AUX, NUL,
+/// CONIN$, CONOUT$, COM0–9 and LPT0–9, with ¹ ² ³ as digits too.
+fn windows_device(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("");
+    let stem = stem
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_uppercase();
+    if matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) {
+        return true;
+    }
+    let Some(rest) = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+    else {
+        return false;
+    };
+    let mut digits = rest.chars();
+    matches!(
+        (digits.next(), digits.next()),
+        (Some('0'..='9' | '¹' | '²' | '³'), None)
+    )
+}
+
+/// A path as DBine writes its scripts: `<schema>/<kind>/<name>.<ext>` or
+/// `<kind>/<name>.<ext>`, each segment already as [`path_segment`] leaves
+/// it and the extension one of the script languages'.
+fn generated_shape(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    if !(2..=3).contains(&parts.len()) || parts.iter().any(|p| path_segment(p) != *p) {
+        return false;
+    }
+    let last = parts[parts.len() - 1];
+    last.rsplit_once('.').is_some_and(|(stem, ext)| {
+        !stem.is_empty() && ["sql", "cql", "js", "graphql", "txt"].contains(&ext)
+    })
+}
+
+/// Writes a new file at `path`, never through what's there: a link (even a
+/// dangling one) or a leftover at that name is removed first, and the file
+/// is created only if nothing took its place meanwhile.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    f.write_all(bytes)?;
+    f.flush()
 }
 
 /// `<schema>/<kind>/<name>.<ext>` (no schema level when there's none), each
@@ -830,6 +927,7 @@ pub async fn generate_script(
     state: State<'_, AppState>,
     args: GenerateArgs,
 ) -> CommandResult<GenerateResult> {
+    let args = with_company_flag(&state.store, args)?;
     let driver = driver_of(&state, &args.connection_id)?;
     let key = format!("script:{}", args.script_id);
     // Reading only: the script is written, never run here.
@@ -1522,9 +1620,12 @@ pub(crate) async fn generate(
             objects: Pick::Only(keys),
         };
         snap.warnings = notes.clone();
+        snap.managed = args.managed;
         let mut guard = out.lock().expect("script output");
         if let Out::Folder(f) = &mut *guard {
-            files = Some(f.commit(snap)?);
+            let (written, kept) = f.commit(snap)?;
+            files = Some(written);
+            notes.extend(kept);
         }
     }
     progress(total, "", true);
@@ -2073,6 +2174,7 @@ mod tests {
             target_driver: None,
             data_tables: None,
             per_object: false,
+            managed: false,
         };
         let driver = dbine_drivers::find(driver).unwrap();
         generate(None, driver, &entry, &args)
@@ -2124,6 +2226,28 @@ mod tests {
             object_path(Some("dbo"), "table", "USERS", "sql", &mut t),
             "dbo/table/USERS~3.sql"
         );
+        // Every name Windows keeps for a device, and stems that end in a
+        // space or a dot before the extension.
+        for (name, want) in [
+            ("COM0", "_COM0"),
+            ("lpt0", "_lpt0"),
+            ("CONIN$", "_CONIN$"),
+            ("conout$.x", "_conout$.x"),
+            ("COM¹", "_COM¹"),
+            ("lpt³.y", "_lpt³.y"),
+            ("NUL .x", "_NUL .x"),
+            ("aux..x", "_aux..x"),
+            ("COM10", "COM10"),
+            ("CONSOLE", "CONSOLE"),
+        ] {
+            assert_eq!(path_segment(name), want, "{name}");
+        }
+        // No segment starts or ends with a space or a dot, also after the cut.
+        for (name, want) in [(". a", "a"), ("a .", "a"), (" .a. ", "a"), ("..", "_")] {
+            assert_eq!(path_segment(name), want, "{name:?}");
+        }
+        let cut = path_segment(&format!("{} b", "a".repeat(119)));
+        assert_eq!(cut, "a".repeat(119), "the cut left no trailing space");
         let long = object_path(Some("s"), "table", &"ñ".repeat(200), "sql", &mut t);
         assert!(long.rsplit('/').next().unwrap().len() <= 124, "{long}");
         for p in t {
@@ -2197,6 +2321,22 @@ mod tests {
         options: ScriptOptions,
         cancelled: bool,
     ) -> CommandResult<GenerateResult> {
+        folder_run_as(driver, schema, tables, code, dir, options, cancelled, false).await
+    }
+
+    /// [`folder_run`] from a connection that is (`managed`) or isn't one of
+    /// the company's.
+    #[allow(clippy::too_many_arguments)]
+    async fn folder_run_as(
+        driver: &str,
+        schema: Option<&str>,
+        tables: Vec<TableSchema>,
+        code: &[(&str, &str, &str)],
+        dir: &Path,
+        options: ScriptOptions,
+        cancelled: bool,
+        managed: bool,
+    ) -> CommandResult<GenerateResult> {
         let of = |kind: &str, name: &str| ObjectRef {
             kind: kind.into(),
             schema: schema.map(str::to_string),
@@ -2236,6 +2376,7 @@ mod tests {
             target_driver: None,
             data_tables: None,
             per_object: true,
+            managed,
         };
         generate(None, dbine_drivers::find(driver).unwrap(), &entry, &args).await
     }
@@ -2511,6 +2652,195 @@ mod tests {
         );
     }
 
+    /// A link planted where DBine writes a script's temporary file, even a
+    /// dangling one, is replaced, never written through.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn per_object_never_writes_through_a_link() {
+        let dir = TempDir::new("p07-dangling");
+        let outside = TempDir::new("p07-target");
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        let target = outside.0.join("zshenv");
+        for name in ["customers.sql.dbine-new", "orders.sql.dbine-new"] {
+            std::os::unix::fs::symlink(&target, dir.0.join("ventas/table").join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink(
+            &target,
+            dir.0.join(format!(
+                "model.dbine-schema.json.tmp-{}",
+                std::process::id()
+            )),
+        )
+        .unwrap();
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        assert!(!target.exists(), "nothing was written outside the folder");
+        let written = dir.0.join("ventas/table/customers.sql");
+        assert!(written.symlink_metadata().unwrap().is_file());
+        assert!(std::fs::read_to_string(written)
+            .unwrap()
+            .contains("CREATE TABLE"));
+        assert!(no_temp_files(&dir.0));
+    }
+
+    /// The previous model is a file anyone can edit: what it lists is
+    /// deleted only when it has the shape of DBine's scripts and the content
+    /// DBine wrote. The rest is kept and said.
+    #[tokio::test]
+    async fn per_object_keeps_what_it_did_not_write() {
+        let dir = TempDir::new("p07-keep");
+        let views = [
+            ("view", "v_old", "CREATE VIEW ventas.v_old AS SELECT 1"),
+            ("view", "v_gone", "CREATE VIEW ventas.v_gone AS SELECT 2"),
+        ];
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &views,
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        // v_old edited by hand; a README and git's index listed as if DBine's.
+        std::fs::write(dir.0.join("ventas/view/v_old.sql"), "-- mío\n").unwrap();
+        std::fs::create_dir_all(dir.0.join(".git")).unwrap();
+        std::fs::write(dir.0.join(".git/index"), "DIRC").unwrap();
+        std::fs::write(dir.0.join("README.md"), "léeme").unwrap();
+        let mut model = Snapshot::read(&dir.0.join(FOLDER_MODEL)).unwrap();
+        for (path, text) in [
+            (".git/index", &b"DIRC"[..]),
+            ("README.md", "léeme".as_bytes()),
+        ] {
+            model.files.push(FileEntry {
+                path: path.into(),
+                sha256: content_hash(text),
+                order: model.files.len() as u32 + 1,
+                object: None,
+            });
+        }
+        std::fs::write(dir.0.join(FOLDER_MODEL), model.to_json()).unwrap();
+        let r = per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+        )
+        .await
+        .unwrap();
+        assert!(
+            !dir.0.join("ventas/view/v_gone.sql").exists(),
+            "unchanged and stale: deleted"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("ventas/view/v_old.sql")).unwrap(),
+            "-- mío\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join(".git/index")).unwrap(),
+            "DIRC"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.0.join("README.md")).unwrap(),
+            "léeme"
+        );
+        for kept in ["ventas/view/v_old.sql", ".git/index", "README.md"] {
+            assert!(
+                r.notes
+                    .iter()
+                    .any(|n| n.starts_with(&format!("{kept}: se dejó"))),
+                "{kept}: {:?}",
+                r.notes
+            );
+        }
+        assert!(generated_shape("ventas/view/v_gone.sql") && generated_shape("view/v.sql"));
+        for not in [
+            ".git/index",
+            "README.md",
+            "a/b/c/d.sql",
+            "ventas/view/ v.sql",
+            "ventas/view/v.exe",
+            "x/.sql",
+        ] {
+            assert!(!generated_shape(not), "{not}");
+        }
+    }
+
+    /// A folder generated from one of the company's connections says so in
+    /// its model, so its AI rule follows the files.
+    #[tokio::test]
+    async fn a_company_connections_folder_is_managed() {
+        let dir = TempDir::new("p07-managed");
+        folder_run_as(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &dir.0,
+            folder_options(),
+            false,
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(Snapshot::read(&dir.0.join(FOLDER_MODEL)).unwrap().managed);
+        let plain = TempDir::new("p07-plain");
+        per_object(
+            "postgres",
+            Some("ventas"),
+            shop_tables(Some("ventas")),
+            &[],
+            &plain.0,
+        )
+        .await
+        .unwrap();
+        assert!(!Snapshot::read(&plain.0.join(FOLDER_MODEL)).unwrap().managed);
+        // The flag comes from the saved connection, never from the caller.
+        let store = dbine_core::StateStore::open_in_memory().unwrap();
+        store
+            .set_managed_connections(&[dbine_core::SavedConnection {
+                id: "ent-x".into(),
+                name: "empresa".into(),
+                color: None,
+                config: dbine_driver::ConnectionConfig {
+                    driver: "postgres".into(),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec![],
+                mcp_level: None,
+                updated_at: String::new(),
+            }])
+            .unwrap();
+        let args = |id: &str| -> GenerateArgs {
+            serde_json::from_value(json!({
+                "script_id": "s", "connection_id": id, "database": "db", "objects": [],
+                "options": {}, "path": "/x", "per_object": true, "managed": true
+            }))
+            .unwrap()
+        };
+        assert!(!args("ent-x").managed, "the caller can't say it");
+        assert!(with_company_flag(&store, args("ent-x")).unwrap().managed);
+        assert!(!with_company_flag(&store, args("other")).unwrap().managed);
+    }
+
     #[tokio::test]
     async fn per_object_cancel_leaves_nothing() {
         let dir = TempDir::new("p07-cancel");
@@ -2606,6 +2936,7 @@ mod tests {
             target_driver: None,
             data_tables: None,
             per_object: true,
+            managed: false,
         };
         let driver = crate::commands::schema::driver_of(&state, "s").unwrap();
         let r = generate(None, driver, &entry, &args).await.unwrap();
@@ -2861,6 +3192,7 @@ mod tests {
             target_driver: None,
             data_tables: None,
             per_object: false,
+            managed: false,
         };
         let script = generate(None, driver, &entry, &args)
             .await

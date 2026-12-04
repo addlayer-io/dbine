@@ -13,7 +13,7 @@
 //! ([`dbine_schema::snapshot`]), and a folder's listed paths can't leave it.
 
 use crate::commands::compare::{self, LoadArgs};
-use crate::commands::projects_git::{blob_at, resolve_rev};
+use crate::commands::projects_git::{blob_at, blob_within, resolve_rev, Blob};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_core::StateStore;
@@ -167,7 +167,7 @@ pub(crate) async fn load_side(state: &AppState, side: &SideSpec) -> CommandResul
             let (snap, files) = blocking(move || {
                 let snap = Snapshot::read(&read)?;
                 let dir = read.parent().map(Path::to_path_buf).unwrap_or_default();
-                let files = read_listed(&dir, &snap.files);
+                let files = read_listed(&dir, &snap.files, MAX_SIDE_BYTES)?;
                 Ok((snap, files))
             })
             .await?;
@@ -190,7 +190,7 @@ pub(crate) async fn load_side(state: &AppState, side: &SideSpec) -> CommandResul
                     return Err(CommandError::BadRequest(NOT_A_FOLDER.into()));
                 }
                 let snap = Snapshot::read(&model)?;
-                let files = read_listed(&read, &snap.files);
+                let files = read_listed(&read, &snap.files, MAX_SIDE_BYTES)?;
                 Ok((snap, files))
             })
             .await?;
@@ -221,6 +221,18 @@ pub(crate) async fn load_git_side(
     rev: &str,
     path: &str,
 ) -> CommandResult<SideLoaded> {
+    load_git_side_within(store, project_id, rev, path, MAX_SIDE_BYTES).await
+}
+
+/// [`load_git_side`], its scripts read up to `budget` bytes in all: each one
+/// is hashed and dropped, never kept.
+pub(crate) async fn load_git_side_within(
+    store: &StateStore,
+    project_id: &str,
+    rev: &str,
+    path: &str,
+    budget: u64,
+) -> CommandResult<SideLoaded> {
     let path = path.trim().replace('\\', "/");
     if !path.to_lowercase().ends_with(EXTENSION) {
         return Err(CommandError::BadRequest(
@@ -242,17 +254,24 @@ pub(crate) async fn load_git_side(
     // The folder's scripts sit next to its model, at the same commit.
     let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
     let mut files = HashMap::new();
+    let mut left = budget;
     for f in &snap.files {
         let at = if dir.is_empty() {
             f.path.clone()
         } else {
             format!("{dir}/{}", f.path)
         };
-        let bytes = blob_at(store, project_id, &commit, &at, MAX_BYTES)
-            .await
-            .ok()
-            .flatten();
-        files.insert(f.path.clone(), bytes);
+        // Above what's left of the side's budget it isn't read: the side
+        // is refused. One blob at a time is in memory, then only its digest.
+        let digest = match blob_within(store, project_id, &commit, &at, left).await {
+            Ok(Blob::Bytes(bytes)) => {
+                left = left.saturating_sub(bytes.len() as u64);
+                Some(content_hash(&bytes))
+            }
+            Ok(Blob::TooLarge) => return Err(SnapshotError::TooLarge.into()),
+            Ok(Blob::Missing) | Err(_) => None,
+        };
+        files.insert(f.path.clone(), digest);
     }
     let name = crate::commands::projects::get(store, project_id)?.name;
     let label = format!("{name}@{short}:{path}");
@@ -285,7 +304,7 @@ fn file_label(p: &Path) -> String {
 /// warnings of its files, then what it couldn't read when it was taken.
 pub(crate) fn from_snapshot(
     snap: Snapshot,
-    files: &HashMap<String, Option<Vec<u8>>>,
+    files: &HashMap<String, Option<String>>,
     kind: SideKind,
     label: String,
     path: String,
@@ -312,58 +331,163 @@ pub(crate) fn from_snapshot(
     }
 }
 
-/// Each listed file's bytes under `dir` (`None`: missing, or not a regular
-/// file). The paths were validated with the snapshot (relative, no `..`),
-/// and a file larger than the cap is read only up to it: it can't match its
-/// hash anyway.
-fn read_listed(dir: &Path, files: &[FileEntry]) -> HashMap<String, Option<Vec<u8>>> {
-    files
-        .iter()
-        .map(|f| {
-            let p = dir.join(&f.path);
-            let bytes = std::fs::metadata(&p)
-                .ok()
-                .filter(|m| m.is_file())
-                .and_then(|_| {
-                    let mut buf = Vec::new();
-                    std::fs::File::open(&p)
-                        .and_then(|file| file.take(MAX_BYTES + 1).read_to_end(&mut buf))
-                        .ok()
-                        .map(|_| buf)
-                });
-            (f.path.clone(), bytes)
-        })
-        .collect()
+/// The most a side's listed scripts are read, in all.
+pub(crate) const MAX_SIDE_BYTES: u64 = MAX_BYTES;
+
+/// Each listed file's content hash under `dir` (`None`: missing, not a
+/// regular file, or a link that leads out of `dir`). The paths were
+/// validated with the snapshot (relative, no `..`). Each file is hashed as
+/// it's read and only its digest kept; past `budget` bytes in all, the side
+/// is refused.
+fn read_listed(
+    dir: &Path,
+    files: &[FileEntry],
+    budget: u64,
+) -> Result<HashMap<String, Option<String>>, SnapshotError> {
+    let root = dir.canonicalize().ok();
+    let mut left = budget;
+    let mut out = HashMap::new();
+    for f in files {
+        let p = dir.join(&f.path);
+        let inside = match (&root, p.canonicalize()) {
+            (Some(root), Ok(real)) => real.starts_with(root),
+            _ => false,
+        };
+        let digest = if inside && std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
+            match std::fs::File::open(&p) {
+                Ok(file) => hash_reader(file, &mut left)?,
+                Err(_) => None,
+            }
+        } else {
+            None
+        };
+        out.insert(f.path.clone(), digest);
+    }
+    Ok(out)
+}
+
+/// A script's content hash ([`content_hash`]), computed as it's read: at
+/// most `*budget` bytes are read (and taken from it); past that, `TooLarge`.
+/// `None` when it can't be read.
+pub(crate) fn hash_reader(r: impl Read, budget: &mut u64) -> Result<Option<String>, SnapshotError> {
+    let mut h = ContentHasher::default();
+    let mut r = r.take(budget.saturating_add(1));
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut read = 0u64;
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                read += n as u64;
+                if read > *budget {
+                    return Err(SnapshotError::TooLarge);
+                }
+                h.update(&buf[..n]);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Ok(None),
+        }
+    }
+    *budget -= read;
+    Ok(Some(h.finish()))
+}
+
+/// SHA-256 of a script fed in pieces: a UTF-8 BOM at the very start is
+/// dropped and CRLF counts as LF, also when a piece ends between the two.
+#[derive(Default)]
+struct ContentHasher {
+    h: Sha256,
+    /// The first bytes, until it's known whether they're a BOM.
+    head: Vec<u8>,
+    started: bool,
+    /// The last piece ended in `\r`.
+    cr: bool,
+}
+
+impl ContentHasher {
+    fn update(&mut self, mut bytes: &[u8]) {
+        if !self.started {
+            let need = 3 - self.head.len();
+            let take = need.min(bytes.len());
+            self.head.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            if self.head.len() < 3 {
+                return;
+            }
+            self.start();
+        }
+        self.feed(bytes);
+    }
+
+    fn start(&mut self) {
+        self.started = true;
+        let head = std::mem::take(&mut self.head);
+        let rest = head.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&head).to_vec();
+        self.feed(&rest);
+    }
+
+    fn feed(&mut self, mut bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        if self.cr {
+            self.cr = false;
+            if bytes[0] == b'\n' {
+                self.h.update(b"\n");
+                bytes = &bytes[1..];
+            } else {
+                self.h.update(b"\r");
+            }
+        }
+        while let Some(i) = bytes.windows(2).position(|w| w == b"\r\n") {
+            self.h.update(&bytes[..i]);
+            self.h.update(b"\n");
+            bytes = &bytes[i + 2..];
+        }
+        if let Some(stripped) = bytes.strip_suffix(b"\r") {
+            self.h.update(stripped);
+            self.cr = true;
+        } else {
+            self.h.update(bytes);
+        }
+    }
+
+    fn finish(mut self) -> String {
+        if !self.started {
+            self.start();
+        }
+        if self.cr {
+            self.h.update(b"\r");
+        }
+        self.h
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
 }
 
 /// SHA-256 (lowercase hex) of a script's content with a UTF-8 BOM stripped
 /// and CRLF turned into LF: a checkout with `core.autocrlf` or an editor
 /// that adds a BOM isn't an edit.
 pub(crate) fn content_hash(bytes: &[u8]) -> String {
-    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
-    let mut h = Sha256::new();
-    let mut rest = bytes;
-    while let Some(i) = rest.windows(2).position(|w| w == b"\r\n") {
-        h.update(&rest[..i]);
-        h.update(b"\n");
-        rest = &rest[i + 2..];
-    }
-    h.update(rest);
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    let mut h = ContentHasher::default();
+    h.update(bytes);
+    h.finish()
 }
 
 /// The listed files that were edited by hand or are missing, in run order.
-/// `read`: each listed path's bytes (`None` = missing).
+/// `digests`: each listed path's content hash (`None` = missing).
 pub(crate) fn integrity_warnings(
     files: &[FileEntry],
-    read: &HashMap<String, Option<Vec<u8>>>,
+    digests: &HashMap<String, Option<String>>,
 ) -> Vec<String> {
     let mut files: Vec<&FileEntry> = files.iter().collect();
     files.sort_by_key(|f| f.order);
     files
         .into_iter()
-        .filter_map(|f| match read.get(&f.path) {
-            Some(Some(bytes)) if content_hash(bytes) == f.sha256 => None,
+        .filter_map(|f| match digests.get(&f.path) {
+            Some(Some(digest)) if *digest == f.sha256 => None,
             Some(Some(_)) => Some(format!(
                 "{}: editado a mano, no se refleja en la comparación",
                 f.path
@@ -520,7 +644,8 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> CommandResult<()> {
     let fail = |e: std::io::Error| {
         CommandError::Internal(format!("no se pudo guardar «{}»: {e}", path.display()))
     };
-    if let Err(e) = std::fs::write(&tmp, text) {
+    // Never through a link at the temporary name.
+    if let Err(e) = crate::commands::scripts::write_new(&tmp, text.as_bytes()) {
         let _ = std::fs::remove_file(&tmp);
         return Err(fail(e));
     }
@@ -732,6 +857,109 @@ mod tests {
         );
     }
 
+    /// A reader that gives one byte at a time: every split a stream can make.
+    struct Drip<'a>(&'a [u8]);
+    impl Read for Drip<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.split_first() {
+                Some((b, rest)) if !buf.is_empty() => {
+                    buf[0] = *b;
+                    self.0 = rest;
+                    Ok(1)
+                }
+                _ => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn streamed_hash_is_the_content_hash() {
+        for text in [
+            &b""[..],
+            b"\xEF\xBB",
+            b"\xEF\xBB\xBF",
+            b"\xEF\xBB\xBFa\r\nb\r\r\nc\r",
+            b"a\r\n\r\n",
+            b"x\xEF\xBB\xBFy",
+        ] {
+            let mut budget = 100;
+            assert_eq!(
+                hash_reader(Drip(text), &mut budget).unwrap().as_deref(),
+                Some(content_hash(text).as_str()),
+                "{text:?}"
+            );
+            assert_eq!(budget, 100 - text.len() as u64, "what was read is taken");
+        }
+        assert_eq!(content_hash(b"\xEF\xBB\xBFa\r\n"), content_hash(b"a\n"));
+        // Past the budget: refused, after reading one byte more at most.
+        let mut budget = 4;
+        assert_eq!(
+            hash_reader(std::io::repeat(b'x'), &mut budget),
+            Err(SnapshotError::TooLarge)
+        );
+    }
+
+    /// A folder whose model lists files (`name`, content) and links.
+    fn listed(dir: &Path, files: &[(&str, &[u8])]) -> Vec<FileEntry> {
+        files
+            .iter()
+            .enumerate()
+            .map(|(i, (name, text))| {
+                std::fs::write(dir.join(name), text).unwrap();
+                FileEntry {
+                    path: name.to_string(),
+                    sha256: content_hash(text),
+                    order: i as u32 + 1,
+                    object: None,
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn folder_reads_are_capped_in_all() {
+        let dir = temp("cap");
+        let _clean = Cleanup(dir.clone());
+        let files = listed(
+            &dir,
+            &[
+                ("a.sql", &[b'a'; 100]),
+                ("b.sql", &[b'b'; 100]),
+                ("c.sql", &[b'c'; 100]),
+            ],
+        );
+        assert_eq!(read_listed(&dir, &files, 250), Err(SnapshotError::TooLarge));
+        let ok = read_listed(&dir, &files, 300).unwrap();
+        assert!(integrity_warnings(&files, &ok).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_reads_dont_follow_links_out() {
+        let dir = temp("links");
+        let outside = temp("outside");
+        let _clean = (Cleanup(dir.clone()), Cleanup(outside.clone()));
+        std::fs::write(outside.join("secret.sql"), "select 1;\n").unwrap();
+        let mut files = listed(&dir, &[("inner.sql", b"select 2;\n")]);
+        std::os::unix::fs::symlink(outside.join("secret.sql"), dir.join("a.sql")).unwrap();
+        std::os::unix::fs::symlink(dir.join("inner.sql"), dir.join("b.sql")).unwrap();
+        for (name, text) in [("a.sql", &b"select 1;\n"[..]), ("b.sql", b"select 2;\n")] {
+            files.push(FileEntry {
+                path: name.into(),
+                sha256: content_hash(text),
+                order: files.len() as u32 + 1,
+                object: None,
+            });
+        }
+        let read = read_listed(&dir, &files, MAX_SIDE_BYTES).unwrap();
+        assert_eq!(read["a.sql"], None, "a link out of the folder isn't read");
+        assert!(read["b.sql"].is_some(), "a link inside it is");
+        assert_eq!(
+            integrity_warnings(&files, &read),
+            ["a.sql: falta en la carpeta"]
+        );
+    }
+
     /// A folder with public/table/a.sql and public/table/b.sql, and its model.
     fn folder_fixture() -> (AppState, PathBuf, Cleanup) {
         let dir = temp("folder");
@@ -828,10 +1056,29 @@ mod tests {
 
     #[test]
     fn company_snapshots_keep_the_ai_rule() {
-        assert!(crate::enterprise::refuse_ai_for_company_snapshot(false).is_ok());
+        use crate::enterprise::{ai_refused_for_files, refuse_ai_for_company_snapshot};
+        assert!(refuse_ai_for_company_snapshot(false, false).is_ok());
         assert!(
-            crate::enterprise::refuse_ai_for_company_snapshot(true).is_err(),
+            refuse_ai_for_company_snapshot(true, false).is_err(),
             "no Enterprise session allows it here"
+        );
+        // (signed in, allows the AI)
+        let forbids = Some((true, false));
+        let allows = Some((true, true));
+        assert!(ai_refused_for_files(true, true, None), "marked, no session");
+        assert!(!ai_refused_for_files(true, true, allows), "marked, allowed");
+        // Fail closed: a file whose "managed" was deleted is still the
+        // company's while a signed-in profile forbids the AI.
+        assert!(ai_refused_for_files(false, true, forbids));
+        assert!(!ai_refused_for_files(false, true, allows));
+        assert!(!ai_refused_for_files(false, true, None), "no profile here");
+        assert!(
+            !ai_refused_for_files(false, true, Some((false, false))),
+            "signed out: no profile's rule"
+        );
+        assert!(
+            !ai_refused_for_files(false, false, forbids),
+            "live sides: their own rule"
         );
     }
 
