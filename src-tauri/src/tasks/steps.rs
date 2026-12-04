@@ -6,15 +6,14 @@ use super::{Ctx, StepDone, Target, SCRIPT_MAX_ROWS};
 use crate::commands::compare::{self, LoadArgs, ObjectChange};
 use crate::commands::compare_sources::{self, SideSpec, SnapshotSaveArgs, SnapshotSource};
 use crate::error::{CommandError, CommandResult};
-use dbine_core::export::{ExportOptions, Exporter, Format, SourceStrings};
+use dbine_core::export::{ExportOptions, Format, SourceStrings};
 use dbine_core::tasks::{expand, kinds, Step};
-use dbine_driver::{BackupAction, ObjectRef, QueryOutcome, RowSinkRef, TableChange};
+use dbine_driver::{BackupAction, ObjectRef, TableChange};
 use dbine_schema::compare::{CompareOptions, Status};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
 
 type Vars = BTreeMap<String, String>;
 
@@ -221,53 +220,17 @@ async fn export(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResult<StepDo
         .map_or(SourceStrings::Unknown, |d| SourceStrings::of(d.as_ref()));
     let path = out_path(&c.folder, &c.file_name, extension(options.format), vars)?;
     let key = format!("{}:{}", ctx.run_key, step.id);
-    // Reading only, whatever the connection says.
-    let entry = ctx
-        .state
-        .dedicated_session(&key, &c.target.connection_id, &c.target.database, true)
-        .await?;
-    let exporter = Arc::new(Mutex::new(Exporter::new(&path, c.result_index, options)));
-    let mut out = QueryOutcome {
-        sink: Some(RowSinkRef(exporter.clone())),
-        ..Default::default()
-    };
-    let finished = {
-        let mut s = entry.session.lock().await;
-        tokio::select! {
-            r = dbine_driver::whole_values(true, s.execute(&sql, usize::MAX, &mut out)) => Some(r),
-            _ = entry.cancel.notified() => None,
-        }
-    };
-    ctx.state.sessions.remove(&key);
-    out.sink = None;
-    let failure = match finished {
-        None => Some("Exportación cancelada.".to_string()),
-        Some(Err(e)) => Some(e.to_string()),
-        Some(Ok(())) => out
-            .sink_error
-            .clone()
-            .map(|e| format!("no se pudo escribir el archivo: {e}"))
-            .or_else(|| {
-                (out.results.len() <= c.result_index)
-                    .then(|| "la consulta no devolvió ese resultado".to_string())
-            })
-            .or_else(|| {
-                out.results[c.result_index]
-                    .columns
-                    .is_empty()
-                    .then(|| "ese resultado no tiene filas para exportar".to_string())
-            }),
-    };
-    let rows = exporter
-        .lock()
-        .map_err(|_| CommandError::Internal("exportador".into()))?
-        .finish();
-    if let Some(msg) = failure {
-        let _ = std::fs::remove_file(&path);
-        return Err(CommandError::Sql(msg));
-    }
-    let rows =
-        rows.map_err(|e| CommandError::Internal(format!("no se pudo cerrar el archivo: {e}")))?;
+    let rows = crate::commands::export::export_unattended(
+        ctx.state,
+        &key,
+        &c.target.connection_id,
+        &c.target.database,
+        &sql,
+        c.result_index,
+        options,
+        crate::commands::export::ExportDest::File(path.clone()),
+    )
+    .await?;
     let mut done = StepDone {
         summary: format!(
             "{} exportadas a {}",

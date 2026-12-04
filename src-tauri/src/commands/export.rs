@@ -427,6 +427,85 @@ const COLUMNS_CHANGED: &str = "el resultado no tiene las mismas columnas que en 
 const CANCELLED: &str = "Exportación cancelada.";
 const NO_RESULT: &str = "la consulta no devolvió ese resultado";
 
+/// Where an unattended export writes.
+pub(crate) enum ExportDest {
+    File(PathBuf),
+    /// The command line's stdout (`dbine export --out -`).
+    Stream(Box<dyn std::io::Write + Send>),
+}
+
+/// The scheduled step's export, also the command line's: a read-only
+/// session of its own under `key`, every row of result `result_index`
+/// streamed to `dest`. `Err` when it fails, and then a file it started is
+/// removed. Returns the rows written.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn export_unattended(
+    state: &AppState,
+    key: &str,
+    connection_id: &str,
+    database: &str,
+    sql: &str,
+    result_index: usize,
+    options: ExportOptions,
+    dest: ExportDest,
+) -> CommandResult<u64> {
+    let (exporter, path) = match dest {
+        ExportDest::File(p) => (Exporter::new(&p, result_index, options), Some(p)),
+        ExportDest::Stream(w) => (Exporter::to_writer(w, result_index, options), None),
+    };
+    // Reading only, whatever the connection says.
+    let entry = state
+        .dedicated_session(key, connection_id, database, true)
+        .await?;
+    let exporter = Arc::new(Mutex::new(exporter));
+    let mut out = QueryOutcome {
+        sink: Some(RowSinkRef(exporter.clone())),
+        ..Default::default()
+    };
+    let finished = {
+        let mut s = entry.session.lock().await;
+        tokio::select! {
+            r = dbine_driver::whole_values(true, s.execute(sql, usize::MAX, &mut out)) => Some(r),
+            _ = entry.cancel.notified() => None,
+        }
+    };
+    state.sessions.remove(key);
+    out.sink = None;
+    let failure = match finished {
+        None => Some(CANCELLED.to_string()),
+        Some(Err(e)) => Some(e.to_string()),
+        Some(Ok(())) => out
+            .sink_error
+            .clone()
+            .map(|e| match path {
+                Some(_) => format!("no se pudo escribir el archivo: {e}"),
+                None => format!("no se pudo escribir la salida: {e}"),
+            })
+            .or_else(|| (out.results.len() <= result_index).then(|| NO_RESULT.to_string()))
+            .or_else(|| {
+                out.results[result_index]
+                    .columns
+                    .is_empty()
+                    .then(|| "ese resultado no tiene filas para exportar".to_string())
+            }),
+    };
+    let mut exporter = exporter
+        .lock()
+        .map_err(|_| CommandError::Internal("exportador".into()))?;
+    if let Some(msg) = failure {
+        // A file is closed and removed; a stream gets nothing more (not
+        // even the empty export `finish` would write).
+        if let Some(p) = &path {
+            let _ = exporter.finish();
+            let _ = std::fs::remove_file(p);
+        }
+        return Err(CommandError::Sql(msg));
+    }
+    exporter
+        .finish()
+        .map_err(|e| CommandError::Internal(format!("no se pudo cerrar el archivo: {e}")))
+}
+
 /// The rows of a multi-database export. From each database's run, the
 /// [`DatabasesExport::set`]-th result set with columns goes to the file,
 /// whose columns are the first database's (after `base` when the grid had

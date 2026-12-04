@@ -57,6 +57,26 @@ dbine --version
 - A build with its own identifier (a test instance) reads only its own state
   folder, never the installed app's.
 
+## export
+
+```
+dbine export --connection <name|id> [--database <db>] --query <sql|@file> --out <file|-> [--format <format>]
+```
+
+Runs the query on a read-only session (a statement that writes fails) and
+writes every row of its first result, whatever its size, as the scheduled
+export step does.
+
+- `--query @file` reads the query from a UTF-8 file.
+- `--out -` writes the rows to stdout; then the summary and any error go to
+  stderr.
+- `--format`: `csv`, `csv-semicolon`, `csv-excel`, `tsv`, `json`, `jsonl`,
+  `sql`, `xlsx` or `xml`, the formats of the app's export. Without it, the
+  extension of `--out` decides (`.ndjson` is `jsonl`), and `csv` for stdout.
+  Excel needs a file: `--format xlsx --out -` is refused.
+- An export that fails leaves no file behind.
+- JSON fields: `rows` and `path` (`-` for stdout).
+
 ## Coming later
 
 `dbine format` (format SQL files) and `dbine datagen` (generate test data) are

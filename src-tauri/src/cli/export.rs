@@ -1,0 +1,310 @@
+//! `dbine export`: a query's rows to a file or to stdout, in any of the
+//! shared exporter's formats, on a read-only session (the scheduled export
+//! step's code: `commands::export::export_unattended`).
+
+use super::args::{format_of_path, ExportCmd, QueryText};
+use super::{connections, read_text, DataOut, Outcome};
+use crate::commands::export::{export_unattended, ExportDest};
+use crate::error::{CommandError, CommandResult};
+use crate::state::AppState;
+use dbine_core::export::{ExportOptions, Format, SourceStrings};
+use std::path::PathBuf;
+
+pub(crate) async fn run(
+    state: &AppState,
+    cmd: ExportCmd,
+    data_out: DataOut,
+) -> CommandResult<Outcome> {
+    let stdout = cmd.out == "-";
+    let format = match cmd.format {
+        Some(f) => f,
+        None if stdout => Format::Csv,
+        None => format_of_path(&cmd.out).ok_or_else(|| {
+            CommandError::BadRequest(
+                "no se reconoce el formato por la extensión de --out: indicalo con --format (csv, csv-semicolon, csv-excel, tsv, json, jsonl, sql, xlsx o xml)".into(),
+            )
+        })?,
+    };
+    if stdout && format == Format::Xlsx {
+        return Err(CommandError::BadRequest(
+            "Excel necesita un archivo: --out <archivo>.xlsx".into(),
+        ));
+    }
+    let conn = connections::resolve(&state.store, &cmd.connection)?;
+    connections::ready(state, std::slice::from_ref(&conn.id)).await?;
+    let sql = match &cmd.query {
+        QueryText::Inline(q) => q.clone(),
+        QueryText::File(f) => read_text(f, "--query")?,
+    };
+    if sql.trim().is_empty() {
+        return Err(CommandError::BadRequest("la consulta está vacía".into()));
+    }
+    // String literals of an SQL export follow the source engine.
+    let source = crate::commands::schema::driver_of(state, &conn.id)
+        .map_or(SourceStrings::Unknown, |d| SourceStrings::of(d.as_ref()));
+    let options = ExportOptions {
+        format,
+        source,
+        ..Default::default()
+    };
+    let dest = if stdout {
+        ExportDest::Stream(data_out)
+    } else {
+        ExportDest::File(PathBuf::from(&cmd.out))
+    };
+    let rows = export_unattended(
+        state,
+        "cli:export",
+        &conn.id,
+        &cmd.database,
+        &sql,
+        0,
+        options,
+        dest,
+    )
+    .await?;
+    let path = &cmd.out;
+    let line = if rows == 1 {
+        format!("1 fila exportada a {path}")
+    } else {
+        format!("{rows} filas exportadas a {path}")
+    };
+    let mut o = Outcome {
+        lines: vec![line],
+        to_stderr: stdout,
+        ..Default::default()
+    };
+    o.data.insert("rows".into(), rows.into());
+    o.data.insert("path".into(), path.as_str().into());
+    Ok(o)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::testing::{cli, json_of, world, World};
+
+    fn v(name: &str) -> World {
+        world(
+            name,
+            &[(
+                "v",
+                "v",
+                "CREATE TABLE t(a INTEGER); INSERT INTO t VALUES (1), (2), (3);",
+                &[],
+            )],
+        )
+    }
+
+    #[test]
+    fn cli_export_writes_the_file_and_counts() {
+        let w = v("export-file");
+        let path = w.dir.join("t.csv");
+        let p = path.to_str().unwrap();
+        let (code, out, err, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                p,
+                "--json",
+            ],
+        );
+        assert_eq!(code, 0, "{out}{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 4);
+        let j = json_of(&out);
+        assert_eq!(j["rows"], 3);
+        assert_eq!(j["path"], p);
+        // Human: the count on stdout.
+        let (code, out, _, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                p,
+            ],
+        );
+        assert_eq!(code, 0);
+        assert!(out.starts_with("3 filas exportadas a "), "{out}");
+    }
+
+    #[test]
+    fn cli_export_to_stdout_keeps_stdout_for_data() {
+        let w = v("export-stdout");
+        for json in [true, false] {
+            let mut args = vec![
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                "-",
+            ];
+            if json {
+                args.push("--json");
+            }
+            let (code, out, err, data) = cli(&w.state, &args);
+            assert_eq!(code, 0, "{err}");
+            assert_eq!(data.text(), "a\n1\n2\n3\n");
+            assert_eq!(out, "", "json={json}");
+            if json {
+                assert_eq!(json_of(&err)["rows"], 3);
+            } else {
+                assert!(err.contains("3 filas exportadas a -"), "{err}");
+            }
+        }
+        // A query read from a file.
+        let q = w.dir.join("q.sql");
+        std::fs::write(&q, "SELECT a FROM t WHERE a > 1").unwrap();
+        let at = format!("@{}", q.display());
+        let (code, out, _, data) = cli(
+            &w.state,
+            &["export", "--connection", "v", "--query", &at, "--out", "-"],
+        );
+        assert_eq!((code, out.as_str()), (0, ""));
+        assert_eq!(data.text(), "a\n2\n3\n");
+        // An error of `--out -` goes to stderr too.
+        let (code, out, err, data) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT * FROM missing",
+                "--out",
+                "-",
+                "--json",
+            ],
+        );
+        assert_eq!(code, 2);
+        assert_eq!(out, "");
+        assert_eq!(data.text(), "");
+        assert_eq!(json_of(&err)["ok"], false);
+    }
+
+    #[test]
+    fn cli_export_failure_leaves_no_file() {
+        let w = v("export-fail");
+        let path = w.dir.join("x.csv");
+        let (code, _, err, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT * FROM missing",
+                "--out",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, 2, "{err}");
+        assert!(err.starts_with("dbine: "), "{err}");
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn cli_export_format_from_extension_or_flag() {
+        let w = v("export-format");
+        let path = w.dir.join("x.jsonl");
+        let (code, _, err, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, 0, "{err}");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 3);
+        for line in text.lines() {
+            assert!(serde_json::from_str::<serde_json::Value>(line)
+                .unwrap()
+                .is_object());
+        }
+        let data = w.dir.join("x.data");
+        let (code, _, err, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                data.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, 2);
+        assert!(err.contains("--format"), "{err}");
+        assert!(!data.exists());
+        // --format wins over the extension.
+        let (code, _, _, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                data.to_str().unwrap(),
+                "--format",
+                "tsv",
+            ],
+        );
+        assert_eq!(code, 0);
+        assert_eq!(std::fs::read_to_string(&data).unwrap(), "a\n1\n2\n3\n");
+        let (code, _, err, sink) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "SELECT a FROM t",
+                "--out",
+                "-",
+                "--format",
+                "xlsx",
+            ],
+        );
+        assert_eq!(code, 2);
+        assert!(err.contains("Excel"), "{err}");
+        assert_eq!(sink.text(), "");
+    }
+
+    #[test]
+    fn cli_export_never_writes() {
+        let w = v("export-write");
+        let path = w.dir.join("x.csv");
+        let (code, _, _, _) = cli(
+            &w.state,
+            &[
+                "export",
+                "--connection",
+                "v",
+                "--query",
+                "DELETE FROM t",
+                "--out",
+                path.to_str().unwrap(),
+            ],
+        );
+        assert_eq!(code, 2);
+        assert_eq!(w.value("v", "SELECT count(*) FROM t").unwrap(), 3);
+    }
+}

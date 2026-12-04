@@ -11,6 +11,7 @@ pub(crate) mod args;
 pub(crate) mod connections;
 #[cfg(windows)]
 mod console_windows;
+mod export;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -238,10 +239,33 @@ pub(crate) async fn execute(
     if let Some(done) = without_state(&command) {
         return done;
     }
-    let _ = (state, data_out);
-    Err(CommandError::BadRequest(
-        "este comando todavía no está disponible".into(),
-    ))
+    match command {
+        Command::Export(cmd) => export::run(state, cmd, data_out).await,
+        _ => Err(CommandError::BadRequest(
+            "este comando todavía no está disponible".into(),
+        )),
+    }
+}
+
+/// A text file as UTF-8, its byte order mark left out (`-`: stdin).
+pub(crate) fn read_text(path: &str, flag: &str) -> CommandResult<String> {
+    let bytes = if path == "-" {
+        let mut b = Vec::new();
+        std::io::Read::read_to_end(&mut std::io::stdin(), &mut b).map_err(|e| {
+            CommandError::BadRequest(format!("no se pudo leer la entrada estándar ({flag}): {e}"))
+        })?;
+        b
+    } else {
+        std::fs::read(path).map_err(|e| {
+            CommandError::BadRequest(format!("no se pudo leer {path} ({flag}): {e}"))
+        })?
+    };
+    let text = String::from_utf8(bytes)
+        .map_err(|_| CommandError::BadRequest(format!("{flag}: el archivo no es texto UTF-8")))?;
+    Ok(text
+        .strip_prefix('\u{feff}')
+        .map(str::to_string)
+        .unwrap_or(text))
 }
 
 /// An error as the command line says it: what the app would ask in a
