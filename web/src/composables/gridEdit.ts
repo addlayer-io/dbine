@@ -194,123 +194,31 @@ function topText(st: string): string {
 /** A variable assigned (`@x = …`, `@x += …`, MySQL's `@x := …`). */
 const ASSIGNS = /@[\p{L}\p{N}_@#$]+\s*(?:[-+*/%&|^:]?=)(?!=)/u;
 
-/** Statement keywords that start a statement of their own. */
-const STARTS = new Set(['select', 'insert', 'update', 'delete', 'merge', 'exec', 'execute', 'declare', 'set', 'print', 'with']);
-
-/**
- * Whether a statement holds the start of another one: statements written
- * without `;` between them (T-SQL allows it) read as one, and counting them
- * would map a result to the wrong query. A SELECT continues after UNION /
- * INTERSECT / EXCEPT, an INSERT's own source (`INSERT … SELECT`, `INSERT …
- * EXEC`), a CREATE … AS SELECT and a cursor's query; an UPDATE has one SET;
- * ON / FOR DELETE / UPDATE are clauses; `WITH` starts a statement only as a
- * CTE (`WITH name AS`), not a table hint or `WITH TIES`.
- */
-function merged(st: string): boolean {
-  const words = topWords(st);
-  const first = words[0]?.w ?? '';
-  let sourced = false;
-  let setSeen = false;
-  for (let i = 1; i < words.length; i++) {
-    const { w } = words[i];
-    if (!STARTS.has(w)) continue;
-    const prev = words[i - 1].w;
-    if (w === 'with') {
-      if (words[i + 2]?.w === 'as' || words[i + 1]?.w === 'recursive') return true;
-      continue;
-    }
-    if ((w === 'update' || w === 'delete' || w === 'insert') && (prev === 'on' || prev === 'for' || prev === 'then')) {
-      if (prev === 'then' && first !== 'merge') return true;
-      continue;
-    }
-    if (w === 'select' && /^(union|intersect|except|all|distinct)$/.test(prev)) continue;
-    if (first === 'insert' && !sourced && (w === 'select' || w === 'exec' || w === 'execute' || w === 'with')
-      && !words.slice(0, i).some((x) => x.w === 'values' || x.w === 'default')) {
-      sourced = true;
-      continue;
-    }
-    if (first === 'with' && !sourced && /^(select|insert|update|delete|merge)$/.test(w)) {
-      sourced = true;
-      continue;
-    }
-    if (first === 'create' && w === 'select' && prev === 'as' && !sourced) {
-      sourced = true;
-      continue;
-    }
-    if (first === 'declare' && w === 'select' && prev === 'for' && words.some((x) => x.w === 'cursor') && !sourced) {
-      sourced = true;
-      continue;
-    }
-    if (w === 'set' && (first === 'update' || (first === 'with' && sourced)) && !setSeen) {
-      setSeen = true;
-      continue;
-    }
-    return true;
-  }
-  return false;
-}
-
-/** A SELECT's rows: none where it writes them `INTO` a table or variables;
- *  unknown where its select list assigns a variable (T-SQL's `SELECT @x =
- *  …`, `@x += …`), which may return rows too. */
-function selectRows(st: string): 'rows' | 'none' | 'unknown' {
-  const words = topWords(st);
-  const from = words.find((x) => x.w === 'from');
-  const list = topText(st).slice(0, from ? from.at : st.length);
-  if (ASSIGNS.test(list)) return 'unknown';
-  if (words.some((x) => x.w === 'into')) return 'none';
-  return 'rows';
-}
-
-/** INSERT, UPDATE and DELETE return no rows, unless they say so (`OUTPUT`,
- *  `RETURNING`), or are conditional (CQL's `IF`, which answers whether it
- *  applied). Triggers that return rows can't be seen here. */
-function writeRows(st: string): 'none' | 'unknown' {
-  return topWords(st).some((x) => x.w === 'output' || x.w === 'returning' || x.w === 'if') ? 'unknown' : 'none';
-}
-
-/** T-SQL session options that change neither what runs nor what comes
- *  back. */
-const QUIET_OPTIONS = /^set\s+(?:nocount|xact_abort|ansi_nulls|ansi_padding|ansi_warnings|arithabort|quoted_identifier|concat_null_yields_null|numeric_roundabort|dateformat|datefirst|language|lock_timeout|deadlock_priority|transaction\s+isolation\s+level|implicit_transactions|rowcount)\b/i;
-
-/**
- * What a statement of a batch (or of a script run whole) returns, by an
- * allow-list; when in doubt, `unknown`, and its batch isn't edited:
- * - `rows`: a plain query (SELECT, or WITH … SELECT), without INTO or a
- *   variable assigned;
- * - `none`: one known to return no rows: in T-SQL, DECLARE, `SET @x = …`
- *   and the session options in `QUIET_OPTIONS`, PRINT, OPEN / CLOSE /
- *   DEALLOCATE; anywhere, USE, INSERT / UPDATE / DELETE without OUTPUT or
- *   RETURNING, CREATE / ALTER / DROP / TRUNCATE of anything but code,
- *   SELECT … INTO, transactions;
- * - `unknown`: anything else (a procedure, a bare name, a cursor's FETCH,
- *   DBCC, RECEIVE, MERGE, control flow, a routine's body, another SET, a
- *   scripting variable, two statements without `;` between them).
- */
-function statementRows(st: string, dialect: string): 'rows' | 'none' | 'unknown' {
-  const s = st.trim();
-  const tsql = dialect === 'mssql' || dialect === 'sybase';
-  if (merged(s)) return 'unknown';
-  if (/^\(*\s*select\b/i.test(s)) return selectRows(s);
-  if (/^with\b/i.test(s)) {
-    const main = topWords(s).find((x) => x.at > 0 && /^(select|insert|update|delete)$/.test(x.w));
-    if (!main) return 'unknown';
-    const rest = s.slice(main.at);
-    return main.w === 'select' ? selectRows(rest) : writeRows(rest);
-  }
-  if (/^(insert|update|delete)\b/i.test(s)) return writeRows(s);
-  if (/^(create|alter)\s+(?:or\s+(?:replace|alter)\s+)?(?:procedure|proc|function|trigger|view|package|type\s+body)\b/i.test(s)) return 'unknown';
-  if (/^(create|alter|drop|truncate|use|commit|rollback|savepoint|go)\b/i.test(s)) return 'none';
-  if (/^(begin\s+(tran|transaction)|start\s+transaction)\b/i.test(s)) return 'none';
-  if (tsql) {
-    if (/^set\s+@/i.test(s) || QUIET_OPTIONS.test(s)) return 'none';
-    if (/^(declare|print|open|close|deallocate)\b/i.test(s)) return 'none';
-  }
-  return 'unknown';
-}
-
 /** A batch separator line (T-SQL's `GO`). */
 const GO_LINE = /^[ \t]*go(?:[ \t]+\d+)?[ \t]*;?[ \t]*$/gim;
+
+/** The first statement of `text` (up to its first `;`, comments out) when
+ *  it's a plain query that writes nothing: SELECT, or WITH … SELECT,
+ *  without INTO or a variable assigned; null otherwise. Statements glued
+ *  after it without `;` come with it: only its FROM, the first, counts
+ *  (see `keysFromStatement`). */
+function plainFirstQuery(text: string, dialect: string): string | null {
+  const first = statements(text, dialect)[0] ?? '';
+  const words = topWords(first);
+  let at = 0;
+  if (/^with\b/i.test(first)) {
+    const main = words.find((x) => x.at > 0 && /^(select|insert|update|delete|merge)$/.test(x.w));
+    if (main?.w !== 'select') return null;
+    at = main.at;
+  } else if (!/^select\b/i.test(first)) {
+    return null;
+  }
+  if (words.some((x) => x.w === 'into')) return null;
+  const query = first.slice(at);
+  const from = topWords(query).find((x) => x.w === 'from');
+  if (ASSIGNS.test(topText(query).slice(0, from ? from.at : query.length))) return null;
+  return first;
+}
 
 /**
  * Where result `index` of a run came from in its `script`, for `inferTarget`
@@ -320,10 +228,14 @@ const GO_LINE = /^[ \t]*go(?:[ \t]+\d+)?[ \t]*;?[ \t]*$/gim;
  *   Weaviate's statements, which their drivers place: the statement at the
  *   result's place (`offset`), never a count of queries, which a failed
  *   statement or a procedure's rows would shift.
- * - A batch (its results share the batch's place) or a script run whole
- *   (no places): its results map to its queries in order only when every
- *   statement in it is a plain query or one known to return no rows
- *   (`statementRows`), the counts match, and the run had no error.
+ * - A batch (SQL Server, SAP ASE, ODBC batches: its results share the
+ *   batch's place, up to its `GO`) or a script run whole without places
+ *   (Snowflake, BigQuery): only its first result, when its first statement
+ *   is a plain query (`plainFirstQuery`) and the run had no error. Nothing
+ *   runs before that statement and a SELECT fires no trigger, so the first
+ *   result set is its; whatever follows, glued without `;` or not, only adds
+ *   later results, and those are refused. `firstOfBatch`: the key must be
+ *   the query's own (`keysFromStatement`).
  */
 export function resultStatement(
   script: string,
@@ -333,16 +245,16 @@ export function resultStatement(
   dialect = '',
   errors: { offset?: number | null }[] = [],
   mode: ScriptMode = 'whole',
-): { script: string; pos: number; anchored: boolean } | { reason: string } {
+): { script: string; pos: number; anchored: boolean; firstOfBatch?: boolean } | { reason: string } {
   const unknown = { reason: t('core:gridEdit.resultUnknown') };
   const r = results[index];
   if (!r || !r.columns.length) return unknown;
-  const sets = results.filter((x) => x.columns.length);
   const at = r.offset;
   const placed = at != null && at >= 0 && at <= script.length;
-  const same = placed ? sets.filter((x) => x.offset === at) : [];
+  const same = placed ? results.filter((x) => x.columns.length && x.offset === at) : [];
   if (language !== 'sql' && language !== 'cql') {
     if (placed) return same.length === 1 ? { script: script.slice(at), pos: 0, anchored: true } : unknown;
+    const sets = results.filter((x) => x.columns.length);
     if (errors.length || sets.length !== 1) return unknown;
     const queries = language === 'json'
       ? (script.match(new RegExp(FIND_CALL, 'gu'))?.length ?? 0) + (script.match(new RegExp(FIND_DOC, 'gu'))?.length ?? 0)
@@ -354,29 +266,32 @@ export function resultStatement(
     return same.length === 1 ? { script: statements(script.slice(at), dialect)[0] ?? '', pos: 0, anchored: true } : unknown;
   }
   if (errors.length) return unknown;
-  let text = script;
-  let mine = sets;
+  let text: string;
   if (placed) {
-    // The batch: up to the next place a result or an error has, or its GO.
-    const ends = [...results, ...errors].map((x) => x.offset).filter((o): o is number => o != null && o > at);
-    let end = ends.length ? Math.min(...ends) : script.length;
+    if (results.find((x) => x.offset === at) !== r) return unknown;
+    // The batch, up to its GO.
+    let end = script.length;
     if (dialect === 'mssql' || dialect === 'sybase') {
       GO_LINE.lastIndex = at;
       const go = GO_LINE.exec(script);
-      if (go && go.index < end) end = go.index;
+      if (go) end = go.index;
     }
     text = script.slice(at, end);
-    mine = same;
-  } else if (sets.some((x) => x.offset != null)) {
-    return unknown;
+  } else {
+    if (results.some((x) => x.offset != null) || results[0] !== r) return unknown;
+    text = script;
   }
-  const stmts = statements(text, dialect);
-  const kinds = stmts.map((st) => statementRows(st, dialect));
-  if (kinds.includes('unknown')) return unknown;
-  const queries = stmts.filter((_, i) => kinds[i] === 'rows');
-  const k = mine.indexOf(r);
-  if (queries.length !== mine.length || k < 0) return unknown;
-  return { script: queries[k], pos: 0, anchored: true };
+  const query = plainFirstQuery(text, dialect);
+  return query ? { script: query, pos: 0, anchored: true, firstOfBatch: true } : unknown;
+}
+
+/** Whether `keys` (the result's key columns) are columns of the query's
+ *  own table, as its select list names them (by name, or `*`): a batch's
+ *  first query that has no FROM of its own would otherwise be read with the
+ *  FROM of a statement glued after it. */
+export function keysFromStatement(script: string, pos: number, dialect: string, keys: string[]): boolean {
+  const source = inferColumnSources(script, pos, dialect);
+  return !!source && keys.length > 0 && keys.every((k) => source(k) !== null);
 }
 
 /** The SELECT (or WITH) behind the script's `resultIndex`-th result. */

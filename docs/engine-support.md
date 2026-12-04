@@ -1584,31 +1584,20 @@ new one (`Driver::update_script`).
     statement's place), never the n-th query of the script, which a failed
     statement or a procedure's rows would make another table. MongoDB's and
     Weaviate's drivers place their statements the same way.
-  - In a batch (SQL Server and SAP ASE run a script batch by batch, up to
-    each `GO`) and in a script the engine runs whole (Snowflake, BigQuery,
-    which don't place results), the results map to the queries in order
-    only when every statement there is a plain query (`SELECT`, or `WITH …
-    SELECT`, without `INTO`) or one known to return no rows, the counts
-    match, and the run had no error. Known to return none: `USE`, `INSERT`
-    / `UPDATE` / `DELETE` without `OUTPUT` or `RETURNING`, `CREATE` /
-    `ALTER` / `DROP` / `TRUNCATE` of tables and the like, `SELECT … INTO`,
-    transactions; in T-SQL also `DECLARE`, `SET @variable = …`, `PRINT`,
-    `OPEN` / `CLOSE` / `DEALLOCATE` and the session options that change
-    neither what runs nor what comes back (`SET NOCOUNT`, `XACT_ABORT`,
-    `ANSI_*`, `ARITHABORT`, `QUOTED_IDENTIFIER`, `CONCAT_NULL_YIELDS_NULL`,
-    `NUMERIC_ROUNDABORT`, `DATEFORMAT`, `DATEFIRST`, `LANGUAGE`,
-    `LOCK_TIMEOUT`, `DEADLOCK_PRIORITY`, `TRANSACTION ISOLATION LEVEL`,
-    `IMPLICIT_TRANSACTIONS`, `ROWCOUNT`). When in doubt the grid refuses:
-    anything else in the batch disables editing its results, and it says it
-    can't tell which query each one was. That includes a procedure, a bare
-    name, a cursor's `FETCH`, `DBCC`, `RECEIVE`, `MERGE`, `IF` / `WHILE` /
-    `BEGIN … END`, a routine's body, a `SELECT` that assigns a variable
-    (`SELECT @x = …`, `@x += …`), any other `SET` (`NOEXEC`, `PARSEONLY`,
-    `FMTONLY`, `SHOWPLAN_*`, `STATISTICS …`), Snowflake's and BigQuery's
-    variables and scripting (`SET x = …`, `LET`, `DECLARE`, blocks), and
-    statements written without `;` between them: in a batch, end each
-    statement with `;` to edit its results. A trigger that returns rows
-    can't be seen in the text, so a write is taken to return none.
+  - In a batch (SQL Server, SAP ASE and the ODBC presets that run a
+    script batch by batch, up to each `GO`) and in a script the engine runs
+    whole without placing its results (Snowflake, BigQuery), only the
+    first result can be edited, and only when the first statement is a
+    plain query: `SELECT`, or `WITH … SELECT`, without `INTO` or a variable
+    assigned, with nothing before it, and the run had no error. Nothing
+    runs before that statement and a `SELECT` fires no trigger, so the
+    first result set is its; whatever follows only adds later results,
+    which the grid doesn't edit: it says it can't tell which query each
+    one was. Its key also has to be one of that query's own columns. So a
+    batch that starts with `SET NOCOUNT ON;`, a `DECLARE` or any other
+    statement edits none of its results: put the query in a batch of its
+    own (after a `GO`), or run it alone. Queries separated by `GO` are
+    each the first of their batch.
   - A named result's tab follows the same rules over its statement's text.
 - **Which row is updated:**
   - by the primary key, which has to be in the result;

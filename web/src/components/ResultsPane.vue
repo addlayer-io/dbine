@@ -11,7 +11,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
-import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, resultStatement, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
+import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, keysFromStatement, resolveEditing, resultStatement, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
 import { rowKeyOf, takeRowKeys } from '../composables/rowKeys';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
@@ -380,7 +380,7 @@ const own = computed(() => {
  *  it maps to, by the engine's way of running scripts
  *  (gridEdit.resultStatement); or why that can't be told. A named result's
  *  tab too: its script is its statement's text, its places in it. */
-function scriptOf(script: string | undefined): { script: string; pos: number; anchored: boolean } | { reason: string } {
+function scriptOf(script: string | undefined): { script: string; pos: number; anchored: boolean; firstOfBatch?: boolean } | { reason: string } {
   const i = active.value;
   const o = props.outcome;
   if (typeof i !== 'number' || !o) return { reason: t('core:gridEdit.resultUnknown') };
@@ -406,16 +406,26 @@ watch(
     const r = current.value;
     if (!src || !r || typeof active.value !== 'number') return;
     let target = src.target ?? null;
+    // A batch's first query: its key has to be its own columns (a query
+    // without a FROM of its own would read a glued statement's).
+    let firstQuery: { script: string; pos: number } | null = null;
     if (!target) {
       const st = scriptOf(src.script);
       if ('reason' in st) { setup.value = st.reason; return; }
       const inferred = inferTarget(st.script, st.pos, src.language, props.dialect ?? '', st.anchored);
       if (!inferred.target) { setup.value = inferred.reason; return; }
       target = inferred.target;
+      if (st.firstOfBatch) firstQuery = st;
     }
     try {
       const res = await resolveEditing(src.connectionId, src.database, target, r.columns.map((c) => c.name));
-      if (seq === setupSeq) setup.value = res;
+      if (seq !== setupSeq) return;
+      const keys = typeof res === 'string' ? null : res.all ? r.columns.map((c) => c.name) : res.keyColumns;
+      if (firstQuery && keys && !keysFromStatement(firstQuery.script, firstQuery.pos, props.dialect ?? '', keys)) {
+        setup.value = t('core:gridEdit.resultUnknown');
+        return;
+      }
+      setup.value = res;
     } catch (e) {
       if (seq === setupSeq) setup.value = errorMessage(e);
     }

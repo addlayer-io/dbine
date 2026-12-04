@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, resolveEditing, resultStatement, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, keysFromStatement, resolveEditing, resultStatement, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -318,115 +318,97 @@ test('statement by statement: each result edits its own table, a failed one befo
   assert.equal(targetOf(exec, [set(0), set(10)], 1, 'sql'), 'b');
 });
 
-test("a batch's single result is its only query's, never its first statement's", () => {
-  // SELECT … INTO returns no rows: the result is the customers query's.
-  const into = 'SELECT * INTO #recent FROM orders; SELECT * FROM customers;';
-  assert.equal(targetOf(into, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
-  // DECLARE and SET return none either.
-  const decl = 'DECLARE @n int; SET @n = 1; SELECT * FROM customers WHERE id = @n;';
-  assert.equal(targetOf(decl, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
-  // An assignment SELECT may also return rows the text can't tell: refused.
-  const assign = 'SELECT @n = COUNT(*) FROM orders; SELECT id, name FROM products;';
-  assert.equal(targetOf(assign, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
-  // Writes before the query, `;`-separated: their SELECT and SET are theirs.
-  const insert = 'INSERT INTO log (id) SELECT id FROM orders; UPDATE t SET n = 1; SELECT * FROM customers;';
-  assert.equal(targetOf(insert, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
-  // Table hints and TOP … WITH TIES aren't statements.
-  const hints = 'SELECT TOP 5 WITH TIES * FROM a WITH (NOLOCK) ORDER BY id; SELECT * FROM b;';
-  assert.equal(targetOf(hints, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), 'b');
-  // Session options that change nothing returned, and variables set.
-  const opts = 'SET NOCOUNT ON; SET @n = 1; SET TRANSACTION ISOLATION LEVEL READ COMMITTED; SELECT * FROM customers;';
-  assert.equal(targetOf(opts, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), 'customers');
+// A batch (SQL Server, SAP ASE, ODBC batches) or a script run whole without
+// places (Snowflake, BigQuery): only the first result can be edited, and
+// only when the first statement is a plain query. Nothing runs before it
+// and a SELECT fires no trigger, so the first result set is its; whatever
+// follows, glued or not, only adds later results, which are refused.
+const batch = (script, results, i, dialect = 'mssql', errors = []) => targetOf(script, results, i, 'sql', dialect, errors, 'batches');
+const whole = (script, results, i, dialect = 'snowflake', errors = []) => targetOf(script, results, i, 'sql', dialect, errors, 'whole');
+
+test("a batch: its first result is its first query's, the others are refused", () => {
+  assert.equal(batch('SELECT * FROM customers;', batchSets(1), 0), 'customers');
+  assert.equal(batch('SELECT * FROM customers', batchSets(1), 0), 'customers');
+  // Two in one batch: the first, not the second.
+  const two = 'SELECT * FROM a; SELECT * FROM b;';
+  assert.equal(batch(two, batchSets(2), 0), 'a');
+  assert.equal(batch(two, batchSets(2), 1), UNKNOWN);
+  // Separated by GO, each one starts its batch.
+  const go = 'SELECT * FROM a\nGO\nSELECT * FROM b\nGO\n';
+  assert.equal(batch(go, [set(0), set(19)], 0), 'a');
+  assert.equal(batch(go, [set(0), set(19)], 1), 'b');
+  // Glued after a first query: only later results, refused.
+  const glued = 'SELECT * FROM customers\nSELECT * FROM products; SET NOEXEC ON; SELECT * FROM orders;';
+  assert.equal(batch(glued, batchSets(3), 0), 'customers');
+  assert.equal(batch(glued, batchSets(3), 1), UNKNOWN);
+  assert.equal(batch(glued, batchSets(3), 2), UNKNOWN);
+  // A run with an error: nothing.
+  assert.equal(batch(two, batchSets(1), 0, 'mssql', [{ offset: 0 }]), UNKNOWN);
 });
 
-test('T-SQL assignments, statements without `;` and unusual SETs refuse the batch', () => {
+test('a batch whose first statement is not a plain query is refused whole', () => {
   const refused = [
-    // Compound assignment, then two queries glued without `;`.
+    // Every round's probes.
+    'SELECT * INTO #recent FROM orders; SELECT * FROM customers;',
+    'DECLARE @n int; SET @n = 1; SELECT * FROM customers WHERE id = @n;',
+    'SELECT @n = COUNT(*) FROM orders; SELECT id, name FROM products;',
+    'DECLARE @n int; DECLARE c CURSOR FOR SELECT id FROM t; OPEN c; SELECT @n = COUNT(*) FROM orders; FETCH NEXT FROM c; SELECT id, name FROM products;',
     'DECLARE @x int = 0; SELECT @x += id FROM orders; SELECT * FROM customers\nSELECT * FROM products;',
-    'DECLARE @x int = 0; SELECT @x -= id FROM orders; SELECT * FROM customers;',
-    // A bracketed TOP before the assignment; an INTO glued to a query.
     'DECLARE @n int = 1, @x int; SELECT TOP (@n) @x = id FROM orders; SELECT * INTO #t FROM customers\nSELECT * FROM products;',
     'SELECT TOP 5 @x = id FROM orders; SELECT * FROM customers;',
-    'SELECT DISTINCT @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT DISTINCT @x -= id FROM orders; SELECT * FROM customers;',
     'SELECT /* first */ @x = id FROM orders; SELECT * FROM customers;',
     'SELECT id, @x = name FROM orders; SELECT * FROM customers;',
-    // Two queries glued, and an option that stops statements from running.
-    'SELECT * FROM customers\nSELECT * FROM products; SET NOEXEC ON; SELECT * FROM orders;',
-    'SET FMTONLY ON; SELECT * FROM customers;',
-    'SET PARSEONLY ON; SELECT * FROM customers;',
-    'SET STATISTICS IO ON; SELECT * FROM customers;',
-    // Any second statement inside one.
-    'UPDATE t SET n = 1\nSELECT * FROM customers;',
-    'INSERT INTO t VALUES (1)\nSELECT * FROM customers;',
-    'DELETE FROM t\nEXEC p; SELECT * FROM customers;',
-    'PRINT 1\nSELECT * FROM customers;',
-    'SELECT 1\nWITH x AS (SELECT 1 AS a) SELECT * FROM x;',
-    'MERGE t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = 1; SELECT * FROM customers;',
+    'SET NOCOUNT ON; SELECT * FROM customers;',
+    'EXEC p; SELECT * FROM a;',
+    'sp_who; SELECT * FROM a;',
+    'UPDATE t SET n = 1 OUTPUT inserted.n; SELECT * FROM a;',
+    'DROP TABLE IF EXISTS #t\nFETCH NEXT FROM c\nRETURN; SELECT id, name FROM orders;',
+    "CREATE TABLE #t (id int, name nvarchar(10)) ON [PRIMARY]\nINSERT INTO #t OUTPUT inserted.id, inserted.name VALUES (1, 'x')\nRETURN; SELECT id, name FROM orders;",
+    'BEGIN TRAN\nDBCC USEROPTIONS\nGOTO done; SELECT * FROM orders; done:',
   ];
-  for (const batch of refused) {
-    const n = (batch.match(/SELECT \* FROM (customers|products|orders|x)/g) ?? []).length;
-    for (let i = 0; i < Math.max(n, 1); i++) {
-      assert.equal(targetOf(batch, batchSets(Math.max(n, 1)), i, 'sql', 'mssql', [], 'batches'), UNKNOWN, `${batch} [${i}]`);
-    }
+  for (const script of refused) {
+    const n = 3;
+    for (let i = 0; i < n; i++) assert.equal(batch(script, batchSets(n), i), UNKNOWN, `${script} [${i}]`);
   }
 });
 
-test('scripts run whole: variables and scripting refuse, a table made from a query does not', () => {
+test('scripts run whole without places: the same rule', () => {
+  assert.equal(whole('SELECT * FROM customers;', [set(null)], 0), 'customers');
+  const two = 'SELECT * FROM a; UPDATE c SET n = 1; SELECT * FROM b;';
+  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 0, 'bigquery'), 'a');
+  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 2, 'bigquery'), UNKNOWN);
   for (const script of [
+    'CALL get_rows(); SELECT * FROM orders WHERE id = 1/0;',
     'SET x = (SELECT COUNT(*) FROM orders); SELECT * FROM customers;',
     'LET x := 1; SELECT * FROM customers;',
     'DECLARE x INT64 DEFAULT 1; SELECT * FROM customers;',
     'BEGIN SELECT * FROM orders; END; SELECT * FROM customers;',
+    'CREATE TABLE recent AS SELECT * FROM orders; SELECT * FROM customers;',
   ]) {
-    assert.equal(targetOf(script, [set(null)], 0, 'sql', 'snowflake', [], 'whole'), UNKNOWN, script);
+    assert.equal(whole(script, [set(null), set(null)], 0), UNKNOWN, script);
+    assert.equal(whole(script, [set(null), set(null)], 1), UNKNOWN, script);
   }
-  const ctas = 'CREATE TABLE recent AS SELECT * FROM orders; SELECT * FROM customers;';
-  assert.equal(targetOf(ctas, [set(null, 0), set(null)], 1, 'sql', 'bigquery', [], 'whole'), 'customers');
-});
-
-test("a batch's results map to its queries in order, when every statement is known", () => {
-  const two = 'UPDATE x SET n = 1;\nSELECT * FROM a;\nSELECT * FROM b;\nGO\nSELECT * FROM c;';
-  const results = [set(0), set(0), set(57)];
-  assert.equal(targetOf(two, results, 0, 'sql', 'mssql', [], 'batches'), 'a');
-  assert.equal(targetOf(two, results, 1, 'sql', 'mssql', [], 'batches'), 'b');
-  assert.equal(targetOf(two, results, 2, 'sql', 'mssql', [], 'batches'), 'c');
-  // A batch whose next batch has no result ends at its GO.
-  const gap = 'SELECT * FROM a;\nGO\nUPDATE b SET n = 1;\nGO\nSELECT * FROM c;';
-  assert.equal(targetOf(gap, [set(0), set(43)], 0, 'sql', 'mssql', [], 'batches'), 'a');
-});
-
-test('a batch with a statement that may return rows, or a run with errors, is refused', () => {
-  const fetch = 'DECLARE @n int; DECLARE c CURSOR FOR SELECT id FROM t; OPEN c; SELECT @n = COUNT(*) FROM orders; FETCH NEXT FROM c; SELECT id, name FROM products;';
-  assert.equal(targetOf(fetch, batchSets(2), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
-  assert.equal(targetOf(fetch, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), UNKNOWN);
-  for (const head of ['EXEC p;', 'EXECUTE p;', 'sp_who;', 'DBCC CHECKDB;', 'RECEIVE * FROM q;', 'IF 1 = 1 SELECT 1;', 'BEGIN SELECT 1; END;', 'WHILE 1 = 0 SELECT 1;', 'UPDATE x SET n = 1 OUTPUT inserted.n;', 'INSERT INTO x VALUES (1) RETURNING id;', 'CREATE PROCEDURE p AS SELECT 1;']) {
-    assert.equal(targetOf(`${head} SELECT * FROM a;`, batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN, head);
-  }
-  // Statements glued without semicolons read as one: no guess either.
-  assert.equal(targetOf('SELECT * INTO #t FROM orders\nSELECT * FROM customers', batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
-  // Two queries, one result: one of them failed, which one doesn't say.
-  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b;', batchSets(1), 0, 'sql', 'mssql', [{ offset: 0 }], 'batches'), UNKNOWN);
-  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b;', batchSets(1), 0, 'sql', 'mssql', [], 'batches'), UNKNOWN);
-});
-
-test('a script run whole, without places: the same rule over the whole script', () => {
-  // Snowflake / BigQuery: no offsets.
-  const call = 'CALL get_rows(); SELECT * FROM orders WHERE id = 1/0;';
-  assert.equal(targetOf(call, [set(null)], 0, 'sql', 'snowflake', [{ offset: null }], 'whole'), UNKNOWN);
-  assert.equal(targetOf(call, [set(null)], 0, 'sql', 'snowflake', [], 'whole'), UNKNOWN);
-  const two = 'SELECT * FROM a; UPDATE c SET n = 1; SELECT * FROM b;';
-  assert.equal(targetOf(two, [set(null), set(null, 0), set(null)], 0, 'sql', 'bigquery', [], 'whole'), 'a');
-  assert.equal(targetOf(two, [set(null), set(null, 0), set(null)], 2, 'sql', 'bigquery', [], 'whole'), 'b');
-  assert.equal(targetOf(two, [set(null), set(null)], 1, 'sql', 'bigquery', [{ offset: null }], 'whole'), UNKNOWN);
-  assert.equal(targetOf('db.a.find({})', [set(null)], 0, 'json', '', [], 'whole'), 'a');
-  assert.equal(targetOf('db.a.find({})\ndb.b.find({})', [set(null), set(null)], 1, 'json', '', [], 'whole'), UNKNOWN);
+  assert.equal(whole('SELECT * FROM a;', [set(null)], 0, 'snowflake', [{ offset: null }]), UNKNOWN);
 });
 
 test("a named result's tab: its statement's text, places relative to it", () => {
   // The tab holds one unit of the script (`script` = its text) and its
   // results, placed in that text: the same rule applies.
-  const unit = 'SELECT * INTO #recent FROM orders; SELECT * FROM customers;';
-  assert.equal(targetOf(unit, [set(0)], 0, 'sql', 'mssql', [], 'batches'), 'customers');
-  const fetch = 'FETCH NEXT FROM c; SELECT * FROM products;';
-  assert.equal(targetOf(fetch, batchSets(2), 1, 'sql', 'mssql', [], 'batches'), UNKNOWN);
+  assert.equal(batch('SELECT * FROM customers; SELECT * FROM orders;', batchSets(2), 0), 'customers');
+  assert.equal(batch('SELECT * FROM customers; SELECT * FROM orders;', batchSets(2), 1), UNKNOWN);
+  assert.equal(batch('FETCH NEXT FROM c; SELECT * FROM products;', batchSets(2), 1), UNKNOWN);
+});
+
+test("a batch's first query without a FROM of its own never takes a glued statement's table", () => {
+  // `SELECT 1 AS id` glued to a statement with a FROM: that FROM isn't the
+  // query's, and its key isn't one of the query's columns.
+  for (const script of ['SELECT 1 AS id\nDELETE FROM customers WHERE id = 1', 'SELECT 1 AS id\nSELECT * FROM customers', 'SELECT 1 AS id\nFETCH NEXT FROM customers']) {
+    const st = resultStatement(script, batchSets(1), 0, 'sql', 'mssql', [], 'batches');
+    assert.ok(!('reason' in st) && st.firstOfBatch, script);
+    assert.equal(keysFromStatement(st.script, st.pos, 'mssql', ['id']), false, script);
+  }
+  // A query's own columns, by name or `*`, are its key.
+  assert.equal(keysFromStatement('SELECT id, name FROM customers\nFETCH NEXT FROM c', 0, 'mssql', ['id']), true);
+  assert.equal(keysFromStatement('SELECT * FROM customers', 0, 'mssql', ['id']), true);
 });
