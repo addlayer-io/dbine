@@ -202,7 +202,7 @@ fn function_ddl(e: &Event) -> Option<String> {
     if let Some(l) = &e.language {
         r.push(("language".into(), Value::String(l.clone())));
     }
-    Some(function_statement(&r))
+    function_statement(&r).ok()
 }
 
 /// The `INSERT INTO OSchedule` that recreates the event, starting now,

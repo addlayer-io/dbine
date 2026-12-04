@@ -57,7 +57,7 @@ fn q(name: &str) -> Result<String> {
 /// An index name from the server, checked like [`q`].
 fn index_name(name: &str) -> Result<String> {
     crate::script_ident(name)?;
-    Ok(ident_index(name))
+    ident_index(name)
 }
 
 /// An index to drop before the rename and create after it.
@@ -118,7 +118,7 @@ fn split_collate(c: &str) -> (&str, Option<&str>) {
 /// it: `CREATE INDEX name ON Class (…) TYPE;`), moved to the new class.
 fn indexes_in(def: &str, old: &str, new: &str) -> Result<Vec<Index>> {
     let new_q = q(new)?;
-    let on = format!(" ON {} (", ident(old));
+    let on = format!(" ON {} (", ident(old)?);
     Ok(def
         .lines()
         .map(str::trim)

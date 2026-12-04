@@ -303,7 +303,7 @@ fn role_ident(name: &str) -> Result<String> {
             "«{name}» no es un nombre de rol válido"
         )));
     }
-    Ok(crate::ident(name))
+    crate::ident(name)
 }
 
 /// A resource name piece: letters, digits, `_`, `-` and `*`.

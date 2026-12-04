@@ -131,8 +131,8 @@ pub fn sync_script(changes: &[TableChange]) -> Result<SyncScript> {
 
 fn alter(old: &TableSchema, new: &TableSchema, p: &mut Plan) -> Result<()> {
     let t = new.name.as_str();
-    let class = ident(t);
-    let prop = |c: &str| format!("{class}.{}", ident(c));
+    let class = ident(t)?;
+    let prop = |c: &str| ident(c).map(|c| format!("{class}.{c}"));
 
     let sup = |x: &TableSchema| {
         let mut v: Vec<String> = x
@@ -166,19 +166,19 @@ fn alter(old: &TableSchema, new: &TableSchema, p: &mut Plan) -> Result<()> {
     for c in &dropped {
         p.warnings.push(format!("Se borra la propiedad {t}.{} del esquema (con sus índices); los registros conservan sus valores.", c.name));
         p.columns
-            .push(format!("DROP PROPERTY {} FORCE;", prop(&c.name)));
+            .push(format!("DROP PROPERTY {} FORCE;", prop(&c.name)?));
     }
     for c in nd
         .iter()
         .filter(|c| !od.iter().any(|o| eq_name(&o.name, &c.name)))
     {
-        p.columns.push(format!("{};", property(t, c, false)));
+        p.columns.push(format!("{};", property(t, c, false)?));
     }
     for n in &nd {
         let Some(o) = od.iter().find(|o| eq_name(&o.name, &n.name)) else {
             continue;
         };
-        let at = prop(&n.name);
+        let at = prop(&n.name)?;
         if ty(o) != ty(n) {
             p.warnings.push(format!(
                 "{t}.{}: {} → {}. Puede fallar si los valores que ya existen no se convierten.",
@@ -192,7 +192,10 @@ fn alter(old: &TableSchema, new: &TableSchema, p: &mut Plan) -> Result<()> {
         if opt(o, "linked") != opt(n, "linked") {
             p.columns.push(format!(
                 "ALTER PROPERTY {at} LINKEDCLASS {};",
-                opt(n, "linked").map(ident).unwrap_or_else(|| "null".into())
+                opt(n, "linked")
+                    .map(ident)
+                    .transpose()?
+                    .unwrap_or_else(|| "null".into())
             ));
         }
         if o.nullable != n.nullable {
@@ -275,7 +278,7 @@ fn alter(old: &TableSchema, new: &TableSchema, p: &mut Plan) -> Result<()> {
             .is_none_or(|n| !ix_same(o, n));
         // DROP PROPERTY … FORCE already takes the indexes on it.
         if changed && !on_dropped(o) {
-            p.pre.push(format!("DROP INDEX {};", ident_index(&o.name)));
+            p.pre.push(format!("DROP INDEX {};", ident_index(&o.name)?));
         }
     }
     let add: Vec<IndexDef> = new_ix

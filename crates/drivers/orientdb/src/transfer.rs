@@ -190,11 +190,11 @@ pub(crate) fn properties(all: &[Value], class: &str) -> HashMap<String, (String,
 }
 
 /// The projection that reads a column without loss.
-pub(crate) fn projection(name: &str, kind: Kind, alias: &str) -> String {
+pub(crate) fn projection(name: &str, kind: Kind, alias: &str) -> Result<String> {
     let f = if name.starts_with('@') && name[1..].chars().all(|c| c.is_ascii_alphanumeric()) {
         name.to_string()
     } else {
-        ident(name)
+        ident(name)?
     };
     let e = match kind {
         // With the offset: a wall-clock time alone repeats in a DST
@@ -204,7 +204,7 @@ pub(crate) fn projection(name: &str, kind: Kind, alias: &str) -> String {
         Kind::Decimal | Kind::Float => format!("{f}.asString()"),
         _ => f,
     };
-    format!("{e} AS {alias}")
+    Ok(format!("{e} AS {alias}"))
 }
 
 /// A filter must be one condition: its parentheses balanced outside
@@ -299,26 +299,26 @@ pub(crate) fn calibrate(factor: usize, reply_bytes: usize, stored: usize) -> usi
 }
 
 /// The class and record-id bounds (and the filter) of a read.
-fn bounds(class: &str, filter: Option<&str>, after: &str) -> String {
+fn bounds(class: &str, filter: Option<&str>, after: &str) -> Result<String> {
     let mut q = format!(
         " FROM {} WHERE @class = {}",
-        ident(class),
+        ident(class)?,
         crate::ddl::string(class)
     );
     if let Some(f) = filter {
         q.push_str(&format!(" AND ({f})"));
     }
     q.push_str(&format!(" AND @rid > {after}"));
-    q
+    Ok(q)
 }
 
 /// The size probe: the record ids, classes and stored sizes of the next
 /// [`PAGE`] records (a few dozen reply bytes each).
-pub(crate) fn probe_query(class: &str, filter: Option<&str>, after: &str) -> String {
-    format!(
+pub(crate) fn probe_query(class: &str, filter: Option<&str>, after: &str) -> Result<String> {
+    Ok(format!(
         "SELECT @rid AS {RID}, @size AS {SIZE}, @class AS {CLASS}{} ORDER BY @rid LIMIT {PAGE}",
-        bounds(class, filter, after)
-    )
+        bounds(class, filter, after)?
+    ))
 }
 
 /// One page's query: the records after `after` up to `end`, at most `limit`.
@@ -329,12 +329,12 @@ pub(crate) fn page_query(
     after: &str,
     end: &str,
     limit: usize,
-) -> String {
-    format!(
+) -> Result<String> {
+    Ok(format!(
         "SELECT {}, @rid AS {RID}, @class AS {CLASS}{} AND @rid <= {end} ORDER BY @rid LIMIT {limit}",
         projections.join(", "),
-        bounds(class, filter, after)
-    )
+        bounds(class, filter, after)?
+    ))
 }
 
 /// A reply row's record id (checked) and class.
@@ -834,7 +834,7 @@ pub(crate) fn statement(
     types: &HashMap<String, (String, bool)>,
     row: &[Cell],
 ) -> Result<String> {
-    let class = ident(class);
+    let class = ident(class)?;
     let (mut from, mut to) = (None, None);
     let mut sets: Vec<String> = Vec::new();
     for (n, c) in names.iter().zip(row) {
@@ -844,7 +844,7 @@ pub(crate) fn statement(
             n if n.starts_with('@') || bookkeeping(kind, n, types) => {}
             n => sets.push(format!(
                 "{} = {}",
-                ident(n),
+                ident(n)?,
                 literal(c, types.get(n).map_or("", |t| t.0.as_str()))
             )),
         }
@@ -994,10 +994,10 @@ impl OrientSession {
         after: &str,
         w: &Window,
     ) -> tokio::task::JoinHandle<Result<Option<String>>> {
-        self.page(
-            page_query(class, projections, filter, after, w.end().0, w.limit()),
-            w.cap(),
-        )
+        match page_query(class, projections, filter, after, w.end().0, w.limit()) {
+            Ok(q) => self.page(q, w.cap()),
+            Err(e) => tokio::spawn(async move { Err(e) }),
+        }
     }
 
     /// A query's rows, over `/query`.
@@ -1015,7 +1015,7 @@ impl OrientSession {
     async fn next_window(&self, pager: &mut Pager<'_>) -> Result<Option<Window>> {
         if pager.probed.is_empty() && !pager.exhausted {
             let rows = self
-                .rows(probe_query(pager.class, pager.filter, &pager.probed_to.0))
+                .rows(probe_query(pager.class, pager.filter, &pager.probed_to.0)?)
                 .await?;
             pager.take_probe(&rows)?;
         }
@@ -1034,7 +1034,7 @@ impl OrientSession {
     ) -> Result<Vec<TransferColumn>> {
         let from = format!(
             " FROM {} WHERE @class = {} LIMIT {SAMPLE}",
-            ident(class),
+            ident(class)?,
             crate::ddl::string(class)
         );
         let mut names: Vec<String> = Vec::new();
@@ -1059,8 +1059,8 @@ impl OrientSession {
             let projections: Vec<String> = group
                 .iter()
                 .enumerate()
-                .map(|(i, n)| format!("{}.type() AS t{i}", ident(n)))
-                .collect();
+                .map(|(i, n)| Ok(format!("{}.type() AS t{i}", ident(n)?)))
+                .collect::<Result<_>>()?;
             let rows = self
                 .rows(format!("SELECT {}{from}", projections.join(", ")))
                 .await?;
@@ -1196,7 +1196,7 @@ impl OrientSession {
             .zip(&kinds)
             .zip(&aliases)
             .map(|((c, k), a)| projection(&c.name, *k, a))
-            .collect();
+            .collect::<Result<_>>()?;
         let filter = spec
             .filter
             .as_deref()
@@ -1447,25 +1447,25 @@ mod tests {
     #[test]
     fn projections_and_pages() {
         assert_eq!(
-            projection("ts", Kind::DateTime, "c0"),
+            projection("ts", Kind::DateTime, "c0").unwrap(),
             "ts.format('yyyy-MM-dd HH:mm:ss.SSSXXX') AS c0"
         );
         assert_eq!(
-            projection("d", Kind::Date, "c1"),
+            projection("d", Kind::Date, "c1").unwrap(),
             "d.format('yyyy-MM-dd') AS c1"
         );
         assert_eq!(
-            projection("a b", Kind::Decimal, "c2"),
+            projection("a b", Kind::Decimal, "c2").unwrap(),
             "`a b`.asString() AS c2"
         );
-        assert_eq!(projection("@rid", Kind::Any, "c3"), "@rid AS c3");
-        assert_eq!(projection("x", Kind::Json, "c4"), "x AS c4");
+        assert_eq!(projection("@rid", Kind::Any, "c3").unwrap(), "@rid AS c3");
+        assert_eq!(projection("x", Kind::Json, "c4").unwrap(), "x AS c4");
         assert_eq!(
-            page_query("P", &["a AS c0".into()], Some("a > 1"), "#12:40", "#12:90", 100),
+            page_query("P", &["a AS c0".into()], Some("a > 1"), "#12:40", "#12:90", 100).unwrap(),
             "SELECT a AS c0, @rid AS dbineRid, @class AS dbineClass FROM P WHERE @class = 'P' AND (a > 1) AND @rid > #12:40 AND @rid <= #12:90 ORDER BY @rid LIMIT 100"
         );
         assert_eq!(
-            probe_query("P", None, "#-1:-1"),
+            probe_query("P", None, "#-1:-1").unwrap(),
             "SELECT @rid AS dbineRid, @size AS dbineSize, @class AS dbineClass FROM P WHERE @class = 'P' AND @rid > #-1:-1 ORDER BY @rid LIMIT 5000"
         );
     }
@@ -1656,6 +1656,31 @@ mod tests {
         assert_eq!(
             literal(&Cell::Json(r#"{"a":1}"#.into()), "STRING"),
             r#""{\"a\":1}""#
+        );
+    }
+
+    /// A copied column or class name with a backslash is refused: the
+    /// statement goes in a `BEGIN; …; COMMIT;` script, where a name ending
+    /// early would let what follows run as statements of its own.
+    #[test]
+    fn names_with_a_backslash_never_reach_a_load_script() {
+        let row = [Cell::Int(1)];
+        let hostile = ["a\\` = 1; DELETE VERTEX V; --".to_string()];
+        assert!(statement("Doc", kinds::TABLE, &hostile, &HashMap::new(), &row).is_err());
+        let names = ["a".to_string()];
+        assert!(statement("D\\", kinds::TABLE, &names, &HashMap::new(), &row).is_err());
+        assert!(projection("a\\", Kind::Any, "c0").is_err());
+        assert!(probe_query("P\\", None, "#-1:-1").is_err());
+        assert_eq!(
+            statement(
+                "Doc",
+                kinds::TABLE,
+                &["a`b".to_string()],
+                &HashMap::new(),
+                &row
+            )
+            .unwrap(),
+            "INSERT INTO Doc SET `a\\`b` = 1;"
         );
     }
 
@@ -1964,6 +1989,7 @@ mod tests {
             rest.end().0,
             rest.limit()
         )
+        .unwrap()
         .ends_with("AND @rid > #10:0 AND @rid <= #10:2 ORDER BY @rid LIMIT 2"));
     }
 

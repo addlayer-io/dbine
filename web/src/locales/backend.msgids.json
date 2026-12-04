@@ -12378,7 +12378,8 @@
   "crates/drivers/postgres/src/scheduler/crdb.rs"
  ],
  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": [
-  "crates/drivers/orientdb/src/ddl.rs"
+  "crates/drivers/orientdb/src/lib.rs",
+  "src-tauri/src/commands/query_builder.rs"
  ],
  "DBine no lee este cuantizador escalar de Faiss (qtype {0}).\nDBine lee SQ8, SQ4, SQ6, SQfp16, SQbf16, SQ8_uniform, SQ4_uniform, SQ8_direct y SQ8_direct_signed.": [
   "crates/drivers/faiss/src/format/read.rs"
@@ -66461,6 +66462,7 @@
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/odbc/src/design.rs",
+  "crates/drivers/orientdb/src/ddl.rs",
   "crates/drivers/pinecone/src/browse.rs"
  ],
  "no se pudo agregar el orden a la consulta de este objeto: se ordenan las filas cargadas": [

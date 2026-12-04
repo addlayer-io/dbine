@@ -316,6 +316,12 @@ impl Driver for OrientDriver {
         ddl::filtered_browse(browse, filters)
     }
 
+    /// The grid's sort in OrientDB's own quoting (`ddl::sorted_browse`), not
+    /// the contract's backtick one, which doubles a backtick.
+    fn sorted_browse(&self, query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+        ddl::sorted_browse(query, sort)
+    }
+
     async fn connect(
         &self,
         cfg: &ConnectionConfig,
@@ -602,7 +608,7 @@ impl OrientSession {
 
     async fn sample(&self, class: &str) -> Result<Vec<Vec<(String, Value)>>> {
         Ok(self
-            .command(&format!("SELECT FROM {} LIMIT 100", ident(class)), 100)
+            .command(&format!("SELECT FROM {} LIMIT 100", ident(class)?), 100)
             .await?
             .records)
     }
@@ -854,7 +860,7 @@ pub(crate) fn script_ident(name: &str) -> Result<String> {
             name.escape_debug()
         )));
     }
-    Ok(ident(name))
+    ident(name)
 }
 
 /// Statements of a generated script, each one unit as the app splits
@@ -894,15 +900,41 @@ pub(crate) fn one_unit_per_line(script: &str) -> Result<()> {
     one_unit_each(&lines)
 }
 
-/// A class or property name, between backticks when it isn't plain.
-pub fn ident(name: &str) -> String {
-    let plain = !name.is_empty()
+/// A plain name, written bare: a letter or `_`, then letters, digits, `_`.
+pub(crate) fn is_plain(name: &str) -> bool {
+    !name.is_empty()
         && name
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    if plain {
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A class or property name, between backticks when it isn't plain (a
+/// backtick in it escaped `` \` ``). A name with a backslash is refused:
+/// OrientDB reads `\` before a backtick as an escape and its lexer takes
+/// the longest quoted name it can, so the name could end at a later
+/// backtick than ours (another name's, a value's) and what sits between
+/// would be read as SQL, in the server's script splitter too.
+pub fn ident(name: &str) -> Result<String> {
+    if name.contains('\\') {
+        return Err(Error::Query(format!(
+            "DBine no escribe en OrientDB un nombre con «\\»: «{name}»"
+        )));
+    }
+    Ok(if is_plain(name) {
+        name.to_string()
+    } else {
+        format!("`{}`", name.replace('`', "\\`"))
+    })
+}
+
+/// A statement's only quoted name (the browse's class): with no backtick
+/// after it in the statement, the lexer can't take a longer name than
+/// ours, so even a name with a backslash ends at its own closing quote and
+/// is looked up (and not found) as itself. Anywhere else, [`ident`].
+pub(crate) fn ident_alone(name: &str) -> String {
+    if is_plain(name) {
         name.to_string()
     } else {
         format!("`{}`", name.replace('`', "\\`"))
@@ -1316,19 +1348,25 @@ impl Session for OrientSession {
                         .find(|i| i.get("name").and_then(Value::as_str) == Some(obj.name.as_str()))
                         .cloned()
                 });
-                Ok(ix.map(|i| ddl::index_statement(&i)))
+                ix.map(|i| ddl::index_statement(&i)).transpose()
             }
             k if k == kinds::FUNCTION => {
                 let r = self
                     .command(&format!("SELECT name, code, language, parameters, idempotent FROM OFunction WHERE name = {}", ddl::string(&obj.name)), 1)
                     .await?;
-                Ok(r.records.first().map(|r| ddl::function_statement(r)))
+                r.records
+                    .first()
+                    .map(|r| ddl::function_statement(r))
+                    .transpose()
             }
             k if k == kinds::SEQUENCE => {
                 let r = self
                     .command(&format!("SELECT name, type, value, incr, start, cacheSize FROM OSequence WHERE name = {}", ddl::string(&obj.name)), 1)
                     .await?;
-                Ok(r.records.first().map(|r| ddl::sequence_statement(r)))
+                r.records
+                    .first()
+                    .map(|r| ddl::sequence_statement(r))
+                    .transpose()
             }
             _ => Ok(None),
         }
@@ -1542,7 +1580,7 @@ impl Session for OrientSession {
     }
 
     fn browse_query(&self, obj: &ObjectRef, limit: u32) -> String {
-        format!("SELECT FROM {} LIMIT {limit}", ident(&obj.name))
+        format!("SELECT FROM {} LIMIT {limit}", ident_alone(&obj.name))
     }
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
@@ -1908,19 +1946,27 @@ mod tests {
                 && is_read("MATCH {as: a} RETURN a")
                 && !is_read("UPDATE X SET a = 1")
         );
-        assert_eq!(ident("a b"), "`a b`");
+        assert_eq!(ident("a b").unwrap(), "`a b`");
+        assert_eq!(ident("a`b").unwrap(), "`a\\`b`");
+        // A backslash: OrientDB's lexer takes the longest quoted name it
+        // can, so the name could end at a later backtick than ours.
+        for bad in ["a\\", "a\\`b", "x\\` = 1; DELETE VERTEX V; --"] {
+            assert!(ident(bad).is_err(), "{bad:?}");
+        }
         // Scripts: names that would split differently are refused.
         assert!(script_ident("a b").is_ok());
         for bad in ["a`b", "a\\b", "a;b", "a\nb", "a\u{7f}"] {
             assert!(script_ident(bad).is_err(), "{bad:?}");
         }
         assert!(one_unit_each(&["SELECT 1", "SELECT `a;b`"]).is_ok());
-        assert!(
-            one_unit_each(&[format!("DROP CLASS {}", ident("x\\`; DELETE VERTEX V; --"))]).is_err()
-        );
+        assert!(one_unit_each(&[format!(
+            "DROP CLASS {}",
+            ident_alone("x\\`; DELETE VERTEX V; --")
+        )])
+        .is_err());
         assert!(one_unit_per_line(&format!(
             "UPDATE {} SET a = 1;\n",
-            ident("x\\`;\nDELETE VERTEX V;")
+            ident_alone("x\\`;\nDELETE VERTEX V;")
         ))
         .is_err());
     }

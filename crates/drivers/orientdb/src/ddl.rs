@@ -8,7 +8,7 @@
 //! properties with a linked class.
 
 use crate::{as_text, ident, EDGE, VERTEX};
-use dbine_driver::filter::{insert_where, ColumnFilter, FilterOp};
+use dbine_driver::filter::{insert_where_in, ColumnFilter, FilterOp};
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Error, Field, FieldKind, IndexDef,
     ObjectRef, Result, RowChange, TableSchema,
@@ -107,7 +107,7 @@ pub(crate) fn truthy(v: Option<&str>) -> bool {
     matches!(v, Some("true" | "1" | "TRUE" | "yes"))
 }
 
-pub(crate) fn property(class: &str, c: &ColumnDef, if_not_exists: bool) -> String {
+pub(crate) fn property(class: &str, c: &ColumnDef, if_not_exists: bool) -> Result<String> {
     let ty = c
         .data_type
         .split('|')
@@ -118,13 +118,13 @@ pub(crate) fn property(class: &str, c: &ColumnDef, if_not_exists: bool) -> Strin
         .to_ascii_uppercase();
     let mut s = format!(
         "CREATE PROPERTY {}.{}{} {ty}",
-        ident(class),
-        ident(&c.name),
+        ident(class)?,
+        ident(&c.name)?,
         if if_not_exists { " IF NOT EXISTS" } else { "" }
     );
     if let Some(l) = opt(c, "linked") {
         s.push(' ');
-        s.push_str(&ident(l));
+        s.push_str(&ident(l)?);
     }
     let mut attrs = Vec::new();
     if truthy(opt(c, "mandatory")) {
@@ -147,14 +147,14 @@ pub(crate) fn property(class: &str, c: &ColumnDef, if_not_exists: bool) -> Strin
     if !attrs.is_empty() {
         s.push_str(&format!(" ({})", attrs.join(", ")));
     }
-    s
+    Ok(s)
 }
 
 pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
     if t.name.trim().is_empty() {
         return Err(Error::Query("Falta el nombre de la clase.".into()));
     }
-    let class = ident(&t.name);
+    let class = ident(&t.name)?;
     let mut out: Vec<String> = Vec::new();
     if parts.drop {
         out.push(format!(
@@ -187,7 +187,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
                 " EXTENDS {}",
                 sup.split(',')
                     .map(|x| ident(x.trim()))
-                    .collect::<Vec<_>>()
+                    .collect::<Result<Vec<_>>>()?
                     .join(", ")
             ));
         }
@@ -200,13 +200,13 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
             .iter()
             .filter(|c| !c.name.starts_with('@') && !truthy(opt(c, "inferred")))
         {
-            out.push(property(&t.name, c, parts.if_exists));
+            out.push(property(&t.name, c, parts.if_exists)?);
         }
         if let Some(pk) = t.primary_key.as_ref().filter(|k| !k.columns.is_empty()) {
             let name = pk.name.clone().unwrap_or_else(|| format!("{}.pk", t.name));
             out.push(format!(
                 "CREATE INDEX {}{} ON {class} ({}) UNIQUE",
-                ident_index(&name),
+                ident_index(&name)?,
                 if parts.if_exists {
                     " IF NOT EXISTS"
                 } else {
@@ -215,7 +215,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
                 pk.columns
                     .iter()
                     .map(|c| ident(c))
-                    .collect::<Vec<_>>()
+                    .collect::<Result<Vec<_>>>()?
                     .join(", ")
             ));
         }
@@ -240,7 +240,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
             };
             out.push(format!(
                 "CREATE INDEX {}{} ON {class} ({}) {ty}{}",
-                ident_index(&name),
+                ident_index(&name)?,
                 if parts.if_exists {
                     " IF NOT EXISTS"
                 } else {
@@ -249,7 +249,7 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
                 ix.columns
                     .iter()
                     .map(|c| index_field(c))
-                    .collect::<Vec<_>>()
+                    .collect::<Result<Vec<_>>>()?
                     .join(", "),
                 index_tail(ix)
             ));
@@ -266,8 +266,8 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
                 if linked.is_none() {
                     out.push(format!(
                         "ALTER PROPERTY {class}.{} LINKEDCLASS {}",
-                        ident(c),
-                        ident(&fk.ref_table)
+                        ident(c)?,
+                        ident(&fk.ref_table)?
                     ));
                 }
             }
@@ -282,11 +282,11 @@ pub fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {
 }
 
 /// An index field: `name` or `name COLLATE ci`.
-fn index_field(c: &str) -> String {
-    match c.split_once(" COLLATE ") {
-        Some((f, collate)) => format!("{} COLLATE {}", ident(f.trim()), collate.trim()),
-        None => ident(c),
-    }
+fn index_field(c: &str) -> Result<String> {
+    Ok(match c.split_once(" COLLATE ") {
+        Some((f, collate)) => format!("{} COLLATE {}", ident(f.trim())?, collate.trim()),
+        None => ident(c)?,
+    })
 }
 
 /// ` ENGINE …` and ` METADATA {…}` of an index (its `ENGINE` and
@@ -353,16 +353,16 @@ pub fn index_parts(ix: &Value) -> (Vec<String>, BTreeMap<String, String>) {
 }
 
 /// Index names are often `Class.field`: the dot is fine unquoted.
-pub(crate) fn ident_index(name: &str) -> String {
-    if name.split('.').all(|p| ident(p) == p) {
-        name.to_string()
+pub(crate) fn ident_index(name: &str) -> Result<String> {
+    if name.split('.').all(crate::is_plain) {
+        Ok(name.to_string())
     } else {
         ident(name)
     }
 }
 
 /// `CREATE INDEX` for an index of the database metadata.
-pub fn index_statement(ix: &Value) -> String {
+pub fn index_statement(ix: &Value) -> Result<String> {
     let name = ix.get("name").map(as_text).unwrap_or_default();
     let conf = ix.get("configuration");
     let ty = conf
@@ -375,12 +375,12 @@ pub fn index_statement(ix: &Value) -> String {
     let mut s = match class {
         Some(c) => format!(
             "CREATE INDEX {} ON {} ({}) {ty}{}",
-            ident_index(&name),
-            ident(&c),
+            ident_index(&name)?,
+            ident(&c)?,
             fields
                 .iter()
                 .map(|f| index_field(f))
-                .collect::<Vec<_>>()
+                .collect::<Result<Vec<_>>>()?
                 .join(", "),
             index_tail(&IndexDef {
                 options,
@@ -392,7 +392,7 @@ pub fn index_statement(ix: &Value) -> String {
                 .and_then(|d| d.get("keyTypes").or_else(|| d.get("keyType")))
                 .map(as_text)
                 .unwrap_or_default();
-            format!("CREATE INDEX {} {ty} {key}", ident_index(&name))
+            format!("CREATE INDEX {} {ty} {key}", ident_index(&name)?)
                 .trim_end()
                 .to_string()
         }
@@ -404,7 +404,7 @@ pub fn index_statement(ix: &Value) -> String {
     {
         s.push_str(&format!("\n-- algoritmo: {}", crate::comment_text(&algo)));
     }
-    s
+    Ok(s)
 }
 
 fn field<'a>(r: &'a [(String, Value)], k: &str) -> Option<&'a Value> {
@@ -414,12 +414,12 @@ fn field<'a>(r: &'a [(String, Value)], k: &str) -> Option<&'a Value> {
         .filter(|v| !v.is_null())
 }
 
-pub fn function_statement(r: &[(String, Value)]) -> String {
+pub fn function_statement(r: &[(String, Value)]) -> Result<String> {
     let name = field(r, "name").map(as_text).unwrap_or_default();
     let code = field(r, "code").map(as_text).unwrap_or_default();
     let mut s = format!(
         "CREATE FUNCTION {} {}",
-        ident(&name),
+        ident(&name)?,
         serde_json::to_string(&code).unwrap_or_default()
     );
     if let Some(Value::Array(ps)) = field(r, "parameters") {
@@ -437,14 +437,14 @@ pub fn function_statement(r: &[(String, Value)]) -> String {
             .map(as_text)
             .unwrap_or_else(|| "sql".into())
     ));
-    s
+    Ok(s)
 }
 
-pub fn sequence_statement(r: &[(String, Value)]) -> String {
+pub fn sequence_statement(r: &[(String, Value)]) -> Result<String> {
     let name = field(r, "name").map(as_text).unwrap_or_default();
     let mut s = format!(
         "CREATE SEQUENCE {} TYPE {}",
-        ident(&name),
+        ident(&name)?,
         field(r, "type")
             .map(as_text)
             .unwrap_or_else(|| "CACHED".into())
@@ -460,7 +460,7 @@ pub fn sequence_statement(r: &[(String, Value)]) -> String {
     }
     // Not the current value: two copies of a sequence differ in it, not in
     // their definition (the schema compare reads this).
-    s
+    Ok(s)
 }
 
 /// A grid cell back to JSON: embedded values come as JSON text.
@@ -484,7 +484,7 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> Result<String> {
-    let class = checked(&target.name)?;
+    let class = ident(&target.name)?;
     let mut out = String::new();
     for row in rows {
         let mut content = serde_json::Map::new();
@@ -542,9 +542,9 @@ fn key_cond(key: &[(String, Value)]) -> Result<String> {
         .filter(|(c, _)| !c.starts_with('@'))
         .map(|(c, v)| {
             Ok(if v.is_null() {
-                format!("{} IS NULL", checked(c)?)
+                format!("{} IS NULL", ident(c)?)
             } else {
-                format!("{} = {}", checked(c)?, sql_value(v))
+                format!("{} = {}", ident(c)?, sql_value(v))
             })
         })
         .collect::<Result<_>>()?;
@@ -561,7 +561,7 @@ fn key_cond(key: &[(String, Value)]) -> Result<String> {
 /// value sets the field to null. `@` attributes and the edge links (`out`,
 /// `in`, `out_*`, `in_*`) aren't edited here.
 pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-    let class = checked(&target.name)?;
+    let class = ident(&target.name)?;
     let mut out = String::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
         if let Some((c, _)) = ch.set.iter().find(|(c, _)| {
@@ -577,7 +577,7 @@ pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String
         let sets: Vec<String> = ch
             .set
             .iter()
-            .map(|(c, v)| Ok(format!("{} = {}", checked(c)?, sql_value(v))))
+            .map(|(c, v)| Ok(format!("{} = {}", ident(c)?, sql_value(v))))
             .collect::<Result<_>>()?;
         out.push_str(&format!(
             "UPDATE {class} SET {} WHERE {cond};\n",
@@ -593,7 +593,7 @@ pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String
 /// for edges (it unlinks them from their vertices) and `DELETE FROM` for
 /// plain documents.
 pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
-    let class = checked(&target.name)?;
+    let class = ident(&target.name)?;
     let verb = match target.kind.as_str() {
         VERTEX => "DELETE VERTEX",
         EDGE => "DELETE EDGE",
@@ -612,27 +612,14 @@ const RECORD_ATTRIBUTES: &[&str] = &[
     "@rid", "@class", "@version", "@type", "@size", "@fields", "@raw", "@this",
 ];
 
-/// A name in a generated statement, quoted with [`ident`]. One with a
-/// backslash is refused: before a backtick OrientDB reads it as an escape,
-/// so the quoted name could end in another place than ours and what
-/// follows it would be read as SQL.
-fn checked(name: &str) -> Result<String> {
-    if name.contains('\\') {
-        return Err(Error::Query(format!(
-            "DBine no escribe en OrientDB un nombre con «\\»: «{name}»"
-        )));
-    }
-    Ok(ident(name))
-}
-
 /// A field in a generated condition: one of the [`RECORD_ATTRIBUTES`] bare
 /// (only those exact names: `@rid = 1 OR …` is a name like any other),
-/// anything else [`checked`].
+/// anything else [`ident`].
 fn field_name(name: &str) -> Result<String> {
     if RECORD_ATTRIBUTES.contains(&name) {
         Ok(name.to_string())
     } else {
-        checked(name)
+        ident(name)
     }
 }
 
@@ -673,33 +660,27 @@ pub fn lookup_query(
             )));
         }
     }
-    let field = |c: &str| {
-        if RECORD_ATTRIBUTES.contains(&c) {
-            c.to_string()
-        } else {
-            ident(c)
-        }
-    };
+    let field = field_name;
     let keys = key_columns
         .iter()
         .map(|c| field(c))
-        .collect::<Vec<_>>()
+        .collect::<Result<Vec<_>>>()?
         .join(", ");
     let cols = match label {
-        Some(l) if !key_columns.iter().any(|k| k == l) => format!("{keys}, {}", field(l)),
+        Some(l) if !key_columns.iter().any(|k| k == l) => format!("{keys}, {}", field(l)?),
         _ => keys.clone(),
     };
     let filter = match label {
         Some(l) if !search.is_empty() => format!(
             " WHERE {}.toLowerCase().indexOf({}) > -1",
-            field(l),
+            field(l)?,
             Value::String(search.to_lowercase())
         ),
         _ => String::new(),
     };
     Ok(format!(
         "SELECT {cols} FROM {}{filter} ORDER BY {keys} LIMIT {}",
-        ident(class),
+        ident(class)?,
         dbine_driver::lookup::clamp_limit(limit)
     ))
 }
@@ -772,9 +753,38 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
             FilterOp::SqlRight => format!("{c} {}", sql()),
         });
     }
-    insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
+    // `` \` `` doesn't end a name in OrientDB: the WHERE goes after it.
+    insert_where_in(browse, &parts.join("\n  AND "), true).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })
+}
+
+/// The (filtered) browse query with `ORDER BY` the grid's sort keys, in
+/// OrientDB's quoting: record attributes bare, any other name quoted with
+/// [`ident`] (one with a backslash refused). A query with an escaped quote
+/// (a class or value holding `` \` `` or `\"`) is left to the grid: the
+/// shared clause finder can't tell where those end.
+pub fn sorted_browse(query: &str, sort: &[dbine_driver::SortKey]) -> Result<String> {
+    if sort.is_empty() {
+        return Ok(query.to_string());
+    }
+    let unsupported =
+        || Error::Unsupported("no se pudo agregar el orden a la consulta de este objeto".into());
+    if dbine_driver::sort::escaped_quote(query) {
+        return Err(unsupported());
+    }
+    let order = sort
+        .iter()
+        .map(|k| {
+            Ok(format!(
+                "{} {}",
+                field_name(&k.column)?,
+                if k.descending { "DESC" } else { "ASC" }
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?
+        .join(", ");
+    dbine_driver::sort::set_order_by_in(query, &order, true).ok_or_else(unsupported)
 }
 
 #[cfg(test)]
@@ -965,6 +975,48 @@ mod tests {
             &[vec![json!("#1:0 TO (SELECT FROM V)"), json!("#2:0")]]
         )
         .is_err());
+    }
+
+    /// A class name holding `` \` `` and ` LIMIT `: the WHERE goes after
+    /// the whole name, not inside it (OrientDB reads `` \` `` as an escape).
+    #[test]
+    fn the_filter_goes_after_a_class_name_with_an_escaped_backtick() {
+        let f = ColumnFilter {
+            column: "a".into(),
+            op: FilterOp::Eq,
+            values: vec![json!(1)],
+            sql: None,
+        };
+        assert_eq!(
+            filtered_browse("SELECT FROM `C\\` LIMIT 1 x` LIMIT 200", &[f]).unwrap(),
+            "SELECT FROM `C\\` LIMIT 1 x`\nWHERE a = 1\nLIMIT 200"
+        );
+    }
+
+    /// The grid's sort in OrientDB's own quoting: names quoted with
+    /// [`ident`] (a backslash refused), record attributes bare; a query with
+    /// an escaped quote is left to the grid.
+    #[test]
+    fn sorted_browse_in_orientdb_quoting() {
+        use dbine_driver::SortKey;
+        let k = |c: &str, d: bool| SortKey {
+            column: c.into(),
+            descending: d,
+        };
+        assert_eq!(
+            sorted_browse(
+                "SELECT FROM Person LIMIT 200",
+                &[k("a`b", true), k("@rid", false)]
+            )
+            .unwrap(),
+            "SELECT FROM Person\nORDER BY `a\\`b` DESC, @rid ASC\nLIMIT 200"
+        );
+        assert!(sorted_browse("SELECT FROM Person LIMIT 200", &[k("a\\", false)]).is_err());
+        assert!(sorted_browse("SELECT FROM `P\\`x` LIMIT 200", &[k("a", false)]).is_err());
+        assert_eq!(
+            sorted_browse("SELECT FROM Person LIMIT 200", &[]).unwrap(),
+            "SELECT FROM Person LIMIT 200"
+        );
     }
 
     #[test]
@@ -1168,7 +1220,7 @@ mod tests {
     fn statements_from_metadata() {
         let ix = json!({ "name": "Person.name", "configuration": { "type": "UNIQUE", "algorithm": "CELL_BTREE", "indexDefinition": { "className": "Person", "field": "name" } } });
         assert_eq!(
-            index_statement(&ix),
+            index_statement(&ix).unwrap(),
             "CREATE INDEX Person.name ON Person (name) UNIQUE\n-- algoritmo: CELL_BTREE"
         );
         let f = vec![
@@ -1178,7 +1230,7 @@ mod tests {
             ("language".to_string(), json!("javascript")),
         ];
         assert_eq!(
-            function_statement(&f),
+            function_statement(&f).unwrap(),
             "CREATE FUNCTION sum \"return a+b\" PARAMETERS [a, b] LANGUAGE javascript"
         );
         let s = vec![
@@ -1188,12 +1240,12 @@ mod tests {
             ("incr".to_string(), json!(1)),
         ];
         assert_eq!(
-            sequence_statement(&s),
+            sequence_statement(&s).unwrap(),
             "CREATE SEQUENCE seq TYPE ORDERED START 0 INCREMENT 1"
         );
         let s = [vec![("value".to_string(), json!(42))], s].concat();
         assert_eq!(
-            sequence_statement(&s),
+            sequence_statement(&s).unwrap(),
             "CREATE SEQUENCE seq TYPE ORDERED START 0 INCREMENT 1",
             "not the current value"
         );
