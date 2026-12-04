@@ -669,7 +669,7 @@ fn script_units(mode: RunMode, driver: &dyn Driver, sql: &str) -> Option<Vec<Scr
 /// The destructive statements of `sql` (DROP, TRUNCATE, UPDATE / DELETE
 /// without WHERE: [`sql::destructive_statements`]), on the SQL engines that
 /// check them and on CQL.
-fn destructive(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
+pub(crate) fn destructive(driver: &dyn Driver, sql: &str) -> Vec<sql::UnsafeStatement> {
     if !driver.script_defaults().confirm_unsafe_dml
         && driver.info().language != dbine_driver::Language::Cql
     {

@@ -123,7 +123,8 @@
     "openInProjects": "Otwórz w Projektach",
     "useThisDatabase": "Użyj tej bazy",
     "saveConnection": "Zapisz połączenie",
-    "closeFile": "Zamknij plik"
+    "closeFile": "Zamknij plik",
+    "saveSnapshot": "Zapisz snapshot schematu…"
   },
   "keySearch": {
     "placeholderPrefix": "Prefiks, na przykład /config/",

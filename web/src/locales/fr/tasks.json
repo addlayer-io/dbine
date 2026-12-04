@@ -211,5 +211,8 @@
       "inserting": "Insertion des lignes"
     },
     "estimated": "sur ~{{total}} estimées"
+  },
+  "schemaSnapshot": {
+    "title": "Snapshot du schéma de {{name}}"
   }
 }

@@ -86,6 +86,10 @@
     "generate": "Generate",
     "savedObjects_many": "{{n}} objects",
     "savedWithRows_many": "Script saved: {{objects}}, {{n}} rows",
-    "subtitle_many": "Database {database} · {{n}} objects"
+    "subtitle_many": "Database {database} · {{n}} objects",
+    "perObject": "One file per object (folder)",
+    "perObjectHelp": "Writes each object to its own file (<schema>/<type>/<name>.sql), in the order they run, plus run-order.txt and model.dbine-schema.json to compare the folder with \"Compare schemas\". No DROP and no data. Choose an empty folder or one DBine already generated.",
+    "savedFiles_one": "{{n}} file saved in {{folder}}",
+    "savedFiles_other": "{{n}} files saved in {{folder}}"
   }
 }

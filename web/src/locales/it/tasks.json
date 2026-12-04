@@ -211,5 +211,8 @@
       "inserting": "Inserimento delle righe"
     },
     "estimated": "di ~{{total}} stimate"
+  },
+  "schemaSnapshot": {
+    "title": "Snapshot dello schema di {{name}}"
   }
 }

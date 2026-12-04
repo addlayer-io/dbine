@@ -66,6 +66,7 @@ import { profilesApply } from '../composables/formatCode';
 import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfile, storedProfiles } from '../composables/formatProfiles';
 import { codeObjects, foundFor, objectId, type CodeHit } from '../composables/explorerFilter';
 import { invoke } from '@tauri-apps/api/core';
+import { saveLiveSnapshot } from '../composables/schemaSnapshot';
 
 // The explorer: user folders (clients, environments… nested at will) →
 // connections → databases → Queries + the kinds of objects the driver
@@ -928,6 +929,7 @@ function dbItems(cid: string, db: string, items: MenuItem[]) {
   items.push({ label: t('explorer:menu.generateScript'), action: () => ui.openDbDialog('script', cid, db) });
   items.push({ label: t('explorer:menu.migrate'), action: () => newMigration(cid, db) });
   items.push({ label: t('explorer:menu.compareSchemas'), action: () => tabs.openCompare(cid, db) });
+  items.push({ label: t('explorer:menu.saveSnapshot'), action: () => saveLiveSnapshot(cid, db) });
   items.push({ label: t('dataCompare:menu'), action: () => tabs.openDataCompare(cid, db, null) });
   if (d.security) items.push({ label: t('security:menu'), action: () => tabs.openSecurity(cid, db) });
   items.push({ label: t('backups:menu'), action: () => tabs.openBackups(cid, db) });

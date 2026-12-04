@@ -541,3 +541,9 @@ format.json:defaultName
 format.json:connection.label
 format.json:bulk.menu
 pivot.json:total
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.path
+compare.json:report.commit
+compare.json:source.snapshot
+compare.json:source.git

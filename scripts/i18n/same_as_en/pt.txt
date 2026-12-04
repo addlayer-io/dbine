@@ -311,3 +311,8 @@ backend:GETSIMN 5 WITH [0.1, 0.2, 0.3] USING cosinesimilarity IN <almacén> WHER
 backend:LISTSTOREENTRIES <almacén> LIMIT 100        DELKEY ([0.1, 0.2, 0.3]) IN <almacén>
 backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
 pivot.json:total
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.commit
+compare.json:source.snapshot
+compare.json:source.git

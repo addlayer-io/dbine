@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 
 /// Kinds compared by their source.
-const CODE_KINDS: &[&str] = &[
+pub(crate) const CODE_KINDS: &[&str] = &[
     kinds::VIEW,
     kinds::MATERIALIZED_VIEW,
     kinds::PROCEDURE,
@@ -65,6 +65,9 @@ pub struct Loaded {
     pub model: DbModel,
     /// Objects whose source couldn't be read.
     pub warnings: Vec<String>,
+    /// The server's product and version, when it says (kept in snapshots).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine_version: Option<String>,
 }
 
 #[tauri::command(rename_all = "camelCase")]
@@ -82,7 +85,7 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
     let wanted = move |s: &Option<String>| {
         schemas.is_empty() || s.as_deref().is_some_and(|s| schemas.iter().any(|w| w == s))
     };
-    let (tables, objects, warnings) = state
+    let (tables, objects, warnings, engine_version) = state
         .meta_read_on(
             crate::state::Lane::Long,
             &args.connection_id,
@@ -118,7 +121,8 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
                             Err(e) => warnings.push(format!("{}: {e}", o.name)),
                         }
                     }
-                    Ok((tables, objects, warnings))
+                    let engine_version = s.server_version().await.ok();
+                    Ok((tables, objects, warnings, engine_version))
                 })
             },
         )
@@ -128,8 +132,10 @@ pub(crate) async fn load_model(state: &AppState, args: LoadArgs) -> CommandResul
             driver: driver.info().id.to_string(),
             tables,
             objects,
+            scope: None,
         },
         warnings,
+        engine_version,
     })
 }
 
@@ -160,6 +166,15 @@ pub struct AiRenamesArgs {
     /// The connections the two sides were read from: the company's AI
     /// policy is checked on them.
     pub connections: Vec<String>,
+    /// A side is a snapshot or folder taken from one of the company's
+    /// connections: the same policy applies.
+    #[serde(default)]
+    pub company_snapshot: bool,
+    /// A side is a file (a snapshot, a folder or a git revision): while a
+    /// signed-in profile forbids the AI, it counts as the company's whatever
+    /// the file says.
+    #[serde(default)]
+    pub file_side: bool,
 }
 
 /// Probable renames the structure can't tell (`nombre` and `name`), asked of
@@ -175,6 +190,10 @@ pub async fn schema_compare_ai_renames(
     for c in &args.connections {
         crate::enterprise::refuse_ai_if_not_allowed(&state.store, c)?;
     }
+    crate::enterprise::refuse_ai_for_company_snapshot(
+        args.company_snapshot,
+        renames_file_side(&args.left, &args.right, args.file_side),
+    )?;
     let result = dbine_schema::compare::compare(&args.left, &args.right, &args.options);
     let Some(question) = renames::question(&args.left, &args.right, &result, &result.renames)
     else {
@@ -192,6 +211,12 @@ pub async fn schema_compare_ai_renames(
         |text| renames::read(ai_task::json_in(text)?, &question),
     )
     .await
+}
+
+/// A side is a file: the UI says so, and only file sides carry a scope
+/// (a live side's never does), so a scoped model counts too.
+pub(crate) fn renames_file_side(left: &DbModel, right: &DbModel, hint: bool) -> bool {
+    hint || left.scope.is_some() || right.scope.is_some()
 }
 
 #[derive(Deserialize)]
@@ -1002,6 +1027,15 @@ pub struct RunArgs {
     /// engine refuses or ends them anyway).
     #[serde(default)]
     pub close_database: Option<String>,
+    /// The user confirmed a production run (the run confirmation, or the
+    /// designer's and rename's typed name).
+    #[serde(default)]
+    pub confirm_production: bool,
+    /// The UI's verdict that the database is production (a project
+    /// environment that asks before running); the connection's tags are
+    /// checked here either way.
+    #[serde(default)]
+    pub production: bool,
 }
 
 #[derive(Serialize)]
@@ -1012,6 +1046,52 @@ pub struct RunResult {
     pub failed: Option<(usize, String)>,
     /// An atomic run that failed was rolled back: nothing changed.
     pub rolled_back: bool,
+    /// A production run that wasn't confirmed: nothing ran. These are the
+    /// statements to confirm; the UI asks, then runs again with
+    /// `confirm_production`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs_confirmation: Vec<SyncConfirmItem>,
+}
+
+/// One statement of a production sync to confirm.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct SyncConfirmItem {
+    /// Its position in `statements`.
+    pub index: usize,
+    /// Its leading keyword, uppercase (`CREATE`, `ALTER`, `DROP`…).
+    pub keyword: String,
+    /// A DROP, a TRUNCATE or an UPDATE/DELETE without WHERE.
+    pub destructive: bool,
+}
+
+/// `Some(items)` when a run on production hasn't been confirmed: every
+/// statement (a sync changes structure), with its leading keyword and
+/// whether it destroys something. Production is the connection's tags, or
+/// the UI's `production` (a project environment).
+pub(crate) fn production_gate(
+    driver: &dyn Driver,
+    tags: &[String],
+    args: &RunArgs,
+) -> Option<Vec<SyncConfirmItem>> {
+    if args.confirm_production || !(args.production || dbine_core::production::is_production(tags))
+    {
+        return None;
+    }
+    let dialect = driver.script_dialect();
+    Some(
+        args.statements
+            .iter()
+            .enumerate()
+            .map(|(index, st)| SyncConfirmItem {
+                index,
+                keyword: dbine_driver::sql::leading_keyword(st, &dialect)
+                    .or_else(|| st.split_whitespace().next().map(str::to_string))
+                    .unwrap_or_default()
+                    .to_uppercase(),
+                destructive: !crate::commands::query::destructive(driver, st).is_empty(),
+            })
+            .collect(),
+    )
 }
 
 /// `schema-sync-progress`: statements run so far in `run_id`. The first one
@@ -1045,11 +1125,19 @@ pub async fn schema_sync_run(
             conn.name
         )));
     }
-    let atomic = args.atomic && {
-        let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
-        driver.supports_manual_transactions()
-            && driver.rename_spec().is_some_and(|s| s.transactional)
-    };
+    let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
+    // Production asks first: nothing runs, no session opens.
+    if let Some(items) = production_gate(driver.as_ref(), &conn.tags, &args) {
+        return Ok(RunResult {
+            done: 0,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: items,
+        });
+    }
+    let atomic = args.atomic
+        && driver.supports_manual_transactions()
+        && driver.rename_spec().is_some_and(|s| s.transactional);
     if let Some(db) = args.close_database.as_deref().filter(|d| !d.is_empty()) {
         state
             .sessions
@@ -1125,12 +1213,166 @@ pub async fn schema_sync_run(
         done,
         failed,
         rolled_back,
+        needs_confirmation: Vec::new(),
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The AI renames' file-side rule doesn't hang on the UI's hint alone:
+    /// a scoped model is a file side.
+    #[test]
+    fn a_scoped_side_is_a_file_side_for_the_ai() {
+        let args: AiRenamesArgs = serde_json::from_value(serde_json::json!({
+            "left": {"driver": "postgres", "tables": [], "objects": [],
+                     "scope": {"schemas": "all", "kinds": "all", "objects": "all"}},
+            "right": {"driver": "sqlite", "tables": [], "objects": []},
+            "asker": {"provider": "embedded", "model": null, "ui_language": "es", "run_id": "r"},
+            "connections": ["personal"],
+            "file_side": false
+        }))
+        .unwrap();
+        assert!(renames_file_side(&args.left, &args.right, args.file_side));
+        assert!(renames_file_side(&args.right, &args.left, false));
+        let live = DbModel {
+            driver: "sqlite".into(),
+            ..Default::default()
+        };
+        assert!(!renames_file_side(&live, &live, false));
+        assert!(renames_file_side(&live, &live, true));
+        // And with a profile that forbids the AI, that call is refused.
+        assert!(crate::enterprise::refuse_ai_for_files_in(
+            args.company_snapshot,
+            renames_file_side(&args.left, &args.right, args.file_side),
+            Some((true, false))
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn production_sync_asks_first() {
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let args = |confirm_production: bool, production: bool| RunArgs {
+            connection_id: "c".into(),
+            database: "d".into(),
+            run_id: "r".into(),
+            atomic: false,
+            close_database: None,
+            statements: vec![
+                "CREATE TABLE t (id int)".into(),
+                "DROP TABLE old".into(),
+                "ALTER TABLE x ADD c int".into(),
+            ],
+            confirm_production,
+            production,
+        };
+        let prod = vec!["Producción".to_string()];
+        assert_eq!(
+            production_gate(pg.as_ref(), &prod, &args(false, false)),
+            Some(vec![
+                SyncConfirmItem {
+                    index: 0,
+                    keyword: "CREATE".into(),
+                    destructive: false
+                },
+                SyncConfirmItem {
+                    index: 1,
+                    keyword: "DROP".into(),
+                    destructive: true
+                },
+                SyncConfirmItem {
+                    index: 2,
+                    keyword: "ALTER".into(),
+                    destructive: false
+                },
+            ])
+        );
+        assert_eq!(
+            production_gate(pg.as_ref(), &prod, &args(true, false)),
+            None,
+            "confirmed"
+        );
+        assert_eq!(
+            production_gate(pg.as_ref(), &["dev".into()], &args(false, false)),
+            None,
+            "not production"
+        );
+        assert!(
+            production_gate(pg.as_ref(), &[], &args(false, true)).is_some(),
+            "a project environment's production"
+        );
+        // Older UIs send neither field: a production run still asks.
+        let old: RunArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "c", "database": "d", "statements": ["DROP TABLE t"], "run_id": "r"
+        }))
+        .unwrap();
+        assert!(production_gate(pg.as_ref(), &prod, &old).is_some());
+    }
+
+    /// A saved connection's prod tag gates its sync, and the answer keeps
+    /// the shape older UIs read when nothing needs confirming.
+    #[tokio::test]
+    async fn production_sync_gate_reads_the_saved_tags() {
+        let dir = std::env::temp_dir().join(format!("dbine-p07-gate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("p.sqlite");
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (id INTEGER)")
+            .unwrap();
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .save_connection(&dbine_core::SavedConnection {
+                id: "p".into(),
+                name: "prod".into(),
+                color: None,
+                config: dbine_driver::ConnectionConfig {
+                    driver: "sqlite".into(),
+                    host: file.to_string_lossy().into_owned(),
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec!["prod".into()],
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+        let conn = state.store.get_connection("p").unwrap().unwrap();
+        let driver = crate::commands::schema::driver_of(&state, "p").unwrap();
+        let args: RunArgs = serde_json::from_value(serde_json::json!({
+            "connection_id": "p", "database": "main", "statements": ["DROP TABLE t"], "run_id": "r"
+        }))
+        .unwrap();
+        let items = production_gate(driver.as_ref(), &conn.tags, &args).unwrap();
+        assert_eq!(
+            (items[0].keyword.as_str(), items[0].destructive),
+            ("DROP", true)
+        );
+        let json = serde_json::to_value(RunResult {
+            done: 0,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: items,
+        })
+        .unwrap();
+        assert_eq!(json["needs_confirmation"][0]["index"], 0);
+        let ran = serde_json::to_value(RunResult {
+            done: 1,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: Vec::new(),
+        })
+        .unwrap();
+        assert!(
+            ran.get("needs_confirmation").is_none(),
+            "older UIs read the same shape"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn types_come_after_the_ones_they_use() {
@@ -1662,6 +1904,7 @@ mod tests {
                 driver: driver.into(),
                 tables: vec![t.clone()],
                 objects: vec![],
+                scope: None,
             };
             let run = |cfg: dbine_driver::ConnectionConfig, statements: Vec<String>| async move {
                 let mut s = open(&cfg).await.unwrap();

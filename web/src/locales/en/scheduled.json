@@ -71,7 +71,8 @@
     "run_notebook": "Run notebook",
     "send_mail": "Send an email",
     "send_message": "Send a message",
-    "ai_agent": "AI agent"
+    "ai_agent": "AI agent",
+    "save_snapshot": "Save schema snapshot"
   },
   "step": {
     "namePlaceholder": "Name (optional)",
@@ -102,7 +103,8 @@
     "withData": "With data",
     "folder": "Folder",
     "pickFolder": "Destination folder",
-    "fileName": "File name"
+    "fileName": "File name",
+    "snapshotHint": "Saves the database's schema (tables, views, routines…, never data) to a .dbine-schema.json file, to compare it later with \"Compare schemas\"."
   },
   "mail": {
     "to": "To",

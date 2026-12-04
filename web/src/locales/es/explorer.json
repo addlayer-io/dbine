@@ -114,6 +114,7 @@
     "migrate": "Migrar…",
     "newMigration": "Nueva migración…",
     "compareSchemas": "Comparar esquemas…",
+    "saveSnapshot": "Guardar snapshot del esquema…",
     "importData": "Importar datos…",
     "runScriptFile": "Ejecutar archivo de script…",
     "linkProject": "Vincular proyecto…",

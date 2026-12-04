@@ -119,7 +119,8 @@
     "openInProjects": "In Projekten öffnen",
     "useThisDatabase": "Diese Datenbank verwenden",
     "saveConnection": "Verbindung speichern",
-    "closeFile": "Datei schließen"
+    "closeFile": "Datei schließen",
+    "saveSnapshot": "Schema-Snapshot speichern…"
   },
   "keySearch": {
     "placeholderPrefix": "Präfix, z. B. /config/",

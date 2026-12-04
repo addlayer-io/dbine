@@ -62,6 +62,11 @@ in the explorer: **Compare schemas…**.
    - Afterwards it re-reads that database. If something failed, what wasn't
      applied stays pending.
    - You can't sync onto a read-only connection.
+   - On a production database, **Sync** lists the statements and asks once
+     more before running them, like the query editor
+     ([script-execution.md](script-execution.md#confirmations)). **Don't ask
+     again in this tab** applies to the compare tab, on that side's
+     connection and database.
 
 Vector indexes are compared by algorithm, distance and parameters: see
 [vectors.md](vectors.md#schema-compare-and-sync).
@@ -150,6 +155,88 @@ doesn't have is dropped with a warning:
 What is compared in each engine and what isn't: `docs/engine-support.md`,
 "Compare schemas" section.
 
+## Snapshots, scripts folders and git
+
+Each side of the comparison can also be something other than a live
+database: pick it in the side's first selector.
+
+- **Database:** a connection and a database, as before.
+- **Snapshot:** a `*.dbine-schema.json` file. **Save snapshot…** in a side's
+  `⋯` menu saves that side's schema as it was loaded (filtered by its schema,
+  if one is chosen), **Save schema snapshot…** in a database's menu in the
+  explorer saves a whole database, and a scheduled task's **Save schema
+  snapshot** step saves one on a schedule
+  ([scheduled-tasks.md](scheduled-tasks.md)).
+- **Scripts folder:** a folder the script generator wrote with **One file per
+  object**. DBine recognizes it by its `model.dbine-schema.json`; a folder of
+  hand-written DDL is refused.
+- **Git:** a snapshot, or a scripts folder's `model.dbine-schema.json`,
+  committed in a project, at any commit, branch or tag (or `HEAD`). Pick the
+  project and the file; the revision list shows the file's commits, and a
+  branch or a tag can be typed.
+
+### Snapshots
+
+A snapshot holds the tables and code objects as the comparison reads them:
+never data, never credentials. It's JSON with a fixed key order and sorted
+lists, so saving it again from an unchanged database gives the same file and
+git shows only what changed. It records the engine, the database, when it
+was taken, the DBine version and its **scope**: the schemas, kinds of object
+or objects it covers. What lies outside a side's scope isn't reported as
+added or removed, and a sync never drops it; the report states each side's
+scope. A snapshot can be up to 256 MiB, and one from a newer format version
+asks you to update DBine.
+
+### Scripts folders
+
+In **Generate script…** (a database's menu), the destination **One file per
+object (folder)** writes `<schema>/<kind>/<name>.sql` (`.cql`, `.js`…
+by the engine's script language; no schema level on engines without
+schemas), one file per object in the order to run them: schemas, types and
+sequences, tables with their indexes, views and routines, foreign keys, then
+triggers. `run-order.txt` lists them in that order, and
+`model.dbine-schema.json` holds the folder's model and each file's hash. When
+a file was edited by hand, or is missing, the comparison says so: an edited
+script isn't what the model describes, so it isn't reflected in the
+comparison. Line endings and a BOM don't count as edits. It never holds
+`DROP` statements or data. The folder must be empty, or one DBine generated:
+generating again rewrites its files and never touches a file DBine didn't
+write. The scripts of objects no longer there are deleted only when they're
+still as DBine wrote them; one edited by hand stays, and the task lists it.
+A folder generated from a DBine Enterprise connection keeps that company's AI
+rule, and while you're signed in to a profile that doesn't allow the AI, no AI
+action reads a file or git side: **Find renames with AI**, **Review with AI**
+and **Summarize with AI** are refused, and the assistant panel doesn't get a
+sync script built from it.
+
+To check a folder, DBine reads its scripts' content up to 256 MiB in all (no
+single script may pass that either); a folder whose scripts add up to more
+is refused. Generated scripts are DDL, so that's far above a real schema's.
+
+### Git revisions
+
+A revision can be a commit hash, a branch, a tag or `HEAD`. It's resolved to
+its commit when the side loads, and the side, the report and a scheduled
+task record the full hash. Ranges, reflog entries and revision expressions
+(`~`, `^`, `:`) aren't accepted.
+
+### Read-only sides
+
+A snapshot, a folder or a commit is never changed: the arrows, drops and
+renames only write into a live database. Two such sides give the comparison
+and the report, but nothing to sync.
+
+### Report
+
+**Export report…** saves the comparison as a self-contained HTML page (no
+external resources) or as Markdown for a pull request. It lists the added,
+removed and changed objects, with each object's DDL diff, each side's origin
+(with the full commit of a git side), its scope, the options and the
+warnings. It reads left → right: **added** is only on the right, **removed**
+only on the left, `-` lines are the left's and `+` lines the right's. It
+uses the sides as they were loaded, not the changes carried with the arrows,
+and holds schema only, never data.
+
 ## Modify a table
 
 **Modify…**, in a table's menu in the explorer, opens the "New table"
@@ -219,6 +306,8 @@ The AI only suggests. It never runs anything and never sees data. See the
 
 ## Commands
 
-They're in `docs/api-commands.md`, in the "Compare schemas" section. The AI's
+They're in `docs/api-commands.md`, in the "Compare schemas" section:
+`schema_compare_load_side`, `schema_snapshot_save` and
+`schema_compare_report` for the sides, snapshots and report. The AI's
 is `schema_compare_ai_renames { left, right, options, asker }` → the AI's
 `RenameHint`s; the comparison's own come in `schema_compare`'s `renames`.

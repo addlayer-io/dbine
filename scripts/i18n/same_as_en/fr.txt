@@ -596,3 +596,10 @@ format.json:nav
 format.json:indent.standard
 format.json:connection.label
 pivot.json:total
+compare.json:report.source
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.commit
+compare.json:report.options
+compare.json:source.snapshot
+compare.json:source.git

@@ -46596,6 +46596,9 @@
  "Snapshot creado": [
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
  ],
+ "Snapshot del esquema de «{0}»: {1}": [
+  "src-tauri/src/tasks/steps.rs"
+ ],
  "Snapshot {0}": [
   "crates/drivers/elasticsearch/src/jobs.rs"
  ],
@@ -54755,6 +54758,9 @@
  "Vistas refrescables": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs"
  ],
+ "Vistas, rutinas y triggers no se convierten a otro motor: se omitieron {0} objeto(s).": [
+  "src-tauri/src/commands/scripts.rs"
+ ],
  "Vive en la memoria del servidor: no sobrevive a un reinicio.": [
   "crates/drivers/neo4j/src/scheduler/mod.rs"
  ],
@@ -56534,6 +56540,7 @@
  ],
  "conexión inexistente": [
   "src-tauri/src/commands/compare.rs",
+  "src-tauri/src/commands/compare_sources.rs",
   "src-tauri/src/commands/datagen.rs",
   "src-tauri/src/commands/schema.rs",
   "src-tauri/src/commands/schemas.rs",
@@ -57527,6 +57534,9 @@
  "el archivo no es un notebook válido: {0}": [
   "src-tauri/src/notebook.rs"
  ],
+ "el archivo no es un snapshot de esquema de DBine": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
  "el archivo no quedó escrito": [
   "crates/dbine-sync/src/folder.rs"
  ],
@@ -58119,6 +58129,9 @@
  "el gráfico solo lee: la consulta tiene una sentencia {0}": [
   "src-tauri/src/commands/chart.rs"
  ],
+ "el hash de «{0}» no es válido": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
  "el historial de Query Insights": [
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
@@ -58272,6 +58285,9 @@
  "el modelo configurado en Codex": [
   "crates/dbine-ai/src/detect.rs"
  ],
+ "el modelo es de «{0}» y el snapshot de «{1}»": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
  "el modelo integrado no está disponible en esta plataforma": [
   "crates/dbine-ai/src/embedded.rs"
  ],
@@ -58353,6 +58369,9 @@
  ],
  "el motor «{0}» de ClickHouse no guarda las filas en la tabla (lee o escribe otras tablas, otro servidor o archivos): el clon apuntaría a los mismos datos y copiar las filas las escribiría ahí": [
   "crates/dbine-transfer/src/clone_table/analytics.rs"
+ ],
+ "el motor «{0}» no es válido": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "el más preciso en SQL · 19,9 GB": [
   "crates/dbine-ai/src/embedded.rs"
@@ -58461,6 +58480,9 @@
  ],
  "el orden": [
   "crates/drivers/qdrant/src/browse.rs"
+ ],
+ "el orden de «{0}» no es válido": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "el orden local (LOCALSORT BY)": [
   "crates/drivers/dremio/src/sync.rs"
@@ -59078,6 +59100,15 @@
  ],
  "el sistema operativo (V$OSSTAT)": [
   "crates/drivers/oracle/src/monitor.rs"
+ ],
+ "el snapshot es de la versión {0} del formato y esta versión de DBine lee hasta la 1: actualizá DBine": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
+ "el snapshot no es válido: {0}": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
+ "el snapshot supera los 256 MiB": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "el stream": [
   "crates/drivers/clickhouse/src/sync.rs",
@@ -61283,6 +61314,12 @@
  "falta configurar el servidor de correo en Configuración › Correo": [
   "src-tauri/src/tasks/mail.rs"
  ],
+ "falta dónde guardar el reporte": [
+  "src-tauri/src/commands/compare_report.rs"
+ ],
+ "falta dónde guardar el snapshot": [
+  "src-tauri/src/commands/compare_sources.rs"
+ ],
  "falta el AppID del Central Credential Provider": [
   "crates/dbine-core/src/secret_accounts.rs",
   "crates/dbine-core/src/secret_sources.rs"
@@ -61671,6 +61708,9 @@
  "falta la entrada de KeePass (Grupo/Subgrupo/Título o su UUID)": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
+ "falta la fecha (taken_at)": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
  "falta la frase clave del backup en esta máquina: escribila en Configuración › Sincronización": [
   "src-tauri/src/sync.rs"
  ],
@@ -61709,6 +61749,12 @@
  ],
  "falta la tabla del trigger para renombrarlo": [
   "crates/drivers/postgres/src/rename.rs"
+ ],
+ "falta la versión": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
+ "falta la versión de DBine (app_version)": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "falta qué cuenta pedir al Central Credential Provider: el objeto, o el usuario o la dirección": [
   "crates/dbine-core/src/secret_sources.rs"
@@ -61920,6 +61966,12 @@
  "getCollection necesita el nombre de la colección": [
   "crates/drivers/mongodb/src/shell.rs"
  ],
+ "git devolvió una revisión inesperada para «{0}»": [
+  "src-tauri/src/commands/projects_git.rs"
+ ],
+ "git no devolvió el tamaño del archivo": [
+  "src-tauri/src/commands/projects_git.rs"
+ ],
  "git no tiene credenciales para este remoto: configurá el credential helper o la clave SSH ({0})": [
   "src-tauri/src/commands/git_cli.rs"
  ],
@@ -62076,6 +62128,9 @@
  "hay más de una sentencia": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
+ "hay un objeto sin nombre": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
  "hay un rebase en curso: continualo o abortalo": [
   "src-tauri/src/commands/projects_git.rs"
  ],
@@ -62084,6 +62139,9 @@
  ],
  "hay una columna de destino sin nombre": [
   "crates/dbine-driver/src/write.rs"
+ ],
+ "hay una tabla sin nombre": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "hay valores repetidos para la restricción única {0} (ORA-00001)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
@@ -62867,6 +62925,12 @@
  "la carpeta no es un repositorio git": [
   "src-tauri/src/commands/projects.rs",
   "src-tauri/src/commands/projects_git.rs"
+ ],
+ "la carpeta no está vacía y no es una carpeta de scripts de DBine: elegí una vacía": [
+  "src-tauri/src/commands/scripts.rs"
+ ],
+ "la carpeta no tiene model.dbine-schema.json: solo se comparan carpetas de scripts generadas por DBine": [
+  "src-tauri/src/commands/compare_sources.rs"
  ],
  "la carpeta {0} no existe": [
   "crates/dbine-sync/src/folder.rs"
@@ -64092,6 +64156,9 @@
  "la restricción única": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
+ "la revisión no es válida: usá un commit, una rama, una etiqueta o HEAD": [
+  "src-tauri/src/commands/projects_git.rs"
+ ],
  "la ruta de un archivo está vacía": [
   "src-tauri/src/notebook/files.rs"
  ],
@@ -64125,6 +64192,15 @@
  ],
  "la ruta tiene que ser relativa al proyecto": [
   "src-tauri/src/commands/project_paths.rs"
+ ],
+ "la ruta tiene que ser un snapshot (.dbine-schema.json) o el model.dbine-schema.json de una carpeta de scripts": [
+  "src-tauri/src/commands/compare_sources.rs"
+ ],
+ "la ruta «{0}» está repetida": [
+  "crates/dbine-schema/src/snapshot.rs"
+ ],
+ "la ruta «{0}» no es válida": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "la ruta «{0}» tiene comillas sin cerrar o texto después de una parte entre comillas": [
   "crates/drivers/dremio/src/security.rs"
@@ -65656,6 +65732,9 @@
  "no existe la replicación «{0}» o ya no está en el planificador": [
   "crates/drivers/couchdb/src/jobs.rs"
  ],
+ "no existe la revisión «{0}» en el proyecto": [
+  "src-tauri/src/commands/projects_git.rs"
+ ],
  "no existe la sesión {0}": [
   "crates/drivers/postgres/src/processes.rs"
  ],
@@ -66669,6 +66748,9 @@
  "no se pudo guardar {0}: {1}": [
   "crates/dbine-ai/src/embedded.rs"
  ],
+ "no se pudo guardar «{0}»: {1}": [
+  "src-tauri/src/commands/compare_sources.rs"
+ ],
  "no se pudo indicar dónde se guarda el índice «{0}» del clon; no se clona": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
@@ -66799,6 +66881,9 @@
  ],
  "no se pudo leer el registro de cambios: {0}": [
   "src-tauri/src/commands/updates.rs"
+ ],
+ "no se pudo leer el snapshot: {0}": [
+  "crates/dbine-schema/src/snapshot.rs"
  ],
  "no se pudo leer el valor infinito de la columna {0}": [
   "crates/drivers/libsql/src/transfer.rs"
@@ -70081,6 +70166,9 @@
  "un archivo no es una tabla de la base": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
+ "un archivo por objeto: texto fuera de un objeto": [
+  "src-tauri/src/commands/scripts.rs"
+ ],
  "un array": [
   "crates/drivers/couchbase/src/transfer.rs"
  ],
@@ -70888,6 +70976,9 @@
  ],
  "ya existe un ítem con ese id en su partición: {0}": [
   "crates/drivers/cosmosdb/src/transfer.rs"
+ ],
+ "ya existe {0} y no lo escribió DBine": [
+  "src-tauri/src/commands/scripts.rs"
  ],
  "ya existe «{0}» y no está vacía": [
   "src-tauri/src/commands/projects.rs"
@@ -72991,6 +73082,9 @@
  "{0}: crecimiento automático": [
   "crates/drivers/sqlserver/src/properties.rs"
  ],
+ "{0}: editado a mano, no se refleja en la comparación": [
+  "src-tauri/src/commands/compare_sources.rs"
+ ],
  "{0}: ejecutar ahora el job «{1}» (DBMS_SCHEDULER.RUN_JOB), en esta sesión: DBine espera a que termine.": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
  ],
@@ -73120,11 +73214,17 @@
  "{0}: falta el warehouse.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
+ "{0}: falta en la carpeta": [
+  "src-tauri/src/commands/compare_sources.rs"
+ ],
  "{0}: falta «Cola del evento».": [
   "crates/drivers/oracle/src/scheduler/chain.rs"
  ],
  "{0}: falta «Comandos de dbt».": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
+ ],
+ "{0}: fuera de la carpeta": [
+  "src-tauri/src/commands/scripts.rs"
  ],
  "{0}: guarda sus entradas originales (STOREORIGINAL), y eso se fija al crearlo. Hay que crear el almacén de nuevo, sin STOREORIGINAL, y volver a cargar sus entradas; se deja como está.": [
   "crates/drivers/ahnlich/src/ai/sync.rs"
@@ -73376,6 +73476,9 @@
  ],
  "{0}: se cortó la respuesta ({1})": [
   "crates/dbine-ai/src/openai.rs"
+ ],
+ "{0}: se dejó en la carpeta porque no es un script que DBine escribió tal cual": [
+  "src-tauri/src/commands/scripts.rs"
  ],
  "{0}: se guarda como float32.": [
   "crates/dbine-schema/src/dialect/databend.rs",
@@ -73981,6 +74084,9 @@
  "«Ubicación»: falta dónde llegan los archivos.": [
   "crates/drivers/databricks/src/scheduler/spec.rs"
  ],
+ "«Un archivo por objeto» va a una carpeta y no lleva DROP ni datos": [
+  "src-tauri/src/commands/scripts.rs"
+ ],
  "«Unidad» tiene que ser minutos, horas o días.": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs",
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
@@ -74223,6 +74329,9 @@
  ],
  "«{0}» del índice de «{1}» tiene que ser un entero: «{2}».": [
   "crates/drivers/weaviate/src/ddl.rs"
+ ],
+ "«{0}» en {1} supera el tamaño máximo": [
+  "src-tauri/src/commands/projects_git.rs"
  ],
  "«{0}» en «{1}» no es una duración de InfluxQL (por ejemplo 30m, 1h, 1d).": [
   "crates/drivers/influxdb/src/scheduler/cq.rs"
@@ -75937,6 +76046,9 @@
  ],
  "«{0}» no está en el espacio de nombres {1}.": [
   "crates/drivers/kdb/src/names.rs"
+ ],
+ "«{0}» no está en la revisión {1}": [
+  "src-tauri/src/commands/compare_sources.rs"
  ],
  "«{0}» no está en ~/.ssh/config de esta computadora": [
   "src-tauri/src/ssh_config.rs"

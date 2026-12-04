@@ -80,6 +80,10 @@
     "pickOption": "Wählen Sie mindestens eine Option",
     "cancelGeneration": "Generierung abbrechen",
     "saveEllipsis": "Speichern…",
-    "generate": "Generieren"
+    "generate": "Generieren",
+    "perObject": "Eine Datei pro Objekt (Ordner)",
+    "perObjectHelp": "Schreibt jedes Objekt in eine eigene Datei (<Schema>/<Typ>/<Name>.sql) in der Reihenfolge der Ausführung, dazu run-order.txt und model.dbine-schema.json, um den Ordner mit „Schemas vergleichen“ zu vergleichen. Ohne DROP und ohne Daten. Wählen Sie einen leeren Ordner oder einen, den DBine bereits erzeugt hat.",
+    "savedFiles_one": "{{n}} Datei in {{folder}} gespeichert",
+    "savedFiles_other": "{{n}} Dateien in {{folder}} gespeichert"
   }
 }

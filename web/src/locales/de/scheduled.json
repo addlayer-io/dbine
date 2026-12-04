@@ -71,7 +71,8 @@
     "run_notebook": "Notebook ausführen",
     "send_mail": "E-Mail senden",
     "send_message": "Nachricht senden",
-    "ai_agent": "KI-Agent"
+    "ai_agent": "KI-Agent",
+    "save_snapshot": "Schema-Snapshot speichern"
   },
   "step": {
     "namePlaceholder": "Name (optional)",
@@ -102,7 +103,8 @@
     "withData": "Mit Daten",
     "folder": "Ordner",
     "pickFolder": "Zielordner",
-    "fileName": "Dateiname"
+    "fileName": "Dateiname",
+    "snapshotHint": "Speichert das Schema der Datenbank (Tabellen, Sichten, Routinen…, nie Daten) in einer .dbine-schema.json-Datei, um es später mit „Schemas vergleichen“ zu vergleichen."
   },
   "mail": {
     "to": "An",

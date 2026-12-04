@@ -11,6 +11,11 @@ import { dropIndexScript, indexUsageOf, runDropIndex, toggleIndexScript, type Dr
 import { indexUsageEntry, sharePct } from '../composables/indexUsage';
 import { indexVector, vectorLine } from '../composables/indexVectors';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
+import type { SyncConfirmItem } from '../api/compare';
+import RunConfirmDialog from './RunConfirmDialog.vue';
+import { confirmRows, joinStatements, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
+import { isProdConnection } from '../composables/tags';
+import { useConnectionsStore } from '../stores/connections';
 
 // "Eliminar índice…": the index, how much it's used, and the engine's script
 // to drop it (read-only, copyable, or opened as a query). It runs only on
@@ -61,9 +66,31 @@ function cancel() {
   if (running.value && taskId.value) tasks.cancel(taskId.value);
   else emit('close');
 }
+// -- production: the run confirmation (docs/script-execution.md) ---------------------------
+// On a production database the sync runs nothing until confirmed; the
+// dialog lists the statements (no "don't ask again": this dialog is one run).
+const conns = useConnectionsStore();
+const confirmAsk = ref<{ where: string; rows: ConfirmRow[]; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+function confirmProduction(statements: string[], items: SyncConfirmItem[]): Promise<boolean> {
+  if (!alive) return Promise.resolve(false);
+  const conn = conns.byId(props.target.connectionId);
+  const sep = conns.driverOf(props.target.connectionId)?.script_separator ?? '';
+  const rows = confirmRows(joinStatements(statements, sep), syncConfirmItems(statements, sep, items), null);
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { where: `${conn?.name ?? ''} › ${props.target.database}`, rows, resolve };
+    confirmOpen.value = true;
+  });
+}
+function answerConfirm(ok: boolean) {
+  confirmAsk.value?.resolve(ok);
+  confirmAsk.value = null;
+}
+
 let alive = true;
 onBeforeUnmount(() => {
   alive = false;
+  confirmAsk.value?.resolve(false);
   // Closed while running (its host went away): the run goes on and says so when it ends.
   if (running.value) task?.background();
 });
@@ -125,7 +152,26 @@ async function run() {
     });
   } catch { /* no live progress: the run still goes */ }
   // runDropIndex refreshes the tree and the "Índices" tab itself, open or not.
-  const error = await runDropIndex(target, statements, runId);
+  // On production the first call runs nothing and lists what to confirm.
+  const prodOpts = { production: isProdConnection(conns.byId(target.connectionId), target.database) };
+  let r = await runDropIndex(target, statements, runId, prodOpts);
+  if (r.needsConfirmation) {
+    if (current.isCancelling || !(await confirmProduction(statements, r.needsConfirmation))) {
+      settled = true;
+      running.value = false;
+      current.cancelled();
+      return;
+    }
+    r = await runDropIndex(target, statements, runId, { ...prodOpts, confirmProduction: true });
+    // Still asking: nothing ran, so it's no success.
+    if (r.needsConfirmation) {
+      settled = true;
+      running.value = false;
+      current.cancelled();
+      return;
+    }
+  }
+  const error = r.error;
   settled = true;
   running.value = false;
   if (error) {
@@ -165,6 +211,14 @@ async function run() {
         <el-button :type="mode === 'enable' ? 'primary' : 'danger'" :loading="running" :disabled="!text || !!scriptError" @click="run">{{ $t(k('run')) }}</el-button>
       </div>
     </template>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      mode="production"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
   </el-dialog>
 </template>
 

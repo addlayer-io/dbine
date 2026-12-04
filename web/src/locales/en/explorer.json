@@ -120,7 +120,8 @@
     "openInProjects": "Open in Projects",
     "useThisDatabase": "Use this database",
     "saveConnection": "Save connection",
-    "closeFile": "Close file"
+    "closeFile": "Close file",
+    "saveSnapshot": "Save schema snapshot…"
   },
   "keySearch": {
     "placeholderPrefix": "Prefix, e.g. /config/",

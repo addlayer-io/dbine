@@ -92,6 +92,12 @@
     "generate": "Создать",
     "savedObjects_many": "{{n}} объектов",
     "savedWithRows_many": "Скрипт сохранён: {{objects}}, {{n}} строк",
-    "subtitle_many": "База данных {database} · {{n}} объектов"
+    "subtitle_many": "База данных {database} · {{n}} объектов",
+    "perObject": "Один файл на объект (папка)",
+    "perObjectHelp": "Записывает каждый объект в отдельный файл (<схема>/<тип>/<имя>.sql) в порядке выполнения, а также run-order.txt и model.dbine-schema.json, чтобы сравнивать папку через «Сравнить схемы». Без DROP и без данных. Выберите пустую папку или уже созданную DBine.",
+    "savedFiles_one": "{{n}} файл сохранён в {{folder}}",
+    "savedFiles_other": "{{n}} файла сохранено в {{folder}}",
+    "savedFiles_few": "{{n}} файла сохранено в {{folder}}",
+    "savedFiles_many": "{{n}} файлов сохранено в {{folder}}"
   }
 }

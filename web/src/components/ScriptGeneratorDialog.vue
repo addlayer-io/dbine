@@ -2,7 +2,7 @@
 import { computed, markRaw, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import { useTranslation } from 'i18next-vue';
 import { errorKind, errorMessage } from '../api/client';
 import { locale } from '../i18n';
@@ -12,6 +12,8 @@ import { FAMILY_LABELS, type Family } from '../api/types';
 import { useConnectionsStore } from '../stores/connections';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { newQuery } from '../composables/actions';
+import { generateOptions, type Destination, type ScriptOptions } from '../composables/scriptGenerator';
+import { tb } from '../i18n/backend';
 
 // Script of a whole database (or part of it): pick the objects on the left,
 // what to emit on the right, then open it in an editor or stream it to a
@@ -21,11 +23,7 @@ import { newQuery } from '../composables/actions';
 // there when it ends.
 
 interface ScriptObject { kind: string; schema: string | null; name: string }
-interface ScriptOptions {
-  drop: boolean; if_exists: boolean; create: boolean; indexes: boolean;
-  foreign_keys: boolean; definitions: boolean; data: boolean; data_limit: number | null;
-}
-interface ScriptResult { script: string | null; objects: number; rows: number }
+interface ScriptResult { script: string | null; objects: number; rows: number; files?: number; notes?: string[] }
 interface ScriptProgress { id: string; done: number; total: number; current: string }
 
 const props = withDefaults(defineProps<{
@@ -123,7 +121,9 @@ const opts = reactive<ScriptOptions>({
 });
 const limitRows = ref(false);
 const limitValue = ref<number>(1000);
-const destination = ref<'editor' | 'file'>('editor');
+const destination = ref<Destination>('editor');
+/** One file per object: no DROP and no data (schema compare reads the folder). */
+const perObject = computed(() => destination.value === 'folder');
 
 const hasTables = computed(() => props.objects.some((o) => TABLE_KINDS.includes(o.kind)));
 const hasDefinitions = computed(() => props.objects.some((o) => !TABLE_KINDS.includes(o.kind)));
@@ -149,7 +149,7 @@ const dataItems = computed(() => {
   return q ? selectedTables.value.filter((o) => display(o).toLowerCase().includes(q)) : selectedTables.value;
 });
 const dataPickedCount = computed(() => selectedTables.value.filter((o) => dataPicked.has(key(o))).length);
-const dataListDisabled = computed(() => running.value || !opts.data || !props.supportsData || !hasTables.value);
+const dataListDisabled = computed(() => running.value || !opts.data || !props.supportsData || !hasTables.value || perObject.value);
 function setDataAll(on: boolean) {
   for (const o of dataItems.value) if (on) dataPicked.add(key(o)); else dataPicked.delete(key(o));
 }
@@ -202,7 +202,13 @@ async function run() {
     return;
   }
   let path: string | null = null;
-  if (destination.value === 'file') {
+  if (destination.value === 'folder') {
+    try {
+      const picked = await open({ directory: true, multiple: false, title: t('scripts:generator.perObject') });
+      path = typeof picked === 'string' ? picked : null;
+    } catch { /* no dialog outside Tauri */ }
+    if (!path) return;
+  } else if (destination.value === 'file') {
     const ext = extension();
     try {
       path = await save({
@@ -224,6 +230,8 @@ async function run() {
   const openOn = target ? openConnection.value || null : null;
   const scriptId = crypto.randomUUID();
   const db = database || t('dialogs:database.theDatabase');
+  const folder = perObject.value;
+  const emitsData = dataEmits.value && !folder;
   const h = startTask<ScriptResult>({
     kind: 'script-generate',
     title: path
@@ -248,20 +256,29 @@ async function run() {
         connection_id: connectionId,
         database,
         objects,
-        options: {
-          ...opts,
-          data: dataEmits.value,
-          data_limit: dataEmits.value && limitRows.value ? limitValue.value : null,
-        },
+        options: generateOptions({ ...opts }, destination.value, emitsData, limitRows.value ? limitValue.value : null),
         path,
         target_driver: target,
-        data_tables: dataEmits.value && dataMode.value === 'pick'
+        data_tables: emitsData && dataMode.value === 'pick'
           ? selectedTables.value.filter((o) => dataPicked.has(key(o))).map((o) => ({ kind: o.kind, schema: o.schema, name: o.name }))
           : null,
+        per_object: folder,
       },
     });
     const objectsText = t('scripts:generator.savedObjects', { count: result.objects, n: result.objects.toLocaleString(locale()) });
+    // What a single script says in its header comments, for a folder.
+    for (const note of result.notes ?? []) h.log(tb(note), 'warn');
     h.setReopen(undefined);
+    if (folder && path) {
+      const files = result.files ?? 0;
+      const message = t('scripts:generator.savedFiles', { count: files, n: files.toLocaleString(locale()), folder: path });
+      h.finish(result, message);
+      if (mounted) {
+        ElMessage.success({ message, duration: 4000 });
+        emit('close');
+      }
+      return;
+    }
     h.finish(result, result.rows
       ? t('tasks:genImportExport.withRows', { objects: objectsText, rows: t('tasks:dialogs.rows', { count: result.rows, n: result.rows.toLocaleString(locale()) }) })
       : objectsText);
@@ -362,7 +379,7 @@ defineExpose({ run });
       <!-- options -->
       <section class="sg-options">
         <div class="nm-section-title">{{ $t('scripts:generator.dropSection') }}</div>
-        <el-checkbox v-model="opts.drop" :disabled="running">{{ $t('scripts:generator.drop') }}</el-checkbox>
+        <el-checkbox v-model="opts.drop" :disabled="running || perObject">{{ $t('scripts:generator.drop') }}</el-checkbox>
         <el-checkbox v-model="opts.if_exists" :disabled="running">{{ $t('scripts:generator.ifExists') }}</el-checkbox>
 
         <div class="nm-section-title sg-gap">{{ $t('scripts:generator.structure') }}</div>
@@ -374,7 +391,7 @@ defineExpose({ run });
         </el-checkbox>
 
         <div class="nm-section-title sg-gap">{{ $t('scripts:generator.dataSection') }}</div>
-        <el-checkbox v-model="opts.data" :disabled="running || !supportsData || !hasTables">{{ $t('scripts:generator.data') }}</el-checkbox>
+        <el-checkbox v-model="opts.data" :disabled="running || !supportsData || !hasTables || perObject">{{ $t('scripts:generator.data') }}</el-checkbox>
         <div v-if="!supportsData" class="sg-help">{{ $t('scripts:generator.noDataSupport') }}</div>
         <el-radio-group v-model="dataMode" :disabled="dataListDisabled" class="sg-dest sg-indent">
           <el-radio value="all">{{ $t('scripts:generator.dataAllTables') }}</el-radio>
@@ -408,7 +425,7 @@ defineExpose({ run });
         </div>
         <div v-if="dataNonePicked && !nothingToEmit && !running" class="sg-help sg-indent sg-warn">{{ $t('scripts:generator.dataNonePicked') }}</div>
         <div class="sg-limit sg-indent">
-          <el-checkbox v-model="limitRows" :disabled="running || !opts.data || !supportsData">{{ $t('scripts:generator.maxRows') }}</el-checkbox>
+          <el-checkbox v-model="limitRows" :disabled="running || !opts.data || !supportsData || perObject">{{ $t('scripts:generator.maxRows') }}</el-checkbox>
           <el-input-number
             v-model="limitValue" :min="1" :max="100000000" :step="1000" :controls="false"
             :disabled="running || !opts.data || !limitRows || !supportsData" class="sg-limit-input"
@@ -430,6 +447,7 @@ defineExpose({ run });
         <el-radio-group v-model="destination" :disabled="running" class="sg-dest">
           <el-radio value="editor" :disabled="otherEngine && !openConns.length">{{ $t('scripts:generator.openInEditor') }}</el-radio>
           <el-radio value="file">{{ $t('scripts:generator.saveToFile') }}</el-radio>
+          <el-radio value="folder">{{ $t('scripts:generator.perObject') }}</el-radio>
         </el-radio-group>
         <el-select v-if="otherEngine && destination === 'editor' && openConns.length" v-model="openConnection" size="small" style="width: 100%; margin-top: 4px" :placeholder="$t('scripts:generator.openConnection')">
           <el-option v-for="c in openConns" :key="c.id" :label="c.name" :value="c.id" />
@@ -438,7 +456,7 @@ defineExpose({ run });
         <div class="sg-help">
           {{ destination === 'editor'
             ? $t('scripts:generator.editorHelp')
-            : $t('scripts:generator.fileHelp') }}
+            : destination === 'folder' ? $t('scripts:generator.perObjectHelp') : $t('scripts:generator.fileHelp') }}
         </div>
       </section>
     </div>

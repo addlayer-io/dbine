@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { errorMessage } from '../api/client';
-import { compareApi, type SyncScript } from '../api/compare';
+import { compareApi, type SyncConfirmItem, type SyncRunOptions, type SyncScript } from '../api/compare';
 import type { TableSchema } from '../api/schema-types';
 import type { IndexUsage, ObjectRef } from '../api/types';
 import type { MenuItem } from '../components/ContextMenu.vue';
@@ -73,19 +73,25 @@ export async function dropIndexScript(target: DropIndexTarget): Promise<SyncScri
   return compareApi.script(target.connectionId, [{ op: 'alter', old: table, new: without }], [], []);
 }
 
-/** Run the script; the error of the statement that failed, or null.
- *  `runId` lets the caller cancel it: `cancel_query` on `sync:<runId>`. */
-export async function runDropIndex(target: DropIndexTarget, statements: string[], runId: string = crypto.randomUUID()): Promise<string | null> {
+/** How a run went: the error of the statement that failed (null when it
+ *  went through), or, on production without `confirmProduction`, the
+ *  statements to confirm (nothing ran). */
+export interface DropIndexRun { error: string | null; needsConfirmation: SyncConfirmItem[] | null }
+
+/** Run the script. `runId` lets the caller cancel it: `cancel_query` on
+ *  `sync:<runId>`. */
+export async function runDropIndex(target: DropIndexTarget, statements: string[], runId: string = crypto.randomUUID(), opts: SyncRunOptions = {}): Promise<DropIndexRun> {
   try {
-    const r = await compareApi.run(target.connectionId, target.database, statements, runId);
-    if (r.failed) return tb(r.failed[1]);
+    const r = await compareApi.run(target.connectionId, target.database, statements, runId, opts);
+    if (r.needs_confirmation?.length) return { error: null, needsConfirmation: r.needs_confirmation };
+    if (r.failed) return { error: tb(r.failed[1]), needsConfirmation: null };
   } catch (e) {
-    return errorMessage(e);
+    return { error: errorMessage(e), needsConfirmation: null };
   }
   // The table's indexes changed: the tree (columns, "Índices") and an open "Índices" tab.
   const conns = useConnectionsStore();
   const ref = target.table;
   conns.loadColumns(target.connectionId, target.database, { kind: ref.kind, schema: ref.schema, name: ref.name, parent: null }, true);
   loadIndexUsage(target.connectionId, target.database, ref, true);
-  return null;
+  return { error: null, needsConfirmation: null };
 }

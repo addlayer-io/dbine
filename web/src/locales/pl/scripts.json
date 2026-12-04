@@ -92,6 +92,12 @@
     "pickOption": "Wybierz co najmniej jedną opcję",
     "cancelGeneration": "Anuluj generowanie",
     "saveEllipsis": "Zapisz…",
-    "generate": "Generuj"
+    "generate": "Generuj",
+    "perObject": "Jeden plik na obiekt (folder)",
+    "perObjectHelp": "Zapisuje każdy obiekt w osobnym pliku (<schemat>/<typ>/<nazwa>.sql) w kolejności wykonania, a także run-order.txt i model.dbine-schema.json, aby porównać folder przez „Porównaj schematy”. Bez DROP i bez danych. Wybierz pusty folder lub taki, który DBine już wygenerował.",
+    "savedFiles_one": "Zapisano {{n}} plik w {{folder}}",
+    "savedFiles_other": "Zapisano {{n}} plików w {{folder}}",
+    "savedFiles_few": "Zapisano {{n}} pliki w {{folder}}",
+    "savedFiles_many": "Zapisano {{n}} plików w {{folder}}"
   }
 }

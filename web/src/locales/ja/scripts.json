@@ -74,6 +74,9 @@
     "pickOption": "オプションを少なくとも 1 つ選択してください",
     "cancelGeneration": "生成をキャンセル",
     "saveEllipsis": "保存…",
-    "generate": "生成"
+    "generate": "生成",
+    "perObject": "オブジェクトごとに 1 ファイル(フォルダー)",
+    "perObjectHelp": "各オブジェクトを実行順に個別のファイル(<スキーマ>/<種類>/<名前>.sql)へ書き出し、フォルダーを「スキーマを比較」で比較するための run-order.txt と model.dbine-schema.json も出力します。DROP とデータは含みません。空のフォルダーか、DBine が生成済みのフォルダーを選択してください。",
+    "savedFiles_other": "{{n}} 個のファイルを {{folder}} に保存しました"
   }
 }

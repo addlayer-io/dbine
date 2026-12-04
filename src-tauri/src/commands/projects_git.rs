@@ -679,11 +679,7 @@ pub async fn project_file_at(
 /// A file as it was in a commit.
 pub async fn file_at(store: &StateStore, args: FileAtArgs) -> CommandResult<FileAtCommit> {
     rel_ok(&args.path)?;
-    // Only a hash: nothing git could read as an option or a revision expression.
-    if !(4..=64).contains(&args.commit.len()) || !args.commit.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err(CommandError::BadRequest("el commit no es válido".into()));
-    }
+    check_hash(&args.commit)?;
     let (_, root) = repo_root(store, &args.id).await?;
     let Some(bytes) = show(
         &root,
@@ -715,6 +711,156 @@ pub async fn file_at(store: &StateStore, args: FileAtArgs) -> CommandResult<File
             binary: true,
             too_large: false,
         },
+    })
+}
+
+/// Only a commit hash (4 to 64 hex characters): nothing git could read as an
+/// option or a revision expression. What [`file_at`] and [`blob_at`] take.
+fn check_hash(commit: &str) -> CommandResult<()> {
+    if !(4..=64).contains(&commit.len()) || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CommandError::BadRequest("el commit no es válido".into()));
+    }
+    Ok(())
+}
+
+const BAD_REV: &str = "la revisión no es válida: usá un commit, una rama, una etiqueta o HEAD";
+
+/// A revision's text, before git sees it: a plain name (a hash, a branch, a
+/// tag or `HEAD`), never an option (`-…`), a range (`..`), a reflog entry
+/// (`@{…}`) or a revision expression (`~ ^ : ? * [ \`).
+fn check_rev_text(rev: &str) -> CommandResult<()> {
+    let bad = rev.is_empty()
+        || rev.len() > 200
+        || rev.starts_with('-')
+        || rev.contains("..")
+        || rev.contains("@{")
+        || rev.chars().any(|c| {
+            c.is_whitespace()
+                || c.is_control()
+                || matches!(c, '~' | '^' | ':' | '?' | '*' | '[' | '\\')
+        });
+    if bad {
+        return Err(CommandError::BadRequest(BAD_REV.into()));
+    }
+    Ok(())
+}
+
+/// A commit hash, a branch, a tag or `HEAD`, as the full hash of its commit.
+/// The text is checked, then `git check-ref-format`, then resolved with
+/// `rev-parse --verify --end-of-options`: a user's text never reaches git as
+/// an option or a revision expression.
+pub async fn resolve_rev(store: &StateStore, id: &str, rev: &str) -> CommandResult<String> {
+    check_rev_text(rev)?;
+    let (_, root) = repo_root(store, id).await?;
+    let format = git_cli::output(
+        &root,
+        &["check-ref-format", "--allow-onelevel", rev],
+        RunOpts::default(),
+    )
+    .await?;
+    if !format.ok() {
+        return Err(CommandError::BadRequest(BAD_REV.into()));
+    }
+    let spec = format!("{rev}^{{commit}}");
+    let out = git_cli::output(
+        &root,
+        &[
+            "--no-optional-locks",
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &spec,
+        ],
+        RunOpts::default(),
+    )
+    .await?;
+    let hash = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.ok() || hash.is_empty() {
+        return Err(CommandError::BadRequest(format!(
+            "no existe la revisión «{rev}» en el proyecto"
+        )));
+    }
+    if !matches!(hash.len(), 40 | 64) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(CommandError::Internal(format!(
+            "git devolvió una revisión inesperada para «{rev}»"
+        )));
+    }
+    Ok(hash)
+}
+
+/// A file's bytes at a commit (a hash: [`check_hash`]), `None` when it isn't
+/// there. Refused above `max` bytes, before it's read.
+pub async fn blob_at(
+    store: &StateStore,
+    id: &str,
+    commit: &str,
+    path: &str,
+    max: u64,
+) -> CommandResult<Option<Vec<u8>>> {
+    match blob_within(store, id, commit, path, max).await? {
+        Blob::Bytes(b) => Ok(Some(b)),
+        Blob::Missing => Ok(None),
+        Blob::TooLarge => {
+            let short = &commit[..commit.len().min(7)];
+            Err(CommandError::BadRequest(format!(
+                "«{path}» en {short} supera el tamaño máximo"
+            )))
+        }
+    }
+}
+
+/// What [`blob_within`] found at a path.
+pub enum Blob {
+    Bytes(Vec<u8>),
+    Missing,
+    /// Above the limit: not read.
+    TooLarge,
+}
+
+/// [`blob_at`] with "too large" as an answer of its own (a caller with a
+/// budget for several files refuses the whole read).
+pub async fn blob_within(
+    store: &StateStore,
+    id: &str,
+    commit: &str,
+    path: &str,
+    max: u64,
+) -> CommandResult<Blob> {
+    rel_ok(path)?;
+    check_hash(commit)?;
+    let (_, root) = repo_root(store, id).await?;
+    let spec = format!("{commit}:{}", path.replace('\\', "/"));
+    let size = git_cli::output(
+        &root,
+        &["--no-optional-locks", "cat-file", "-s", &spec],
+        RunOpts::default(),
+    )
+    .await?;
+    if !size.ok() {
+        return Ok(Blob::Missing);
+    }
+    let size: u64 = String::from_utf8_lossy(&size.stdout)
+        .trim()
+        .parse()
+        .map_err(|_| CommandError::Internal("git no devolvió el tamaño del archivo".into()))?;
+    if size > max {
+        return Ok(Blob::TooLarge);
+    }
+    let out = git_cli::output(
+        &root,
+        &["--no-optional-locks", "cat-file", "blob", &spec],
+        RunOpts {
+            raw: true,
+            ..Default::default()
+        },
+    )
+    .await?;
+    // A folder at that path isn't a file.
+    Ok(if out.ok() {
+        Blob::Bytes(out.stdout)
+    } else {
+        Blob::Missing
     })
 }
 
@@ -1793,6 +1939,250 @@ mod tests {
             "only a hash"
         );
         assert!(at(&commits[0].hash, "../x").await.is_err() && log("../x").await.is_err());
+    }
+
+    #[test]
+    fn rev_text_is_checked_before_git() {
+        for ok in [
+            "HEAD",
+            "main",
+            "v1",
+            "feature/x",
+            "4a45092",
+            "4a45092ccf992ea92250053a80b931b787924ba6",
+        ] {
+            assert!(check_rev_text(ok).is_ok(), "{ok}");
+        }
+        let long = "a".repeat(201);
+        for bad in [
+            "",
+            "--output=x",
+            "-c",
+            "a..b",
+            "refs/heads/../x",
+            "HEAD~1",
+            "HEAD^",
+            "@{-1}",
+            "main@{1}",
+            ":/uno",
+            "v1:x",
+            " main",
+            "ma in",
+            "a\\b",
+            "x?",
+            "x*",
+            "x[1]",
+            "a\nb",
+            long.as_str(),
+        ] {
+            assert!(check_rev_text(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[tokio::test]
+    async fn revisions_resolve_to_their_commit() {
+        let Some(w) = World::new().await else { return };
+        let (id, root) = w.clone("revs").await;
+        w.write(&id, "s.dbine-schema.json", "{\"v\":1}\n");
+        let c1 = w.commit(&id, "uno").await;
+        g(&root, &["tag", "v1"]).await;
+        w.write(&id, "s.dbine-schema.json", "{\"v\":2}\n");
+        let c2 = w.commit(&id, "dos").await;
+        let (store, pid) = (&w.store, id.as_str());
+        let rev = |r: &str| {
+            let r = r.to_string();
+            async move { resolve_rev(store, pid, &r).await }
+        };
+        let head = rev("HEAD").await.unwrap();
+        assert_eq!(head.len(), 40);
+        assert_eq!(rev(&c2).await.unwrap(), head);
+        assert_eq!(rev("main").await.unwrap(), head);
+        assert_eq!(rev("v1").await.unwrap(), rev(&c1).await.unwrap());
+        assert_ne!(rev("v1").await.unwrap(), head);
+        for bad in ["--output=x", "a..b", "HEAD~1", ":/uno"] {
+            assert!(rev(bad).await.is_err(), "{bad}");
+        }
+        assert!(rev("no-such")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("«no-such»"));
+        let v1 = rev("v1").await.unwrap();
+        let at = |c: &str, p: &str, max| {
+            let (c, p) = (c.to_string(), p.to_string());
+            async move { blob_at(store, pid, &c, &p, max).await }
+        };
+        assert_eq!(
+            at(&v1, "s.dbine-schema.json", 1024)
+                .await
+                .unwrap()
+                .as_deref(),
+            Some(&b"{\"v\":1}\n"[..])
+        );
+        assert_eq!(at(&v1, "missing.json", 1024).await.unwrap(), None);
+        assert!(
+            at(&v1, "s.dbine-schema.json", 3).await.is_err(),
+            "too large"
+        );
+        assert!(
+            at("HEAD", "s.dbine-schema.json", 1024).await.is_err(),
+            "only a hash"
+        );
+        assert!(at(&v1, "../x", 1024).await.is_err());
+    }
+
+    /// A postgres model with these tables (one `id` column each).
+    fn model_with(tables: &[&str]) -> dbine_schema::compare::DbModel {
+        dbine_schema::compare::DbModel {
+            driver: "postgres".into(),
+            tables: tables
+                .iter()
+                .map(|n| dbine_driver::TableSchema {
+                    kind: "table".into(),
+                    schema: Some("public".into()),
+                    name: n.to_string(),
+                    columns: vec![dbine_driver::ColumnDef {
+                        name: "id".into(),
+                        data_type: "integer".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                })
+                .collect(),
+            objects: vec![],
+            scope: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_snapshot_side_at_any_revision() {
+        use crate::commands::compare_sources::{content_hash, load_git_side, SideKind};
+        use dbine_schema::snapshot::{FileEntry, Snapshot};
+        let Some(w) = World::new().await else { return };
+        let (id, root) = w.clone("side").await;
+        let snap = |tables: &[&str]| {
+            Snapshot::new(
+                model_with(tables),
+                "ventas",
+                "2026-12-03T10:00:00Z",
+                "1.9.0",
+            )
+            .to_json()
+        };
+        w.write(&id, "s.dbine-schema.json", &snap(&["a"]));
+        w.commit(&id, "uno").await;
+        g(&root, &["tag", "v1"]).await;
+        w.write(&id, "s.dbine-schema.json", &snap(&["a", "b"]));
+        w.commit(&id, "dos").await;
+        let (store, pid) = (&w.store, id.as_str());
+        let at = |rev: &str, p: &str| {
+            let (rev, p) = (rev.to_string(), p.to_string());
+            async move { load_git_side(store, pid, &rev, &p).await }
+        };
+        let v1 = at("v1", "s.dbine-schema.json").await.unwrap();
+        assert_eq!(v1.model.tables.len(), 1);
+        assert_eq!(v1.origin.kind, SideKind::Git);
+        assert_eq!(
+            v1.origin.commit.as_deref(),
+            Some(resolve_rev(&w.store, &id, "v1").await.unwrap().as_str())
+        );
+        assert!(
+            v1.origin.label.starts_with("side@")
+                && v1.origin.label.ends_with(":s.dbine-schema.json"),
+            "{}",
+            v1.origin.label
+        );
+        assert_eq!(
+            at("", "s.dbine-schema.json")
+                .await
+                .unwrap()
+                .model
+                .tables
+                .len(),
+            2,
+            "\"\" is HEAD"
+        );
+        // A folder's model: its files are checked at the same commit.
+        std::fs::create_dir_all(root.join("db/public/table")).unwrap();
+        std::fs::write(root.join("db/public/table/a.sql"), "select 1;\n").unwrap();
+        let mut m = Snapshot::new(
+            model_with(&["a"]),
+            "ventas",
+            "2026-12-03T10:00:00Z",
+            "1.9.0",
+        );
+        m.files = vec![FileEntry {
+            path: "public/table/a.sql".into(),
+            sha256: content_hash(b"select 1;\n"),
+            order: 1,
+            object: None,
+        }];
+        std::fs::write(root.join("db/model.dbine-schema.json"), m.to_json()).unwrap();
+        w.commit(&id, "carpeta").await;
+        let folder = at("HEAD", "db/model.dbine-schema.json").await.unwrap();
+        assert!(folder.warnings.is_empty(), "{:?}", folder.warnings);
+        std::fs::write(root.join("db/public/table/a.sql"), "select 2;\n").unwrap();
+        w.commit(&id, "a mano").await;
+        assert_eq!(
+            at("HEAD", "db/model.dbine-schema.json")
+                .await
+                .unwrap()
+                .warnings,
+            ["public/table/a.sql: editado a mano, no se refleja en la comparación"]
+        );
+        // Not committed yet: what's on disk doesn't count, the commit does.
+        std::fs::remove_file(root.join("db/public/table/a.sql")).unwrap();
+        assert_eq!(
+            at("HEAD", "db/model.dbine-schema.json")
+                .await
+                .unwrap()
+                .warnings
+                .len(),
+            1
+        );
+        assert!(at("v1", "db/model.dbine-schema.json")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("no está en la revisión"));
+        assert!(
+            at("HEAD", "db/public/table/a.sql").await.is_err(),
+            "not a snapshot path"
+        );
+        assert!(at("HEAD~1", "s.dbine-schema.json").await.is_err());
+        assert!(at("HEAD", "../s.dbine-schema.json").await.is_err());
+        // The scripts are read up to a budget in all, one at a time: many
+        // references to big blobs are refused, not held in memory.
+        std::fs::write(root.join("db/public/table/a.sql"), "x".repeat(100)).unwrap();
+        std::fs::write(root.join("db/public/table/b.sql"), "y".repeat(100)).unwrap();
+        let mut m = Snapshot::new(
+            model_with(&["a"]),
+            "ventas",
+            "2026-12-03T10:00:00Z",
+            "1.9.0",
+        );
+        m.files = ["a", "b"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| FileEntry {
+                path: format!("public/table/{n}.sql"),
+                sha256: "0".repeat(64),
+                order: i as u32 + 1,
+                object: None,
+            })
+            .collect();
+        std::fs::write(root.join("db/model.dbine-schema.json"), m.to_json()).unwrap();
+        w.commit(&id, "grandes").await;
+        use crate::commands::compare_sources::load_git_side_within;
+        let e = load_git_side_within(&w.store, &id, "HEAD", "db/model.dbine-schema.json", 150)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("256 MiB"), "{e}");
+        assert!(
+            load_git_side_within(&w.store, &id, "HEAD", "db/model.dbine-schema.json", 200)
+                .await
+                .is_ok()
+        );
     }
 
     #[tokio::test]

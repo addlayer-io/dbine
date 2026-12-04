@@ -27,6 +27,8 @@ pub mod issue;
 pub mod logical;
 pub mod parse;
 pub mod renames;
+pub mod scope;
+pub mod snapshot;
 
 pub use convert::{convert, ColumnMapping, Conversion, Error, Options};
 pub use issue::{Issue, IssueCode, Severity};

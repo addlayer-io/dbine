@@ -72,7 +72,8 @@
     "run_notebook": "Esegui notebook",
     "send_mail": "Invia un'email",
     "send_message": "Invia un messaggio",
-    "ai_agent": "Agente IA"
+    "ai_agent": "Agente IA",
+    "save_snapshot": "Salva snapshot dello schema"
   },
   "step": {
     "namePlaceholder": "Nome (facoltativo)",
@@ -103,7 +104,8 @@
     "withData": "Con i dati",
     "folder": "Cartella",
     "pickFolder": "Cartella di destinazione",
-    "fileName": "Nome del file"
+    "fileName": "Nome del file",
+    "snapshotHint": "Salva lo schema del database (tabelle, viste, routine…, mai dati) in un file .dbine-schema.json, per confrontarlo in seguito con «Confronta schemi»."
   },
   "mail": {
     "to": "A",

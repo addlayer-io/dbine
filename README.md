@@ -231,7 +231,8 @@ and queries are organized inside each database.
   CREATE, indexes, foreign keys, views and routines, data and triggers. It
   comes out in the right order for restoring, with each engine's adjustments
   (for example, `IDENTITY_INSERT` in SQL Server or resynchronizing sequences
-  in PostgreSQL).
+  in PostgreSQL). It can also write one file per object into a folder, in run
+  order, that schema compare reads.
 - **Migrate, clone and sync databases:** "Migrate…" in a database's menu moves
   its tables and data to another database, even of another engine. Only the
   modes that work for that pair of engines are enabled:
@@ -263,7 +264,8 @@ and queries are organized inside each database.
   Details: [`docs/migration.md`](docs/migration.md).
 - **Compare schemas:** "Compare schemas…" in a database's menu shows two
   databases side by side, in the style of WinMerge. They can be on different
-  connections, and even on different engines.
+  connections, and even on different engines, or against a schema snapshot, a
+  scripts folder or a git revision, with an HTML or Markdown report.
   - It compares tables, views, procedures, functions and triggers. It
     highlights what differs in columns, indexes, foreign keys and the primary
     key, and the lines of code that differ.
@@ -374,8 +376,8 @@ and queries are organized inside each database.
     reviewed before running it.
 
   Details: [`docs/backups.md`](docs/backups.md).
-- **Scheduled tasks:** scripts, exports, schema comparisons, backups, database
-  documentation, an AI agent that checks your databases and reports, and
+- **Scheduled tasks:** scripts, exports, schema comparisons, schema
+  snapshots, backups, database documentation, an AI agent that checks your databases and reports, and
   emails that run by themselves with DBine closed, with a system
   notification, history and prior approval of anything that changes data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
 - **Server jobs:** each server's own scheduled work next to DBine's tasks —

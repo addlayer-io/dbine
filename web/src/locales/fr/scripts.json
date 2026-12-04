@@ -86,6 +86,11 @@
     "generate": "Générer",
     "savedObjects_many": "{{n}} objets",
     "savedWithRows_many": "Script enregistré : {{objects}}, {{n}} lignes",
-    "subtitle_many": "Base {database} · {{n}} objets"
+    "subtitle_many": "Base {database} · {{n}} objets",
+    "perObject": "Un fichier par objet (dossier)",
+    "perObjectHelp": "Écrit chaque objet dans son fichier (<schéma>/<type>/<nom>.sql), dans l'ordre d'exécution, plus run-order.txt et model.dbine-schema.json pour comparer le dossier avec « Comparer les schémas ». Sans DROP ni données. Choisissez un dossier vide ou un dossier déjà généré par DBine.",
+    "savedFiles_one": "{{n}} fichier enregistré dans {{folder}}",
+    "savedFiles_other": "{{n}} fichiers enregistrés dans {{folder}}",
+    "savedFiles_many": "{{n}} fichiers enregistrés dans {{folder}}"
   }
 }

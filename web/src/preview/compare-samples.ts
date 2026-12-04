@@ -5,7 +5,7 @@
 // the changes, and "Qué depende de lo que se borra" answers after a delay
 // (one target fails on purpose, another comes back incomplete).
 import type { CheckDef, ColumnDef, ForeignKeyDef, IndexDef, TableSchema } from '../api/schema-types';
-import type { CodeObject, CompareResult, DbModel, ItemDiff, ObjectChange, Status, TableChange, TableDiff } from '../api/compare';
+import type { CodeObject, CompareResult, DbModel, ItemDiff, ObjectChange, SideOrigin, SideSpec, Status, TableChange, TableDiff } from '../api/compare';
 import type { DependencyReport, DependencyTarget, Dependent, IndexUsage, IndexUsageReport } from '../api/types';
 
 const col = (name: string, data_type: string, nullable = true, extra: Partial<ColumnDef> = {}): ColumnDef =>
@@ -272,6 +272,24 @@ export function compareMock(cmd: string, a?: { args?: Record<string, unknown> })
   switch (cmd) {
     case 'schema_compare_load':
       return JSON.parse(JSON.stringify(args.database === 'ventas' ? left : right));
+    case 'schema_compare_load_side': {
+      // A live side as today; a snapshot (or folder, or git) side reads the right sample.
+      const side = args.side as SideSpec;
+      const model: DbModel = JSON.parse(JSON.stringify(side.type === 'live' && side.database === 'ventas' ? left : right));
+      const origin: SideOrigin = side.type === 'live'
+        ? { kind: 'live', label: `local / ${side.database}`, driver: model.driver, database: side.database, managed: false }
+        : {
+            kind: side.type, label: side.type === 'git' ? `ventas@4a45092:${side.path}` : side.path.split('/').pop() ?? side.path, driver: model.driver,
+            database: 'ventas_qa', path: side.path, commit: side.type === 'git' ? '4a45092ccf992ea92250053a80b931b787924ba6' : null,
+            taken_at: '2026-12-03T10:00:00Z', app_version: '1.9.0', managed: false,
+          };
+      const warnings = side.type === 'folder' ? ['public/table/clientes.sql: editado a mano, no se refleja en la comparación'] : [];
+      return { ...model, scope: side.type === 'live' ? null : { schemas: 'all', kinds: 'all', objects: 'all' }, warnings, origin };
+    }
+    case 'schema_snapshot_save':
+      return { path: String(args.path), tables: right.tables.length, objects: right.objects.length, warnings: [] };
+    case 'schema_compare_report':
+      return { path: String(args.path), added: 1, removed: 1, changed: 2 };
     case 'schema_compare': {
       const o = args.options as { ignore_schema: boolean } | undefined;
       return compareModels(args.left as DbModel, args.right as DbModel, !!o?.ignore_schema);

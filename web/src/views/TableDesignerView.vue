@@ -5,7 +5,9 @@ import { invoke } from '@tauri-apps/api/core';
 import { errorMessage } from '../api/client';
 import type { Field, Language, QueryOutcome } from '../api/types';
 import type { DdlParts, DesignerSpec, ForeignKeyDef, IndexDef, TableSchema, VectorIndex } from '../api/schema-types';
-import type { CodeObject, SyncScript } from '../api/compare';
+import type { CodeObject, SyncConfirmItem, SyncRunResult, SyncScript } from '../api/compare';
+import RunConfirmDialog from '../components/RunConfirmDialog.vue';
+import { confirmRows, joinStatements, syncConfirmItems, syncRunOutcome, type ConfirmRow } from '../composables/runConfirm';
 import CodeEditor from '../components/CodeEditor.vue';
 import { useTranslation } from 'i18next-vue';
 import { tb } from '../i18n/backend';
@@ -837,8 +839,10 @@ async function applyReviewed() {
     }).then(() => true, () => false);
     if (!ok) return;
   }
-  // On a production connection the table's name is typed again first.
-  if (isProdConnection(useConnectionsStore().byId(props.connectionId), props.database)) {
+  // On a production connection the table's name is typed again first; that
+  // is the sync's production confirmation.
+  const prod = isProdConnection(useConnectionsStore().byId(props.connectionId), props.database);
+  if (prod) {
     const want = table.value.name;
     const ok = await ElMessageBox.prompt(t('designer:alter.prodConfirm', { name: want }), t('designer:alter.prodTitle'), {
       type: 'warning', inputPlaceholder: want, confirmButtonText: t('designer:alter.runAnyway'), cancelButtonText: t('common:cancel'),
@@ -849,9 +853,20 @@ async function applyReviewed() {
   creating.value = true;
   runError.value = null;
   try {
-    const r = await invoke<{ done: number; failed: [number, string] | null; rolled_back?: boolean }>('schema_sync_run', {
-      args: { connection_id: props.connectionId, database: props.database, statements: sc.statements, run_id: sessionId, atomic: props.atomic },
+    const runSync = (confirm: boolean) => invoke<SyncRunResult>('schema_sync_run', {
+      args: {
+        connection_id: props.connectionId, database: props.database, statements: sc.statements, run_id: sessionId, atomic: props.atomic,
+        confirm_production: confirm, production: prod,
+      },
     });
+    let r = await runSync(prod);
+    // The server says production where the UI didn't (its tags changed):
+    // nothing ran. Ask, and run again only on Run.
+    if (syncRunOutcome(r) === 'confirm') {
+      if (!(await confirmProduction(sc.statements, r.needs_confirmation!))) return;
+      r = await runSync(true);
+      if (syncRunOutcome(r) === 'confirm') return;
+    }
     if (r.failed) {
       runError.value = `${tb(r.failed[1])} ${r.rolled_back ? t('designer:alter.rolledBack') : t('designer:alter.partial', { done: r.done })}`;
       return;
@@ -872,7 +887,26 @@ async function openScript() {
   if (text !== null) emit('open-script', text);
 }
 
+// -- production: the run confirmation (docs/script-execution.md) ---------------------------
+const confirmAsk = ref<{ where: string; rows: ConfirmRow[]; resolve: (ok: boolean) => void } | null>(null);
+const confirmOpen = ref(false);
+function confirmProduction(statements: string[], items: SyncConfirmItem[]): Promise<boolean> {
+  const conns = useConnectionsStore();
+  const sep = conns.driverOf(props.connectionId)?.script_separator ?? '';
+  const rows = confirmRows(joinStatements(statements, sep), syncConfirmItems(statements, sep, items), null);
+  const where = `${conns.byId(props.connectionId)?.name ?? ''} › ${props.database}`;
+  return new Promise<boolean>((resolve) => {
+    confirmAsk.value = { where, rows, resolve };
+    confirmOpen.value = true;
+  });
+}
+function answerConfirm(ok: boolean) {
+  confirmAsk.value?.resolve(ok);
+  confirmAsk.value = null;
+}
+
 onBeforeUnmount(() => {
+  confirmAsk.value?.resolve(false);
   if (ddlTimer) clearTimeout(ddlTimer);
   if (inTauri) invoke('close_session', { args: { session_id: sessionId } }).catch(() => {});
 });
@@ -1303,6 +1337,14 @@ defineExpose({ table });
         <CodeEditor :model-value="previewText" :language="inTauri ? language : 'sql'" :dialect="dialect" read-only />
       </div>
     </div>
+    <RunConfirmDialog
+      v-if="confirmAsk"
+      v-model:open="confirmOpen"
+      mode="production"
+      :where="confirmAsk.where"
+      :rows="confirmAsk.rows"
+      @answer="answerConfirm"
+    />
   </div>
 </template>
 

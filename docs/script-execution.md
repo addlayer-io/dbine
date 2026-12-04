@@ -179,6 +179,15 @@ Before an editor run, nothing runs until you confirm, in two cases:
   - The tab shows the production marking: see
     [query-editor.md](query-editor.md#production-marking).
 
+The same production rule applies to the scripts DBine runs for you on a
+production database: **Sync** in Compare schemas, **Drop index…** (and
+disabling or enabling an index), the table designer and **Rename…**. Nothing
+runs until it's confirmed: Compare schemas and Drop index show the same
+dialog, with every statement of the script (a sync changes structure), and in
+Compare schemas **Don't ask again in this tab** holds for that compare tab and
+that side's connection and database. The table designer and Rename ask you to
+type the object's name instead, and that counts as the confirmation.
+
 ## `USE` and changing database
 
 A `USE` (or its equivalent: `ALTER SESSION SET CURRENT_SCHEMA` in Oracle,
