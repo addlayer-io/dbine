@@ -1,0 +1,2 @@
+-- The odbc crate's tests send no SQL for the Teradata preset: this
+-- grammar's corpus is its templates and snippets.

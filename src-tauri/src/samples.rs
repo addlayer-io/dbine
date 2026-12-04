@@ -208,7 +208,7 @@ fn part_of(path: &Path) -> PathBuf {
 
 // -- the tour ---------------------------------------------------------------------------
 
-fn tour(texts: &Texts) -> crate::notebook::Notebook {
+pub(crate) fn tour(texts: &Texts) -> crate::notebook::Notebook {
     let target = |name: &str| serde_json::json!({ "connection": name });
     // DataFrame SQL (the file says `{"dataframes": true}`).
     let frames = serde_json::json!({ "results": true });
@@ -518,7 +518,7 @@ fn metas_csv() -> String {
     s
 }
 
-fn tienda_sql() -> Vec<String> {
+pub(crate) fn tienda_sql() -> Vec<String> {
     let g = |k: u32| {
         format!(
             "(WITH RECURSIVE g(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM g WHERE n < {k}) SELECT n FROM g)"
@@ -576,7 +576,7 @@ CREATE VIEW v_kpis AS SELECT mes, sum(ventas) AS ventas_totales, sum(pedidos) AS
 
 /// The same model and data as Tienda (DuckDB's SQL), with its differences.
 /// Drops first, so a run cut short is simply run again.
-fn analitica_sql() -> Vec<String> {
+pub(crate) fn analitica_sql() -> Vec<String> {
     let r = |from: u32, to: u32| format!("range({from}, {}) t(n)", to + 1);
     let precio = r"round(100 + (n * 37) % 9900 + 0.99, 2)";
     vec![
@@ -642,7 +642,7 @@ fn analitica_sql() -> Vec<String> {
 }
 
 /// Tienda's events, as DuckDB selects them (for the Parquet file).
-fn eventos_select() -> String {
+pub(crate) fn eventos_select() -> String {
     let tipo = pick(TIPOS, "n % 6");
     format!(
         r"SELECT n AS id, TIMESTAMP '2025-01-01 00:00:00' + to_seconds((n * 2600)::BIGINT) AS fecha, {tipo} AS tipo, 1 + n % {CLIENTES} AS cliente_id, CASE WHEN n % 1000 = 0 THEN 'revisar cliente_' || (1 + n % {CLIENTES}) || ' con cobranzas' ELSE 'evento de ' || {tipo} || ' registrado sin novedades' END AS detalle, {} AS estado FROM range(1, {}) t(n)",

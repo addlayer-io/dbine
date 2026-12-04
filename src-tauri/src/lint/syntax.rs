@@ -3,7 +3,7 @@
 //! underlined. Engines whose SQL the parser doesn't follow get no check
 //! (docs/engine-support.md, "Syntax check").
 
-use super::sql::{tokens, Tok};
+use super::sql::{tokens, Tok, K};
 use super::Finding;
 use dbine_driver::sql::{split_script, ScriptDialect, ScriptStatement, StatementKind};
 use sqlparser::dialect::{
@@ -92,6 +92,8 @@ pub const ENGINES: &[(&str, Grammar)] = &[
 ];
 
 impl Grammar {
+    // ALL and slug serve the corpus test (syntax_corpus.rs).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub const ALL: [Grammar; 14] = [
         Grammar::Postgres,
         Grammar::Redshift,
@@ -115,6 +117,7 @@ impl Grammar {
         ENGINES.iter().find(|(e, _)| *e == id).map(|(_, g)| *g)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn slug(self) -> &'static str {
         match self {
             Grammar::Postgres => "postgres",
@@ -171,13 +174,19 @@ impl Grammar {
 pub(super) const MAX_STATEMENT: usize = 256 * 1024;
 /// The statements the parser reads in full on every grammar…
 pub(super) const FIRST_WORDS: &[&str] = &["select", "insert", "update", "delete", "with"];
-/// …and the DDL it reads: CREATE, ALTER or DROP of a table, view or index.
-pub(super) const DDL_VERBS: &[&str] = &["create", "alter", "drop"];
-pub(super) const DDL_OBJECTS: &[&str] = &["table", "view", "index"];
-/// Words between CREATE and the object (`CREATE OR REPLACE VIEW`,
-/// `CREATE UNIQUE INDEX`, `CREATE TEMP TABLE`).
-pub(super) const CREATE_MODIFIERS: &[&str] =
-    &["or", "replace", "alter", "temp", "temporary", "unique"];
+/// …and the DDL it reads: DROP of a table, view or index, and CREATE VIEW
+/// (its query). CREATE and ALTER of tables and indexes are left to the
+/// server: each engine's column types and table, index and partition
+/// options go beyond what the parser follows (the corpus test found them
+/// on every grammar: PostgreSQL's INCLUDE and identity options, T-SQL's
+/// CLUSTERED and computed columns, MySQL's INVISIBLE, Oracle's
+/// partitions, ClickHouse's skipping indexes, SQLite's free type names…).
+pub(super) const DROP_OBJECTS: &[&str] = &["table", "view", "index"];
+/// Words between CREATE and VIEW (`CREATE OR REPLACE VIEW`, `CREATE OR
+/// ALTER VIEW`, `CREATE TEMP VIEW`).
+pub(super) const CREATE_MODIFIERS: &[&str] = &["or", "replace", "alter", "temp", "temporary"];
+/// DuckDB's typed literals the parser doesn't know (`TIMESTAMP_NS '…'`).
+pub(super) const DUCKDB_LITERAL_TYPES: &[&str] = &["timestamp_ns", "timestamp_ms", "timestamp_s"];
 /// T-SQL control flow and procedural statements: a batch holding one is
 /// left alone (T-SQL needs no `;`, so they glue to the statement before).
 pub(super) const TSQL_PROCEDURAL: &[&str] = &[
@@ -252,29 +261,91 @@ pub(super) fn sure(unit: &ScriptStatement, d: &ScriptDialect, g: Grammar) -> boo
     };
     let plain = if first.is_any(FIRST_WORDS) {
         true
-    } else if first.is_any(DDL_VERBS) {
-        let mut i = 1;
-        if first.is("create") {
-            while t.get(i).is_some_and(|w| w.is_any(CREATE_MODIFIERS)) {
-                i += 1;
-            }
-        }
-        t.get(i).is_some_and(|w| w.is_any(DDL_OBJECTS))
+    } else if first.is("drop") {
+        t.get(1).is_some_and(|w| w.is_any(DROP_OBJECTS))
+    } else if first.is("create") {
+        plain_view(&t)
     } else {
         false
     };
     if !plain || t.iter().any(|w| w.is("begin")) {
         return false;
     }
-    if g == Grammar::MsSql {
-        let set_option = |w: &[Tok]| {
-            w[0].is("set") && (w[1].text.starts_with('@') || w[1].is_any(TSQL_SET_OPTIONS))
-        };
-        if t.iter().any(|w| w.is_any(TSQL_PROCEDURAL)) || t.windows(2).any(set_option) {
-            return false;
+    match g {
+        Grammar::MsSql => {
+            let set_option = |w: &[Tok]| {
+                w[0].is("set") && (w[1].text.starts_with('@') || w[1].is_any(TSQL_SET_OPTIONS))
+            };
+            let adjacent = |w: &[Tok]| w[0].end == w[1].start;
+            // `geography::Point(…)` (a CLR type's method), `INSERT INTO t
+            // WITH (TABLOCK)` and `WITH (DATA_COMPRESSION = …)` (hints and
+            // options), `@n += 1` (compound assignment).
+            let unknown = |w: &[Tok]| {
+                (w[0].p(':') && w[1].p(':') && adjacent(w))
+                    || (w[0].is("with") && w[1].p('('))
+                    || (w[0].k == K::Punct
+                        && "+-*/%&|^".contains(w[0].text)
+                        && w[1].p('=')
+                        && adjacent(w))
+            };
+            if t.iter().any(|w| w.is_any(TSQL_PROCEDURAL))
+                || t.windows(2).any(set_option)
+                || t.windows(2).any(unknown)
+            {
+                return false;
+            }
         }
+        Grammar::DuckDb => {
+            let typed = |w: &[Tok]| w[0].is_any(DUCKDB_LITERAL_TYPES) && w[1].k == K::Str;
+            if t.windows(2).any(typed) {
+                return false;
+            }
+        }
+        _ => {}
     }
     true
+}
+
+/// `CREATE [OR REPLACE | OR ALTER | TEMP] VIEW name [(columns)] AS query`
+/// and nothing after the query: options before AS (`COMMENT`, `WITH
+/// SCHEMABINDING`, `OPTIONS (…)`) or after it (`WITH CHECK OPTION`, `WITH
+/// READ ONLY`, ClickHouse's `COMMENT`) aren't read by the parser.
+fn plain_view(t: &[Tok]) -> bool {
+    let mut i = 1;
+    while t.get(i).is_some_and(|w| w.is_any(CREATE_MODIFIERS)) {
+        i += 1;
+    }
+    if !t.get(i).is_some_and(|w| w.is("view")) {
+        return false;
+    }
+    // The name: a name, maybe qualified.
+    i += 1;
+    if !t.get(i).is_some_and(|w| w.named()) {
+        return false;
+    }
+    i += 1;
+    while t.get(i).is_some_and(|w| w.p('.')) && t.get(i + 1).is_some_and(|w| w.named()) {
+        i += 2;
+    }
+    // The column list.
+    if t.get(i).is_some_and(|w| w.p('(')) {
+        let depth = t[i].depth;
+        i += 1;
+        while t.get(i).is_some_and(|w| !(w.p(')') && w.depth == depth)) {
+            i += 1;
+        }
+        i += 1;
+    }
+    if !t.get(i).is_some_and(|w| w.is("as")) {
+        return false;
+    }
+    // After the query's first word (a CTE's WITH), no WITH or COMMENT at
+    // the query's own level.
+    let depth = t[i].depth;
+    !t.get(i + 2..)
+        .unwrap_or_default()
+        .iter()
+        .any(|w| w.depth == depth && w.is_any(&["with", "comment"]))
 }
 
 /// `{{name}}` placeholders (1–64 characters, no braces or line breaks)
@@ -607,11 +678,10 @@ mod tests {
             "insert into t values (1)",
             "update t set a = 1",
             "delete from t",
-            "create table t (a int)",
             "CREATE OR REPLACE VIEW v AS select 1",
-            "create unique index i on t (a)",
-            "create temp table t (a int)",
-            "alter table t add b int",
+            "create temp view v (a, b) as with x as (select 1, 2) select * from x",
+            "create view \"S\".\"v\" as select a from t where b in (select c from u)",
+            "drop table t",
             "drop view v",
             "drop index i",
         ] {
@@ -628,6 +698,15 @@ mod tests {
             "(select 1)",
             "create global temporary table t (a int)",
             "values (1)",
+            // Tables and indexes: their options go beyond the parser.
+            "create table t (a int)",
+            "create unique index i on t (a)",
+            "alter table t add b int",
+            "alter view v as select 1",
+            // A view with options before or after its query.
+            "create view v as select 1 with local check option",
+            "create view v comment 'x' as select 1",
+            "create view v as select 1 comment 'x'",
         ] {
             assert!(!sure(&first(s, &pg), &pg, Grammar::Postgres), "{s}");
         }
@@ -660,16 +739,45 @@ mod tests {
         let my = ScriptDialect::mysql();
         assert!(!sure(
             &first(
-                "CREATE TABLE t (id INT) /*!50100 PARTITION BY HASH(id) */ ENGINE=InnoDB",
+                "SELECT a FROM t /*!50100 FORCE INDEX (ix) */ WHERE a = 1",
                 &my
             ),
             &my,
             Grammar::MySql
         ));
         assert!(sure(
-            &first("CREATE TABLE t (id INT) /* nota */ ENGINE=InnoDB", &my),
+            &first("SELECT a FROM t /* nota */ WHERE a = 1", &my),
             &my,
             Grammar::MySql
+        ));
+    }
+
+    /// Constructs the corpus test found the parser doesn't read.
+    #[test]
+    fn engine_syntax_the_parser_misses_is_left_alone() {
+        let ms = ScriptDialect::tsql();
+        for s in [
+            "INSERT INTO t VALUES (geography::Point(-34.6, -58.4, 4326))",
+            "INSERT INTO dbo.t WITH (TABLOCK) (id) SELECT id FROM u",
+            "SELECT @k += N'x' FROM t",
+        ] {
+            assert!(!sure(&first(s, &ms), &ms, Grammar::MsSql), "{s}");
+        }
+        assert!(sure(
+            &first("SELECT a - 1 FROM t WHERE b >= 2", &ms),
+            &ms,
+            Grammar::MsSql
+        ));
+        let duck = ScriptDialect::postgres();
+        assert!(!sure(
+            &first("SELECT TIMESTAMP_NS '2024-01-31 13:45:00.123456789'", &duck),
+            &duck,
+            Grammar::DuckDb
+        ));
+        assert!(sure(
+            &first("SELECT TIMESTAMP '2024-01-31 13:45:00'", &duck),
+            &duck,
+            Grammar::DuckDb
         ));
     }
 

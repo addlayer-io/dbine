@@ -1,0 +1,2 @@
+-- The odbc crate's tests send no SQL for the Spark (Spark Thrift Server,
+-- Kyuubi) presets: this grammar's corpus is its templates and snippets.

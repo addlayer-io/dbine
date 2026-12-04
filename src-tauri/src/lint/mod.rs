@@ -17,6 +17,8 @@ mod mongo;
 mod shell;
 mod sql;
 pub(crate) mod syntax;
+#[cfg(test)]
+mod syntax_corpus;
 mod vector;
 
 pub use syntax::Grammar;
