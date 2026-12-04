@@ -211,6 +211,17 @@ impl Driver for CassandraDriver {
         true
     }
 
+    /// A blob the grid cut at 1 KiB, read whole by its row's primary key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a blob column through `fromJson('"0x…"')`,
+    /// which reads it as those bytes (see [`ddl::update_script_typed`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// The primary key and the secondary indexes, without counters (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -2189,6 +2200,29 @@ impl DbSession for CassandraSession {
             )
             .await?;
         Ok(rows.iter().map(functions::cql_signature).collect())
+    }
+
+    /// One cell by its row's primary key (see [`dbine_driver::cell`]), the
+    /// key as the typed update script's `fromJson(…)` literals. CQL has no
+    /// `IS NULL` on a key: a null key part reads nothing.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        if req.key.iter().any(|(_, v)| v.is_null()) {
+            return Err(Error::Unsupported(
+                "la clave de la fila tiene un valor nulo: Cassandra no busca por él".into(),
+            ));
+        }
+        let table = crate::cql::qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Double,
+            &table,
+            &|c, v| ddl::key_literal(&req.types, c, v),
+        )
+        .await
     }
 
     async fn index_usage(
