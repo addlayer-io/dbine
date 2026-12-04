@@ -108,7 +108,8 @@ to go on. **Cancel** searches nothing.
   and the search goes on with the next one. Skipped tables are listed at the
   end as **skipped (time)**, or **skipped (error)** when the engine refused
   the query; hover over one to see why.
-- The search can be **cancelled**: partial results stay.
+- The search can be **cancelled**, also while it connects: partial results
+  stay.
 
 ### Opening a result
 
@@ -118,6 +119,8 @@ so the filter is visible and can be cleared:
 - on the whole value, by equality, for text, number and UUID columns;
 - otherwise (a cut value, a date, JSON), on the row's primary key when the
   table has one;
+- otherwise, for a date, on the day, minute or second searched (the cell
+  may be any moment in it);
 - otherwise on the searched text, with the search's mode.
 
 A click on the table's name opens its data without a filter.
@@ -127,9 +130,11 @@ A click on the table's name opens its data without a filter.
 On engines that search by key (Redis, Valkey, Dragonfly, etcd), **Data**
 searches the values of the keys matching **Key pattern** (every key when
 empty), instead of schemas, tables and column types. Redis-family engines read
-string values and hash fields. At most 100,000 keys are read; past the time
-limit, the keys read so far are shown and the rest is listed as skipped
-(time). A click on a result opens the key.
+string values and hash fields. At most 100,000 keys are read, whatever their
+type, and 10,000 fields of one hash; past those, or past **Max per table**
+values, the status line says the search stopped before reading every key.
+Past the time limit, the keys read so far are shown and the rest is listed as
+skipped (time). A click on a result opens the key.
 
 ### How it searches
 

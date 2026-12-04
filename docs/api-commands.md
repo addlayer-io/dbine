@@ -683,13 +683,16 @@ hits). Cancel: `cancel_query` with `session_id: "search:<search_id>"`.
 - A hit is `{ table, column, kind, value, whole, key }`: `value` is cut to 200
   characters around the match unless `whole`; `key` is the row's primary key
   as `[{ column, value }]`.
-- `skipped`: `[{ table, reason, message }]`, `reason` `time` or `error`.
-  `capped`: the tables that reached `max_per_table`. `truncated`: the search
-  stopped at 10,000 hits.
+- `skipped`: `[{ table, reason, message }]`, `reason` `time` or `error` (a
+  table the engine can't search is one too, with the engine's reason).
+  `capped`: the tables that reached `max_per_table`; on engines with key
+  search, the key pattern when the search stopped before reading every key.
+  `truncated`: the search stopped at 10,000 hits.
 
 Event: `value-search-progress`, with `{ search_id, done, total, hits, skipped,
 capped }` after each table (the new hits). Cancel: `cancel_query` with
-`session_id: "search:<search_id>"`.
+`session_id: "search:<search_id>"`, which reaches the search also while it
+connects and after it replaces its session.
 
 ## Find in files ([`find-in-files.md`](find-in-files.md))
 
