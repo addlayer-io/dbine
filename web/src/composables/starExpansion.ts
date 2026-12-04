@@ -60,18 +60,17 @@ export function starAt(masked: string, pos: number): StarSite | null {
   return null;
 }
 
-const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
-
 /** What the star at `pos` expands to: the columns of every source (of the
  *  qualified one for `t.*`), qualified by the source's name only when the
- *  query reads more than one. Null when there is no star select item there
- *  or nothing to put in its place. */
-export function expandStar(doc: string, pos: number, tree: NameNode, quote: (label: string) => string, dialect = ''): StarAnswer {
-  return expandStarMasked(maskSql(doc, dialect), pos, tree, quote);
+ *  query reads more than one. `ident` writes a name as the dialect reads it
+ *  (sqlIdent.writeIdent). Null when there is no star select item there or
+ *  nothing to put in its place. */
+export function expandStar(doc: string, pos: number, tree: NameNode, ident: (name: string) => string, dialect = ''): StarAnswer {
+  return expandStarMasked(maskSql(doc, dialect), pos, tree, ident);
 }
 
 /** expandStar over the document already masked (maskSql). */
-export function expandStarMasked(masked: string, pos: number, tree: NameNode, quote: (label: string) => string): StarAnswer {
+export function expandStarMasked(masked: string, pos: number, tree: NameNode, ident: (name: string) => string): StarAnswer {
   const site = starAt(masked, pos);
   if (!site) return null;
   const sources = sourcesInMasked(masked, site.from, tree);
@@ -80,7 +79,7 @@ export function expandStarMasked(masked: string, pos: number, tree: NameNode, qu
   if (!picked.length) return null;
   const missing = picked.filter((s) => s.path && !s.columns.length).map((s) => s.path!);
   if (missing.length) return { needColumns: missing };
-  const name = (label: string) => (bare(label) ? label : quote(label));
+  const name = ident;
   const many = sources.length > 1;
   const items = picked.flatMap((s) => s.columns.map((c) => (many ? `${name(s.name)}.${name(c)}` : name(c))));
   return items.length ? { from: site.from, to: site.to, insert: items.join(', ') } : null;

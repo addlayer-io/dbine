@@ -16,6 +16,8 @@ export async function resolve(spec, ctx, next) {
 const { joinOnAt, onConditions, relatedTables } = await import('./joinCompletion.ts');
 const { maskSql, nameCompletion, nameTree, sourcesAt } = await import('./sqlCompletion.ts');
 const { metaFromSchema, metaIndex } = await import('./completionMeta.ts');
+const { writeIdent } = await import('./sqlIdent.ts');
+const { autoAlias } = await import('./autoAlias.ts');
 
 const col = (name) => ({ name, data_type: 'int', nullable: true, default_value: null, auto_increment: false, comment: null, options: {} });
 const fk = (columns, ref_table, ref_columns) => ({ name: null, columns, ref_schema: null, ref_table, ref_columns, on_delete: null, on_update: null });
@@ -37,7 +39,7 @@ const TABLES = [
 ];
 const idx = metaIndex(TABLES);
 const tree = nameTree(Object.fromEntries(TABLES.map((t) => [t.name, t.columns.map((c) => c.name)])));
-const quote = (l) => `"${l}"`;
+const quote = (l) => writeIdent(l, 'postgres');
 const on = (text) => onConditions(joinOnAt(maskSql(text)), sourcesAt(text, text.length, tree), idx, quote, () => 'fk');
 const labels = (opts) => opts.map((o) => o.label);
 
@@ -92,4 +94,51 @@ test('no keys, no conditions', () => {
   assert.deepEqual(on('SELECT * FROM products p JOIN customers c ON '), []);
   assert.deepEqual(on('SELECT * FROM nowhere n JOIN customers c ON '), []);
   assert.deepEqual(relatedTables([{ name: 'p', aliased: true, path: ['products'], columns: [] }], idx, String).map((t) => t.label), ['order_items']);
+});
+
+test('a related table keeps the schema the query writes', () => {
+  const t = (schema, name, columns, fks = []) => metaFromSchema({
+    kind: 'table', schema, name, columns: columns.map(col), primary_key: { name: null, columns: ['id'] },
+    foreign_keys: fks, indexes: [], comment: null, options: {},
+  }, 'postgres');
+  const fks = (column, ref_schema, ref_table) => [{ name: null, columns: [column], ref_schema, ref_table, ref_columns: ['id'], on_delete: null, on_update: null }];
+  const meta = metaIndex([
+    t('sales', 'customers', ['id']), t('sales', 'orders', ['id', 'customer_id'], fks('customer_id', 'sales', 'customers')),
+    t('public', 'orders', ['id']),
+    t('public', 'clients', ['id']), t('public', 'invoices', ['id', 'client_id'], fks('client_id', 'public', 'clients')),
+    t('audit', 'visits', ['id', 'client_id'], fks('client_id', 'public', 'clients')),
+  ]);
+  const names = nameTree({
+    'sales.customers': ['id'], 'sales.orders': ['id', 'customer_id'], 'public.orders': ['id'],
+    'public.clients': ['id'], 'public.invoices': ['id', 'client_id'], 'audit.visits': ['id', 'client_id'],
+  });
+  const slot = { alias: autoAlias(() => true), joinTables: (s) => relatedTables(s, meta, String) };
+  const picked = (text) => {
+    const r = nameCompletion(ctxOf(text), names, quote, 'postgres', slot).result;
+    return r.options.filter((o) => o.boost === 10).map((o) => [o.label, o.apply]);
+  };
+  // Written with its schema: the related table goes with its own.
+  assert.deepEqual(picked('SELECT * FROM sales.customers c JOIN |'), [['orders', 'sales.orders o']]);
+  // Written bare: a table in the same schema goes bare, one in another
+  // schema with it.
+  assert.deepEqual(picked('SELECT * FROM clients c JOIN |').sort(), [['invoices', 'invoices i'], ['visits', 'audit.visits v']]);
+  // And the ON condition follows the qualified join.
+  const sql = 'SELECT * FROM sales.customers c JOIN sales.orders o ON ';
+  const cond = onConditions(joinOnAt(maskSql(sql)), sourcesAt(sql, sql.length, names), meta, quote, () => '');
+  assert.deepEqual(labels(cond), ['o.customer_id = c.id']);
+});
+
+test('conditions write names as the dialect reads them', () => {
+  const t = (name, columns, fks = []) => metaFromSchema({
+    kind: 'table', schema: null, name, columns: columns.map(col), primary_key: null,
+    foreign_keys: fks, indexes: [], comment: null, options: {},
+  }, 'postgres');
+  const meta = metaIndex([
+    t('accounts', ['id', 'user']),
+    t('Orders', ['Id', 'user'], [{ name: null, columns: ['user'], ref_schema: null, ref_table: 'accounts', ref_columns: ['user'], on_delete: null, on_update: null }]),
+  ]);
+  const names = nameTree({ accounts: ['id', 'user'], Orders: ['Id', 'user'] });
+  const sql = 'SELECT * FROM accounts a JOIN "Orders" ON ';
+  const cond = onConditions(joinOnAt(maskSql(sql)), sourcesAt(sql, sql.length, names), meta, quote, () => '');
+  assert.deepEqual(labels(cond), ['"Orders"."user" = a."user"']);
 });

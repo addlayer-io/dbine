@@ -55,6 +55,7 @@ import { spotRange } from '../composables/findPreview';
 import type { TableMeta } from '../composables/completionMeta';
 import { AUTO_ALIAS_SETTING } from '../composables/autoAlias';
 import { smartCompletion } from '../composables/smartCompletion';
+import { quoteIdent, writeIdent } from '../composables/sqlIdent';
 
 // CodeMirror 6 wrapped for DBine: the language comes from the driver
 // (`language` + `dialect`), `schema` feeds table/column completion and
@@ -223,17 +224,14 @@ const DIALECTS: Record<string, SQLDialect> = {
  *  name (`sales.`, `orders.`, an alias). A table whose columns aren't loaded
  *  yet asks for them, and the list reopens when they arrive; so does a list
  *  asked for before there are any names at all. */
-/** How a dialect quotes a name that needs it. */
-function quoteFor(dialect: SQLDialect) {
-  // SQL Server takes "x" too, but [x] is what everyone writes there.
-  const quotes = dialect.spec.identifierQuotes ?? '"';
-  const open = quotes.includes('[') ? '[' : quotes[0];
-  const close = open === '[' ? ']' : open;
-  return (label: string) => open + label + close;
-}
+/** The dialect names are written in (composables/sqlIdent.ts): the
+ *  driver's, 'cql' in a CQL editor. */
+const identDialect = () => (props.language === 'cql' ? 'cql' : props.dialect);
+/** A name in the dialect's quotes, the quote inside escaped. */
+const quoteName = (label: string) => quoteIdent(label, identDialect());
 
 function nameSource(dialect: SQLDialect) {
-  const quote = quoteFor(dialect);
+  const quote = quoteName;
 
   return (ctx: CompletionContext): CompletionResult | null => {
     const { result, needNames, needColumns, columnsIn, needDatabase } = nameCompletion(ctx, names().tree, quote, props.dialect, smart.slotOptions(ctx.pos));
@@ -302,7 +300,7 @@ const smart = smartCompletion({
   cql: () => props.language === 'cql',
   readOnly: () => props.readOnly,
   dialect: () => props.dialect,
-  quote: () => quoteFor(props.language === 'cql' ? Cassandra : DIALECTS[props.dialect] ?? StandardSQL),
+  ident: () => (name: string) => writeIdent(name, identDialect()),
   tree: () => names().tree,
   tables: () => props.tables,
   routines: () => props.routines,

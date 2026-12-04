@@ -62,6 +62,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import type { FunctionInfo, FunctionKind, Language } from '../api/types';
 import type { ParamInfo } from './signatureHelp';
+import { snippetField, snippetLiteral } from './snippetText';
 import { inStringOrComment, isTableSlot, maskSql, parentsBefore, statementAt } from './sqlCompletion';
 
 /** How an editor's language takes functions. */
@@ -820,9 +821,6 @@ export function procedureSlot(before: string): boolean {
   return procedureKeyword(before) !== null;
 }
 
-/** Braces are a snippet's own syntax: escaped. */
-const literal = (text: string) => text.replace(/[{}]/g, '\\$&');
-
 /** What picking a procedure inserts, as a snippet: T-SQL's
  *  `name @a = ${}, @b = ${} OUTPUT` (OUTPUT for the parameters that give a
  *  value back), else `name(${a}, ${b})`; null when its parameters aren't
@@ -830,10 +828,10 @@ const literal = (text: string) => text.replace(/[{}]/g, '\\$&');
 export function procedureSnippet(name: string, params: readonly ParamInfo[] | null, style: ExecStyle): string | null {
   if (!params) return null;
   if (style === 'tsql') {
-    const args = params.map((p) => `${literal(p.name)} = \${}${p.mode === 'out' || p.mode === 'in_out' ? ' OUTPUT' : ''}`);
-    return args.length ? `${literal(name)} ${args.join(', ')}` : literal(name);
+    const args = params.map((p) => `${snippetLiteral(p.name)} = ${snippetField('')}${p.mode === 'out' || p.mode === 'in_out' ? ' OUTPUT' : ''}`);
+    return args.length ? `${snippetLiteral(name)} ${args.join(', ')}` : snippetLiteral(name);
   }
-  return `${literal(name)}(${params.map((p) => `\${${literal(p.name.replace(/^[@:]/, ''))}}`).join(', ')})`;
+  return `${snippetLiteral(name)}(${params.map((p) => snippetField(p.name.replace(/^[@:]/, ''))).join(', ')})`;
 }
 
 /** The procedures after EXEC or CALL (bare, or after their schema's dot),

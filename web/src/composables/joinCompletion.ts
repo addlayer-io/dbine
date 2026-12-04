@@ -22,8 +22,6 @@ export function joinOnAt(before: string): JoinOn | null {
   return m ? { table: splitPath(m[1]), alias: m[2] ? unquote(m[2]) : null } : null;
 }
 
-const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
-
 /** One option per foreign key between the joined table and each table the
  *  query already reads (`sources`, not the joined one): the columns paired
  *  with `=` and ANDed in the key's order, the joined table's side first,
@@ -33,12 +31,12 @@ export function onConditions(
   on: JoinOn,
   sources: readonly QuerySource[],
   meta: MetaIndex,
-  quote: (label: string) => string,
+  ident: (name: string) => string,
   detail: (fk: Relation, joined: TableMeta) => string,
 ): Completion[] {
   const joined = meta.table(on.table);
   if (!joined) return [];
-  const name = (label: string) => (bare(label) ? label : quote(label));
+  const name = ident;
   const mine = on.alias ?? on.table[on.table.length - 1];
   const relations = meta.relations(on.table);
   const out: Completion[] = [];
@@ -59,7 +57,9 @@ export function onConditions(
 }
 
 /** The tables related by a foreign key to those the query reads, each
- *  once; `detail` gets the name of the query's table it relates to. */
+ *  once; `detail` gets the name of the query's table it relates to. Each
+ *  goes with its schema where the query writes the table it relates to
+ *  with one, or where it lives in another schema than that table. */
 export function relatedTables(sources: readonly QuerySource[], meta: MetaIndex, detail: (table: string) => string): RelatedTable[] {
   const out: RelatedTable[] = [];
   const seen = new Set<TableMeta>();
@@ -70,7 +70,9 @@ export function relatedTables(sources: readonly QuerySource[], meta: MetaIndex, 
     for (const r of meta.relations(s.path)) {
       if (seen.has(r.other)) continue;
       seen.add(r.other);
-      out.push({ path: r.other.schema ? [r.other.schema, r.other.name] : [r.other.name], label: r.other.name, detail: detail(t.name) });
+      const schema = r.other.schema ?? '';
+      const qualified = !!schema && (s.path.length > 1 || schema.toLowerCase() !== (t.schema ?? '').toLowerCase());
+      out.push({ path: qualified ? [schema, r.other.name] : [r.other.name], label: r.other.name, detail: detail(t.name) });
     }
   }
   return out;

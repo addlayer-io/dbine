@@ -10,13 +10,23 @@ export async function resolve(spec, ctx, next) {
   return next(spec, ctx);
 }`));
 const { columnListAt, insertSnippet, updateSnippet, writableColumns } = await import('./columnLists.ts');
+const { writeIdent } = await import('./sqlIdent.ts');
+const { EditorState } = await import('@codemirror/state');
+const { snippet } = await import('@codemirror/autocomplete');
 
 const col = (name, flags = {}) => ({ name, type: 'int', key: false, identity: false, generated: false, ...flags });
 const T = {
   schema: null, name: 't', foreignKeys: [],
   columns: [col('id', { key: true, identity: true }), col('name'), col('total', { generated: true }), col('created')],
 };
-const q = (l) => `"${l}"`;
+const q = (l) => writeIdent(l, 'postgres');
+/** What inserting the snippet `template` writes. */
+function inserted(template) {
+  let state = EditorState.create({ doc: '' });
+  const view = { get state() { return state; }, dispatch(tr) { state = tr.state ?? state.update(tr).state; } };
+  snippet(template)(view, null, 0, 0);
+  return state.doc.toString();
+}
 
 test('the slots: right after the table of INSERT INTO, right after SET', () => {
   assert.deepEqual(columnListAt('INSERT INTO sales.orders '), { kind: 'insert', table: ['sales', 'orders'] });
@@ -39,4 +49,15 @@ test('the snippets', () => {
   assert.equal(updateSnippet(writableColumns(T), q), 'name = ${}, created = ${}');
   assert.equal(insertSnippet([col('Order Date'), col('a{b}')], q), '("Order Date", "a\\{b\\}") VALUES (${Order Date}, ${a\\{b\\}})');
   assert.equal(updateSnippet([col('Order Date')], q), '"Order Date" = ${}');
+});
+
+test('reserved and mixed-case columns are quoted; any name reads back as written', () => {
+  const cols = [col('user'), col('Name'), col('a{b}'), col('x\\'), col('${y}')];
+  assert.equal(
+    inserted(insertSnippet(cols, q)),
+    '("user", "Name", "a{b}", "x\\", "${y}") VALUES (user, Name, a{b}, x, ${y})',
+  );
+  assert.equal(inserted(updateSnippet(cols, q)), '"user" = , "Name" = , "a{b}" = , "x\\" = , "${y}" = ');
+  // T-SQL brackets, with the bracket inside doubled.
+  assert.equal(inserted(updateSnippet([col('a]b')], (l) => writeIdent(l, 'mssql'))), '[a]]b] = ');
 });

@@ -13,13 +13,14 @@ export async function resolve(spec, ctx, next) {
 const { nameTree, sourcesAt } = await import('./sqlCompletion.ts');
 const { expandStar, starAt, withStarActions } = await import('./starExpansion.ts');
 const { maskSql } = await import('./sqlCompletion.ts');
+const { writeIdent } = await import('./sqlIdent.ts');
 
 const tree = nameTree({ customers: ['id', 'name'], orders: ['id', 'customer_id', 'total'], pending: [], 'Order Items': ['Line Id', 'qty'] });
-const q = (l) => `"${l}"`;
+const q = (l) => writeIdent(l, 'postgres');
 /** `‸` marks the caret. */
-function ex(text) {
+function ex(text, names = tree) {
   const pos = text.indexOf('‸');
-  return expandStar(text.slice(0, pos) + text.slice(pos + 1), pos, tree, q);
+  return expandStar(text.slice(0, pos) + text.slice(pos + 1), pos, names, q);
 }
 
 test('one table: bare names in place of the star', () => {
@@ -80,4 +81,11 @@ test('the select-star warning gets the expansion as its action', () => {
   const sent = [];
   out[0].actions[0].apply({ dispatch: (tr) => sent.push(tr) }, 7, 8);
   assert.deepEqual(sent, [{ changes: { from: 7, to: 8, insert: 'id' } }]);
+});
+
+test('names are written as the dialect reads them: reserved words and case quoted', () => {
+  const pg = nameTree({ accounts: ['id', 'user'], Orders: ['Id', 'total'] });
+  assert.equal(ex('SELECT *‸ FROM accounts', pg).insert, 'id, "user"');
+  assert.equal(ex('SELECT *‸ FROM "Orders"', pg).insert, '"Id", total');
+  assert.equal(ex('SELECT *‸ FROM "Orders" JOIN accounts a ON 1=1', pg).insert, '"Orders"."Id", "Orders".total, a.id, a."user"');
 });

@@ -21,6 +21,7 @@
 //   nothing; the backend asks for each file when the cell runs.
 import type { Completion, CompletionContext, CompletionResult } from '@codemirror/autocomplete';
 import { syntaxTree } from '@codemirror/language';
+import { bareIdent } from './sqlIdent';
 import { blockCommentEnd, nestsComments } from './sqlLexer';
 
 /** A name completion offers: a schema, a table or a column. */
@@ -509,6 +510,7 @@ function statementSources(masked: string, pos: number, tree: NameNode): QuerySou
 
 /** A table related to the query's tables, offered first after JOIN. */
 export interface RelatedTable {
+  /** As it is written: `[schema, name]` where it takes its schema, else `[name]`. */
   path: string[];
   label: string;
   detail: string;
@@ -544,7 +546,9 @@ export interface NameAnswer {
  *  name (`sales.`, `orders.`, an alias, a CTE). Aliases, CTEs and the
  *  columns offered come from the statement under the cursor only, and from
  *  the query (or subquery) it is in. `quote` wraps a name that needs it
- *  (`[x]`, `"x"`). `dialect`: the editor's, for how its comments nest.
+ *  (`[x]`, `"x"`: sqlIdent.quoteIdent); whether one does is the dialect's
+ *  (sqlIdent.bareIdent). `dialect`: the editor's, also for how its
+ *  comments nest.
  *  `extra`: what a table position adds (SlotOptions). */
 export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (label: string) => string, dialect = '', extra?: SlotOptions): NameAnswer {
   if (inStringOrComment(ctx)) return { result: null };
@@ -557,7 +561,8 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
   // then it is an explicit request, and so is ⌃Space.
   if (!parents.length && !word.text && !ctx.explicit) return { result: null };
   if (!tree.children.length) return { result: null, needNames: true };
-  const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
+  const bare = (label: string) => bareIdent(label, dialect);
+  const write = (label: string) => (bare(label) ? label : quote(label));
   const option = (n: NameNode, boost?: number): Completion => {
     const apply = bare(n.label) ? undefined : quote(n.label);
     return { label: n.label, type: n.type, ...(apply ? { apply } : {}), ...(boost ? { boost } : {}) };
@@ -606,9 +611,10 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
   let taken: QuerySource[] | undefined;
   /** The statement's names, without the one being typed. */
   const takenNames = () => (taken ??= statementSources(withoutTyped(), pathFrom, tree));
-  const withAlias = (o: Completion, label: string): Completion => {
+  /** `written`: the table as inserted (with its schema, for a related one). */
+  const withAlias = (o: Completion, label: string, written = write(label)): Completion => {
     const alias = extra?.alias?.(label, takenNames(), after, aliasBefore);
-    return alias ? { ...o, apply: `${bare(label) ? label : quote(label)} ${alias}` } : o;
+    return alias ? { ...o, apply: `${written} ${alias}` } : o;
   };
   const aliasing = !!extra?.alias && isTableSlot(aliasBefore);
   let options = level.flatMap((n) => n.children).map((c) => (aliasing && c.type === 'class' ? withAlias(option(c), c.label) : option(c)));
@@ -620,8 +626,9 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
       const names = new Set(related.map((r) => r.label));
       options = options.filter((o) => !(o.type === 'class' && names.has(o.label)));
       options.unshift(...related.map((r) => {
-        const o: Completion = { label: r.label, type: 'class', boost: 10, detail: r.detail, ...(bare(r.label) ? {} : { apply: quote(r.label) }) };
-        return aliasing ? withAlias(o, r.label) : o;
+        const written = r.path.map(write).join('.');
+        const o: Completion = { label: r.label, type: 'class', boost: 10, detail: r.detail, ...(written === r.label ? {} : { apply: written }) };
+        return aliasing ? withAlias(o, r.label, written) : o;
       }));
     }
   }
@@ -641,7 +648,7 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
       for (const c of s.columns) {
         const o: Completion = { ...option(c, -1), detail: s.label };
         if ((count.get(c.label.toLowerCase()) ?? 0) > 1) {
-          o.apply = `${bare(s.name) ? s.name : quote(s.name)}.${bare(c.label) ? c.label : quote(c.label)}`;
+          o.apply = `${write(s.name)}.${write(c.label)}`;
         }
         options.push(o);
       }

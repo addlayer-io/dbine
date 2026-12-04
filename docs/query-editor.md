@@ -460,7 +460,15 @@ code-quality warning (hover the warning).
 - With one table, the bare column names; with several, each column is
   qualified by its table's alias, or by the table's name when it has none
   (`c.id, c.name, o.id, o.total`). `t.*` gives only that table's columns.
-- Names that need quoting are quoted as the engine quotes them.
+- Names are written as the engine reads them (here and in every name the
+  editor writes: JOIN conditions, aliases, column lists, related tables).
+  A name stays bare only when it is letters, digits and `_`, isn't a
+  reserved word (`user`, `order`, `key`…) and, on engines that fold bare
+  names, is already in their case: lower case on PostgreSQL and CQL, upper
+  case on Oracle, Db2 and Snowflake (`"Id"` on PostgreSQL, `"id"` on
+  Oracle). Otherwise it goes in the engine's quotes (`"x"`, `[x]`,
+  `` `x` ``) with the quote inside doubled, or backslash-escaped on
+  BigQuery, Spanner and ClickHouse.
 - When a table's columns aren't loaded yet, the editor loads them as the
   explorer does, and the Tab expands once they arrive if the caret didn't move.
 
@@ -484,7 +492,10 @@ the new table's column is on the left.
 
 After `JOIN `, the tables related by a foreign key to one already in the
 query come **first**, once each, with the detail "Related by foreign key to
-orders"; the other tables follow as usual.
+orders"; the other tables follow as usual. A related table goes with its
+schema when the query writes the table it relates to with one
+(`FROM sales.customers c JOIN ` → `sales.orders o`), or when it lives in
+another schema than that table.
 
 The keys are the ones the ER diagram and the [jump by foreign key](engine-support.md#jump-by-foreign-key)
 use (`Session::database_schema`). They are read **once per database**, the

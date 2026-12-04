@@ -3,6 +3,7 @@
 // columns the statement can write (not identity, not computed), as a
 // snippet with a field per value.
 import type { ColumnMeta, TableMeta } from './completionMeta';
+import { snippetField, snippetLiteral } from './snippetText';
 import { ID_SOURCE, PATH_SOURCE, splitPath } from './sqlCompletion';
 
 export interface ColumnListSlot {
@@ -31,17 +32,14 @@ export function writableColumns(t: TableMeta): ColumnMeta[] {
   return t.columns.filter((c) => !c.identity && !c.generated);
 }
 
-const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
-/** Braces are a snippet's own syntax: escaped. */
-const literal = (text: string) => text.replace(/[{}]/g, '\\$&');
-
-/** `(a, b) VALUES (${a}, ${b})`: a field named after each column. */
-export function insertSnippet(cols: readonly ColumnMeta[], quote: (label: string) => string): string {
-  const names = cols.map((c) => literal(bare(c.name) ? c.name : quote(c.name)));
-  return `(${names.join(', ')}) VALUES (${cols.map((c) => `\${${literal(c.name)}}`).join(', ')})`;
+/** `(a, b) VALUES (${a}, ${b})`: a field named after each column. `ident`
+ *  writes a name as the dialect reads it (sqlIdent.writeIdent). */
+export function insertSnippet(cols: readonly ColumnMeta[], ident: (name: string) => string): string {
+  const names = cols.map((c) => snippetLiteral(ident(c.name)));
+  return `(${names.join(', ')}) VALUES (${cols.map((c) => snippetField(c.name)).join(', ')})`;
 }
 
 /** `a = ${}, b = ${}`: an empty field per value. */
-export function updateSnippet(cols: readonly ColumnMeta[], quote: (label: string) => string): string {
-  return cols.map((c) => `${literal(bare(c.name) ? c.name : quote(c.name))} = \${}`).join(', ');
+export function updateSnippet(cols: readonly ColumnMeta[], ident: (name: string) => string): string {
+  return cols.map((c) => `${snippetLiteral(ident(c.name))} = ${snippetField('')}`).join(', ');
 }

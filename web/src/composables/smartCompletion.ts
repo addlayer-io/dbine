@@ -29,8 +29,8 @@ export interface SmartEditor {
   cql: () => boolean;
   readOnly: () => boolean;
   dialect: () => string;
-  /** How the dialect quotes a name that needs it. */
-  quote: () => (label: string) => string;
+  /** A name as the dialect reads it: bare or quoted (sqlIdent.writeIdent). */
+  ident: () => (name: string) => string;
   /** The names tree completion uses. */
   tree: () => NameNode;
   /** CodeEditor's `tables` and `routines` (undefined: none for this editor). */
@@ -51,8 +51,6 @@ const LOOK_BACK = 2000;
 const SIGNATURE_MAX = 500_000;
 /** A column-list item shows at most this much of its columns. */
 const LABEL_MAX = 60;
-
-const bare = (label: string) => /^[a-z_][\w$#]*$/i.test(label);
 
 export function smartCompletion(ed: SmartEditor) {
   // -- the masked document, once per document and dialect ---------------------------------------
@@ -124,7 +122,7 @@ export function smartCompletion(ed: SmartEditor) {
   };
 
   // -- `*` expansion -------------------------------------------------------------------------------
-  const expandAt = (state: EditorState, pos: number) => expandStarMasked(maskedOf(state.doc), pos, ed.tree(), ed.quote());
+  const expandAt = (state: EditorState, pos: number) => expandStarMasked(maskedOf(state.doc), pos, ed.tree(), ed.ident());
 
   /** Tab on a `*` or `t.*` of a select list: the columns in its place. */
   function expandStarKey(v: EditorView): boolean {
@@ -192,7 +190,7 @@ export function smartCompletion(ed: SmartEditor) {
     const on = joinOnAt(clauseBefore(masked, from));
     if (!on) return null;
     askSchema(pos);
-    return onConditions(on, sourcesInMasked(masked, from, ed.tree()), index(tables), ed.quote(), (fk, joined) =>
+    return onConditions(on, sourcesInMasked(masked, from, ed.tree()), index(tables), ed.ident(), (fk, joined) =>
       ed.t('editor:join.fk', { table: fk.outgoing ? fk.other.name : joined.name }));
   };
 
@@ -221,14 +219,14 @@ export function smartCompletion(ed: SmartEditor) {
     }
     const cols = writableColumns(meta);
     if (!cols.length) return null;
-    const quote = ed.quote();
-    const names = cols.map((c) => (bare(c.name) ? c.name : quote(c.name)));
+    const ident = ed.ident();
+    const names = cols.map((c) => ident(c.name));
     const insert = slot.kind === 'insert';
     const label = insert ? `(${names.join(', ')}) VALUES (…)` : names.map((n) => `${n} = …`).join(', ');
     const option: Completion = {
       label, type: 'snippet', boost: 99,
       detail: ed.t(insert ? 'editor:columnList.insert' : 'editor:columnList.update'),
-      apply: snippet(insert ? insertSnippet(cols, quote) : updateSnippet(cols, quote)),
+      apply: snippet(insert ? insertSnippet(cols, ident) : updateSnippet(cols, ident)),
       ...(label.length > LABEL_MAX ? { displayLabel: `${label.slice(0, LABEL_MAX)}…` } : {}),
     };
     return { from: word.from, options: [option] };
