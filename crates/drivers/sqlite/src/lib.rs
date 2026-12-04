@@ -362,9 +362,9 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
 {
     // A sink's run converts its cells whole on that thread too.
-    let whole = dbine_driver::values_whole();
+    let scope = dbine_driver::ValueScope::current();
     tokio::task::spawn_blocking(move || {
-        let _whole = dbine_driver::WholeValues::set(whole);
+        let _scope = scope.enter();
         f()
     })
     .await

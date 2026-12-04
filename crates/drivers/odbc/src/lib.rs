@@ -1107,9 +1107,9 @@ impl OdbcSession {
     ) -> Result<T> {
         let inner = self.inner.clone();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let conn = inner.conn.lock().unwrap_or_else(|e| e.into_inner());
             inner
                 .slot

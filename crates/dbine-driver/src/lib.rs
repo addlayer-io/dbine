@@ -76,11 +76,11 @@ pub use info::{
 pub use jobs::{JobDetail, JobList, JobOutcome, JobRun, JobStep, JobStepRun, ServerJob};
 pub use keys::{KeyEntry, KeyPage, KeyScan, KeySearch, KeySyntax};
 pub use model::{
-    is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
-    json_spatial_bytes, json_u64, values_whole, whole_values, ColumnInfo, DbObject, Message,
-    MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode, ProgressSinkRef, QueryOutcome,
-    ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo, ScriptError, StatementEnd,
-    StatementResult, TxState, WholeValues,
+    binary_cap, is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
+    json_spatial_bytes, json_u64, values_up_to, values_whole, whole_values, ColumnInfo, DbObject,
+    Message, MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode, ProgressSinkRef,
+    QueryOutcome, ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo, ScriptError,
+    StatementEnd, StatementResult, TxState, ValueScope, ValueScopeGuard, WholeValues,
 };
 pub use objects::{ObjectPage, ObjectQuery};
 pub use rename::{Fold, ReferenceStyle, RenameRequest, RenameSpec, RenameTarget, ReplaceStyle};

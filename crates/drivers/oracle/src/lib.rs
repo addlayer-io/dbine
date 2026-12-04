@@ -998,9 +998,9 @@ impl OracleSession {
         let config = self.config.clone();
         let schema = self.schema.clone();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         let (value, reconnected) = tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let mut conn = shared.conn.lock().map_err(|_| poisoned())?;
             let mut reconnected = false;
             if shared.killed.swap(false, Ordering::SeqCst) {

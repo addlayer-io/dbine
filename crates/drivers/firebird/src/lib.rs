@@ -1000,9 +1000,9 @@ impl Session for FirebirdSession {
         // and on editor runs goes on after errors and reports each one live.
         let own = out.current_statement.is_none();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         let (local, result) = tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let mut local = fork;
             let result = match conn.lock() {
                 Ok(mut c) => script::pieces(&script)
