@@ -9984,6 +9984,7 @@
   "crates/drivers/cassandra/src/lib.rs"
  ],
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, SHOW, EXPLAIN).": [
+  "crates/drivers/elasticsearch/src/lib.rs",
   "crates/drivers/influxdb/src/v1.rs"
  ],
  "Conexión de solo lectura: se bloqueó una sentencia {0}. Solo se permiten lecturas (SELECT, SHOW, LIST, COUNT).": [
