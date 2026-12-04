@@ -28,8 +28,20 @@ export interface LintFinding {
   params: Record<string, string>;
 }
 
+/** "Verificar sintaxis": what the server's parser found (rule
+ *  `syntax-server`). `supported: false`: the engine (or an older driver host
+ *  or Bastion) has no server check. */
+export interface SyntaxCheck {
+  supported: boolean;
+  findings: LintFinding[];
+}
+
 export const lintApi = {
-  lint: (connectionId: string, sql: string) =>
-    invoke<LintFinding[]>('lint_script', { args: { connection_id: connectionId, sql } }),
+  /** `skipSyntax`: the `syntax` rule is off, so the parse is skipped. */
+  lint: (connectionId: string, sql: string, skipSyntax = false) =>
+    invoke<LintFinding[]>('lint_script', { args: { connection_id: connectionId, sql, skip_syntax: skipSyntax } }),
   rules: () => invoke<LintRule[]>('lint_rules'),
+  /** The server parses `sql` without running any of it. */
+  checkSyntax: (connectionId: string, database: string, sql: string) =>
+    invoke<SyntaxCheck>('check_syntax', { args: { connection_id: connectionId, database, sql } }),
 };

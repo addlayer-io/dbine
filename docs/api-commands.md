@@ -524,8 +524,9 @@ Events:
 
 | Command | args | Returns |
 |---|---|---|
-| `lint_script` | `{ connection_id, sql }` | `LintFinding[]` |
+| `lint_script` | `{ connection_id, sql, skip_syntax? }` | `LintFinding[]` |
 | `lint_rules` | — | `Rule[]` |
+| `check_syntax` | `{ connection_id, database?, sql }` | `SyntaxCheck` |
 
 - `LintFinding`: `{ rule, severity, start, end, line, params }`. `start` and
   `end` are JS string indexes (UTF-16), `line` is the line of `start` (from 1)
@@ -536,8 +537,18 @@ Events:
   `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`, `dax`, `qdrant`,
   `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`,
   `helixdb`).
-- It is text analysis only: it doesn't query the database. Each rule's texts
-  are in the interface.
+- `lint_script` is text analysis only: it doesn't query the database. Each
+  rule's texts are in the interface. On engines with a parser grammar, the
+  `syntax` rule also reads each statement it can be sure of;
+  `skip_syntax: true` (the rule is off in Settings) skips that parse.
+- `check_syntax` ("Verificar sintaxis") asks the server to parse `sql`
+  without running any of it. `SyntaxCheck`: `{ supported, findings }`, with
+  findings of rule `syntax-server`.
+  - It runs on a dedicated read-only session, dropped after the check, and
+    waits at most 30 s.
+  - A text with more than 1000 statements is refused.
+  - `supported: false` when the engine, or an older driver host or Bastion,
+    has no server check.
 
 ## Document the database ([`database-docs.md`](database-docs.md))
 

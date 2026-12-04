@@ -1,13 +1,19 @@
 //! "Calidad de código": the query editor's linter (see `crate::lint`). Text
-//! analysis only: nothing reaches the database.
+//! analysis only: nothing reaches the database. Except "Verificar
+//! sintaxis" (`check_syntax`): the server parses the text, running none of
+//! it.
 
 use crate::commands::query::Utf16;
 use crate::commands::schema::driver_of;
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
+use crate::lint::syntax::token_at;
 use crate::lint::{self, Grammar, Profile, Rule, Severity, RULES};
 use crate::state::AppState;
+use dbine_driver::{ScriptStatement, SyntaxIssue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
 use tauri::State;
 
 #[derive(Deserialize)]
@@ -86,6 +92,158 @@ fn findings(sql: &str, profile: Profile, grammar: Option<Grammar>) -> Vec<LintFi
         .collect()
 }
 
+/// "Verificar sintaxis" waits this long for the server.
+const CHECK_LIMIT: Duration = Duration::from_secs(30);
+/// A text with more statements than this isn't sent.
+const MAX_UNITS: usize = 1000;
+
+#[derive(Deserialize)]
+pub struct CheckSyntaxArgs {
+    pub connection_id: String,
+    #[serde(default)]
+    pub database: String,
+    pub sql: String,
+}
+
+/// What "Verificar sintaxis" found.
+#[derive(Serialize, Debug)]
+pub struct SyntaxCheck {
+    /// `false`: the engine (or an older driver host or Bastion) has no
+    /// server check.
+    pub supported: bool,
+    /// Rule `syntax-server`, at the text's UTF-16 offsets.
+    pub findings: Vec<LintFinding>,
+}
+
+/// "Verificar sintaxis": the server parses `sql` without running any of it
+/// (`Session::check_syntax`), on a read-only session of its own, dropped
+/// after the check. Production connections need no confirmation: nothing
+/// runs.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn check_syntax(
+    state: State<'_, AppState>,
+    args: CheckSyntaxArgs,
+) -> CommandResult<SyntaxCheck> {
+    let driver = driver_of(&state, &args.connection_id)?;
+    let units = driver.split_script(&args.sql);
+    if units.len() > MAX_UNITS {
+        return Err(CommandError::BadRequest(format!(
+            "Hay más de {MAX_UNITS} sentencias: seleccioná una parte para verificarla."
+        )));
+    }
+    let key = format!("syntax:{}", uuid::Uuid::new_v4());
+    let entry = state
+        .dedicated_session(&key, &args.connection_id, &args.database, true)
+        .await?;
+    let read = {
+        let mut s = entry.session.lock().await;
+        tokio::time::timeout(CHECK_LIMIT, s.check_syntax(&args.sql)).await
+    };
+    // The session was only for this check (and a stopped one is left in an
+    // unknown state).
+    let read = match read {
+        Ok(r) => r,
+        Err(_) => {
+            if let Some(i) = &entry.interrupter {
+                i();
+            }
+            state
+                .sessions
+                .remove_if(&key, |_, e| Arc::ptr_eq(e, &entry));
+            return Err(CommandError::Busy(format!(
+                "el servidor no respondió en {} s verificando la sintaxis; volvé a intentar.",
+                CHECK_LIMIT.as_secs()
+            )));
+        }
+    };
+    state
+        .sessions
+        .remove_if(&key, |_, e| Arc::ptr_eq(e, &entry));
+    Ok(match supported(read)? {
+        Some(issues) => SyntaxCheck {
+            supported: true,
+            findings: server_findings(&args.sql, &units, &issues),
+        },
+        None => SyntaxCheck {
+            supported: false,
+            findings: Vec::new(),
+        },
+    })
+}
+
+/// `Ok(None)`: the engine (or an older host or Bastion) has no server check.
+fn supported(
+    read: dbine_driver::Result<Vec<SyntaxIssue>>,
+) -> CommandResult<Option<Vec<SyntaxIssue>>> {
+    match read {
+        Ok(v) => Ok(Some(v)),
+        Err(dbine_driver::Error::Unsupported(_)) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Issues → `syntax-server` findings (severity error, UTF-16 offsets of
+/// `sql`, `line`, params `near`, `detail`). An issue of a statement that
+/// isn't there is dropped; an offset past its statement is read as none,
+/// one inside a character moves back to its start.
+pub(crate) fn server_findings(
+    sql: &str,
+    units: &[ScriptStatement],
+    issues: &[SyntaxIssue],
+) -> Vec<LintFinding> {
+    let pos = Utf16::new(sql);
+    let mut out: Vec<(usize, LintFinding)> = issues
+        .iter()
+        .filter_map(|issue| {
+            let unit = units.get(issue.statement_index)?;
+            let text = sql.get(unit.start..unit.end).unwrap_or(&unit.text);
+            let at = issue.offset.filter(|&o| o <= text.len()).map(|mut o| {
+                while !text.is_char_boundary(o) {
+                    o -= 1;
+                }
+                o
+            });
+            let (r, near) = match at {
+                Some(o) => {
+                    let r = token_at(text, Some(o));
+                    let near = cut(&text[r.clone()]);
+                    (r, near)
+                }
+                None => (0..text.len(), cut(text.lines().next().unwrap_or(""))),
+            };
+            let (start, end) = (unit.start + r.start, unit.start + r.end);
+            let line = unit.line
+                + text.as_bytes()[..r.start]
+                    .iter()
+                    .filter(|&&c| c == b'\n')
+                    .count() as u32;
+            Some((
+                start,
+                LintFinding {
+                    rule: "syntax-server",
+                    severity: Severity::Error,
+                    start: pos.at(start),
+                    end: pos.at(end),
+                    line,
+                    params: [("near", near), ("detail", issue.message.clone())]
+                        .into_iter()
+                        .collect(),
+                },
+            ))
+        })
+        .collect();
+    out.sort_by_key(|(start, f)| (*start, f.end));
+    out.into_iter().map(|(_, f)| f).collect()
+}
+
+/// At most 40 characters, with "…" when cut.
+fn cut(s: &str) -> String {
+    match s.char_indices().nth(40) {
+        Some((at, _)) => format!("{}…", &s[..at]),
+        None => s.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +278,68 @@ mod tests {
                 .unwrap()
                 .skip_syntax
         );
+    }
+
+    fn units(sql: &str) -> Vec<ScriptStatement> {
+        dbine_driver::sql::split_script(sql, &dbine_driver::ScriptDialect::generic())
+    }
+
+    #[test]
+    fn server_findings_place_issues_in_the_text() {
+        let sql = "select 'ñ';\nselect * form t";
+        let f = server_findings(
+            sql,
+            &units(sql),
+            &[SyntaxIssue {
+                statement_index: 1,
+                offset: Some(9),
+                message: "near FORM".into(),
+            }],
+        );
+        assert_eq!((f[0].rule, f[0].line), ("syntax-server", 2));
+        let at = "select 'ñ';\nselect * ".encode_utf16().count();
+        assert_eq!((f[0].start, f[0].end), (at, at + 4));
+        assert_eq!(f[0].params["near"], "form");
+        assert_eq!(f[0].params["detail"], "near FORM");
+        let whole = server_findings(
+            sql,
+            &units(sql),
+            &[SyntaxIssue {
+                statement_index: 0,
+                offset: None,
+                message: "m".into(),
+            }],
+        );
+        assert_eq!(
+            (whole[0].start, whole[0].end),
+            (0, "select 'ñ'".encode_utf16().count())
+        );
+    }
+
+    #[test]
+    fn issues_outside_the_text_are_dropped_or_clamped() {
+        let sql = "select 'ñ'";
+        let issue = |statement_index, offset| SyntaxIssue {
+            statement_index,
+            offset,
+            message: "m".into(),
+        };
+        assert!(server_findings(sql, &units(sql), &[issue(5, Some(1))]).is_empty());
+        // Read as no offset: the whole unit.
+        let past = server_findings(sql, &units(sql), &[issue(0, Some(999))]);
+        assert_eq!((past[0].start, past[0].end), (0, 10));
+        // Byte 9 is inside ñ (8..10): back to 8, UTF-16 8.
+        let inside = server_findings(sql, &units(sql), &[issue(0, Some(9))]);
+        assert_eq!(inside[0].start, 8);
+    }
+
+    #[test]
+    fn an_unsupported_engine_answers_not_supported() {
+        assert!(supported(Err(dbine_driver::Error::Unsupported("x".into())))
+            .unwrap()
+            .is_none());
+        assert_eq!(supported(Ok(vec![])).unwrap(), Some(vec![]));
+        assert!(supported(Err(dbine_driver::Error::Cancelled)).is_err());
     }
 
     /// Each engine gets the rules of its family.
