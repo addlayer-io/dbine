@@ -2508,6 +2508,19 @@ fn errors_at_or_after_an_unsure_construct_are_left_alone() {
         under(my(), Grammar::MySql, "UPDATE t SET a = 1 WHERE"),
         ["WHERE"]
     );
+    // `BY NAME` is DuckDB's, after a set operation or an INSERT's table:
+    // a GROUP BY, ORDER BY or PARTITION BY of a column `name` is checked.
+    for g in [Grammar::Postgres, Grammar::DuckDb] {
+        assert_eq!(
+            under(
+                pg(),
+                g,
+                "SELECT name FROM t GROUP BY name HAVNG count(*) > 1"
+            ),
+            ["HAVNG"],
+            "{g:?}"
+        );
+    }
 }
 
 #[test]

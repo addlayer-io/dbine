@@ -411,11 +411,8 @@ const UNSURE: &[&[&str]] = &[
     &["into", "dumpfile"],
     &["lock", "in", "share", "mode"],
     &["next", "value", "for"],
-    &["global"],
-    &["asof"],
     &["partition", "("],
     &["using", "sample"],
-    &["by", "name"],
 ];
 
 /// The same, for one grammar's engines.
@@ -443,16 +440,26 @@ fn unsure_of(g: Grammar) -> &'static [&'static [&'static str]] {
             &["insert", "high_priority"],
         ],
         Grammar::Sqlite => &[&["indexed", "by"], &["not", "indexed"], &["glob"]],
-        // Sampling, positional references, `**` and `//`.
+        // ASOF joins, BY NAME after a set operation or an INSERT's table,
+        // sampling, positional references, `**` and `//`.
         Grammar::DuckDb => &[
+            &["asof"],
+            &["union", "by", "name"],
+            &["union", "all", "by", "name"],
+            &["except", "by", "name"],
+            &["except", "all", "by", "name"],
+            &["intersect", "by", "name"],
+            &["intersect", "all", "by", "name"],
+            &["into", "?", "by", "name"],
+            &["into", "?", ".", "?", "by", "name"],
             &["tablesample"],
             &["limit", "?", "%"],
             &["#"],
             &["*", "*"],
             &["/", "/"],
         ],
-        // A tuple's element (`(1, 2).1`).
-        Grammar::ClickHouse => &[&[")", "."]],
+        // GLOBAL IN and joins, ASOF joins, a tuple's element (`(1, 2).1`).
+        Grammar::ClickHouse => &[&["global"], &["asof"], &[")", "."]],
         _ => &[],
     }
 }
