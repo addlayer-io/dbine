@@ -1028,6 +1028,12 @@ impl Session for ReadOnlySession {
     ) -> Result<Option<crate::search::CodeSearchReport>> {
         self.inner.search_code(query).await
     }
+    async fn search_values(
+        &mut self,
+        search: &crate::value_search::ValueSearch,
+    ) -> Result<Option<crate::value_search::ValueSearchReport>> {
+        self.inner.search_values(search).await
+    }
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<crate::IndexUsageReport>> {
         self.inner.index_usage(table).await
     }
@@ -1504,6 +1510,16 @@ mod tests {
                 .push(format!("routine {}", routine.name));
             Ok(vec![crate::RoutineSignature::default()])
         }
+        async fn search_values(
+            &mut self,
+            _: &crate::value_search::ValueSearch,
+        ) -> crate::error::Result<Option<crate::value_search::ValueSearchReport>> {
+            self.0.lock().unwrap().push("search_values".into());
+            Ok(Some(crate::value_search::ValueSearchReport {
+                scanned: 1,
+                ..Default::default()
+            }))
+        }
     }
 
     #[test]
@@ -1525,6 +1541,16 @@ mod tests {
             vec![crate::RoutineSignature::default()]
         );
         assert_eq!(*log.lock().unwrap(), ["routine f"]);
+    }
+
+    #[test]
+    fn value_search_reaches_the_driver() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let r = ready(ro.search_values(&Default::default())).unwrap();
+        assert_eq!(r.map(|r| r.scanned), Some(1));
+        assert_eq!(*log.lock().unwrap(), ["search_values"]);
     }
 
     #[test]
