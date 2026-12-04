@@ -280,6 +280,17 @@ impl Driver for SpannerDriver {
         true
     }
 
+    /// A BYTES the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BYTES column as `FROM_HEX('…')` (see
+    /// [`typed_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// The catalog's indexes and foreign keys, with the per-index read and
     /// write counts of `SPANNER_SYS.TABLE_OPERATIONS_STATS_HOUR` (see
     /// `index_usage`).
@@ -1130,7 +1141,10 @@ fn insert_script_typed(target: &ObjectRef, columns: &[ResultColumn], rows: &[Vec
                     let cells: Vec<String> = r
                         .iter()
                         .enumerate()
-                        .map(|(i, v)| literal_as(v, floats.get(i).copied().unwrap_or("FLOAT32")))
+                        .map(|(i, v)| match columns.get(i) {
+                            Some(c) => typed_literal(Some(c), v),
+                            None => literal_as(v, floats.get(i).copied().unwrap_or("FLOAT32")),
+                        })
                         .collect();
                     format!("({})", cells.join(", "))
                 })
@@ -1139,6 +1153,26 @@ fn insert_script_typed(target: &ObjectRef, columns: &[ResultColumn], rows: &[Vec
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A value for a column whose type the caller knows: a whole `0x…` (a
+/// file loaded into the cell, or the bytes the results gave) into a BYTES
+/// column as `FROM_HEX('…')`, a vector in its column's float type, the rest
+/// as [`literal`].
+fn typed_literal(c: Option<&ResultColumn>, v: &Json) -> String {
+    if let (Some(c), Some(hex)) = (c, dbine_driver::json_bytes_hex(v)) {
+        let t = c.type_name.trim().to_ascii_uppercase();
+        if t == "BYTES" || t.starts_with("BYTES(") {
+            return format!("FROM_HEX('{hex}')");
+        }
+    }
+    literal_as(v, vector_float(c))
+}
+
+/// A value of `col` as the typed update script writes it, in its `SET`
+/// and its `WHERE` ([`typed_literal`]); the value viewer reads a cell by it.
+fn key_literal(types: &[ResultColumn], col: &str, v: &Json) -> String {
+    typed_literal(types.iter().find(|c| c.name == col), v)
 }
 
 /// `UPDATE … WHERE <key>` per changed row, with GoogleSQL literals.
@@ -1163,8 +1197,7 @@ fn update_script_typed(
         ));
     }
     let name = bq_qualified(target.schema(), &target.name);
-    let lit =
-        |col: &str, v: &Json| literal_as(v, vector_float(types.iter().find(|c| c.name == col)));
+    let lit = |col: &str, v: &Json| key_literal(types, col, v);
     Ok(changes
         .iter()
         .filter(|c| !c.set.is_empty())
@@ -1821,6 +1854,19 @@ impl Session for SpannerSession {
         Ok(out)
     }
 
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's GoogleSQL literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = bq_qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Backtick, &table, &|c, v| {
+            Ok(key_literal(&req.types, c, v))
+        })
+        .await
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -2157,6 +2203,51 @@ fn typed(v: &Json, t: &Json) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        let r = hostile_request();
+        let table = bq_qualified(r.table.schema(), &r.table.name);
+        let (st, pairs) = cell_statement(Quote::Backtick, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\x27b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        let types = [ResultColumn::new("id", "BYTES(16)")];
+        assert_eq!(
+            key_literal(&types, "id", &Json::from("0x0A0B")),
+            "FROM_HEX('0A0B')"
+        );
+    }
+
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        let d = drivers().pop().unwrap();
+        assert!(d.supports_cell_value() && d.writes_binary_hex());
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "INT64"),
+            ResultColumn::new("b", "BYTES(MAX)"),
+        ];
+        let change = dbine_driver::RowChange {
+            key: vec![("id".into(), Json::from(1))],
+            set: vec![("b".into(), Json::from("0x00FF"))],
+            ..Default::default()
+        };
+        assert_eq!(
+            d.update_script_typed(&t, &[change], &types).unwrap(),
+            "UPDATE `t` SET `b` = FROM_HEX('00FF') WHERE `id` = 1;"
+        );
+        let ins = d
+            .insert_script_typed(&t, &types, &[vec![Json::from(1), Json::from("0x00FF")]])
+            .unwrap();
+        assert!(ins.contains("(1, FROM_HEX('00FF'))"), "{ins}");
+    }
 
     /// The Google API is https (verified by reqwest's roots); only a typed
     /// emulator endpoint changes the scheme.

@@ -196,6 +196,14 @@ impl Driver for FlightSqlDriver {
         true
     }
 
+    /// A binary value the grid cut at 1 KiB, read whole by its row's key.
+    /// A loaded file isn't written as bytes (`writes_binary_hex` stays
+    /// false): the engine behind Flight SQL varies, and with it the binary
+    /// literal, so the update script writes the standard text one.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     /// The key and foreign keys (Flight SQL commands), plus DuckDB's
     /// indexes behind GizmoSQL; no usage counters (see [`index_usage`]).
     fn supports_index_usage(&self) -> bool {
@@ -1298,6 +1306,22 @@ impl Session for FlightSession {
                 default_value: None,
             })
             .collect())
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the default update script's standard literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|_, v| {
+            Ok(dbine_driver::ddl::sql_literal(
+                &dbine_driver::ddl::SqlFlavor::ansi(),
+                v,
+            ))
+        })
+        .await
     }
 
     async fn index_usage(

@@ -503,6 +503,17 @@ impl Driver for DatabricksDriver {
         ddl::templates()
     }
 
+    /// A BINARY the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BINARY column as `X'…'` (see
+    /// [`ddl::typed_value`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// No indexes, but Unity Catalog's foreign keys for the explorer (see
     /// `index_usage`).
     fn supports_index_usage(&self) -> bool {
@@ -550,6 +561,36 @@ impl Driver for DatabricksDriver {
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
         Ok(ddl::update_script(target.schema(), &target.name, changes))
+    }
+
+    /// A whole `0x…` into a BINARY column as `X'…'` ([`ddl::typed_value`]).
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        Ok(ddl::update_script_typed(
+            target.schema(),
+            &target.name,
+            changes,
+            types,
+        ))
+    }
+
+    /// A whole `0x…` into a BINARY column as `X'…'` ([`ddl::typed_value`]).
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<Json>],
+    ) -> Result<String> {
+        Ok(ddl::insert_script_typed(
+            target.schema(),
+            &target.name,
+            columns,
+            rows,
+        ))
     }
 
     fn delete_script(
@@ -1221,6 +1262,19 @@ impl Session for DatabricksSession {
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::dependencies::LineageGraph> {
         self.lineage_of(database, scope, scan).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's Spark literals (backslash escapes).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Backtick, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Backtick, &table, &|c, v| {
+            Ok(ddl::typed_value(&req.types, c, v))
+        })
+        .await
     }
 
     async fn index_usage(
