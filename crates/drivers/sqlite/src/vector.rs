@@ -482,6 +482,14 @@ pub mod scripts {
         update_typed(engine, target, changes, &[])
     }
 
+    /// A key value as the update script writes it in its `WHERE` (the same
+    /// on both engines: vectors are never in a key); the value viewer reads
+    /// a cell by it where the values aren't bound (libSQL).
+    pub fn key_literal(engine: Engine, v: &Value) -> String {
+        let _ = engine;
+        ddl::sql_literal(&FLAVOR, v)
+    }
+
     /// [`update`] knowing the target's column types, by name (SQLite's
     /// names ignore case); a column not listed is untyped.
     pub fn update_typed(
@@ -496,6 +504,16 @@ pub mod scripts {
                 .find(|t| t.name.eq_ignore_ascii_case(c))
                 .and_then(kind_of)
         };
+        // A BLOB column's whole `0x…` (a file loaded into it, or the bytes
+        // the results gave) goes as a blob literal, as in `insert_typed`.
+        let blob = |c: &str| {
+            types
+                .iter()
+                .find(|t| t.name.eq_ignore_ascii_case(c))
+                .is_some_and(|t| {
+                    kind_of(t).is_none() && t.type_name.to_ascii_uppercase().contains("BLOB")
+                })
+        };
         let name = qualified_name(
             FLAVOR.quote,
             target.schema().filter(|s| !s.is_empty()),
@@ -509,7 +527,13 @@ pub mod scripts {
                 let set: Vec<String> = c
                     .set
                     .iter()
-                    .map(|(k, v)| format!("{} = {}", q(k), lit(engine, target, k, kind(k), v)))
+                    .map(|(k, v)| {
+                        let value = match dbine_driver::json_bytes_hex(v) {
+                            Some(hex) if blob(k) => format!("X'{hex}'"),
+                            _ => lit(engine, target, k, kind(k), v),
+                        };
+                        format!("{} = {}", q(k), value)
+                    })
                     .collect();
                 let wh: Vec<String> = c
                     .key
@@ -518,7 +542,7 @@ pub mod scripts {
                         if v.is_null() {
                             format!("{} IS NULL", q(k))
                         } else {
-                            format!("{} = {}", q(k), ddl::sql_literal(&FLAVOR, v))
+                            format!("{} = {}", q(k), key_literal(engine, v))
                         }
                     })
                     .collect();

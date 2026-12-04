@@ -263,6 +263,17 @@ impl Driver for SqliteDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB column as `X'…'` (see
+    /// [`vector::scripts`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn backup(&self) -> Option<dbine_driver::BackupSpec> {
         Some(backup::spec())
     }
@@ -592,6 +603,20 @@ impl Session for SqliteSession {
             .await?;
         out.merge(local);
         res
+    }
+
+    /// One cell by its row's key, with the key's values bound (see
+    /// [`dbine_driver::cell`]); the blob is converted on the connection's
+    /// thread under the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|_, v| {
+            Ok(vector::scripts::key_literal(vector::Engine::Sqlite, v))
+        })
+        .await
     }
 
     /// One statement on a connection that can't write, under an authorizer

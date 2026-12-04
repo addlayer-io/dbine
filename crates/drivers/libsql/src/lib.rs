@@ -276,6 +276,16 @@ impl Driver for LibsqlDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB column as `X'…'`, as on SQLite.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// Prepared multi-row INSERTs over Hrana, a transaction per commit
     /// window (see [`transfer`]).
     fn supports_bulk_load(&self) -> bool {
@@ -861,6 +871,20 @@ impl Session for LibsqlSession {
         self.replay(|q| schema::read_schema_with(q))
             .await?
             .map_err(Error::Query)
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]). Hrana
+    /// statements here take no bound values: the key goes as SQLite's
+    /// literals, as the update script writes it.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|_, v| {
+            Ok(vector::scripts::key_literal(vector::Engine::Libsql, v))
+        })
+        .await
     }
 
     async fn index_usage(
