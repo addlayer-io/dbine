@@ -376,14 +376,50 @@ async fn h2() {
         return;
     };
     run(&mut s, "DROP ALIAS IF EXISTS dbine_fn_abs").await;
+    run(&mut s, "DROP ALIAS IF EXISTS dbine_rp_gc").await;
     run(
         &mut s,
         "CREATE ALIAS dbine_fn_abs FOR 'java.lang.Math.abs(int)'",
     )
     .await;
+    // A method without a result is a procedure, called with CALL.
+    run(&mut s, "CREATE ALIAS dbine_rp_gc FOR 'java.lang.System.gc'").await;
     let c = s.function_catalog().await;
+    let mut params = Vec::new();
+    for name in ["dbine_rp_gc", "dbine_fn_abs"] {
+        params.push(
+            match c
+                .as_ref()
+                .ok()
+                .and_then(|c| c.iter().find(|f| f.name == name))
+            {
+                Some(f) => Some(s.routine_parameters(&routine_ref(f)).await),
+                None => None,
+            },
+        );
+    }
+    let [gc, abs] = <[_; 2]>::try_from(params).unwrap();
     run(&mut s, "DROP ALIAS dbine_fn_abs").await;
+    run(&mut s, "DROP ALIAS dbine_rp_gc").await;
     let c = c.unwrap();
+    let proc = c
+        .iter()
+        .find(|f| f.name == "dbine_rp_gc")
+        .expect("dbine_rp_gc in the catalog");
+    assert_eq!(
+        (proc.kind, proc.schema.as_str(), proc.returns.as_str()),
+        (FunctionKind::Procedure, "public", "")
+    );
+    assert_eq!(gc.unwrap().unwrap(), vec![RoutineSignature::default()]);
+    let abs = abs.unwrap().unwrap();
+    eprintln!("h2: {abs:?}");
+    assert_eq!(
+        abs,
+        vec![RoutineSignature {
+            params: vec![p("P1", "integer", ParamMode::In, false)],
+            returns: "integer".into()
+        }]
+    );
     check(
         "h2",
         &c,

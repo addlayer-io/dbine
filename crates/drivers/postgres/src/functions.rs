@@ -12,7 +12,8 @@
 //! - RisingWave, H2 and Redshift: a static catalog of the built-ins for
 //!   the server's version (their `pg_proc` is empty, missing or PostgreSQL
 //!   8.0's) plus the user's functions from `rw_catalog.rw_functions`,
-//!   `INFORMATION_SCHEMA.ROUTINES` and `pg_proc_info`.
+//!   `INFORMATION_SCHEMA.ROUTINES` and `pg_proc_info`, with H2's and
+//!   Redshift's procedures as `Procedure`, as `pg_proc` gives them.
 //! - Denodo: a static catalog of VQL's functions.
 //!
 //! A routine's parameters ([`routines`]): `pg_proc` wherever the catalog is
@@ -480,58 +481,93 @@ fn rw_entry(r: &SimpleQueryRow) -> Option<FunctionInfo> {
 }
 
 /// H2's user routines (`CREATE ALIAS`, `CREATE AGGREGATE`): schema, name,
-/// type, result, parameters, remarks.
+/// type (`FUNCTION`, `PROCEDURE` for a method without a result,
+/// `AGGREGATE`), result, parameters, remarks.
 const H2_ROUTINES: &str = "SELECT r.ROUTINE_SCHEMA, r.ROUTINE_NAME, r.ROUTINE_TYPE, r.DATA_TYPE,
         (SELECT LISTAGG(COALESCE(p.PARAMETER_NAME || ' ', '') || p.DATA_TYPE, ', ')
                   WITHIN GROUP (ORDER BY p.ORDINAL_POSITION)
          FROM INFORMATION_SCHEMA.PARAMETERS p
          WHERE p.SPECIFIC_SCHEMA = r.SPECIFIC_SCHEMA AND p.SPECIFIC_NAME = r.SPECIFIC_NAME),
         r.REMARKS
- FROM INFORMATION_SCHEMA.ROUTINES r
- WHERE r.ROUTINE_TYPE <> 'PROCEDURE'";
+ FROM INFORMATION_SCHEMA.ROUTINES r";
 
 fn h2_entry(r: &SimpleQueryRow) -> Option<FunctionInfo> {
-    let kind = if cell(r, 2) == "AGGREGATE" {
-        FunctionKind::Aggregate
-    } else {
-        FunctionKind::Scalar
-    };
-    user_entry(
+    h2_routine(
         cell(r, 0),
         cell(r, 1),
-        kind,
-        cell(r, 4),
+        cell(r, 2),
         cell(r, 3),
+        cell(r, 4),
         cell(r, 5),
     )
 }
 
-/// Redshift's user-defined functions (SQL, Python, Lambda): from
-/// `pg_proc_info`, whose `prokind` tells them from the stored procedures
-/// (`pg_proc` keeps both); from `pg_proc` if that view can't be read.
+/// A row of [`H2_ROUTINES`]: procedures are offered after `CALL`.
+fn h2_routine(
+    schema: &str,
+    name: &str,
+    routine_type: &str,
+    returns: &str,
+    args: &str,
+    remarks: &str,
+) -> Option<FunctionInfo> {
+    let kind = match routine_type {
+        "AGGREGATE" => FunctionKind::Aggregate,
+        "PROCEDURE" => FunctionKind::Procedure,
+        _ => FunctionKind::Scalar,
+    };
+    user_entry(schema, name, kind, args, returns, remarks)
+}
+
+/// Redshift's user-defined functions (SQL, Python, Lambda) and stored
+/// procedures: from `pg_proc_info`, whose `prokind` tells them apart; from
+/// `pg_proc` if that view can't be read, where both read as functions.
 fn redshift_functions(v: Variant) -> [String; 2] {
-    let query = |from: &str, kind: &str| {
+    let query = |from: &str, kind: &str, returns: &str, filter: &str| {
         format!(
-            "SELECT n.nspname, p.proname, CASE WHEN p.proretset THEN 't' ELSE 's' END,
-                    oidvectortypes(p.proargtypes), format_type(p.prorettype, NULL)
+            "SELECT n.nspname, p.proname, {kind},
+                    oidvectortypes(p.proargtypes), {returns}
              FROM {from} p JOIN pg_namespace n ON n.oid = p.pronamespace
-             WHERE {kind}{}",
+             WHERE {filter}{}",
             user_schema(v, "n.nspname")
         )
     };
     [
-        query("pg_proc_info", "p.prokind = 'f' AND "),
-        query("pg_proc", ""),
+        query(
+            "pg_proc_info",
+            "CASE WHEN p.prokind = 'p' THEN 'p' WHEN p.proretset THEN 't' ELSE 's' END",
+            // A procedure has no result, whatever `prorettype` holds.
+            "CASE WHEN p.prokind = 'p' THEN '' ELSE format_type(p.prorettype, NULL) END",
+            "p.prokind IN ('f', 'p') AND ",
+        ),
+        query(
+            "pg_proc",
+            "CASE WHEN p.proretset THEN 't' ELSE 's' END",
+            "format_type(p.prorettype, NULL)",
+            "",
+        ),
     ]
 }
 
 fn redshift_entry(r: &SimpleQueryRow) -> Option<FunctionInfo> {
-    let kind = if cell(r, 2) == "t" {
-        FunctionKind::Table
-    } else {
-        FunctionKind::Scalar
+    redshift_routine(cell(r, 0), cell(r, 1), cell(r, 2), cell(r, 3), cell(r, 4))
+}
+
+/// A row of [`redshift_functions`]: kind `p` (a stored procedure, offered
+/// after `CALL`), `t` (set-returning) or `s`.
+fn redshift_routine(
+    schema: &str,
+    name: &str,
+    kind: &str,
+    args: &str,
+    returns: &str,
+) -> Option<FunctionInfo> {
+    let kind = match kind {
+        "p" => FunctionKind::Procedure,
+        "t" => FunctionKind::Table,
+        _ => FunctionKind::Scalar,
     };
-    user_entry(cell(r, 0), cell(r, 1), kind, cell(r, 3), cell(r, 4), "")
+    user_entry(schema, name, kind, args, returns, "")
 }
 
 /// A user's function: always with its schema.
@@ -1141,10 +1177,49 @@ mod tests {
     }
 
     #[test]
-    fn redshift_reads_functions_without_the_procedures() {
+    fn redshift_lists_its_procedures_as_procedure() {
         let [info, plain] = redshift_functions(Variant::Redshift);
-        assert!(info.contains("FROM pg_proc_info p") && info.contains("p.prokind = 'f' AND"));
+        assert!(info.contains("FROM pg_proc_info p") && info.contains("p.prokind IN ('f', 'p')"));
+        assert!(info.contains("WHEN p.prokind = 'p' THEN 'p'"));
+        assert!(!info.contains("p.prokind = 'f' AND"));
+        // `pg_proc` alone can't tell them apart: everything stays a function.
         assert!(plain.contains("FROM pg_proc p") && !plain.contains("prokind"));
+        let p = redshift_routine("public", "cerrar_mes", "p", "date, integer", "").unwrap();
+        assert_eq!(
+            (
+                p.kind,
+                p.schema.as_str(),
+                p.args.as_str(),
+                p.returns.as_str()
+            ),
+            (FunctionKind::Procedure, "public", "(date, integer)", "")
+        );
+        let t = redshift_routine("public", "serie", "t", "integer", "integer").unwrap();
+        assert_eq!(t.kind, FunctionKind::Table);
+        let f = redshift_routine("public", "f", "s", "", "integer").unwrap();
+        assert_eq!((f.kind, f.args.as_str()), (FunctionKind::Scalar, "()"));
+    }
+
+    #[test]
+    fn h2_lists_its_procedures_as_procedure() {
+        assert!(!H2_ROUTINES.contains("'PROCEDURE'"));
+        let p = h2_routine("PUBLIC", "CERRAR_MES", "PROCEDURE", "", "P1 DATE", "").unwrap();
+        assert_eq!(
+            (
+                p.kind,
+                p.schema.as_str(),
+                p.args.as_str(),
+                p.returns.as_str()
+            ),
+            (FunctionKind::Procedure, "PUBLIC", "(P1 DATE)", "")
+        );
+        let a = h2_routine("PUBLIC", "MEDIANA", "AGGREGATE", "DOUBLE PRECISION", "", "").unwrap();
+        assert_eq!(a.kind, FunctionKind::Aggregate);
+        let f = h2_routine("PUBLIC", "F", "FUNCTION", "INTEGER", "P1 INTEGER", " suma ").unwrap();
+        assert_eq!(
+            (f.kind, f.returns.as_str(), f.description.as_str()),
+            (FunctionKind::Scalar, "INTEGER", "suma")
+        );
     }
 
     #[test]
