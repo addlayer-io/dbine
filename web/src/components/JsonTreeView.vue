@@ -45,6 +45,8 @@ const props = defineProps<{
   /** Rows can be marked for deletion. */
   deletable?: boolean;
   noDeleteReason?: string | null;
+  /** Levels open when it shows (the value viewer's JSON view). */
+  openLevels?: number;
 }>();
 const emit = defineEmits<{
   filter: [column: string, state: FilterState | null];
@@ -226,6 +228,7 @@ function expandLevels(levels: number, from?: TreeNode[]) {
 function collapseAll() {
   expanded.value = new Set();
 }
+onMounted(() => { if (props.openLevels) expandLevels(props.openLevels); });
 
 // -- search -----------------------------------------------------------------------------------
 const query = ref('');

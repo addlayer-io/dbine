@@ -390,5 +390,36 @@
     "queryName": "Similares en {{table}}",
     "failed": "No se pudo buscar similares: {{error}}",
     "noFilters": "Este motor no combina los filtros de la grilla con la búsqueda vectorial: busca en toda la tabla."
+  },
+  "viewer": {
+    "views": {
+      "text": "Texto",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Imagen"
+    },
+    "reading": "Leyendo el valor completo…",
+    "cutWhy": "La grilla trae este valor cortado y no se puede leer completo: {{reason}}.",
+    "limit": "Se muestran los primeros {{size}}: es el límite del visor (Configuración › General).",
+    "gone": "Ninguna fila tiene ya esa clave: se muestra lo que trae la grilla.",
+    "readFailed": "No se pudo leer el valor completo: {{error}}",
+    "textShown": "Se muestra el primer MiB del texto; Copiar copia el valor entero.",
+    "pdf": "Es un PDF: no tiene vista previa, porque abrirlo pediría un archivo temporal sin cifrar. Guardalo en un archivo para abrirlo.",
+    "imageFailed": "No se pudo mostrar la imagen: se muestra en hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bytes {{from}}–{{to}} de {{total}}",
+    "firstPage": "Primera página",
+    "prevPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "lastPage": "Última página",
+    "save": "Guardar en archivo…",
+    "saveCut": "El valor está cortado: un archivo con una parte no sería el original.",
+    "binaryFilter": "Binario",
+    "load": "Cargar desde archivo…",
+    "loaded": "Valor cargado ({{size}}): se aplica al guardar los cambios.",
+    "reasons": {
+      "noTable": "el resultado no viene de una tabla que DBine identifique"
+    }
   }
 }

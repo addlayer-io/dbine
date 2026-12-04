@@ -29,6 +29,8 @@
 // |connection&source=vault-account|bitwarden-account|aws-account|keepass-account|onepassword-account|vault-missing (the account block of each manager)
 // |results&set=vectors[&edit=1] (vector columns: each cell's first numbers and dimensions; &edit=1 the grid editable, with the changes
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
+// |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
+//   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
 // |designer&engine=pgvector|oracle[&new=1][&section=indexes][&alter=1][&vtype=<the vector column's type>] (vector indexes in the
 //   table designer: preview/samples.ts; &alter=1 edits the table in place, &vtype=FLOAT[3]|Array(Float32)|float_vector(3)|… the types
 //   other engines keep vectors in)
@@ -98,6 +100,7 @@ import {
   sampleDesignerInitialPgvector, sampleDesignerOracleVector, sampleDesignerPgvector, sampleVectorDocuments, sampleVectorResult,
 } from './samples';
 import CellViewer from '../components/CellViewer.vue';
+import { cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
 import { buildChanges, buildInserts } from '../composables/gridEdit';
 import { rowsForScripts } from '../composables/vector';
 import AddDocumentDialog from '../components/AddDocumentDialog.vue';
@@ -451,6 +454,24 @@ function vecViewerView() {
   return h(CellViewer, { title: columns[c].name, value: rows[1][c], vector: columns[c].vector ?? null, onClose: () => console.log('close') });
 }
 
+// view=cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no]: the value viewer.
+function cellViewerView() {
+  const s = cellViewerSample(params.get('kind') ?? 'png');
+  const read = params.get('read') === '1' && s.whole !== undefined;
+  if (read) installCellValueMock(s.whole ?? null);
+  const load = params.get('load');
+  return h(CellViewer, {
+    title: s.title,
+    value: s.value,
+    column: { name: s.title, type_name: s.type },
+    address: read ? sampleAddress : null,
+    noRead: read ? null : 'la fila no tiene clave primaria ni única en el resultado',
+    load: load === 'bytes' || load === 'text' ? { as: load } : load === 'no' ? { as: null, reason: 'Este motor todavía no escribe binarios en el código de cambios.' } : null,
+    onClose: () => console.log('close'),
+    onLoad: (v: string) => console.log('load', v.slice(0, 80)),
+  });
+}
+
 // view=filters: the column filter row, filtering the sample locally, and
 // the header sort the way a table's data has it (the parent sorts).
 const pvFilters = ref<Record<string, FilterState>>({});
@@ -589,6 +610,7 @@ const app = createApp({
             outcome: { results: [{ ...sampleDocuments, total_rows: sampleDocuments.rows.length, truncated: false, rows_affected: null }], messages: [], error: null, elapsed_ms: 12, plans: [] },
           })
         : view === 'vecviewer' ? vecViewerView()
+        : view === 'cellviewer' ? cellViewerView()
         : view === 'results' && params.get('set') === 'vectors' ? vectorsView()
         : view === 'results' && params.get('set') === 'search' ? searchResultsView()
         : view === 'results'
