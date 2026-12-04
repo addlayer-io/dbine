@@ -21,6 +21,7 @@
     "key_value": "キーバリュー",
     "wide_column": "ワイドカラム",
     "search": "検索",
+    "vector": "ベクトル",
     "time_series": "時系列",
     "streaming": "ストリーミング",
     "graph": "グラフ"

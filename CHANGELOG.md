@@ -30,6 +30,8 @@
 
 - **Pivot tables of results:** a new **Pivot table** view next to Table, JSON, Chart and Map. Pick row fields, column fields and values with count, sum, average, minimum or maximum. It shows totals per row and column and an optional colour scale, and exports to CSV or Excel. It covers the whole result, not just the rows shown. Where the engine can group, only the groups come back from the server; elsewhere DBine reads up to 1,000,000 rows; a notebook's DataFrame SQL cell is grouped by DuckDB on your computer. On a connection, the query runs again only when you press **Calculate**. Up to 2,000 column values are shown, and the rest go together in **Others**.
 
+- **Vector databases in a family of their own:** the new connection dialog and the welcome page group Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, FAISS and Ahnlich under **Vector**, apart from the search engines (Elasticsearch, OpenSearch, Solr, Manticore).
+
 ### Fixes
 
 - **Documents with a compound `_id`, and empty files:** on MongoDB and its compatibles, a document whose `_id` is a document (with ObjectIds or dates inside too) can now be edited and deleted from the grid when the query returns its whole `_id`, and the value viewer reads its cut values whole; a string `_id` that only looks like a document is still treated as a string. A file loaded into a cell as bytes is now always saved as bytes, an empty file included: before, an empty file in an untyped SQLite or libSQL column was saved as the text `0x`, and the same happened on SQL Server `sql_variant` columns, Trino, Athena, TDengine and MongoDB fields that weren't all binary. A new row's cell in an untyped SQLite or libSQL column lets you load a file as text or as bytes.

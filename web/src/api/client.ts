@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { t } from '../i18n';
 import { tb } from '../i18n/backend';
+import { withExactFamily } from './driverFamily';
 import type {
   AzureFirewallPlan, AzureFirewallRuleAdded, ColumnInfo, ConnectDetail, ConnectResult, ConnectionConfig, ConnectionFolder, DatabaseObjects, DbObject, DependencyReport, DependencyTarget, DriverInfo, IndexUsageReport, KeyPage, KeyScan, CachedLineage, LineageGraph, LineageScope, LineageStep, OpenedSource, LocatedSource, CrossUsers, SourceMatch, ExternalRef, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef, Permissions, ProfiledStatement, ProfilerStarted,
   ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
@@ -55,7 +56,9 @@ export interface RunFile { projectId: string; path: string }
 export const runFiles = new Map<string, RunFile>();
 
 export const api = {
-  listDrivers: () => invoke<DriverInfo[]>('list_drivers'),
+  // `family_exact`: a family newer than what older apps know (Rust's
+  // `family_wire`); a name this build doesn't know keeps `family`.
+  listDrivers: () => invoke<DriverInfo[]>('list_drivers').then((ds) => ds.map(withExactFamily)),
   listConnections: () => invoke<SavedConnection[]>('list_connections'),
   /** The tags that mark a production connection (dbine_core::production). */
   productionTags: () => invoke<string[]>('production_tags'),

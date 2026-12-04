@@ -21,6 +21,7 @@
     "key_value": "键值型",
     "wide_column": "宽列型",
     "search": "搜索",
+    "vector": "向量",
     "time_series": "时序",
     "streaming": "流处理",
     "graph": "图"

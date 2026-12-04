@@ -36,9 +36,13 @@ use serde_json::{Map, Value};
 
 use super::ClonePlan;
 
-/// Engines whose copy moves whole documents (see the module docs).
+/// Engines whose copy moves whole documents (see the module docs): a
+/// vector engine's points too (their vectors and payload, as they are).
 pub(super) fn whole_documents(driver: &dyn Driver) -> bool {
-    matches!(driver.info().family, Family::Document | Family::Search)
+    matches!(
+        driver.info().family,
+        Family::Document | Family::Search | Family::Vector
+    )
 }
 
 /// What [`prepare`] left for [`finish`].
@@ -398,6 +402,7 @@ mod tests {
     fn documents_move_whole() {
         assert!(whole_documents(&driver("mongodb", Family::Document)));
         assert!(whole_documents(&driver("opensearch", Family::Search)));
+        assert!(whole_documents(&driver("qdrant", Family::Vector)));
         assert!(!whole_documents(&driver("postgres", Family::Relational)));
     }
 

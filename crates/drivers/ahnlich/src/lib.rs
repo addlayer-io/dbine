@@ -90,7 +90,7 @@ fn info() -> &'static DriverInfo {
         name: "Ahnlich",
         // Stores of entries with fields, as Qdrant's collections: not a
         // key-value engine's loose keys (they clone, browse and transfer).
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Redis,
         dialect: "ahnlich",
         default_port: DEFAULT_PORT,

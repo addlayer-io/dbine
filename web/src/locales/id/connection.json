@@ -21,6 +21,7 @@
     "key_value": "Kunci-nilai",
     "wide_column": "Kolom lebar",
     "search": "Pencarian",
+    "vector": "Vektor",
     "time_series": "Deret waktu",
     "streaming": "Streaming",
     "graph": "Graf"

@@ -126,6 +126,7 @@
     "keyValue": "Clé-valeur",
     "wideColumn": "Colonnes larges",
     "search": "Recherche",
+    "vector": "Vectorielles",
     "timeSeries": "Séries temporelles",
     "streaming": "Streaming",
     "graph": "Graphes"

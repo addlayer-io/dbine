@@ -113,7 +113,7 @@ fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "pinecone",
         name: "Pinecone",
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Json,
         dialect: "",
         default_port: DEFAULT_PORT,

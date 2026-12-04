@@ -5,7 +5,7 @@ import { labelMap } from '../composables/i18nLabels';
 
 export type Family =
   | 'relational' | 'analytical' | 'document' | 'key_value'
-  | 'wide_column' | 'search' | 'time_series' | 'streaming' | 'graph';
+  | 'wide_column' | 'search' | 'vector' | 'time_series' | 'streaming' | 'graph';
 
 /** `unknown`: a language a newer driver declares that this app doesn't
  *  know (Rust's `#[serde(other)]`); the editor treats it as plain text. */
@@ -152,6 +152,10 @@ export interface DriverInfo {
   id: string;
   name: string;
   family: Family;
+  /** The real family when `family` is the one older apps know it by
+   *  (crates/dbine-driver/src/info.rs, `family_wire`); `listDrivers` folds
+   *  it into `family`. */
+  family_exact?: Family;
   language: Language;
   dialect: string;
   default_port: number;
@@ -1024,6 +1028,7 @@ export const FAMILY_LABELS: Record<Family, string> = labelMap({
   key_value: 'core:families.keyValue',
   wide_column: 'core:families.wideColumn',
   search: 'core:families.search',
+  vector: 'core:families.vector',
   time_series: 'core:families.timeSeries',
   streaming: 'core:families.streaming',
   graph: 'core:families.graph',

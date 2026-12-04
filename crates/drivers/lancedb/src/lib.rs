@@ -62,7 +62,7 @@ fn info() -> &'static DriverInfo {
         tls_port: None,
         id: "lancedb",
         name: "LanceDB",
-        family: Family::Search,
+        family: Family::Vector,
         language: Language::Sql,
         dialect: "standard",
         default_port: 0,

@@ -4,6 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
+/// The kind of engine: the connection dialog groups engines by it.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Family {
@@ -12,10 +13,68 @@ pub enum Family {
     Document,
     KeyValue,
     WideColumn,
+    /// Full-text search engines: Elasticsearch, OpenSearch, Solr, Manticore.
     Search,
     TimeSeries,
     Streaming,
     Graph,
+    /// Engines built for embeddings and similarity search: Qdrant, Chroma,
+    /// Milvus, Pinecone, Weaviate, LanceDB, FAISS, Ahnlich. Newer than the
+    /// others: see [`Family::for_older_apps`].
+    Vector,
+}
+
+impl Family {
+    /// The family an app older than this one's introduction knows it by.
+    /// A manifest says this one in `family` and the real one in
+    /// `family_exact` (see `family_wire`), so an app from before
+    /// [`Family::Vector`] reads a vector engine's manifest as a search
+    /// engine's instead of failing on it (its driver catalog, Enterprise's
+    /// gateway). A new family gets its fallback here.
+    pub fn for_older_apps(self) -> Family {
+        match self {
+            Family::Vector => Family::Search,
+            f => f,
+        }
+    }
+}
+
+/// `DriverInfo::family` on the wire: `family` as older apps know it
+/// ([`Family::for_older_apps`]) and, when that isn't the real one,
+/// `family_exact`. Reading prefers `family_exact`, unless it names a family
+/// this build doesn't know (a newer driver's): then `family`.
+mod family_wire {
+    use super::Family;
+    use serde::de::IntoDeserializer;
+    use serde::ser::SerializeMap;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(family: &Family, s: S) -> Result<S::Ok, S::Error> {
+        let older = family.for_older_apps();
+        let mut m = s.serialize_map(None)?;
+        m.serialize_entry("family", &older)?;
+        if older != *family {
+            m.serialize_entry("family_exact", family)?;
+        }
+        m.end()
+    }
+
+    #[derive(Deserialize)]
+    struct Wire {
+        family: Family,
+        #[serde(default)]
+        family_exact: Option<String>,
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Family, D::Error> {
+        let w = Wire::deserialize(d)?;
+        let exact = w.family_exact.and_then(|name| {
+            let d: serde::de::value::StrDeserializer<serde::de::value::Error> =
+                name.as_str().into_deserializer();
+            Family::deserialize(d).ok()
+        });
+        Ok(exact.unwrap_or(w.family))
+    }
 }
 
 /// Editor language: the UI picks syntax highlighting and completion from it.
@@ -57,6 +116,8 @@ pub struct DriverInfo {
     /// Display name ("PostgreSQL").
     #[serde(deserialize_with = "crate::serde_static::str")]
     pub name: &'static str,
+    /// Its kind. On the wire also `family_exact` (see `family_wire`).
+    #[serde(flatten, with = "family_wire")]
     pub family: Family,
     pub language: Language,
     /// SQL dialect hint for the editor: "postgres", "mysql", "mssql",
@@ -1001,6 +1062,48 @@ mod tests {
                 ["tls"],
             serde_json::json!({"role": "skip_hostname", "inverted": true})
         );
+    }
+
+    #[test]
+    fn a_vector_engine_reads_as_search_in_an_older_app() {
+        let mut vector = info(vec![]);
+        vector.family = Family::Vector;
+        let v = serde_json::to_value(&vector).unwrap();
+        assert_eq!(
+            (v["family"].as_str(), v["family_exact"].as_str()),
+            (Some("search"), Some("vector"))
+        );
+        // DriverInfo's family as an app before Family::Vector reads it.
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum OldFamily {
+            Relational,
+            Search,
+        }
+        #[derive(Deserialize)]
+        struct OldInfo {
+            family: OldFamily,
+        }
+        assert_eq!(read::<OldInfo>(v.clone()).family, OldFamily::Search);
+        // This app reads the real one.
+        assert_eq!(read::<DriverInfo>(v).family, Family::Vector);
+    }
+
+    #[test]
+    fn a_family_older_apps_know_goes_alone() {
+        let v = serde_json::to_value(info(vec![])).unwrap();
+        assert_eq!(v["family"], "relational");
+        assert!(v.get("family_exact").is_none());
+        assert_eq!(read::<DriverInfo>(v).family, Family::Relational);
+    }
+
+    #[test]
+    fn an_unknown_exact_family_falls_back() {
+        let mut v = serde_json::to_value(info(vec![])).unwrap();
+        // A newer driver's family this build doesn't know.
+        v["family"] = "search".into();
+        v["family_exact"] = "quantum".into();
+        assert_eq!(read::<DriverInfo>(v).family, Family::Search);
     }
 
     #[test]
