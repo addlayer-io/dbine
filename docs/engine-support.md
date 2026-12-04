@@ -217,6 +217,58 @@ Live tests: `src-tauri/src/commands/chart_live_tests.rs` (SQLite always; the
 others with `--ignored`): the server's numbers match a hand-written
 `GROUP BY` (MongoDB: `$group`), and the client path gives the same numbers.
 
+## Result pivot table
+
+The "Tabla dinámica" view (next to table, JSON, chart and map) groups the
+**whole result** by row fields and column fields, with count, sum, average,
+minimum and maximum values, totals per row and column, an optional colour
+scale and export to CSV and XLSX (`pivot_aggregate`, see
+[api-commands.md](api-commands.md#pivot-table-over-the-whole-result-pivot_aggregate)).
+Works in **all engines**: the result grid has the same format in every driver.
+Where its numbers come from:
+
+- **The loaded rows** when they are the whole result (nothing runs again).
+- **Server**: the same grouped statement as the charts', with every field as a
+  grouping key: key 0 is `x`, key 1 `split`, the rest `AggregateSpec::more`
+  (`dbine_g2`, `dbine_g3`…). Only the groups come back.
+- **Client (in DBine)**: the query runs again and its rows stream through the
+  aggregator, up to 1,000,000 rows (`rows_capped` beyond that).
+- **DuckDB**: a notebook's DataFrame SQL cell is grouped on its tab's DuckDB
+  session, over the tables its last run read.
+- A cut result that nothing can read again (no run to repeat) shows the
+  loaded rows, marked partial.
+
+On a connection, the query runs again only when the user presses
+"Calcular"; a DataFrame SQL cell's runs on its own. An average is asked as a
+sum and a count and divided in DBine, so the totals and the "Otros" column
+merge exactly. Limits: 8 fields between rows and columns, 8 values, 100,000
+groups (past it the last row read is dropped and the totals cover what is
+shown), 2,000 column values (the rest go together in one "Otros" column).
+
+A driver host published before this release (a plugin host, or an Enterprise
+connection's Bastion) groups by at most two fields and 10,000 groups on the
+server: DBine probes the statement it builds (text only) and, with three or
+more fields, groups in DBine instead until the driver is updated. Enterprise
+connections follow their Bastion's version.
+
+| Engine | Pivot table | Reason |
+|---|---|---|
+| PostgreSQL and variants, DSQL, SQLite, libSQL, DuckDB, Trino, Presto, Athena, SAP HANA, Flight SQL, Dremio, Snowflake, Phoenix, InfluxDB 3, LanceDB | all fields on the server | the charts' shared builder (`grouped_sql`) groups by every key; tested live on PostgreSQL, SQLite and DuckDB |
+| MySQL and variants, ClickHouse, BigQuery, Databricks, Spanner, Drill | all fields on the server | the shared builder with backticks; tested live on MySQL and ClickHouse |
+| SQL Server, Azure SQL, Fabric, Babelfish | all fields on the server | the shared builder with `TOP n`; tested live on SQL Server. A query starting with `WITH` groups in DBine, as its charts |
+| Oracle | all fields on the server | the shared builder with `FETCH FIRST`; tested live |
+| Firebird, ODBC presets | all fields on the server | their own shape over the shared builder; unit tests (no container). The generic ODBC preset and NetSuite group in DBine, as their charts |
+| KDB+ | all fields on the server | every key in q-sql's `by`; tested live (`tests/live.rs`). Columns q-sql can't name group in DBine |
+| Power BI | all fields on the server | every key in `GROUPBY`, `TOPN` and `ORDER BY`; unit tests, and `tests/live_queries.rs` against a tenant |
+| OrientDB, TDengine, Cosmos DB, Couchbase (N1QL), DynamoDB (PartiQL), ksqlDB, InfluxDB 1 (InfluxQL), IoTDB, Cassandra, ScyllaDB, Keyspaces, HelixDB, Faiss | in DBine | as their charts: their queries can't be wrapped in a `GROUP BY` |
+| MongoDB and variants, Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone, Milvus, Weaviate, Ahnlich, CouchDB, Neo4j, Memgraph, Neptune, InfluxDB 2 (Flux), Redis and variants, etcd | in DBine | not SQL; tested live on MongoDB |
+
+Live tests: `pivot_live_*` in `src-tauri/src/commands/chart_live_tests.rs`
+(SQLite always; DuckDB, PostgreSQL, MySQL, SQL Server, Oracle, ClickHouse and
+MongoDB with `--ignored`): three fields give the same groups as the sample's,
+on the server and on the client path. KDB+'s `charts_aggregate_on_the_server`
+groups by three keys too.
+
 ## Result map
 
 The "Mapa" button in the results bar (next to table, JSON and chart) draws a
