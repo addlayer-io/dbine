@@ -4357,7 +4357,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",

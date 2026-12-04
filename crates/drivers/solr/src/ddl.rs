@@ -737,11 +737,12 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
 /// [`filtered_browse`]): `fq` parameters, or a JSON request's `filter`.
 pub(crate) fn filter_queries(filters: &[dbine_driver::ColumnFilter]) -> Result<Vec<String>> {
     use dbine_driver::filter::FilterOp;
-    // A term with Lucene's special characters (and spaces) escaped.
+    // A term with Lucene's special characters and any whitespace (a tab
+    // would split it) escaped.
     let term = |s: &str| {
         let mut out = String::with_capacity(s.len());
         for c in s.chars() {
-            if "+-&|!(){}[]^\"~*?:\\/ ".contains(c) {
+            if "+-&|!(){}[]^\"~*?:\\/".contains(c) || c.is_whitespace() {
                 out.push('\\');
             }
             out.push(c);
@@ -749,10 +750,17 @@ pub(crate) fn filter_queries(filters: &[dbine_driver::ColumnFilter]) -> Result<V
         out
     };
     let phrase = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
+    // A range's bound: escapes aren't read inside `[… TO …]`.
     let value = |v: &Value| match v {
         Value::String(s) => phrase(s),
         Value::Null => "\"\"".into(),
         other => other.to_string(),
+    };
+    // A value compared by equality: a number as a term, so `qty:-5` doesn't
+    // read `-` as NOT.
+    let equal = |v: &Value| match v {
+        Value::Number(n) => term(&n.to_string()),
+        other => value(other),
     };
     let mut fqs = Vec::new();
     for f in filters {
@@ -780,13 +788,13 @@ pub(crate) fn filter_queries(filters: &[dbine_driver::ColumnFilter]) -> Result<V
             }
             Ok(format!(
                 "{c}:({})",
-                f.values.iter().map(value).collect::<Vec<_>>().join(" OR ")
+                f.values.iter().map(equal).collect::<Vec<_>>().join(" OR ")
             ))
         };
         let missing = format!("(*:* -{c}:[* TO *])");
         fqs.push(match f.op {
-            FilterOp::Eq => format!("{c}:{}", value(first()?)),
-            FilterOp::Ne => format!("-{c}:{}", value(first()?)),
+            FilterOp::Eq => format!("{c}:{}", equal(first()?)),
+            FilterOp::Ne => format!("-{c}:{}", equal(first()?)),
             FilterOp::Gt => format!("{c}:{{{} TO *]", value(first()?)),
             FilterOp::Ge => format!("{c}:[{} TO *]", value(first()?)),
             FilterOp::Lt => format!("{c}:[* TO {}}}", value(first()?)),
@@ -896,6 +904,34 @@ mod tests {
     use super::*;
     use dbine_driver_elasticsearch::console::{self, Command, Request};
     use serde_json::json;
+
+    #[test]
+    fn negative_numbers_and_tabs_are_escaped() {
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let f = |column: &str, op: FilterOp, values: Vec<Value>| ColumnFilter {
+            column: column.into(),
+            op,
+            values,
+            sql: None,
+        };
+        // `qty:-5` reads `-` as Lucene's NOT; a tab, unescaped, splits the term.
+        assert_eq!(
+            filter_queries(&[
+                f("qty", FilterOp::Eq, vec![json!(-5)]),
+                f("qty", FilterOp::In, vec![json!(-5), json!(2.5)]),
+                f("t", FilterOp::Contains, vec![json!("a\tb")]),
+                f("qty", FilterOp::Ge, vec![json!(-5)]),
+            ])
+            .unwrap(),
+            // A range's bound goes as it is: escapes aren't read there.
+            [
+                "qty:\\-5",
+                "qty:(\\-5 OR 2.5)",
+                "t:*a\\\tb*",
+                "qty:[-5 TO *]"
+            ]
+        );
+    }
 
     #[test]
     fn filtered_browse_adds_filter_queries() {
