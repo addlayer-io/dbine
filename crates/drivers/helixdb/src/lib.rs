@@ -989,6 +989,36 @@ impl Session for HelixSession {
         browse::browse_query(obj, limit)
     }
 
+    /// The cell editor's foreign-key list: an edge's end label, by `$id`
+    /// ([`browse::lookup_query`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{rows_by_name, LOOKUP_MAX};
+        if key_columns.is_empty() {
+            return Err(Error::Query(
+                "la búsqueda de filas necesita las columnas de la clave".into(),
+            ));
+        }
+        let q = browse::lookup_query(table, key_columns, label_column, search, limit)?;
+        let mut out = QueryOutcome::default();
+        self.execute(&q, LOOKUP_MAX as usize, &mut out).await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => rows_by_name(r, key_columns, label_column),
+            _ => Ok(Vec::new()),
+        }
+    }
+
     /// Every label as a table: its sample's properties, its vectors, the
     /// indexes the server answers for, and an edge label's ends (see
     /// `schema`).

@@ -4029,7 +4029,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-helixdb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-weaviate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
