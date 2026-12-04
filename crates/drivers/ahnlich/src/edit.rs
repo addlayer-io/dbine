@@ -502,10 +502,7 @@ mod tests {
             cell_command(&target(None), &key, &[]).unwrap(),
             "GETKEY ([1, 0.5]) IN docs"
         );
-        assert!(matches!(
-            crate::dsl::parse(&cell_command(&target(None), &key, &[]).unwrap()),
-            Ok(_)
-        ));
+        assert!(crate::dsl::parse(&cell_command(&target(None), &key, &[]).unwrap()).is_ok());
         // Not a vector: no entry has it as its key.
         assert!(cell_command(&target(None), &[("key".into(), json!("a b\"c\\d;e"))], &[]).is_err());
         assert!(cell_command(&target(None), &[], &[]).is_err());

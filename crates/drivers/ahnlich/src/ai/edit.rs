@@ -486,7 +486,7 @@ mod tests {
     fn cell_command_quotes_the_key() {
         let key = vec![("key".to_string(), json!("a b\"c\\d;e]"))];
         let s = cell_command(&target(), &key, &types("string")).unwrap();
-        let d = delete_script(&target(), &[key.clone()], &types("string")).unwrap();
+        let d = delete_script(&target(), std::slice::from_ref(&key), &types("string")).unwrap();
         // The input exactly as DELKEY writes it, read back as GETKEY.
         assert_eq!(s, d.replacen("DELKEY", "GETKEY", 1));
         assert!(matches!(parse(&s).unwrap(), AiCommand::GetKey(_)), "{s}");
