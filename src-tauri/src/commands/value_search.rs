@@ -12,7 +12,7 @@
 //! whole keyspace in one call.
 
 use crate::commands::schema::driver_of;
-use crate::error::{CommandError, CommandResult};
+use crate::error::CommandResult;
 use crate::state::{AppState, SessionEntry};
 use dbine_driver::value_search::{
     by_filter, candidates, sql, unsearchable_char, ValueColumn, ValueHit, ValueKind, ValueMatch,
@@ -365,7 +365,7 @@ async fn read_tables(s: &mut dyn Session, driver: &dyn Driver) -> CommandResult<
                     ..Default::default()
                 })
                 .collect(),
-            primary_key: (!key.is_empty()).then(|| dbine_driver::KeyDef {
+            primary_key: (!key.is_empty()).then_some(dbine_driver::KeyDef {
                 name: None,
                 columns: key,
             }),
@@ -589,6 +589,7 @@ pub(crate) async fn search_targets_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::CommandError;
     use async_trait::async_trait;
     use dbine_driver::{
         ColumnDef, ColumnFilter, ColumnInfo, ConnectionConfig, DbObject, DriverInfo, Error, Family,
