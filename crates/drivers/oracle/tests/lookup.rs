@@ -139,3 +139,54 @@ async fn lookup_survives_quotes_backslashes_and_semicolons() {
     assert_eq!(keys(&composite), [["sur", "3"]]);
     assert_eq!(composite[0].label.as_deref(), Some("Sur 3"));
 }
+
+/// `currency(code char(3) PRIMARY KEY, rate decimal)`: the key is its own
+/// label (the only text column), selected once; a column named twice in
+/// the list is ambiguous here (ORA-00960).
+#[tokio::test]
+#[ignore]
+async fn a_text_key_is_its_own_label() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_ORACLE_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_oracle::drivers()
+        .into_iter()
+        .find(|d| d.info().id == "oracle")
+        .unwrap();
+    let mut s = d.connect(&c, None).await.unwrap();
+    let drop = "DROP TABLE \"dbine_lk_currency\" PURGE";
+    let _ = exec(&mut s, drop).await;
+    let mut failed = None;
+    for sql in [
+        "CREATE TABLE \"dbine_lk_currency\" (\"code\" char(3) PRIMARY KEY, \"rate\" number(10, 4))",
+        "INSERT INTO \"dbine_lk_currency\" VALUES ('ARS', 1)",
+        "INSERT INTO \"dbine_lk_currency\" VALUES ('BRL', 2)",
+        "INSERT INTO \"dbine_lk_currency\" VALUES ('USD', 3)",
+    ] {
+        if let Err(e) = exec(&mut s, sql).await {
+            failed = Some(e);
+            break;
+        }
+    }
+    let t = ObjectRef {
+        kind: "table".into(),
+        schema: None,
+        name: "dbine_lk_currency".into(),
+    };
+    let code = ["code".to_string()];
+    let all = s.lookup_rows(&t, &code, Some("code"), "", 50).await;
+    let some = s.lookup_rows(&t, &code, Some("code"), "s", 50).await;
+    let _ = exec(&mut s, drop).await;
+    if let Some(e) = failed {
+        panic!("setup: {e}");
+    }
+    let labels = |r: dbine_driver::Result<Vec<LookupRow>>| -> Vec<Option<String>> {
+        r.unwrap().into_iter().map(|r| r.label).collect()
+    };
+    assert_eq!(
+        labels(all),
+        [Some("ARS".into()), Some("BRL".into()), Some("USD".into())]
+    );
+    assert_eq!(labels(some), [Some("ARS".into()), Some("USD".into())]);
+}

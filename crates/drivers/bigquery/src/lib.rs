@@ -52,6 +52,21 @@ const PAGE: usize = 10_000;
 /// The cell editor's foreign-key list in GoogleSQL: `LOWER(…) LIKE
 /// LOWER(…)`, the LIKE wildcards escaped with `\`, the search one string.
 const LOOKUP_DIALECT: &str = "bigquery";
+/// [`LOOKUP_DIALECT`]'s shape: backticks escaped with `\`, `LIMIT`.
+const LOOKUP_STYLE: dbine_driver::lookup::LookupStyle = dbine_driver::lookup::LookupStyle {
+    quote: Quote::Backtick,
+    limit: dbine_driver::aggregate::RowLimit::Limit,
+    contains: dbine_driver::lookup::Contains::GoogleSql,
+};
+
+/// The foreign-key list's table, in its dataset (or the session's), each
+/// name a GoogleSQL quoted identifier ([`ddl::ident`]).
+fn lookup_table(dataset: Option<&str>, name: &str) -> String {
+    match dataset.filter(|d| !d.is_empty()) {
+        Some(d) => format!("{}.{}", ddl::ident(d), ddl::ident(name)),
+        None => ddl::ident(name),
+    }
+}
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![Arc::new(BigQueryDriver { info: info() })]
@@ -1176,24 +1191,22 @@ impl Session for BigQuerySession {
         search: &str,
         limit: u32,
     ) -> Result<Vec<dbine_driver::LookupRow>> {
-        use dbine_driver::lookup::{lookup_statement, run_lookup, LookupStyle};
-        let style = LookupStyle::for_dialect(LOOKUP_DIALECT)
-            .ok_or_else(|| Error::Unsupported("BigQuery lookup style".into()))?;
+        use dbine_driver::lookup::{lookup_statement, run_lookup};
         let ds = table
             .schema()
             .map(str::to_string)
             .or_else(|| self.dataset.clone());
-        let from = dbine_driver::sql::qualified_name(Quote::Backtick, ds.as_deref(), &table.name);
-        let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        let from = lookup_table(ds.as_deref(), &table.name);
+        let statement = lookup_statement(
+            &LOOKUP_STYLE,
+            &from,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
         let literal = |s: &str| dbine_driver::params::sql_string(LOOKUP_DIALECT, s);
-        run_lookup(
-            self,
-            &statement,
-            &literal,
-            key_columns.len(),
-            label_column.is_some(),
-        )
-        .await
+        run_lookup(self, &statement, &literal, key_columns, label_column).await
     }
 
     /// The dataset's INFORMATION_SCHEMA, all tables at once. Keys and
@@ -1845,9 +1858,9 @@ mod tests {
     #[test]
     fn bigquery_lookup_sql_escapes_the_search() {
         use dbine_driver::lookup::{lookup_statement, LookupStyle};
-        let style = LookupStyle::for_dialect(LOOKUP_DIALECT).unwrap();
+        assert_eq!(Some(LOOKUP_STYLE), LookupStyle::for_dialect(LOOKUP_DIALECT));
         let s = lookup_statement(
-            &style,
+            &LOOKUP_STYLE,
             "`ds1`.`dbine_lk_parent`",
             &["id".into()],
             Some("nombre"),
@@ -1866,6 +1879,24 @@ mod tests {
         assert_eq!(
             text,
             "SELECT `id`, `nombre` FROM `ds1`.`dbine_lk_parent` WHERE LOWER(`nombre`) LIKE LOWER('%a\\'b\"c\\\\\\\\d;e\\\\%f\\\\_g!h[i%') ORDER BY `id` LIMIT 50"
+        );
+    }
+
+    /// Names a remote client sends (through DBine Enterprise's Bastion too)
+    /// stay one name: GoogleSQL escapes a backtick with `\`, so a doubled
+    /// one would end the name and leave `DELETE …` as a statement.
+    #[test]
+    fn bigquery_lookup_names_cant_break_out() {
+        use dbine_driver::lookup::{lookup_ident, lookup_statement};
+        let label = "n\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ";
+        assert_eq!(lookup_ident(&LOOKUP_STYLE, label), ddl::ident(label));
+        let from = lookup_table(Some("d`s"), "t\\");
+        assert_eq!(from, "`d\\`s`.`t\\\\`");
+        let s =
+            lookup_statement(&LOOKUP_STYLE, &from, &["id".into()], Some(label), "", 50).unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT `id`, `n\\\\\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ` FROM `d\\`s`.`t\\\\` ORDER BY `id` LIMIT 50"
         );
     }
 

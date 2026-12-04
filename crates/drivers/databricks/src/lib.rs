@@ -1149,8 +1149,8 @@ impl Session for DatabricksSession {
             self,
             &statement,
             &lookup_literal,
-            key_columns.len(),
-            label_column.is_some(),
+            key_columns,
+            label_column,
         )
         .await
     }

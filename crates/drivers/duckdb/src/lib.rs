@@ -1356,9 +1356,9 @@ impl Session for DuckDbSession {
     ) -> Result<Vec<dbine_driver::LookupRow>> {
         use dbine_driver::lookup::{lookup_statement, run_lookup, Contains, LookupStyle};
         let style = LookupStyle {
+            quote: dbine_driver::sql::Quote::Double,
+            limit: dbine_driver::aggregate::RowLimit::Limit,
             contains: Contains::Ilike,
-            ..LookupStyle::for_dialect("standard")
-                .ok_or_else(|| Error::Unsupported("DuckDB lookup style".into()))?
         };
         let from = dbine_driver::sql::qualified_name(style.quote, table.schema(), &table.name);
         let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
@@ -1366,8 +1366,8 @@ impl Session for DuckDbSession {
             self,
             &statement,
             &dbine_driver::params::standard_string,
-            key_columns.len(),
-            label_column.is_some(),
+            key_columns,
+            label_column,
         )
         .await
     }

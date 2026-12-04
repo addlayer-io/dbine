@@ -1519,8 +1519,11 @@ impl Session for PgSession {
         search: &str,
         limit: u32,
     ) -> Result<Vec<lookup::LookupRow>> {
-        let style = lookup::LookupStyle::for_dialect("postgres")
-            .ok_or_else(|| Error::Unsupported("PostgreSQL lookup style".into()))?;
+        let style = lookup::LookupStyle {
+            quote: Quote::Double,
+            limit: dbine_driver::aggregate::RowLimit::Limit,
+            contains: lookup::Contains::Ilike,
+        };
         let from = qualified_name(Quote::Double, table.schema(), &table.name);
         let statement =
             lookup::lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
@@ -1528,14 +1531,8 @@ impl Session for PgSession {
         let literal = move |s: &str| lit(variant, s);
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;
-        let result = lookup::run_lookup(
-            self,
-            &statement,
-            &literal,
-            key_columns.len(),
-            label_column.is_some(),
-        )
-        .await;
+        let result =
+            lookup::run_lookup(self, &statement, &literal, key_columns, label_column).await;
         self.leave_read(entered).await;
         result
     }

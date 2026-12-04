@@ -209,3 +209,49 @@ async fn lookup_survives_quotes_backslashes_and_semicolons() {
     lookup_on("sqlserver", "DBINE_TEST_SQLSERVER_URL").await;
     lookup_on("babelfish", "DBINE_TEST_BABELFISH_URL").await;
 }
+
+/// `currency(code char(3) PRIMARY KEY, rate decimal)`: the key is its own
+/// label (the only text column), selected once; a column named twice in
+/// the list is ambiguous here (Msg 209).
+#[tokio::test]
+#[ignore]
+async fn a_text_key_is_its_own_label() {
+    let Some(c) = cfg("sqlserver", "DBINE_TEST_SQLSERVER_URL") else {
+        eprintln!("DBINE_TEST_SQLSERVER_URL not set; skipping");
+        return;
+    };
+    let d = driver("sqlserver");
+    let mut s = d.connect(&c, Some("tempdb")).await.unwrap();
+    let drop = "DROP TABLE IF EXISTS dbo.dbine_lk_currency";
+    let _ = exec(&mut s, drop).await;
+    let mut failed = None;
+    for sql in [
+        "CREATE TABLE dbo.dbine_lk_currency (code char(3) PRIMARY KEY, rate decimal(10, 4))",
+        "INSERT INTO dbo.dbine_lk_currency VALUES ('ARS', 1), ('BRL', 2), ('USD', 3)",
+    ] {
+        if let Err(e) = exec(&mut s, sql).await {
+            failed = Some(e);
+            break;
+        }
+    }
+    let t = ObjectRef {
+        kind: "table".into(),
+        schema: Some("dbo".into()),
+        name: "dbine_lk_currency".into(),
+    };
+    let code = ["code".to_string()];
+    let all = s.lookup_rows(&t, &code, Some("code"), "", 50).await;
+    let some = s.lookup_rows(&t, &code, Some("code"), "s", 50).await;
+    let _ = exec(&mut s, drop).await;
+    if let Some(e) = failed {
+        panic!("setup: {e}");
+    }
+    let labels = |r: Result<Vec<LookupRow>>| -> Vec<Option<String>> {
+        r.unwrap().into_iter().map(|r| r.label).collect()
+    };
+    assert_eq!(
+        labels(all),
+        [Some("ARS".into()), Some("BRL".into()), Some("USD".into())]
+    );
+    assert_eq!(labels(some), [Some("ARS".into()), Some("USD".into())]);
+}

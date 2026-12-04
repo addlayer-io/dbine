@@ -1204,8 +1204,8 @@ impl Session for FirebirdSession {
             self,
             &statement,
             &dbine_driver::params::standard_string,
-            key_columns.len(),
-            label_column.is_some(),
+            key_columns,
+            label_column,
         )
         .await
     }

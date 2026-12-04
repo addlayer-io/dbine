@@ -12,7 +12,7 @@ use crate::aggregate::{RowLimit, SqlShape};
 use crate::error::{Error, Result};
 use crate::model::{ObjectRef, QueryOutcome, StatementResult};
 use crate::params::{sql_string, BoundPart, BoundStatement, ParamValue};
-use crate::sql::{qualified_name, quote_ident, Quote};
+use crate::sql::{quote_ident, Quote};
 use crate::Session;
 use serde::{Deserialize, Serialize};
 
@@ -111,9 +111,42 @@ pub fn like_pattern(search: &str, contains: Contains, brackets: bool) -> String 
     out
 }
 
+/// A name quoted in the lookup's dialect. GoogleSQL (BigQuery, Spanner)
+/// escapes inside backticks with a backslash, as its strings do: a doubled
+/// backtick isn't an escape there but the end of the name.
+pub fn lookup_ident(style: &LookupStyle, name: &str) -> String {
+    match style.contains {
+        Contains::GoogleSql => format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`")),
+        _ => quote_ident(style.quote, name),
+    }
+}
+
+/// `schema.name` (or `name`) quoted with [`lookup_ident`].
+pub fn lookup_from(style: &LookupStyle, schema: Option<&str>, name: &str) -> String {
+    match schema.filter(|s| !s.is_empty()) {
+        Some(s) => format!("{}.{}", lookup_ident(style, s), lookup_ident(style, name)),
+        None => lookup_ident(style, name),
+    }
+}
+
+/// Where the label is among the lookup's columns: its place in the key when
+/// it is one of the key's columns (selected once), else right after them.
+fn label_at(key_columns: &[String], label_column: Option<&str>) -> Option<usize> {
+    let l = label_column?;
+    Some(
+        key_columns
+            .iter()
+            .position(|k| k == l)
+            .unwrap_or(key_columns.len()),
+    )
+}
+
 /// `SELECT {keys}, {label} FROM {from} [WHERE {label contains ?}] ORDER BY {keys}`
 /// with the dialect's row limit (at most [`LOOKUP_MAX`]). `from` is already
-/// quoted. The search applies only with a label column, as one value.
+/// quoted. The search applies only with a label column, as one value. A
+/// label that is one of the key's columns isn't selected again: SQL Server
+/// and Oracle refuse a name twice in the list ([`rows_of`] reads it from
+/// the key).
 pub fn lookup_statement(
     style: &LookupStyle,
     from: &str,
@@ -128,7 +161,7 @@ pub fn lookup_statement(
         ));
     }
     let n = clamp_limit(limit);
-    let q = |c: &str| quote_ident(style.quote, c);
+    let q = |c: &str| lookup_ident(style, c);
     let keys = key_columns
         .iter()
         .map(|c| q(c))
@@ -145,9 +178,9 @@ pub fn lookup_statement(
         RowLimit::FetchFirst => format!(" FETCH FIRST {n} ROWS ONLY"),
         RowLimit::Top | RowLimit::First => String::new(),
     };
-    let cols = match &label {
-        Some(l) => format!("{keys}, {l}"),
-        None => keys.clone(),
+    let cols = match (&label, label_at(key_columns, label_column)) {
+        (Some(l), Some(at)) if at == key_columns.len() => format!("{keys}, {l}"),
+        _ => keys.clone(),
     };
     let mut parts = vec![BoundPart::Text(format!("SELECT {head}{cols} FROM {from}"))];
     let mut values = Vec::new();
@@ -173,11 +206,16 @@ pub fn lookup_statement(
     Ok(BoundStatement { parts, values })
 }
 
-/// The rows of a lookup result whose first `keys` columns are the key and,
-/// when `label`, the next one the label. A row with a NULL key is dropped.
-pub fn rows_of(result: &StatementResult, keys: usize, label: bool) -> Vec<LookupRow> {
-    let key_at: Vec<usize> = (0..keys).collect();
-    collect(result, &key_at, label.then_some(keys))
+/// The rows of a [`lookup_statement`] result: its first columns are the
+/// key's, then the label unless it is one of them. A row with a NULL key
+/// is dropped.
+pub fn rows_of(
+    result: &StatementResult,
+    key_columns: &[String],
+    label_column: Option<&str>,
+) -> Vec<LookupRow> {
+    let key_at: Vec<usize> = (0..key_columns.len()).collect();
+    collect(result, &key_at, label_at(key_columns, label_column))
 }
 
 /// [`rows_of`] for a result whose columns come in any order: each is found
@@ -236,8 +274,8 @@ pub async fn run_lookup<S: Session + ?Sized>(
     s: &mut S,
     statement: &BoundStatement,
     literal: &(dyn Fn(&str) -> String + Send + Sync),
-    keys: usize,
-    label: bool,
+    key_columns: &[String],
+    label_column: Option<&str>,
 ) -> Result<Vec<LookupRow>> {
     let max_rows = LOOKUP_MAX as usize;
     let mut out = QueryOutcome::default();
@@ -258,7 +296,7 @@ pub async fn run_lookup<S: Session + ?Sized>(
         .results
         .iter()
         .find(|r| !r.columns.is_empty())
-        .map(|r| rows_of(r, keys, label))
+        .map(|r| rows_of(r, key_columns, label_column))
         .unwrap_or_default())
 }
 
@@ -280,17 +318,10 @@ pub async fn sql_lookup<S: Session + ?Sized>(
             "este motor no lista filas para elegir el valor de una clave foránea".into(),
         )
     })?;
-    let from = qualified_name(style.quote, table.schema(), &table.name);
+    let from = lookup_from(&style, table.schema(), &table.name);
     let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
     let literal = move |t: &str| sql_string(dialect, t);
-    run_lookup(
-        s,
-        &statement,
-        &literal,
-        key_columns.len(),
-        label_column.is_some(),
-    )
-    .await
+    run_lookup(s, &statement, &literal, key_columns, label_column).await
 }
 
 #[cfg(test)]
@@ -488,7 +519,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            rows_of(&r, 1, true),
+            rows_of(&r, &["id".into()], Some("nombre")),
             vec![row(1, Some("Ana")), row(2, None), row(3, Some("7"))]
         );
         let r2 = result(&["nombre", "ID"], vec![vec![json!("Ana"), json!(1)]]);
@@ -574,8 +605,8 @@ mod tests {
             &mut s,
             &st,
             &|t: &str| sql_string("postgres", t),
-            1,
-            true,
+            &["id".into()],
+            Some("n"),
         ))
         .unwrap();
         assert_eq!(
@@ -594,8 +625,8 @@ mod tests {
             &mut s,
             &st,
             &|t: &str| sql_string("postgres", t),
-            1,
-            true,
+            &["id".into()],
+            Some("n"),
         ))
         .unwrap();
         assert_eq!(s.seen.len(), 1);
@@ -642,5 +673,119 @@ mod tests {
             )),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    /// `currency(code char(3) PRIMARY KEY, rate decimal)`: the key is its own
+    /// label, and a column named twice in the select list is ambiguous on
+    /// SQL Server (Msg 209) and Oracle (ORA-00960).
+    #[test]
+    fn a_label_that_is_the_key_is_selected_once() {
+        let currency = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "currency".into(),
+        };
+        for (d, want) in [
+            (
+                "mssql",
+                "SELECT TOP 50 [code] FROM [currency] WHERE LOWER([code]) LIKE LOWER($1) ESCAPE '!' ORDER BY [code]",
+            ),
+            (
+                "oracle",
+                "SELECT \"code\" FROM \"currency\" WHERE LOWER(\"code\") LIKE LOWER($1) ESCAPE '!' ORDER BY \"code\" FETCH FIRST 50 ROWS ONLY",
+            ),
+        ] {
+            let mut s = Fake {
+                binds: true,
+                seen: vec![],
+                canned: result(&["code"], vec![vec![json!("ARS")], vec![json!("USD")]]),
+            };
+            let rows = ready(sql_lookup(
+                &mut s,
+                d,
+                &currency,
+                &["code".into()],
+                Some("code"),
+                "s",
+                50,
+            ))
+            .unwrap();
+            assert_eq!(s.seen, [want], "{d}");
+            assert_eq!(
+                rows,
+                vec![
+                    LookupRow {
+                        key: vec![json!("ARS")],
+                        label: Some("ARS".into())
+                    },
+                    LookupRow {
+                        key: vec![json!("USD")],
+                        label: Some("USD".into())
+                    },
+                ],
+                "{d}"
+            );
+        }
+        // A composite key's own column as the label: read from the key.
+        let pg = LookupStyle::for_dialect("postgres").unwrap();
+        let keys = ["region".to_string(), "num".to_string()];
+        let st = lookup_statement(&pg, "t", &keys, Some("region"), "", 50).unwrap();
+        assert_eq!(
+            st.render(|_| "?".into()),
+            "SELECT \"region\", \"num\" FROM t ORDER BY \"region\", \"num\" LIMIT 50"
+        );
+        let mut s = Fake {
+            binds: true,
+            seen: vec![],
+            canned: result(&["region", "num"], vec![vec![json!("sur"), json!(3)]]),
+        };
+        let rows = ready(run_lookup(
+            &mut s,
+            &st,
+            &|t: &str| sql_string("postgres", t),
+            &keys,
+            Some("region"),
+        ))
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![LookupRow {
+                key: vec![json!("sur"), json!(3)],
+                label: Some("sur".into())
+            }]
+        );
+    }
+
+    /// GoogleSQL quoted names escape with a backslash; a doubled backtick
+    /// ends the name there, and what follows would be SQL of its own.
+    #[test]
+    fn google_sql_names_escape_with_a_backslash() {
+        let label = "n\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ";
+        let quoted = "`n\\\\\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- `";
+        for d in ["bigquery", "spanner"] {
+            let st = LookupStyle::for_dialect(d).unwrap();
+            assert_eq!(lookup_ident(&st, label), quoted, "{d}");
+            let s = lookup_statement(&st, "`d`.`t`", &["id".into()], Some(label), "", 50).unwrap();
+            assert_eq!(
+                s.render(|_| "?".into()),
+                format!("SELECT `id`, {quoted} FROM `d`.`t` ORDER BY `id` LIMIT 50"),
+                "{d}"
+            );
+            let mut s = fake(true);
+            let t = ObjectRef {
+                kind: "table".into(),
+                schema: Some("d\\`s".into()),
+                name: "t`".into(),
+            };
+            ready(sql_lookup(&mut s, d, &t, &["id".into()], None, "", 10)).unwrap();
+            assert_eq!(
+                s.seen,
+                ["SELECT `id` FROM `d\\\\\\`s`.`t\\`` ORDER BY `id` LIMIT 10"],
+                "{d}"
+            );
+        }
+        // Elsewhere a backtick doubles (MySQL, Spark SQL).
+        let my = LookupStyle::for_dialect("mysql").unwrap();
+        assert_eq!(lookup_ident(&my, "a`b"), "`a``b`");
     }
 }

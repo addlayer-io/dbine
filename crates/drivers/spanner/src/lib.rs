@@ -2180,6 +2180,23 @@ fn typed(v: &Json, t: &Json) -> Json {
 mod tests {
     use super::*;
 
+    /// The foreign-key list quotes names as Spanner's own scripts do
+    /// (`security::bq`): a backtick escaped with `\`, never doubled, so a
+    /// name a remote client sends can't end early and add a statement.
+    #[test]
+    fn spanner_lookup_names_cant_break_out() {
+        use dbine_driver::lookup::{lookup_from, lookup_ident, lookup_statement, LookupStyle};
+        let style = LookupStyle::for_dialect("spanner").unwrap();
+        let label = "n\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ";
+        assert_eq!(lookup_ident(&style, label), security::bq(label));
+        let from = lookup_from(&style, Some("s`"), "t");
+        let s = lookup_statement(&style, &from, &["id".into()], Some(label), "", 50).unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT `id`, `n\\\\\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ` FROM `s\\``.`t` ORDER BY `id` LIMIT 50"
+        );
+    }
+
     /// The Google API is https (verified by reqwest's roots); only a typed
     /// emulator endpoint changes the scheme.
     #[test]
