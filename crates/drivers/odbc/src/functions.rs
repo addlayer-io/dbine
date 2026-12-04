@@ -25,10 +25,10 @@
 //!   natively; the escape-only ones (`UCASE`, `IFNULL`…) are left out.
 //!
 //! Where the built-ins come from a static or generic catalog, the user's
-//! functions and procedures come from SQLProcedures (`PROCEDURE_TYPE` 2 and
-//! 1) with their arguments from SQLProcedureColumns; SQL Server and ASE,
-//! whose drivers call every procedure a function there, from their system
-//! catalogs.
+//! functions and procedures come from SQLProcedures (`PROCEDURE_TYPE` 2
+//! and `PROCEDURE_TYPE` 1) with their arguments from SQLProcedureColumns;
+//! SQL Server and ASE, whose drivers call every procedure a function there,
+//! from their system catalogs.
 //!
 //! A routine's parameters ([`OdbcSession::routine_parameters_impl`]): Db2
 //! LUW's `SYSCAT.ROUTINEPARMS`, MonetDB's `sys.args`, SQL Server's

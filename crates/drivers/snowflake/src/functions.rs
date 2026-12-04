@@ -159,10 +159,9 @@ pub(crate) fn parse_argument_signature(sig: &str) -> Vec<RoutineParameter> {
         .filter(|p| !p.is_empty())
         .map(|p| {
             // A quoted name may hold spaces.
-            let split = if p.starts_with('"') {
-                p[1..].find('"').map(|e| e + 2)
-            } else {
-                p.find(char::is_whitespace)
+            let split = match p.strip_prefix('"') {
+                Some(rest) => rest.find('"').map(|e| e + 2),
+                None => p.find(char::is_whitespace),
             };
             let (name, ty) = match split {
                 Some(at) => (p[..at].trim(), p[at..].trim()),
