@@ -6,35 +6,63 @@
 //! The emulator has no `ROUTINES`: there they come from
 //! `INFORMATION_SCHEMA.CHANGE_STREAMS`, with the documented signature.
 //!
-//! A routine's parameters come from the same `ROUTINES` and `PARAMETERS`;
-//! where they can't be read (the emulator), nothing, and the editor keeps
-//! the catalog's documented signature.
+//! A routine's parameters come from the same `ROUTINES` and `PARAMETERS`,
+//! in the routine's own schema. Where those views don't exist (the
+//! emulator) the answer is `Unsupported` (no parameters, for good) and the
+//! editor keeps the catalog's documented signature; any other failure is
+//! an error, which the editor asks again later.
 
 use crate::SpannerSession;
 use dbine_driver::functions::{
     parse_catalog, signatures_from_rows, FunctionInfo, FunctionKind, ParamMode, ParamRow,
     RoutineSignature,
 };
-use dbine_driver::{ObjectRef, Result};
+use dbine_driver::{Error, ObjectRef, Result};
 
 /// Spanner's GoogleSQL built-ins, from Google's documentation (the "All
 /// functions" list and each function's syntax).
 const SPANNER: &str = include_str!("functions/spanner.txt");
 
+/// The routines: name, result, `name type` parameters and schema (empty:
+/// the default one).
 const ROUTINES_SQL: &str = "SELECT r.ROUTINE_NAME, r.DATA_TYPE, \
      ARRAY_TO_STRING(ARRAY(SELECT CONCAT(p.PARAMETER_NAME, ' ', p.DATA_TYPE) \
-       FROM INFORMATION_SCHEMA.PARAMETERS AS p WHERE p.SPECIFIC_NAME = r.SPECIFIC_NAME \
-       ORDER BY p.ORDINAL_POSITION), ', ') \
+       FROM INFORMATION_SCHEMA.PARAMETERS AS p \
+       WHERE p.SPECIFIC_SCHEMA = r.SPECIFIC_SCHEMA AND p.SPECIFIC_NAME = r.SPECIFIC_NAME \
+       ORDER BY p.ORDINAL_POSITION), ', '), \
+     r.ROUTINE_SCHEMA \
      FROM INFORMATION_SCHEMA.ROUTINES AS r";
 
-/// One routine's parameters (`@p0` its name): the specific name, each
+/// One routine's parameters (`@p0` its name, `@p1` its schema: empty for
+/// the default one; [`routine_args`]): the specific name, each
 /// parameter's ordinal, name, type and default, and the routine's type.
 const PARAMETERS_SQL: &str = "SELECT r.SPECIFIC_NAME, p.ORDINAL_POSITION, p.PARAMETER_NAME, \
      p.DATA_TYPE, p.PARAMETER_DEFAULT, r.DATA_TYPE \
      FROM INFORMATION_SCHEMA.ROUTINES AS r \
-     LEFT JOIN INFORMATION_SCHEMA.PARAMETERS AS p ON p.SPECIFIC_NAME = r.SPECIFIC_NAME \
-     WHERE r.ROUTINE_NAME = @p0 \
+     LEFT JOIN INFORMATION_SCHEMA.PARAMETERS AS p \
+       ON p.SPECIFIC_SCHEMA = r.SPECIFIC_SCHEMA AND p.SPECIFIC_NAME = r.SPECIFIC_NAME \
+     WHERE r.ROUTINE_SCHEMA = @p1 AND r.ROUTINE_NAME = @p0 \
      ORDER BY r.SPECIFIC_NAME, p.ORDINAL_POSITION";
+
+/// [`PARAMETERS_SQL`]'s arguments for `routine`, as its catalog entry
+/// names it: the name, and the schema ('' for the default one).
+fn routine_args(routine: &ObjectRef) -> [&str; 2] {
+    [routine.name.as_str(), routine.schema().unwrap_or("")]
+}
+
+/// Whether a read failed because `INFORMATION_SCHEMA.ROUTINES` or
+/// `PARAMETERS` doesn't exist, as the error says it.
+fn views_missing(message: &str) -> bool {
+    let view = message.contains("INFORMATION_SCHEMA.ROUTINES")
+        || message.contains("INFORMATION_SCHEMA.PARAMETERS");
+    view && (message.contains("not found") || message.contains("NOT_FOUND"))
+}
+
+/// How many of `ROUTINES` and `PARAMETERS` the database has, asked when the
+/// read fails without saying why (the emulator's gateway answers "failed
+/// to marshal error message").
+const ROUTINE_VIEWS_SQL: &str = "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES \
+     WHERE TABLE_SCHEMA = 'INFORMATION_SCHEMA' AND TABLE_NAME IN ('ROUTINES', 'PARAMETERS')";
 
 const CHANGE_STREAMS_SQL: &str = "SELECT CHANGE_STREAM_NAME FROM INFORMATION_SCHEMA.CHANGE_STREAMS";
 
@@ -59,19 +87,34 @@ impl SpannerSession {
         Ok(list)
     }
 
-    /// The parameters of `routine` (a change stream's read function, named
-    /// without a schema); nothing where the views can't be read.
+    /// The parameters of `routine` (a change stream's read function), in
+    /// its schema; `Unsupported` where the views don't exist (see the
+    /// module's notes), an error otherwise.
     pub(crate) async fn routine_parameters_impl(
         &mut self,
         routine: &ObjectRef,
     ) -> Result<Vec<RoutineSignature>> {
-        match self.text_rows(PARAMETERS_SQL, &[&routine.name]).await {
-            Ok(rows) => Ok(parameters_from_rows(&rows)),
-            Err(e) => {
-                tracing::debug!("spanner: routine parameters unreadable: {e}");
-                Ok(Vec::new())
-            }
+        let e = match self.text_rows(PARAMETERS_SQL, &routine_args(routine)).await {
+            Ok(rows) => return Ok(parameters_from_rows(&rows)),
+            Err(e) => e,
+        };
+        let missing = views_missing(&e.to_string())
+            || match self.text_rows(ROUTINE_VIEWS_SQL, &[]).await {
+                Ok(rows) => {
+                    rows.first()
+                        .and_then(|r| r.first().cloned().flatten())
+                        .as_deref()
+                        != Some("2")
+                }
+                Err(_) => false,
+            };
+        if missing {
+            tracing::debug!("spanner: no routine views: {e}");
+            return Err(Error::Unsupported(
+                "este motor no informa los parámetros de sus rutinas".into(),
+            ));
         }
+        Err(e)
     }
 }
 
@@ -142,7 +185,8 @@ pub(crate) fn from_routine(r: &[Option<String>]) -> Option<FunctionInfo> {
     Some(
         FunctionInfo::new(name, FunctionKind::Table)
             .args(format!("({})", cell(2)))
-            .returns(cell(1)),
+            .returns(cell(1))
+            .schema(cell(3)),
     )
 }
 
@@ -270,5 +314,50 @@ mod tests {
             [("start_timestamp", false), ("read_options", true)]
         );
         assert!(PARAMETERS_SQL.contains("ROUTINE_NAME = @p0"));
+    }
+
+    #[test]
+    fn a_routine_is_read_in_its_own_schema() {
+        let routine = |schema: Option<&str>| ObjectRef {
+            kind: "function".into(),
+            schema: schema.map(str::to_string),
+            name: "READ_s".into(),
+        };
+        assert_eq!(
+            routine_args(&routine(Some("analytics"))),
+            ["READ_s", "analytics"]
+        );
+        // The default schema is the empty one.
+        assert_eq!(routine_args(&routine(None)), ["READ_s", ""]);
+        assert!(
+            PARAMETERS_SQL.contains("r.ROUTINE_SCHEMA = @p1"),
+            "{PARAMETERS_SQL}"
+        );
+        assert!(PARAMETERS_SQL.contains("p.SPECIFIC_SCHEMA = r.SPECIFIC_SCHEMA"));
+        // The catalog names a named schema's read function with it.
+        let f = from_routine(&[
+            Some("READ_s".into()),
+            Some("ARRAY<STRUCT<x STRING>>".into()),
+            Some("start_timestamp TIMESTAMP".into()),
+            Some("analytics".into()),
+        ])
+        .unwrap();
+        assert_eq!(f.schema, "analytics");
+    }
+
+    #[test]
+    fn only_missing_views_read_as_no_parameters() {
+        // The emulator has no ROUTINES or PARAMETERS: nothing to read, ever.
+        assert!(views_missing(
+            "Table not found: INFORMATION_SCHEMA.PARAMETERS"
+        ));
+        assert!(views_missing(
+            "NOT_FOUND: Table not found: INFORMATION_SCHEMA.ROUTINES [at 1:6]"
+        ));
+        // Anything else is a failure, asked again later.
+        assert!(!views_missing(
+            "DEADLINE_EXCEEDED: Deadline expired before operation could complete."
+        ));
+        assert!(!views_missing("Table not found: Singers"));
     }
 }

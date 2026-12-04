@@ -87,7 +87,7 @@ async fn spanner_lists_its_functions() {
 
 /// A change stream's read function, read by name; the stream is dropped
 /// before anything is asserted. Real Spanner lists its parameters; the
-/// emulator has no `INFORMATION_SCHEMA.ROUTINES`, so nothing.
+/// emulator has no `INFORMATION_SCHEMA.ROUTINES`, so `Unsupported`.
 #[tokio::test]
 #[ignore]
 async fn spanner_routine_parameters() {
@@ -138,8 +138,17 @@ async fn spanner_routine_parameters() {
     s.execute("DROP CHANGE STREAM dbine_rp_s", 10, &mut done)
         .await
         .unwrap();
-    let p = p.unwrap();
+    // The emulator has no routine views: no parameters, for good (not an
+    // error the editor would ask again).
+    let p = match p {
+        Err(dbine_driver::Error::Unsupported(_)) => {
+            eprintln!("no routine views here");
+            return;
+        }
+        other => other.unwrap(),
+    };
     eprintln!("{p:?}");
+    assert_eq!(p.len(), 1, "{p:?}");
     if let Some(sig) = p.first() {
         assert!(sig.params.len() >= 4, "{sig:?}");
         assert_eq!(sig.params[0].name, "start_timestamp");
