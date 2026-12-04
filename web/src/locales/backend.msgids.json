@@ -58063,6 +58063,7 @@
   "crates/drivers/mongodb/src/ddl.rs",
   "crates/drivers/mysql/src/design.rs",
   "crates/drivers/neo4j/src/ddl.rs",
+  "crates/drivers/odbc/src/design.rs",
   "crates/drivers/orientdb/src/ddl.rs",
   "crates/drivers/pinecone/src/browse.rs",
   "crates/drivers/powerbi/src/dax/browse.rs",
@@ -75178,6 +75179,9 @@
  ],
  "«{0}» no es un nombre de usuario válido para la autenticación básica": [
   "crates/drivers/solr/src/security.rs"
+ ],
+ "«{0}» no es un nombre de índice": [
+  "crates/drivers/elasticsearch/src/value_search.rs"
  ],
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
