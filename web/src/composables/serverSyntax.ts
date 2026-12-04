@@ -1,4 +1,4 @@
-import type { LintFinding } from '../api/lint';
+import type { CheckedUnit, LintFinding } from '../api/lint';
 import type { ScriptUnit } from '../api/types';
 
 // "Verificar sintaxis" (⌘⇧K): what the server's parser rejected, as editor
@@ -79,17 +79,24 @@ function tableOrIndexDdl(words: string[]): boolean {
 
 /** The statements of a checked text that the server check didn't read, so
  *  the result says "no se verificó" for them instead of passing them as
- *  clean: blocks and routine bodies, CREATE/ALTER of tables and indexes,
- *  and, outside T-SQL batches (which the server parses whole), whatever
- *  isn't a query or DML. A statement the server marked was read. Client
- *  commands (`DELIMITER`) never reach the server and don't count.
- *  `units` and `found` share positions (those of the checked text). */
+ *  clean. Client commands (`DELIMITER`) never reach the server and don't
+ *  count. `units`, `found` and `checked` share positions (those of the
+ *  checked text).
+ *
+ *  `checked` is what the server says it parsed: a statement is verified
+ *  only when one of them covers it. An older driver host or Bastion
+ *  answers it empty, and then the guess is conservative: blocks and routine
+ *  bodies, CREATE/ALTER of tables and indexes, and, outside T-SQL batches
+ *  (which the server parses whole), whatever isn't a query or DML count as
+ *  not read; a statement the server marked was read. */
 export function uncheckedStatements<U extends Pick<ScriptUnit, 'text' | 'start' | 'end' | 'kind'>>(
   units: U[],
   found: Pick<LintFinding, 'start'>[],
+  checked: Pick<CheckedUnit, 'start' | 'end'>[] = [],
 ): U[] {
   return units.filter((u) => {
     if (u.kind === 'client_command') return false;
+    if (checked.length) return !checked.some((c) => c.start <= u.start && u.end <= c.end);
     if (found.some((f) => f.start >= u.start && f.start <= u.end)) return false;
     if (u.kind === 'block') return true;
     const words = firstWords(u.text, 5);

@@ -542,8 +542,12 @@ Events:
   `syntax` rule also reads each statement it can be sure of;
   `skip_syntax: true` (the rule is off in Settings) skips that parse.
 - `check_syntax` ("Verificar sintaxis") asks the server to parse `sql`
-  without running any of it. `SyntaxCheck`: `{ supported, findings }`, with
-  findings of rule `syntax-server`.
+  without running any of it. `SyntaxCheck`: `{ supported, findings, checked }`,
+  with findings of rule `syntax-server`.
+  - `checked`: `{ start, end, line }[]`, the statements the server really
+    parsed, at UTF-16 offsets of `sql`. The others weren't sent (DDL where
+    parsing could run it, a parse-mode switch, a block). An older driver
+    host or Bastion answers it empty: unknown, none reads as verified.
   - It runs on a dedicated read-only session, dropped after the check, and
     waits at most 30 s.
   - A text with more than 1000 statements is refused.

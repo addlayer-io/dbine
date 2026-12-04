@@ -54,6 +54,32 @@ test('a statement the server marked was read, whatever it is', () => {
   assert.deepEqual(uncheckedStatements(units, [f(5, 10)]).map((u) => u.start), [20]);
 });
 
+const parsed = (u) => ({ start: u.start, end: u.end, line: 1 });
+
+test('with the units the server parsed, only a statement one covers counts as verified', () => {
+  const units = [
+    unit('select 1', 0),
+    unit('CREATE UNIQUE NONCLUSTERED INDEX ix ON t (a)', 10, 'batch'),
+    unit('pragma table_info(t)', 60),
+    unit('insert into t values (1)', 90),
+    unit('delimiter //', 120, 'client_command'),
+  ];
+  // SQL Server's PARSEONLY read the index DDL; SQLite never prepares a PRAGMA.
+  const checked = [parsed(units[0]), parsed(units[1]), parsed(units[3])];
+  assert.deepEqual(uncheckedStatements(units, [], checked).map((u) => u.start), [60]);
+});
+
+test('with the units the server parsed, a mark outside them does not make a statement verified', () => {
+  const units = [unit('select 1', 0), unit('create table t (a int)', 10)];
+  assert.deepEqual(uncheckedStatements(units, [f(12, 17)], [parsed(units[0])]).map((u) => u.start), [10]);
+});
+
+test('without the units the server parsed (an older host), the guess stays', () => {
+  const units = [unit('select 1', 0), unit('create table t (a int)', 10)];
+  assert.deepEqual(uncheckedStatements(units, [], []).map((u) => u.start), [10]);
+  assert.deepEqual(uncheckedStatements(units, []).map((u) => u.start), [10]);
+});
+
 test('a T-SQL batch is parsed whole, except CREATE or ALTER of a table or an index', () => {
   const units = [
     unit('DECLARE @n int = 1\nIF @n = 1 SELECT 1', 0, 'batch'),

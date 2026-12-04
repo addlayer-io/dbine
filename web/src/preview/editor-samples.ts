@@ -98,6 +98,9 @@ function syntaxFinding(rule: string, sql: string, start: number, near: string, d
   return { rule, severity: 'error', start, end: start + near.length, line, params: { near, detail } };
 }
 
+/** A statement PostgreSQL's check prepares: a query or DML, past comments. */
+const PREPARED = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*\(*\s*(select|with|insert|update|delete|merge|values|table)\b/i;
+
 /** The script cut at each `;` (the driver's own units, `statements: false`). */
 function splitUnits(sql: string) {
   const out: { text: string; start: number; end: number; line: number; kind: string; repeat: number }[] = [];
@@ -126,10 +129,15 @@ installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unkn
     return name === 'cerrar_mes' ? [{ params: [{ name: 'p_mes', data_type: 'date', mode: 'in', has_default: false }], returns: '' }] : [];
   }
   if (cmd === 'check_syntax') {
-    if (new URLSearchParams(location.search).get('syntax') === 'unsupported') return { supported: false, findings: [] };
+    if (new URLSearchParams(location.search).get('syntax') === 'unsupported') return { supported: false, findings: [], checked: [] };
     const sql = String(args?.sql ?? '');
     const at = sql.indexOf('pedidoz');
-    return { supported: true, findings: at < 0 ? [] : [syntaxFinding('syntax-server', sql, at, 'pedidoz', 'syntax error at or near "pedidoz"')] };
+    return {
+      supported: true,
+      findings: at < 0 ? [] : [syntaxFinding('syntax-server', sql, at, 'pedidoz', 'syntax error at or near "pedidoz"')],
+      // PostgreSQL's check prepares queries and DML; DDL isn't sent.
+      checked: splitUnits(sql).filter((u) => PREPARED.test(u.text)).map(({ start, end, line }) => ({ start, end, line })),
+    };
   }
   if (cmd === 'split_script' && !args?.statements) return splitUnits(String(args?.sql ?? ''));
   if (cmd === 'connect') return { server_version: 'PostgreSQL 16.4', databases: ['tenant-ventas', 'tenant-compras'], default_database: 'tenant-ventas' };

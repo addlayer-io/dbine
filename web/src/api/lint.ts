@@ -28,12 +28,23 @@ export interface LintFinding {
   params: Record<string, string>;
 }
 
+/** A statement the server parsed, at the checked text's positions (UTF-16). */
+export interface CheckedUnit {
+  start: number;
+  end: number;
+  line: number;
+}
+
 /** "Verificar sintaxis": what the server's parser found (rule
  *  `syntax-server`). `supported: false`: the engine (or an older driver host
  *  or Bastion) has no server check. */
 export interface SyntaxCheck {
   supported: boolean;
   findings: LintFinding[];
+  /** The statements the server really parsed; the others weren't checked
+   *  (DDL where parsing could run it, a parse-mode switch, a block). Empty
+   *  from an older driver host or Bastion: unknown. */
+  checked: CheckedUnit[];
 }
 
 export const lintApi = {

@@ -525,7 +525,7 @@ async function checkSyntax(part?: string, from = 0) {
   const { connectionId, database } = props.tab;
   checkingSyntax.value = true;
   try {
-    // The units the check numbered its statements by: what it didn't read is said so, not passed as clean.
+    // Every statement of the text, as the check numbered them: what the server didn't parse is said so, not passed as clean.
     const [res, units] = await Promise.all([lintApi.checkSyntax(connectionId, database, r.text), api.splitScript({ connectionId, sql: r.text })]);
     if (!res.supported) {
       ElMessage.info({ message: t('query:syntaxCheck.unavailable', { engine: driver.value?.name ?? '' }), duration: 4000 });
@@ -537,7 +537,7 @@ async function checkSyntax(part?: string, from = 0) {
       editor.value?.relint();
     }
     const found = res.findings.length;
-    const unchecked = uncheckedStatements(units, res.findings).length;
+    const unchecked = uncheckedStatements(units, res.findings, res.checked).length;
     const all = units.filter((u) => u.kind !== 'client_command').length;
     // Nothing read at all: only "no se verificó", never "no encontró errores".
     const message = [
