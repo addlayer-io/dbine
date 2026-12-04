@@ -71,7 +71,17 @@
     "gridFontSize": "Tamaño de letra de la grilla",
     "gridFontSizeHelp": "Las celdas de la grilla de resultados; las filas crecen con la letra.",
     "gridTypes": "Tipo de dato en los encabezados",
-    "gridTypesHelp": "El tipo de cada columna, en letra chica debajo de su nombre, en las grillas de resultados."
+    "gridTypesHelp": "El tipo de cada columna, en letra chica debajo de su nombre, en las grillas de resultados.",
+    "cliCommand": "Comando dbine en la terminal",
+    "cliCommandHelp": "Crea /usr/local/bin/dbine, un enlace a esta copia de DBine, para usar dbine compare, export, docs, run y snapshot desde la terminal y en scripts.",
+    "cliInstall": "Instalar el comando dbine",
+    "cliUpdate": "Actualizar el enlace",
+    "cliRemove": "Quitar el comando",
+    "cliCurrent": "Instalado en {{link}}.",
+    "cliOtherCopy": "{{link}} apunta a otra copia de DBine.",
+    "cliForeign": "Ya hay otro programa en {{link}}: DBine no lo reemplaza.",
+    "cliConfirmInstall": "DBine va a crear {{link}} apuntando a {{app}}. macOS puede pedirte la contraseña de un administrador.",
+    "cliConfirmRemove": "DBine va a borrar {{link}}."
   },
   "sync": {
     "folderDialogTitle": "Carpeta para el backup de DBine",

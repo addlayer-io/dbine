@@ -499,3 +499,4 @@ search.json:kindUuid
 search.json:kindJson
 search.json:kindText
 diagram.json:relation.name
+backend:Revisión: {0}

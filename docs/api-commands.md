@@ -1074,6 +1074,26 @@ Event: `datagen-progress`, with `{ id, rows, total }`. Cancel:
   disk of `data_compare_query`, and the read of `data_compare_query_columns`.
   `run` is the UI's id (empty: the command makes one).
 
+## Command line (`dbine`) ([`cli.md`](cli.md))
+
+Settings › General's row for the `dbine` command in the terminal (macOS: a
+link at `/usr/local/bin/dbine`).
+
+| Command | args | Returns |
+|---|---|---|
+| `cli_command_status` | — | `{ supported, link, app, state, blocked }` |
+| `cli_command_install` | — | the same, after creating or updating the link |
+| `cli_command_uninstall` | — | the same, after removing the link |
+
+- `supported`: only on macOS; elsewhere the installer puts the command on the
+  path, and `install`/`uninstall` answer `bad_request`.
+- `state`: `missing`, `current` (a link to this copy), `other_copy` (a link
+  to another DBine app) or `foreign` (anything else, never replaced).
+- `blocked`: why this copy can't be linked (a disk image, a temporary copy, a
+  development build), or `null`.
+- When `/usr/local/bin` isn't writable, macOS asks for an administrator;
+  closing that prompt answers `cancelled`.
+
 ## Vector search ([`vectors.md`](vectors.md#vector-search))
 
 | Command | args | Returns |

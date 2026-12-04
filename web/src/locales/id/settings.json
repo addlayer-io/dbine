@@ -71,7 +71,17 @@
     "autoAlias": "Tambahkan alias secara otomatis",
     "autoAliasHelp": "Saat melengkapi tabel setelah FROM atau JOIN, editor menambahkan alias dari inisial kata-katanya (order_items → oi), yang berbeda dari alias lain dalam pernyataan.",
     "viewerLimit": "Batas penampil nilai (MiB)",
-    "viewerLimitHelp": "Jumlah maksimum yang dibaca penampil sel saat mengambil nilai lengkap (1 hingga 128 MiB)."
+    "viewerLimitHelp": "Jumlah maksimum yang dibaca penampil sel saat mengambil nilai lengkap (1 hingga 128 MiB).",
+    "cliCommand": "Perintah dbine di terminal",
+    "cliCommandHelp": "Membuat /usr/local/bin/dbine, tautan ke salinan DBine ini, agar dbine compare, export, docs, run, dan snapshot dapat dipakai dari terminal dan dalam skrip.",
+    "cliInstall": "Pasang perintah dbine",
+    "cliUpdate": "Perbarui tautan",
+    "cliRemove": "Hapus perintah",
+    "cliCurrent": "Terpasang di {{link}}.",
+    "cliOtherCopy": "{{link}} mengarah ke salinan DBine yang lain.",
+    "cliForeign": "Sudah ada program lain di {{link}}: DBine tidak menggantikannya.",
+    "cliConfirmInstall": "DBine akan membuat {{link}} yang mengarah ke {{app}}. macOS mungkin meminta kata sandi administrator.",
+    "cliConfirmRemove": "DBine akan menghapus {{link}}."
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

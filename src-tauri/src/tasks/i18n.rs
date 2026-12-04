@@ -81,6 +81,12 @@ pub fn ui_language(state: &AppState) -> String {
     {
         return code.to_string();
     }
+    system_language()
+}
+
+/// The system's language when it's one of DBine's, else English: the UI
+/// language before any state is open (the command line's usage errors).
+pub fn system_language() -> String {
     sys_locale::get_locales()
         .find_map(|t| lang_of_tag(&t))
         .unwrap_or("en")

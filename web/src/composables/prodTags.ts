@@ -1,6 +1,9 @@
 // The production tag set, as the backend defines it (dbine_core::production,
-// read once at startup through `production_tags`). No Vue or Tauri imports, so
+// read once at startup through `production_tags`), and the project
+// environments that make a database production. No Vue or Tauri imports, so
 // node:test can load it.
+
+import type { ProjectInfo, SavedConnection } from '../api/types';
 
 /** The tags DBine ships with (dbine_core::production::PRODUCTION_TAGS):
  *  what marks production until the backend's list arrives, or if it never
@@ -23,4 +26,26 @@ export function isProdTag(tag: string): boolean {
  *  editors QueryView renders, a query or a project file. */
 export function marksProd(kind: string): boolean {
   return kind === 'query' || kind === 'file';
+}
+
+/** Whether `database` of `conn` is bound, in one of `projects`, to an
+ *  environment whose `.dbine.json` marks it `confirm_run`. A binding to ''
+ *  (and a `database` of '') is the connection's own database; names match
+ *  as they are written. The command line decides it the same way
+ *  (`commands::projects::production_of`). */
+export function prodEnvironment(
+  conn: Pick<SavedConnection, 'id' | 'config'>,
+  database: string,
+  projects: Pick<ProjectInfo, 'binding' | 'manifest'>[],
+): boolean {
+  const own = conn.config?.database ?? '';
+  const db = (d: string) => (d === '' ? own : d);
+  return projects.some((p) =>
+    Object.entries(p.binding.environments).some(
+      ([alias, target]) =>
+        target.connection_id === conn.id
+        && db(target.database) === db(database)
+        && !!p.manifest?.environments.some((e) => e.name === alias && e.confirm_run),
+    ),
+  );
 }
