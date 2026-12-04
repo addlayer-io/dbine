@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic can't be used with this script: line {0} (DATABASE) can't run inside a transaction",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic can't be used with this script: line {0} ({1}) manages the transaction on its own",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic can't be used with this script: line {0} ({1}) can't run inside a transaction",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic can't be used with this script: line {0} has a /*! … */ comment, code the server runs or skips depending on its version",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "Transaction rolled back, but there is no way to be sure the whole script was rolled back.",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "Transaction rolled back, but part of the script stayed applied: the engine committed some statements on its own.",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "unknown command “{0}”: did you mean “dbine {1}”? See “dbine --help”",

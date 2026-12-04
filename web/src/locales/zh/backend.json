@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic 不适用于此脚本：第 {0} 行（DATABASE）无法在事务中执行",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic 不适用于此脚本：第 {0} 行（{1}）自行管理事务",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic 不适用于此脚本：第 {0} 行（{1}）无法在事务中执行",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic 不适用于此脚本：第 {0} 行包含 /*! … */ 注释，服务器会根据其版本执行或跳过其中的代码",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "事务已回滚，但无法确保整个脚本都已回滚。",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "事务已回滚，但脚本的一部分仍已应用：引擎自行提交了部分语句。",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "未知命令“{0}”：您是想输入“dbine {1}”吗？请参阅“dbine --help”",

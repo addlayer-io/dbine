@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic은 이 스크립트에서 사용할 수 없습니다: {0}번째 줄(DATABASE)은 트랜잭션 안에서 실행할 수 없습니다",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic은 이 스크립트에서 사용할 수 없습니다: {0}번째 줄({1})이 트랜잭션을 자체적으로 관리합니다",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic은 이 스크립트에서 사용할 수 없습니다: {0}번째 줄({1})은 트랜잭션 안에서 실행할 수 없습니다",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic은 이 스크립트에서 사용할 수 없습니다: {0}번째 줄에 /*! … */ 주석이 있습니다. 서버가 버전에 따라 이 코드를 실행하거나 건너뜁니다",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "트랜잭션을 롤백했지만 스크립트 전체가 롤백되었는지는 보장할 수 없습니다.",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "트랜잭션을 롤백했지만 스크립트의 일부가 적용된 상태로 남았습니다: 엔진이 일부 문을 자체적으로 커밋했습니다.",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "알 수 없는 명령 「{0}」: 「dbine {1}」을(를) 의미하셨습니까? 「dbine --help」를 참조하십시오",

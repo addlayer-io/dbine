@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic はこのスクリプトでは使用できません。{0} 行目(DATABASE)はトランザクション内で実行できません",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic はこのスクリプトでは使用できません。{0} 行目({1})が独自にトランザクションを管理しています",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic はこのスクリプトでは使用できません。{0} 行目({1})はトランザクション内で実行できません",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic はこのスクリプトでは使用できません。{0} 行目に /*! … */ コメントがあります。サーバーはバージョンに応じてこのコードを実行またはスキップします",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "トランザクションをロールバックしましたが、スクリプト全体がロールバックされたことは保証できません。",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "トランザクションをロールバックしましたが、スクリプトの一部は適用されたままです。エンジンが一部のステートメントを独自にコミットしました。",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "不明なコマンド「{0}」です。「dbine {1}」ではありませんか?「dbine --help」を参照してください",

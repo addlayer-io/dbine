@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic tidak bisa dipakai dengan skrip ini: baris {0} (DATABASE) tidak dapat dijalankan di dalam transaksi",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic tidak bisa dipakai dengan skrip ini: baris {0} ({1}) mengelola transaksi sendiri",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic tidak bisa dipakai dengan skrip ini: baris {0} ({1}) tidak dapat dijalankan di dalam transaksi",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic tidak bisa dipakai dengan skrip ini: baris {0} memiliki komentar /*! … */, kode yang dijalankan atau dilewati server tergantung versinya",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "Transaksi dibatalkan, tetapi tidak dapat dipastikan bahwa seluruh skrip sudah dibatalkan.",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "Transaksi dibatalkan, tetapi sebagian skrip tetap diterapkan: mesin mengonfirmasi beberapa pernyataan sendiri.",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "perintah tidak dikenal «{0}»: maksud Anda «dbine {1}»? Lihat «dbine --help»",

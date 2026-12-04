@@ -22401,6 +22401,7 @@
   "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": "--atomic nie działa z tym skryptem: wiersz {0} (DATABASE) nie może być wykonany wewnątrz transakcji",
   "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": "--atomic nie działa z tym skryptem: wiersz {0} ({1}) sam zarządza transakcją",
   "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": "--atomic nie działa z tym skryptem: wiersz {0} ({1}) nie może być wykonany wewnątrz transakcji",
+  "--atomic no puede con este script: la línea {0} tiene un comentario /*! … */, código que el servidor ejecuta o salta según su versión": "--atomic nie działa z tym skryptem: wiersz {0} zawiera komentarz /*! … */, czyli kod, który serwer wykonuje lub pomija w zależności od wersji",
   "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": "Transakcję wycofano, ale nie można zagwarantować, że cały skrypt został wycofany.",
   "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": "Transakcję wycofano, ale część skryptu pozostała zastosowana: silnik sam zatwierdził niektóre instrukcje.",
   "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": "nieznane polecenie „{0}”: czy chodziło o „dbine {1}”? Zobacz „dbine --help”",
