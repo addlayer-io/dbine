@@ -21,13 +21,20 @@
 //! the shared catalog's arguments.
 //!
 //! The database's own functions (scalar, inline and multi-statement
-//! table-valued, CLR scalar, table and aggregate) come from `sys.objects`
-//! and `sys.all_parameters` (Babelfish has no `sys.parameters`) in one
-//! query, with their schema, their result type and their `MS_Description`.
+//! table-valued, CLR scalar, table and aggregate) and procedures (T-SQL
+//! and CLR) come from `sys.objects` and `sys.all_parameters` (Babelfish
+//! has no `sys.parameters`) in one query, with their schema, their result
+//! type and their `MS_Description`.
+//!
+//! A routine's parameters ([`routines`]) come from `sys.all_parameters`
+//! too, for that routine alone.
 
 use crate::{format_type, text, SqlServerSession, Variant};
-use dbine_driver::functions::{parse_catalog, shared, version_numbers, FunctionInfo, FunctionKind};
-use dbine_driver::Result;
+use dbine_driver::functions::{
+    parse_catalog, shared, signatures_from_rows, version_numbers, FunctionInfo, FunctionKind,
+    ParamMode, ParamRow, RoutineSignature,
+};
+use dbine_driver::{ObjectRef, Result};
 use std::collections::HashSet;
 
 /// The release, the edition and (Managed Instance only) the update policy.
@@ -46,8 +53,110 @@ const USER_SQL: &str = "SELECT s.name, o.name, RTRIM(o.type), CAST(p.parameter_i
   LEFT JOIN sys.extended_properties ep
     ON ep.class = 1 AND ep.major_id = o.object_id AND ep.minor_id = 0
    AND ep.name = N'MS_Description'
- WHERE o.type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF') AND o.is_ms_shipped = 0
+ WHERE o.type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF', 'P', 'PC') AND o.is_ms_shipped = 0
  ORDER BY s.name, o.name, p.parameter_id";
+
+/// One routine's parameters, one row per parameter (`parameter_id` 0 is a
+/// scalar function's result) or one without a parameter: the object, its
+/// type, then each parameter's id, name, type parts, whether it's
+/// `OUTPUT` and whether it has a default (recorded for CLR routines only).
+/// `@P1` is the schema (empty: the user's default one), `@P2` the name;
+/// `sys.all_objects` so the system procedures (`sp_help`) answer too.
+const ROUTINE_PARAMS_SQL: &str = "SELECT CAST(o.object_id AS nvarchar(20)), RTRIM(o.type),
+       CAST(p.parameter_id AS int), p.name, TYPE_NAME(p.user_type_id),
+       CAST(p.max_length AS int), CAST(p.precision AS int), CAST(p.scale AS int),
+       CAST(p.is_output AS int), CAST(p.has_default_value AS int)
+  FROM sys.all_objects o
+  JOIN sys.schemas s ON s.schema_id = o.schema_id
+  LEFT JOIN sys.all_parameters p ON p.object_id = o.object_id
+ WHERE s.name = COALESCE(NULLIF(@P1, N''), SCHEMA_NAME()) AND o.name = @P2
+   AND o.type IN ('FN', 'FS', 'IF', 'TF', 'FT', 'AF', 'P', 'PC')
+ ORDER BY o.object_id, p.parameter_id";
+
+/// The parameters of `routine`, as its catalog entry names it.
+pub(crate) async fn routines(
+    s: &mut SqlServerSession,
+    routine: &ObjectRef,
+) -> Result<Vec<RoutineSignature>> {
+    let rows = s
+        .rows(
+            ROUTINE_PARAMS_SQL,
+            &[routine.schema().unwrap_or(""), &routine.name],
+        )
+        .await?;
+    Ok(routine_signatures(
+        &rows.iter().map(param_row).collect::<Vec<_>>(),
+    ))
+}
+
+/// One row of [`ROUTINE_PARAMS_SQL`].
+struct SsParamRow {
+    object: String,
+    kind: String,
+    /// `None`: the routine has no parameters (a LEFT JOIN miss).
+    position: Option<i32>,
+    name: String,
+    data_type: String,
+    is_output: bool,
+    has_default: bool,
+}
+
+fn param_row(r: &tiberius::Row) -> SsParamRow {
+    let int = |i| r.get::<i32, _>(i);
+    let ty = text(r, 4).unwrap_or_default();
+    SsParamRow {
+        object: text(r, 0).unwrap_or_default(),
+        kind: text(r, 1).unwrap_or_default(),
+        position: int(2),
+        name: text(r, 3).unwrap_or_default(),
+        data_type: if ty.is_empty() {
+            ty
+        } else {
+            format_type(
+                &ty,
+                int(5).unwrap_or(0),
+                int(6).unwrap_or(0),
+                int(7).unwrap_or(0),
+            )
+        },
+        is_output: int(8) == Some(1),
+        has_default: int(9) == Some(1),
+    }
+}
+
+/// The rows as one signature per routine: parameter 0 is the result, a
+/// table-valued function returns `TABLE` as the catalog says, and an
+/// `OUTPUT` parameter passes its value in and out.
+fn routine_signatures(rows: &[SsParamRow]) -> Vec<RoutineSignature> {
+    let mut out: Vec<ParamRow> = Vec::new();
+    for r in rows {
+        if matches!(r.kind.as_str(), "IF" | "TF" | "FT")
+            && !out.iter().any(|p| p.overload == r.object)
+        {
+            out.push(ParamRow {
+                overload: &r.object,
+                position: Some(0),
+                name: "",
+                data_type: "TABLE",
+                mode: ParamMode::In,
+                has_default: false,
+            });
+        }
+        out.push(ParamRow {
+            overload: &r.object,
+            position: r.position,
+            name: &r.name,
+            data_type: &r.data_type,
+            mode: if r.is_output {
+                ParamMode::InOut
+            } else {
+                ParamMode::In
+            },
+            has_default: r.has_default,
+        });
+    }
+    signatures_from_rows(out)
+}
 
 /// Babelfish's functions: its T-SQL ones (schema `sys`) and PostgreSQL's
 /// that T-SQL reaches by the same name (`pg_catalog`: `ACOS`,
@@ -249,9 +358,10 @@ fn user_row(r: &tiberius::Row) -> UserRow {
     }
 }
 
-/// The rows of each function (they come grouped and in parameter order)
+/// The rows of each routine (they come grouped and in parameter order)
 /// as one entry: `(@a int, @b nvarchar(50))`, its result (parameter 0 of
-/// a scalar function; `TABLE` for a table-valued one) and description.
+/// a scalar function; `TABLE` for a table-valued one; none for a
+/// procedure) and description.
 /// A "scalar" function without a result is table-valued: Babelfish files
 /// inline table-valued functions as `FN`.
 fn user_functions(rows: impl Iterator<Item = UserRow>) -> Vec<FunctionInfo> {
@@ -282,6 +392,7 @@ fn user_functions(rows: impl Iterator<Item = UserRow>) -> Vec<FunctionInfo> {
             let kind = match r.kind.as_str() {
                 "IF" | "TF" | "FT" => FunctionKind::Table,
                 "AF" => FunctionKind::Aggregate,
+                "P" | "PC" => FunctionKind::Procedure,
                 _ => FunctionKind::Scalar,
             };
             cur = Some(
@@ -363,6 +474,78 @@ mod tests {
         assert_eq!(by("ahora").args, "()");
         assert_eq!(by("mediana").kind, FunctionKind::Aggregate);
         assert_eq!(by("sin_parametros").args, "()");
+    }
+
+    #[test]
+    fn procedures_are_listed_as_procedure() {
+        let got = user_functions(
+            [
+                row("cerrar", "P", Some(1), "@mes", "date"),
+                row("sin_nada", "PC", None, "", ""),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(got.len(), 2);
+        let f = &got[0];
+        assert_eq!(f.kind, FunctionKind::Procedure);
+        assert_eq!(f.args, "(@mes date)");
+        assert_eq!(f.returns, "");
+        assert_eq!(got[1].kind, FunctionKind::Procedure);
+        assert!(USER_SQL.contains("'P', 'PC'"));
+    }
+
+    fn param(object: &str, kind: &str, id: Option<i32>, name: &str, ty: &str) -> SsParamRow {
+        SsParamRow {
+            object: object.into(),
+            kind: kind.into(),
+            position: id,
+            name: name.into(),
+            data_type: ty.into(),
+            is_output: false,
+            has_default: false,
+        }
+    }
+
+    #[test]
+    fn parameter_zero_is_the_result() {
+        let rows = [
+            param("1", "FN", Some(0), "", "decimal(18,2)"),
+            param("1", "FN", Some(1), "@neto", "decimal(18,2)"),
+        ];
+        let s = routine_signatures(&rows);
+        assert_eq!(s[0].returns, "decimal(18,2)");
+        assert_eq!(s[0].params.len(), 1);
+        assert_eq!(s[0].params[0].name, "@neto");
+    }
+
+    #[test]
+    fn output_parameters_are_in_out() {
+        let mut out = param("2", "P", Some(2), "@b", "int");
+        out.is_output = true;
+        out.has_default = true;
+        let rows = [param("2", "P", Some(1), "@a", "int"), out];
+        let s = routine_signatures(&rows);
+        assert_eq!(s[0].params[0].mode, ParamMode::In);
+        assert_eq!(s[0].params[1].mode, ParamMode::InOut);
+        assert!(s[0].params[1].has_default);
+        assert_eq!(s[0].returns, "");
+    }
+
+    #[test]
+    fn a_procedure_without_parameters_has_one_empty_signature() {
+        let row_without_param = param("3", "P", None, "", "");
+        assert_eq!(
+            routine_signatures(&[row_without_param]),
+            vec![RoutineSignature::default()]
+        );
+    }
+
+    #[test]
+    fn table_valued_functions_return_table() {
+        let s = routine_signatures(&[param("4", "IF", Some(1), "@cliente", "int")]);
+        assert_eq!(s[0].returns, "TABLE");
+        assert!(ROUTINE_PARAMS_SQL.contains("sys.all_parameters"));
+        assert!(ROUTINE_PARAMS_SQL.contains("SCHEMA_NAME()"));
     }
 
     fn name_set(c: Vec<FunctionInfo>) -> HashSet<String> {
