@@ -67,7 +67,12 @@ export async function formatFiles(
   paths: string[],
   io: BulkFormatIo,
   format: (text: string, path: string) => Promise<string>,
-  opts: { isUnsaved(path: string): boolean; cancelled?(): boolean; progress?(done: number): void },
+  opts: {
+    /** Unsaved edits to it in a tab of any window: asked right before the file. */
+    isUnsaved(path: string): boolean | Promise<boolean>;
+    cancelled?(): boolean;
+    progress?(done: number): void;
+  },
 ): Promise<BulkFormatSummary> {
   const summary: BulkFormatSummary = { changed: [], unchanged: 0, skipped: [], cancelled: false };
   for (const [i, path] of paths.entries()) {
@@ -85,10 +90,10 @@ async function formatOne(
   path: string,
   io: BulkFormatIo,
   format: (text: string, path: string) => Promise<string>,
-  isUnsaved: (path: string) => boolean,
+  isUnsaved: (path: string) => boolean | Promise<boolean>,
   summary: BulkFormatSummary,
 ): Promise<void> {
-  if (isUnsaved(path)) {
+  if (await isUnsaved(path)) {
     summary.skipped.push({ path, reason: 'unsaved' });
     return;
   }

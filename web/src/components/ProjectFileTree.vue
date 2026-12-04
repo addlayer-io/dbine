@@ -3,7 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
-import { projectsApi } from '../api/projects';
+import { projectsApi, unsavedFilesApi } from '../api/projects';
 import { notebookApi } from '../api/notebook';
 import { emptyNotebook } from '../composables/notebookModel';
 import { projectDefaultTarget } from '../composables/notebookTargets';
@@ -17,6 +17,7 @@ import { profileFor } from '../composables/formatProfiles';
 import { extOf } from '../composables/scriptExts';
 import { isMac } from '../composables/shortcuts';
 import { fileDocs } from '../composables/tabDocument';
+import { unsavedInAnyWindow } from '../composables/unsavedFiles';
 import { useConnectionsStore } from '../stores/connections';
 import { runTask } from '../stores/tasks';
 
@@ -245,7 +246,10 @@ async function formatEntries(targets: FsEntry[]) {
         writeFile: (a: { path: string; text: string; eol: 'lf' | 'crlf'; bom: boolean; expectedHash: string }) => projectsApi.writeFile({ id, ...a }),
       };
       const s = await formatFiles(paths, io, format, {
-        isUnsaved: (p) => [...fileDocs.values()].some((d) => d.projectId() === id && d.path() === p && d.dirty()),
+        // Unsaved in a tab of this window, or of any other (what each one reports).
+        isUnsaved: async (p) =>
+          [...fileDocs.values()].some((d) => d.projectId() === id && d.path() === p && d.dirty())
+          || unsavedInAnyWindow(await unsavedFilesApi.all().catch(() => []), id, p),
         cancelled: () => task.isCancelling,
         progress: (done) => task.progress({ done, total: n, unit: 'files' }),
       });

@@ -21,6 +21,7 @@ export async function resolve(spec, ctx, next) {
 }`));
 const { collectFiles, fileFormatTarget, formatFiles } = await import('./bulkFormat.ts');
 const { formatCode } = await import('./formatCode.ts');
+const { unsavedFileId, unsavedInAnyWindow } = await import('./unsavedFiles.ts');
 
 const entry = (path, o = {}) => ({ name: path.split('/').pop(), path, is_dir: false, symlink: false, size: 1, ignored: false, ...o });
 const dir = (path, o = {}) => entry(path, { is_dir: true, ...o });
@@ -103,4 +104,19 @@ test("each file formats as its tab would: the project's engine when the extensio
   assert.deepEqual(fileFormatTarget('sql', mongo), { language: 'sql', dialect: '', useConnection: false });
   assert.deepEqual(fileFormatTarget('cql', undefined), { language: 'cql', dialect: '', useConnection: false });
   assert.deepEqual(fileFormatTarget('psql', undefined), { language: 'sql', dialect: '', useConnection: false });
+});
+
+test('a file with unsaved edits in any DBine window is never written', async () => {
+  const disk = { 'a.sql': 'select 1 from t', 'b.sql': 'select 2 from u' };
+  // What every window reports (the backend's files_unsaved_all): another window has b.sql edited.
+  const reported = [
+    { label: 'win-2', id: unsavedFileId('p1', 'b.sql'), title: 'Ventas › b.sql' },
+    { label: 'main', id: 'tab-9', title: 'Notebook' },
+  ];
+  const s = await formatFiles(['a.sql', 'b.sql'], memoryIo(disk), fmt, { isUnsaved: async (p) => unsavedInAnyWindow(reported, 'p1', p) });
+  assert.deepEqual(s.changed, ['a.sql']);
+  assert.deepEqual(s.skipped.map((x) => [x.path, x.reason]), [['b.sql', 'unsaved']]);
+  assert.equal(disk['b.sql'], 'select 2 from u');
+  // The same path in another project is another file.
+  assert.equal(unsavedInAnyWindow(reported, 'p2', 'b.sql'), false);
 });

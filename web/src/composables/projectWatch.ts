@@ -6,6 +6,7 @@ import { useProjectsStore } from '../stores/projects';
 import { baseName, useTabsStore } from '../stores/tabs';
 import { useUiStore } from '../stores/ui';
 import { fileDocs } from './tabDocument';
+import { unsavedFileId } from './unsavedFiles';
 
 // Changes on disk to the files open in tabs, whoever made them: this or
 // another window (the backend's `project-files-changed`, sent to every
@@ -85,7 +86,10 @@ export function useProjectWatch() {
     timer = null;
     const files = tabs.tabs
       .filter((x) => (x.kind === 'file' || x.kind === 'notebook') && ui.unsaved[x.id] && ui.unsaved[x.id] !== 'saving')
-      .map((x) => ({ id: x.id, title: x.kind === 'file' ? `${projects.byId(x.projectId)?.name ?? ''} › ${baseName(x.path)}` : fileDocs.get(x.id)?.title?.() ?? '' }));
+      // A file tab by its project and path: bulk format, in any window, skips it.
+      .map((x) => x.kind === 'file'
+        ? { id: unsavedFileId(x.projectId, x.path), title: `${projects.byId(x.projectId)?.name ?? ''} › ${baseName(x.path)}` }
+        : { id: x.id, title: fileDocs.get(x.id)?.title?.() ?? '' });
     unsavedFilesApi.report(files).catch(() => {});
   };
   effectScope(true).run(() => {
