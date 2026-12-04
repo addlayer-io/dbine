@@ -25,8 +25,10 @@ pub fn qualified(db: Option<&str>, name: &str) -> String {
     }
 }
 
+/// A string literal: `\\` and `\'` escaped, as the app's parameters write
+/// TDengine strings (`params::sql_string`).
 pub fn lit(s: &str) -> String {
-    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "''"))
+    dbine_driver::params::sql_string("tdengine", s)
 }
 
 pub fn designer() -> DesignerSpec {
@@ -307,6 +309,17 @@ pub fn delete_script(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_quote_goes_with_a_backslash() {
+        // As `params::sql_string` writes TDengine strings (`\'`; 3.3.6 also
+        // reads `''`, but the app's parameters and literals use `\'`).
+        assert_eq!(lit("O'Brien \\ x"), "'O\\'Brien \\\\ x'");
+        assert_eq!(
+            lit("O'Brien"),
+            dbine_driver::params::sql_string("tdengine", "O'Brien")
+        );
+    }
     use super::*;
     use dbine_driver::ColumnDef;
     use serde_json::json;
@@ -335,7 +348,7 @@ mod tests {
         };
         assert_eq!(
             update_script(Some("iot"), "d1", &[c, RowChange::default()]).unwrap(),
-            "INSERT INTO `iot`.`d1` (`ts`, `nombre`, `v`) VALUES ('2024-01-31 10:00:00.000', 'O''Brien', NULL);"
+            "INSERT INTO `iot`.`d1` (`ts`, `nombre`, `v`) VALUES ('2024-01-31 10:00:00.000', 'O\\'Brien', NULL);"
         );
         let no_ts = RowChange {
             key: vec![],
@@ -404,7 +417,7 @@ mod tests {
         );
         assert_eq!(
             s,
-            "DROP STABLE IF EXISTS `iot`.`medidas`;\nCREATE STABLE `iot`.`medidas` (\n    `ts` TIMESTAMP,\n    `v` DOUBLE\n) TAGS (\n    `loc` VARCHAR(20)\n) COMMENT 'o''k';"
+            "DROP STABLE IF EXISTS `iot`.`medidas`;\nCREATE STABLE `iot`.`medidas` (\n    `ts` TIMESTAMP,\n    `v` DOUBLE\n) TAGS (\n    `loc` VARCHAR(20)\n) COMMENT 'o\\'k';"
         );
         let mut n = t.clone();
         n.columns.pop();
@@ -419,7 +432,7 @@ mod tests {
         );
         assert!(
             s.starts_with("CREATE TABLE IF NOT EXISTS `iot`.`medidas` (")
-                && s.ends_with("COMMENT 'o''k' TTL 7;"),
+                && s.ends_with("COMMENT 'o\\'k' TTL 7;"),
             "{s}"
         );
         assert_eq!(
@@ -458,7 +471,7 @@ mod tests {
         );
         assert_eq!(
             s,
-            "INSERT INTO `d`.`t` (`ts`, `s`, `b`, `x`) VALUES\n  ('2024-01-01 00:00:00.000', 'O''Brien', '\\xCAFE', NULL)\n  ('2024-01-01 00:00:01.000', true, 1.5, 2);"
+            "INSERT INTO `d`.`t` (`ts`, `s`, `b`, `x`) VALUES\n  ('2024-01-01 00:00:00.000', 'O\\'Brien', '\\xCAFE', NULL)\n  ('2024-01-01 00:00:01.000', true, 1.5, 2);"
         );
         assert!(templates().iter().all(|t| t.template.contains("{name}")));
         assert!(designer().column_options.iter().any(|f| f.key == TAG));

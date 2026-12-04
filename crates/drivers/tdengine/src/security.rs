@@ -310,7 +310,7 @@ mod tests {
                 name: "ana`b".into(),
                 password: Some("p'w\\".into())
             }),
-            "CREATE USER `ana``b` PASS 'p''w\\\\';"
+            "CREATE USER `ana``b` PASS 'p\\'w\\\\';"
         );
         assert!(script(&SecurityAction::CreateUser {
             name: "ana".into(),

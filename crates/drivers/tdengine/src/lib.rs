@@ -2013,7 +2013,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             d.sorted_browse(&f, &[k("loc", false), k("we`ird", true)]).unwrap(),
-            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O''Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
+            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O\\'Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
         );
     }
 
@@ -2038,7 +2038,7 @@ mod tests {
                 ]
             )
             .unwrap(),
-            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O''Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
+            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O\\'Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
         );
     }
 

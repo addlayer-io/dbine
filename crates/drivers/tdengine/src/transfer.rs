@@ -1099,7 +1099,7 @@ mod tests {
             "-1"
         );
         assert_eq!(l(Cell::Int(1700000000123), ms), "1700000000123");
-        assert_eq!(l(Cell::Text("O'Brien \\".into()), None), "'O''Brien \\\\'");
+        assert_eq!(l(Cell::Text("O'Brien \\".into()), None), "'O\\'Brien \\\\'");
         assert_eq!(l(Cell::Bytes(vec![0xCA, 0xFE]), None), "'\\xCAFE'");
         assert_eq!(l(Cell::Json("{\"k\":1}".into()), None), "'{\"k\":1}'");
         assert_eq!(l(Cell::Float(0.1), None), "0.1");
