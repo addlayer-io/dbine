@@ -21,13 +21,15 @@ pub const VARIABLES_QUERY: &str = "SHOW VARIABLES";
 const MAX_ALTERS: usize = 64;
 
 /// snowsql's reading of a script: backslash escapes in '…', `$$ … $$`
-/// bodies, `"ident"` (escaped only by doubling `""`), and `//` line
-/// comments next to `--` (a quote or `;` inside one is comment text).
+/// bodies (only `$$`: `$name` is a session variable), `"ident"` (escaped
+/// only by doubling `""`), and `//` line comments next to `--` (a quote or
+/// `;` inside one is comment text).
 pub fn dialect() -> ScriptDialect {
     ScriptDialect {
         backslash_escapes: true,
         dquote_idents: true,
         dollar_quotes: true,
+        plain_dollar_quotes: true,
         slash_comments: true,
         backtick_idents: false,
         ..ScriptDialect::generic()
@@ -224,6 +226,19 @@ fn offset_of(text: &str, line: u32, col: u32) -> Option<usize> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// `$a` is a session variable in Snowflake, never a dollar-quote tag:
+    /// `$a$ … $a$` can't hide a statement inside one unit (only `$$`
+    /// quotes).
+    #[test]
+    fn a_variable_is_not_a_dollar_quote_tag() {
+        let t = |s: &str| units(s).into_iter().map(|u| u.text).collect::<Vec<_>>();
+        assert_eq!(
+            t("SELECT $a$; DROP TABLE t; SELECT $a$"),
+            vec!["SELECT $a$", "DROP TABLE t", "SELECT $a$"]
+        );
+        assert_eq!(t("SELECT $$a;b$$; SELECT 2").len(), 2);
+    }
 
     #[test]
     fn units_keep_blocks_and_dollar_bodies() {

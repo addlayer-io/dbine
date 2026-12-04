@@ -775,6 +775,12 @@ impl SnowflakeSession {
     /// there are several); read-only ones give the exact number, also for
     /// one, whatever the account's default is.
     fn body(&self, sql: &str, bindings: Option<Json>, count: usize) -> Json {
+        self.body_counted(sql, bindings, multi_statement_count(count, self.read_only))
+    }
+
+    /// [`Self::body`] with `MULTI_STATEMENT_COUNT` given (`None`: the
+    /// account's default).
+    fn body_counted(&self, sql: &str, bindings: Option<Json>, count: Option<String>) -> Json {
         let mut b = json!({ "statement": sql, "timeout": 0 });
         let c = &self.ctx;
         for (k, v) in [
@@ -790,7 +796,7 @@ impl SnowflakeSession {
         if let Some(bnd) = bindings {
             b["bindings"] = bnd;
         }
-        if let Some(n) = multi_statement_count(count, self.read_only) {
+        if let Some(n) = count {
             b["parameters"] = json!({ "MULTI_STATEMENT_COUNT": n });
         }
         b
@@ -804,10 +810,11 @@ impl SnowflakeSession {
 
     /// Submit and wait: the final (200) response of `sql`.
     async fn submit(&self, sql: &str, bindings: Option<Json>, count: usize) -> Result<Json> {
-        let (mut status, mut body) = self
-            .api
-            .post("/api/v2/statements", &self.body(sql, bindings, count))
-            .await?;
+        self.submit_body(&self.body(sql, bindings, count)).await
+    }
+
+    async fn submit_body(&self, request: &Json) -> Result<Json> {
+        let (mut status, mut body) = self.api.post("/api/v2/statements", request).await?;
         let handle = body
             .get("statementHandle")
             .and_then(Json::as_str)
@@ -920,6 +927,17 @@ impl SnowflakeSession {
             tokio::time::sleep(delay).await;
             delay = (delay * 2).min(Duration::from_secs(2));
         }
+    }
+
+    /// One statement and only one, whatever the account's default
+    /// (`MULTI_STATEMENT_COUNT=1`, also on a read-write session): the server
+    /// refuses a request it would read as several. What "Verificar
+    /// sintaxis" sends, so a text DBine reads as one statement can never
+    /// run a second one.
+    async fn one_statement(&self, sql: &str) -> Result<ResultSet> {
+        let request = self.body_counted(sql, None, Some("1".into()));
+        let body = self.submit_body(&request).await?;
+        self.collect(body, 1).await
     }
 
     /// A single statement's rows (catalog queries).
@@ -1260,12 +1278,16 @@ impl Session for SnowflakeSession {
         use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
         let units = script::units(sql);
         let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
         for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
             let sent = format!("{PLAN_PREFIX}{}", u.text);
             if let Ok(mut g) = self.api.last_error.lock() {
                 *g = None;
             }
-            let issue = match self.statement(&sent, None, 1).await {
+            let issue = match self.one_statement(&sent).await {
                 Ok(_) => None,
                 Err(Error::Query(m)) => {
                     let body = self.api.last_error.lock().ok().and_then(|mut g| g.take());
