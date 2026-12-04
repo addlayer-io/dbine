@@ -33,7 +33,7 @@ import { FORMAT_ON_PASTE_SETTING, profileFor } from '../composables/formatProfil
 import { formatErrorSummary } from '../composables/formatError';
 import MultiDbRunDialog from '../components/MultiDbRunDialog.vue';
 import RunConfirmDialog from '../components/RunConfirmDialog.vue';
-import { asksChanges, confirmRows, type ConfirmRow } from '../composables/runConfirm';
+import { asksChanges, confirmRows, keepsQuiet, quietKey, type ConfirmRow } from '../composables/runConfirm';
 import { isProdConnection } from '../composables/tags';
 import { confirmMultiDb, multiDbOutcome, rememberSelection, runSummary, startMultiDbRun, type MultiDbLive } from '../composables/multiDb';
 import { formatDuration, useTasksStore } from '../stores/tasks';
@@ -652,19 +652,22 @@ onBeforeUnmount(() => {
 /** A production database: a production tag on the connection, or bound to a
  *  project environment that asks before running. */
 const prod = computed(() => isProdConnection(conn.value, props.tab.database));
-const confirmAsk = ref<{ mode: 'destructive' | 'production'; where: string; rows: ConfirmRow[]; resolve: (ok: boolean) => void } | null>(null);
+const confirmAsk = ref<{ mode: 'destructive' | 'production'; where: string; rows: ConfirmRow[]; key: string; resolve: (ok: boolean) => void } | null>(null);
 const confirmOpen = ref(false);
-function confirmRun(mode: 'destructive' | 'production', script: string, items: ConfirmItem[], offset: number | null): Promise<boolean> {
+/** `key`: the tab, connection and database the run went to (`quietKey`). */
+function confirmRun(mode: 'destructive' | 'production', key: string, script: string, items: ConfirmItem[], offset: number | null): Promise<boolean> {
   const where = `${conn.value?.name ?? ''} › ${props.tab.database || t('query:defaultDatabase')}`;
   return new Promise<boolean>((resolve) => {
-    confirmAsk.value = { mode, where, rows: confirmRows(script, items, offset), resolve };
+    confirmAsk.value = { mode, where, rows: confirmRows(script, items, offset), key, resolve };
     confirmOpen.value = true;
   });
 }
-/** "No volver a preguntar en esta pestaña" quiets production until the tab closes. */
+/** "No volver a preguntar en esta pestaña" quiets production for this tab,
+ *  connection and database until the tab closes: only when the answer is Run. */
 function answerConfirm(ok: boolean, quiet: boolean) {
-  if (quiet) prodQuietTabs.add(props.tab.id);
-  confirmAsk.value?.resolve(ok);
+  const ask = confirmAsk.value;
+  if (ask && keepsQuiet(ask.mode, ok, quiet)) prodQuietTabs.add(ask.key);
+  ask?.resolve(ok);
   confirmAsk.value = null;
 }
 
@@ -1192,8 +1195,9 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
   let unsafe: ConfirmItem[] | null = null;
   // Production asks once per run: not when the user already agreed, the tab
   // was quieted, or the project environment's own confirmation just asked.
+  const quietAt = quietKey(props.tab.id, props.tab.connectionId, props.tab.database);
   const confirmChanges = !confirmedUnsafe && asksChanges({
-    prod: prod.value, quiet: prodQuietTabs.has(props.tab.id), envAsked: !!runEnv.value?.confirm_run,
+    prod: prod.value, quiet: prodQuietTabs.has(quietAt), envAsked: !!runEnv.value?.confirm_run,
   });
   try {
     const o = await api.executeQuery({
@@ -1254,7 +1258,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     stopClock();
   }
   if (!unsafe) trimRuns(r);
-  if (unsafe && (await confirmRun(confirmChanges ? 'production' : 'destructive', script, unsafe, into ? into.lineOffset : lineOffset))) {
+  if (unsafe && (await confirmRun(confirmChanges ? 'production' : 'destructive', quietAt, script, unsafe, into ? into.lineOffset : lineOffset))) {
     await execute(script, plan, true, into, naming);
   }
 }

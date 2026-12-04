@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { isProdTag, marksProd, setProductionTags } from './prodTags.ts';
 
 test('a tag is production by the backend list, any case and spacing', () => {
-  assert.equal(isProdTag('prod'), false); // nothing before the list arrives
+  // Fail closed: before the list arrives (or if it never does), the built-in set.
+  for (const t of ['prod', 'PRD', ' Producción ']) assert.ok(isProdTag(t), t);
+  assert.ok(!isProdTag('staging'));
   setProductionTags(['prod', 'production', 'prd', 'produccion', 'producción']);
   for (const t of ['PROD', ' Production ', 'Producción', 'PRODUCCIÓN']) assert.ok(isProdTag(t), t);
   for (const t of ['preprod', 'prod-eu', '']) assert.ok(!isProdTag(t), t);

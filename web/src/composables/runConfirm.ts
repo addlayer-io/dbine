@@ -67,3 +67,21 @@ export function confirmRows(script: string, items: ConfirmItem[], lineOffset: nu
 export function asksChanges(o: { prod: boolean; quiet: boolean; envAsked: boolean }): boolean {
   return o.prod && !o.quiet && !o.envAsked;
 }
+
+/** "No volver a preguntar en esta pestaña" holds for one tab on one
+ *  connection and database: moving the tab elsewhere asks again. */
+export function quietKey(tabId: string, connectionId: string, database: string): string {
+  return `${tabId}\u0000${connectionId}\u0000${database}`;
+}
+
+/** Whether an answer keeps the tab quiet: only a production question
+ *  answered with Run (never Cancel or Esc) and the box ticked. */
+export function keepsQuiet(mode: 'destructive' | 'production', ok: boolean, quiet: boolean): boolean {
+  return mode === 'production' && ok && quiet;
+}
+
+/** A tab closed: its quiet keys go with it. */
+export function forgetQuiet(quiet: Set<string>, tabId: string): void {
+  const prefix = `${tabId}\u0000`;
+  for (const k of [...quiet]) if (k.startsWith(prefix)) quiet.delete(k);
+}

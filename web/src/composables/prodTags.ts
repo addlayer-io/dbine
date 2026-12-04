@@ -2,9 +2,14 @@
 // read once at startup through `production_tags`). No Vue or Tauri imports, so
 // node:test can load it.
 
-let tags = new Set<string>();
+/** The tags DBine ships with (dbine_core::production::PRODUCTION_TAGS):
+ *  what marks production until the backend's list arrives, or if it never
+ *  does. Failing closed keeps the marking and the confirmations. */
+const BUILT_IN = ['prod', 'production', 'prd', 'produccion', 'producción'];
 
-/** The backend's list; until it arrives no tag is production. */
+let tags = new Set<string>(BUILT_IN);
+
+/** The backend's list (the same set, or a newer one). */
 export function setProductionTags(list: string[]): void {
   tags = new Set(list.map((t) => t.trim().toLowerCase()));
 }

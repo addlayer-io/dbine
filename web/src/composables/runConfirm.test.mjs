@@ -3,7 +3,7 @@
 // Not part of the app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asksChanges, confirmRows } from './runConfirm.ts';
+import { asksChanges, confirmRows, forgetQuiet, keepsQuiet, quietKey } from './runConfirm.ts';
 
 test('rows quote the first line of each statement and say why a destructive one is', () => {
   const script = '-- café\ninsert into t values (1);\ndrop table u\n  cascade';
@@ -27,4 +27,20 @@ test('production asks unless the tab is quiet or its environment already asked',
   assert.equal(asksChanges({ prod: true, quiet: true, envAsked: false }), false);
   assert.equal(asksChanges({ prod: true, quiet: false, envAsked: true }), false);
   assert.equal(asksChanges({ prod: false, quiet: false, envAsked: false }), false);
+});
+
+test('"don\'t ask again" is per tab, connection and database, and only kept on Run', () => {
+  const quiet = new Set([quietKey('t1', 'c1', 'ventas')]);
+  assert.ok(quiet.has(quietKey('t1', 'c1', 'ventas')));
+  assert.ok(!quiet.has(quietKey('t1', 'c1', 'compras')), 'another database asks again');
+  assert.ok(!quiet.has(quietKey('t1', 'c2', 'ventas')), 'another connection asks again');
+  assert.ok(!quiet.has(quietKey('t2', 'c1', 'ventas')), 'another tab asks');
+  assert.equal(keepsQuiet('production', true, true), true);
+  assert.equal(keepsQuiet('production', false, true), false, 'Cancel or Esc never keeps it');
+  assert.equal(keepsQuiet('destructive', true, true), false);
+  assert.equal(keepsQuiet('production', true, false), false);
+  quiet.add(quietKey('t1', 'c1', 'compras'));
+  quiet.add(quietKey('t10', 'c1', 'ventas'));
+  forgetQuiet(quiet, 't1');
+  assert.deepEqual([...quiet], [quietKey('t10', 'c1', 'ventas')]);
 });

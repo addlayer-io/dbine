@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue';
-import { REASON_KEYS, type ConfirmRow } from '../composables/runConfirm';
+import { keepsQuiet, REASON_KEYS, type ConfirmRow } from '../composables/runConfirm';
 
 // The editor's confirmation before a run (docs/script-execution.md):
 // `destructive`, a DROP, TRUNCATE or UPDATE/DELETE without WHERE on any
@@ -25,7 +25,8 @@ watch(open, (v) => { if (v) answered = false; });
 function answer(ok: boolean) {
   if (answered) return;
   answered = true;
-  emit('answer', ok, props.mode === 'production' && quiet.value);
+  // "No volver a preguntar" only holds when the answer is Run.
+  emit('answer', ok, keepsQuiet(props.mode, ok, quiet.value));
   open.value = false;
 }
 </script>

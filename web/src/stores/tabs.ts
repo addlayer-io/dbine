@@ -11,6 +11,7 @@ import { forgetDraft, saveDraft, settleDrafts } from '../composables/notebookDra
 import { initWindowRole, windowRole } from '../composables/windowRole';
 import type { ParamValue } from '../composables/queryParams';
 import * as eg from './editorGroups';
+import { forgetQuiet } from '../composables/runConfirm';
 import type { EditorGroup, SplitDir } from './editorGroups';
 import { closedKey, pushClosed, restoreClosed, takeClosed } from './closedTabs';
 
@@ -310,8 +311,9 @@ export const busyTabs = new Set<string>();
 /** Query tabs running a statement right now. QueryView keeps it up to date. */
 export const runningTabs = new Set<string>();
 
-/** Query tabs where "No volver a preguntar en esta pestaña" quieted the
- *  production confirmation, until they close. */
+/** Where "No volver a preguntar en esta pestaña" quieted the production
+ *  confirmation: a query or notebook tab on one connection and database
+ *  (`quietKey`), until the tab closes. */
 export const prodQuietTabs = new Set<string>();
 
 /** What each running query tab runs and since when, by tab: DBine
@@ -1106,6 +1108,7 @@ export const useTabsStore = defineStore('tabs', {
      *  `closing`: the tab goes for good (not the window): an untitled
      *  notebook's draft goes with it. */
     release(t: Tab, closing = false) {
+      if (closing) forgetQuiet(prodQuietTabs, t.id);
       if (t.kind === 'notebook') {
         for (const s of notebookSessions.get(t.id) ?? []) api.closeSession(s).catch(() => {});
         notebookSessions.delete(t.id);
@@ -1115,10 +1118,7 @@ export const useTabsStore = defineStore('tabs', {
         }
         return;
       }
-      if (closing) {
-        forgetResults(t);
-        prodQuietTabs.delete(t.id);
-      }
+      if (closing) forgetResults(t);
       api.closeSession(t.id).catch(() => {});
     },
   },
