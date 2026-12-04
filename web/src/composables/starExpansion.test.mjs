@@ -89,3 +89,17 @@ test('names are written as the dialect reads them: reserved words and case quote
   assert.equal(ex('SELECT *‸ FROM "Orders"', pg).insert, '"Id", total');
   assert.equal(ex('SELECT *‸ FROM "Orders" JOIN accounts a ON 1=1', pg).insert, '"Orders"."Id", "Orders".total, a.id, a."user"');
 });
+
+test('derived tables keep their place in FROM; one with an unnamed column stays t.*', () => {
+  const t = nameTree({ customers: ['id', 'name'], orders: ['id', 'total'] });
+  assert.equal(ex('SELECT *‸ FROM (SELECT id AS k FROM orders) d JOIN customers c ON 1=1', t).insert, 'd.k, c.id, c.name');
+  assert.equal(
+    ex('SELECT *‸ FROM orders o JOIN (SELECT id AS k FROM orders) d ON 1=1 JOIN customers c ON 1=1', t).insert,
+    'o.id, o.total, d.k, c.id, c.name',
+  );
+  assert.equal(ex('WITH x AS (SELECT id AS k FROM orders) SELECT *‸ FROM customers c JOIN x ON 1=1', t).insert, 'c.id, c.name, x.k');
+  // `total*2` has no name: its source keeps its star, nothing is lost.
+  assert.equal(ex('SELECT *‸ FROM (SELECT id, total*2 FROM orders) d JOIN customers c ON 1=1', t).insert, 'd.*, c.id, c.name');
+  assert.equal(ex('SELECT *‸ FROM (SELECT count(*) FROM orders) d', t), null);
+  assert.equal(ex('SELECT d.*‸ FROM (SELECT id, total*2 FROM orders) d JOIN customers c ON 1=1', t), null);
+});

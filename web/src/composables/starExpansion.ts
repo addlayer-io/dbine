@@ -81,7 +81,10 @@ export function expandStarMasked(masked: string, pos: number, tree: NameNode, id
   if (missing.length) return { needColumns: missing };
   const name = ident;
   const many = sources.length > 1;
-  const items = picked.flatMap((s) => s.columns.map((c) => (many ? `${name(s.name)}.${name(c)}` : name(c))));
+  // A source with a column that has no name (`total * 2`) keeps its own
+  // star: listing the others would lose that one. Alone, nothing changes.
+  if (picked.some((s) => s.partial) && (!many || wanted)) return null;
+  const items = picked.flatMap((s) => (s.partial ? [`${name(s.name)}.*`] : s.columns.map((c) => (many ? `${name(s.name)}.${name(c)}` : name(c)))));
   return items.length ? { from: site.from, to: site.to, insert: items.join(', ') } : null;
 }
 

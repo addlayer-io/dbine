@@ -308,7 +308,8 @@ test('a derived table gives its columns, and a subquery sees the query around it
   const sql = (at) => `SELECT ${at} FROM (SELECT customer_id, sum(total) AS spent FROM orders GROUP BY customer_id) AS t JOIN customers c ON c.customer_id = t.customer_id`;
   assert.deepEqual(labels(nameCompletion(ctxOf(sql('t.|')), SHOP, quote).result), ['customer_id', 'spent']);
   const r = nameCompletion(ctxOf(sql('|')), SHOP, quote).result;
-  assert.deepEqual(r.options.filter((o) => o.label === 'customer_id').map((o) => o.apply), ['c.customer_id', 't.customer_id']);
+  // In FROM order: the derived table comes first there.
+  assert.deepEqual(r.options.filter((o) => o.label === 'customer_id').map((o) => o.apply), ['t.customer_id', 'c.customer_id']);
   assert.ok(labels(r).includes('t') && labels(r).includes('spent'));
   // Inside the derived table, only its own FROM.
   const inner = nameCompletion(ctxOf('SELECT * FROM (SELECT | FROM orders) t JOIN customers c ON 1 = 1'), SHOP, quote).result;

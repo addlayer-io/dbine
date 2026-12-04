@@ -459,7 +459,11 @@ code-quality warning (hover the warning).
 - Only the statement under the caret, and its innermost query.
 - With one table, the bare column names; with several, each column is
   qualified by its table's alias, or by the table's name when it has none
-  (`c.id, c.name, o.id, o.total`). `t.*` gives only that table's columns.
+  (`c.id, c.name, o.id, o.total`), in the order of `FROM`. `t.*` gives only
+  that table's columns.
+- A derived table or CTE with a column that has no name (`total * 2`)
+  keeps its own star (`d.*, c.id, c.name`), so nothing is lost; alone, or
+  as `d.*`, it isn't expanded.
 - Names are written as the engine reads them (here and in every name the
   editor writes: JOIN conditions, aliases, column lists, related tables).
   A name stays bare only when it is letters, digits and `_`, isn't a

@@ -257,6 +257,9 @@ interface Source {
   columns: NameNode[];
   /** A table of the tree: its path (after a dot, resolved there). */
   path?: string[];
+  /** A CTE or derived table with a column that has no name (`total * 2`):
+   *  `columns` doesn't hold all it gives. */
+  partial?: boolean;
 }
 
 const property = (label: string): NameNode => ({ label, type: 'property', path: [], children: [] });
@@ -315,6 +318,8 @@ function groupsOf(s: string): Group {
 class StatementScope {
   private sourcesMemo = new Map<Group, Source[]>();
   private columnsMemo = new Map<Group, NameNode[]>();
+  /** CTEs and derived tables with a column `columns` can't name. */
+  private partial = new Set<Group>();
   private busy = new Set<Group>();
   private s: string;
   private tree: NameNode;
@@ -359,10 +364,9 @@ class StatementScope {
     if (memo) return memo;
     const body = this.bodyOf(g);
     const ctes = this.ctesFor(g);
-    const out: Source[] = [];
-    const add = (src: Source) => {
-      if (!out.some((o) => o.name.toLowerCase() === src.name.toLowerCase())) out.push(src);
-    };
+    // Each source with where it is written, to keep the FROM order.
+    const found: [number, Source][] = [];
+    const add = (at: number, src: Source) => found.push([at, src]);
     const re = new RegExp(TABLE_REF);
     for (let m = re.exec(body); m; m = re.exec(body)) {
       let alias = m[2] ? unquote(m[2]) : undefined;
@@ -379,17 +383,24 @@ class StatementScope {
       const path = splitPath(m[1]);
       const cte = path.length === 1 ? ctes.find((c) => c.name!.toLowerCase() === path[0].toLowerCase()) : undefined;
       if (cte) {
-        add({ name: alias ?? cte.name!, aliased: !!alias, label: alias ? `${alias} (${cte.name})` : cte.name!, columns: this.columns(cte) });
+        const columns = this.columns(cte);
+        add(m.index, { name: alias ?? cte.name!, aliased: !!alias, label: alias ? `${alias} (${cte.name})` : cte.name!, columns, partial: this.partial.has(cte) });
         continue;
       }
       let level = [this.tree];
       for (const name of path) level = level.flatMap((n) => childrenNamed(n, name));
       const columns = uniqueColumns(level.filter((n) => n.type === 'class').flatMap((t) => t.children));
       const shown = path.join('.');
-      add({ name: alias ?? path[path.length - 1], aliased: !!alias, label: alias ? `${alias} (${shown})` : shown, columns, path });
+      add(m.index, { name: alias ?? path[path.length - 1], aliased: !!alias, label: alias ? `${alias} (${shown})` : shown, columns, path });
     }
     for (const c of g.children) {
-      if (c.kind === 'derived') add({ name: c.name!, aliased: true, label: c.name!, columns: this.columns(c) });
+      if (c.kind !== 'derived') continue;
+      const columns = this.columns(c);
+      add(c.open - g.open - 1, { name: c.name!, aliased: true, label: c.name!, columns, partial: this.partial.has(c) });
+    }
+    const out: Source[] = [];
+    for (const [, src] of found.sort((a, b) => a[0] - b[0])) {
+      if (!out.some((o) => o.name.toLowerCase() === src.name.toLowerCase())) out.push(src);
     }
     this.sourcesMemo.set(g, out);
     return out;
@@ -406,6 +417,7 @@ class StatementScope {
     if (this.busy.has(g)) return [];
     this.busy.add(g);
     const out: NameNode[] = [];
+    let unnamed = false;
     const body = this.bodyOf(g);
     const select = /\bselect\b/i.exec(body);
     if (select) {
@@ -419,23 +431,34 @@ class StatementScope {
       for (const raw of list.split(',')) {
         const item = raw.trim();
         let m: RegExpExecArray | null;
+        // A `*` over sources whose columns aren't all known, or an item
+        // without a name, leaves columns this list can't name.
+        const starOver = (list: Source[]) => {
+          for (const s of list) {
+            out.push(...s.columns);
+            if (s.partial || !s.columns.length) unnamed = true;
+          }
+        };
         if (item === '*') {
-          for (const s of sources()) out.push(...s.columns);
+          starOver(sources());
         } else if ((m = ITEM_STAR.exec(item))) {
           const name = splitPath(m[1]).pop()!.toLowerCase();
-          out.push(...(sources().find((s) => s.name.toLowerCase() === name)?.columns ?? []));
+          const s = sources().find((x) => x.name.toLowerCase() === name);
+          if (s) starOver([s]);
+          else unnamed = true;
         } else if ((m = ITEM_AS.exec(item))) {
           out.push(property(unquote(m[1])));
-        } else if ((m = ITEM_COLUMN.exec(item))) {
-          const name = unquote(m[1]);
-          if (!/^\d/.test(name) && !NOT_COLUMN_NAME.has(name.toLowerCase())) out.push(property(name));
-        } else if ((m = ITEM_ALIAS.exec(item))) {
-          const name = unquote(m[1]);
-          if (!NOT_COLUMN_NAME.has(name.toLowerCase()) && !NOT_ALIAS.has(name.toLowerCase())) out.push(property(name));
+        } else if ((m = ITEM_COLUMN.exec(item)) && !/^\d/.test(unquote(m[1])) && !NOT_COLUMN_NAME.has(unquote(m[1]).toLowerCase())) {
+          out.push(property(unquote(m[1])));
+        } else if ((m = ITEM_ALIAS.exec(item)) && !NOT_COLUMN_NAME.has(unquote(m[1]).toLowerCase()) && !NOT_ALIAS.has(unquote(m[1]).toLowerCase())) {
+          out.push(property(unquote(m[1])));
+        } else if (item) {
+          unnamed = true;
         }
       }
     }
     this.busy.delete(g);
+    if (unnamed) this.partial.add(g);
     const unique = uniqueColumns(out);
     this.columnsMemo.set(g, unique);
     return unique;
@@ -479,6 +502,9 @@ export interface QuerySource {
   path: string[] | null;
   /** Its columns as completion knows them (none: not loaded yet). */
   columns: string[];
+  /** A CTE or derived table with a column that has no name (`total * 2`):
+   *  `columns` isn't all it gives. */
+  partial?: boolean;
 }
 
 /** The sources of the innermost query at `pos` of `masked` (maskSql). */
@@ -486,7 +512,9 @@ export function sourcesInMasked(masked: string, pos: number, tree: NameNode): Qu
   const stmt = statementAt(masked, pos);
   const scope = new StatementScope(masked.slice(stmt.from, stmt.to), tree);
   const { query } = scope.at(pos - stmt.from);
-  return scope.sources(query).map((s) => ({ name: s.name, aliased: s.aliased, path: s.path ?? null, columns: s.columns.map((c) => c.label) }));
+  return scope.sources(query).map((s) => ({
+    name: s.name, aliased: s.aliased, path: s.path ?? null, columns: s.columns.map((c) => c.label), ...(s.partial ? { partial: true } : {}),
+  }));
 }
 
 /** The tables, CTEs and derived tables the innermost query at `pos` reads. */
