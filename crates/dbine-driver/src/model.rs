@@ -115,6 +115,18 @@ pub struct StatementResult {
     /// statement by statement, unless the driver set it.
     #[serde(default)]
     pub elapsed_ms: Option<u64>,
+    /// Per row of `rows`, in their order, the exact values of key columns
+    /// whose cells can't give them back: an object of column → value as
+    /// the driver's scripts take it, or null where the cells do. MongoDB's
+    /// compound `_id`, which a cell shows as relaxed JSON (an ObjectId as
+    /// its hex), goes here in Extended JSON. The grid finds a row by these
+    /// (edits, deletes, the value viewer), never by the cell's text. Only
+    /// a driver's own read of a result sets it, and only where the values
+    /// are the rows' real keys; whatever moves, adds or drops rows leaves
+    /// it out. Never shown, exported or stored. `None`: no such column (and
+    /// an older driver).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row_keys: Option<Vec<serde_json::Value>>,
 }
 
 /// How serious a [`Message`] is.
@@ -1243,9 +1255,28 @@ pub struct RowChange {
     /// this with `set` applied. May be empty.
     #[serde(default)]
     pub row: Vec<(String, serde_json::Value)>,
+    /// The columns of `set` whose value is bytes the user gave as such (a
+    /// file loaded into the cell, as the grid's `0x…`): a driver writes them
+    /// as its binary literal whatever the column's type says, an empty `0x`
+    /// too ([`Self::marked_bytes`]). A value not listed keeps the driver's
+    /// own rule (the column's type, or the grid's form for bytes). Empty
+    /// from an older app; an older host ignores it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub binary: Vec<String>,
 }
 
 impl RowChange {
+    /// The hex digits of `v`, the value of `column` in `set`, when the
+    /// change marks it as bytes ([`Self::binary`]) and it's a whole `0x…`
+    /// (maybe empty); `None` otherwise.
+    pub fn marked_bytes<'a>(&self, column: &str, v: &'a serde_json::Value) -> Option<&'a str> {
+        if self.binary.iter().any(|c| c == column) {
+            json_bytes_hex(v)
+        } else {
+            None
+        }
+    }
+
     /// The row after the change: `row` with `set` applied (columns only in
     /// `set` go at the end). Empty when `row` is.
     pub fn new_row(&self) -> Vec<(String, serde_json::Value)> {
@@ -1260,5 +1291,50 @@ impl RowChange {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod row_change_tests {
+    use super::RowChange;
+    use serde_json::json;
+
+    /// The bytes marker travels only when set: an older app's change (no
+    /// `binary`) reads as none, and a change without it is written as
+    /// before, so an older host reads it as it always did.
+    #[test]
+    fn the_bytes_marker_is_optional_on_the_wire() {
+        let old: RowChange =
+            serde_json::from_value(json!({ "key": [["id", 1]], "set": [["b", "0x"]] })).unwrap();
+        assert!(old.binary.is_empty());
+        assert_eq!(
+            serde_json::to_value(&old).unwrap(),
+            json!({ "key": [["id", 1]], "set": [["b", "0x"]], "row": [] })
+        );
+        let marked = RowChange {
+            binary: vec!["b".into()],
+            ..old.clone()
+        };
+        let wire = serde_json::to_value(&marked).unwrap();
+        assert_eq!(wire["binary"], json!(["b"]));
+        assert_eq!(serde_json::from_value::<RowChange>(wire).unwrap(), marked);
+    }
+
+    /// A marked column's whole `0x…` is bytes, an empty one too; an
+    /// unmarked one, a value cut short or not hex is not.
+    #[test]
+    fn marked_bytes_are_whole_hex_of_a_marked_column() {
+        let ch = RowChange {
+            set: vec![
+                ("b".into(), json!("0x")),
+                ("t".into(), json!("0x00")),
+                ("c".into(), json!("0x00…")),
+            ],
+            binary: vec!["b".into(), "c".into()],
+            ..Default::default()
+        };
+        assert_eq!(ch.marked_bytes("b", &ch.set[0].1), Some(""));
+        assert_eq!(ch.marked_bytes("t", &ch.set[1].1), None);
+        assert_eq!(ch.marked_bytes("c", &ch.set[2].1), None);
     }
 }

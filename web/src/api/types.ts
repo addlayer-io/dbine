@@ -733,6 +733,11 @@ export interface StatementResult {
   /** The engine's completion tag ("INSERT 0 3", "Table created"…). */
   tag?: string | null;
   elapsed_ms?: number | null;
+  /** Per row, in `rows`' order as it arrived, the exact values of key
+   *  columns whose cells can't give them back (MongoDB's compound `_id`):
+   *  column → value, or null where the cells do. The grid finds a row by
+   *  them; never shown, exported or stored. */
+  row_keys?: (Record<string, unknown> | null)[] | null;
 }
 
 export type MessageLevel = 'info' | 'warning' | 'error';

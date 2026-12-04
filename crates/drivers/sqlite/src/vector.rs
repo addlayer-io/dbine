@@ -436,6 +436,30 @@ pub mod scripts {
         (says_binary(c) || grid_form).then(|| format!("X'{hex}'"))
     }
 
+    /// A value as bytes: `marked` (the hex of a whole `0x…` the user gave
+    /// as bytes, see `RowChange::marked_bytes`) is a blob whatever the
+    /// column says, an empty one too; an unmarked value as [`bytes_literal`].
+    fn value_bytes(marked: Option<&str>, c: Option<&ResultColumn>, v: &Value) -> Option<String> {
+        match marked {
+            Some(hex) => Some(format!("X'{hex}'")),
+            None => bytes_literal(c, v),
+        }
+    }
+
+    /// The hex of row `row`'s value of `column` when the insert's marks
+    /// (`binary[row]`) say it's bytes and it's a whole `0x…`.
+    fn marked_in<'a>(
+        binary: &[Vec<String>],
+        row: usize,
+        column: &str,
+        v: &'a Value,
+    ) -> Option<&'a str> {
+        binary
+            .get(row)
+            .filter(|m| m.iter().any(|c| c == column))
+            .and_then(|_| dbine_driver::json_bytes_hex(v))
+    }
+
     /// `INSERT … VALUES` 100 rows a statement, as the contract's.
     pub fn insert(
         engine: Engine,
@@ -450,6 +474,7 @@ pub mod scripts {
             &vec![None; columns.len()],
             &[],
             rows,
+            &[],
         )
     }
 
@@ -465,7 +490,22 @@ pub mod scripts {
         // A whole `0x…` (as the results give bytes) goes as a blob
         // literal, not as that text (issue #240), where [`bytes_literal`]
         // takes it as bytes.
-        insert_with(engine, target, &names, &kinds, columns, rows)
+        insert_with(engine, target, &names, &kinds, columns, rows, &[])
+    }
+
+    /// [`insert_typed`] knowing which values are bytes: `binary[i]` names
+    /// the columns of `rows[i]` the user gave bytes for (a file loaded into
+    /// the cell), each a blob whatever its column says, an empty one too.
+    pub fn insert_binary(
+        engine: Engine,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<Value>],
+        binary: &[Vec<String>],
+    ) -> String {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        let kinds: Vec<Option<Kind>> = columns.iter().map(kind_of).collect();
+        insert_with(engine, target, &names, &kinds, columns, rows, binary)
     }
 
     fn insert_with(
@@ -475,6 +515,7 @@ pub mod scripts {
         kinds: &[Option<Kind>],
         types: &[ResultColumn],
         rows: &[Vec<Value>],
+        binary: &[Vec<String>],
     ) -> String {
         let name = qualified_name(
             FLAVOR.quote,
@@ -487,17 +528,23 @@ pub mod scripts {
             .collect();
         let head = format!("INSERT INTO {name} ({}) VALUES", cols.join(", "));
         rows.chunks(100)
-            .map(|chunk| {
+            .enumerate()
+            .map(|(n, chunk)| {
                 let tuples: Vec<String> = chunk
                     .iter()
-                    .map(|r| {
+                    .enumerate()
+                    .map(|(k, r)| {
+                        let at = n * 100 + k;
                         let vals: Vec<String> = r
                             .iter()
                             .enumerate()
                             .map(|(i, v)| match columns.get(i) {
-                                Some(c) => bytes_literal(types.get(i), v).unwrap_or_else(|| {
-                                    lit(engine, target, c, kinds.get(i).copied().flatten(), v)
-                                }),
+                                Some(c) => {
+                                    let marked = marked_in(binary, at, c, v);
+                                    value_bytes(marked, types.get(i), v).unwrap_or_else(|| {
+                                        lit(engine, target, c, kinds.get(i).copied().flatten(), v)
+                                    })
+                                }
                                 None => ddl::sql_literal(&FLAVOR, v),
                             })
                             .collect();
@@ -574,7 +621,7 @@ pub mod scripts {
                     .set
                     .iter()
                     .map(|(k, v)| {
-                        let value = bytes_literal(column(types, k), v)
+                        let value = value_bytes(c.marked_bytes(k, v), column(types, k), v)
                             .unwrap_or_else(|| lit(engine, target, k, kind(k), v));
                         format!("{} = {}", q(k), value)
                     })
@@ -823,6 +870,7 @@ mod tests {
                 ("s".into(), "a".into()),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         let up = scripts::update(Engine::Sqlite, &t, &[change]);
         assert!(
@@ -906,6 +954,7 @@ mod tests {
                 ("other".into(), serde_json::json!([0.5, 1])),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         let up = scripts::update_typed(Engine::Sqlite, &t, std::slice::from_ref(&change), &cols);
         assert!(
@@ -919,5 +968,67 @@ mod tests {
             scripts::update(Engine::Sqlite, &t, std::slice::from_ref(&change)),
             scripts::update_typed(Engine::Sqlite, &t, &[change], &[])
         );
+    }
+
+    /// Bytes the user gave as such (a file loaded into the cell, marked in
+    /// `RowChange::binary` / the insert's marks) are a blob whatever the
+    /// column says, an empty file too; unmarked text keeps the rule for an
+    /// untyped column: only the grid's own form for bytes is a blob, so
+    /// `0x` and an Ethereum address typed there stay text.
+    #[test]
+    fn marked_bytes_are_blobs_in_an_untyped_column() {
+        use dbine_driver::{ResultColumn, RowChange};
+        use serde_json::json;
+        let t = dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "INTEGER"),
+            ResultColumn::new("b", ""),
+        ];
+        let eth = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed";
+        let change = |v: &str, marked: bool| RowChange {
+            key: vec![("id".into(), json!(1))],
+            set: vec![("b".into(), json!(v))],
+            binary: if marked { vec!["b".into()] } else { Vec::new() },
+            ..Default::default()
+        };
+        for engine in [Engine::Sqlite, Engine::Libsql] {
+            // (value, marked, typed script, script with no types at all)
+            for (v, marked, typed, untyped) in [
+                ("0x", true, "X''", "X''"),
+                ("0x00FF", true, "X'00FF'", "X'00FF'"),
+                ("0x", false, "'0x'", "'0x'"),
+                (
+                    eth,
+                    false,
+                    "'0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'",
+                    "'0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed'",
+                ),
+                // Unmarked, the rules as before: the grid's form is a blob
+                // in an untyped column the types list, text with no types.
+                ("0x00FF", false, "X'00FF'", "'0x00FF'"),
+            ] {
+                let line = |lit: &str| format!("UPDATE \"t\" SET \"b\" = {lit} WHERE \"id\" = 1;");
+                let got = scripts::update_typed(engine, &t, &[change(v, marked)], &types);
+                assert_eq!(got, line(typed), "{v} marked: {marked}");
+                let got = scripts::update(engine, &t, &[change(v, marked)]);
+                assert_eq!(got, line(untyped), "{v} marked: {marked}, untyped");
+            }
+            let rows = vec![
+                vec![json!(1), json!("0x")],
+                vec![json!(2), json!("0x")],
+                vec![json!(3), json!(eth)],
+            ];
+            let marks = vec![vec!["b".to_string()], Vec::new(), Vec::new()];
+            assert_eq!(
+                scripts::insert_binary(engine, &t, &types, &rows, &marks),
+                format!(
+                    "INSERT INTO \"t\" (\"id\", \"b\") VALUES\n  (1, X''),\n  (2, '0x'),\n  (3, '{eth}');"
+                )
+            );
+        }
     }
 }

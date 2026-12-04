@@ -383,6 +383,8 @@
     "saveCut": "값이 잘려 있습니다. 일부만 담은 파일은 원본이 아닙니다.",
     "binaryFilter": "바이너리",
     "load": "파일에서 불러오기…",
+    "loadAsText": "파일에서 텍스트 불러오기…",
+    "loadAsBytes": "파일에서 바이트 불러오기…",
     "loaded": "값을 불러왔습니다({{size}}). 변경 사항을 저장할 때 적용됩니다.",
     "reasons": {
       "noTable": "결과가 DBine이 식별할 수 있는 테이블에서 온 것이 아닙니다",
@@ -392,6 +394,7 @@
       "keyMissing": "키의 열 {{column}}이(가) 결과에 없습니다",
       "keyNull": "키의 {{column}} 값이 NULL입니다",
       "keyNotComparable": "키 {{column}}은(는) 동등 비교를 할 수 없습니다",
+      "keyFieldOrder": "키 {{column}}은(는) 필드 이름이 숫자인 문서이며 순서가 유지되지 않습니다",
       "edited": "셀에 저장하지 않은 변경 사항이 있습니다",
       "newRow": "행이 아직 테이블에 없습니다",
       "nested": "값이 다른 필드 안에 있습니다. 뷰어는 최상위 필드만 전체를 읽습니다"

@@ -183,6 +183,24 @@ fn helpers() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn rows_keys_are_never_stored() {
+    // A MongoDB compound `_id`'s exact keys are the documents' own key
+    // values: never written to disk, so a result read back has none and
+    // the grid finds its rows by the cells (never another document).
+    let dir = temp_dir("rowkeys");
+    let k = key('a');
+    let mut s = open_at(&dir, &k).await.expect("store opens");
+    let mut out = sample(3);
+    out.results[0].row_keys = Some(vec![json!({"_id": {"a": 1}}), Value::Null, Value::Null]);
+    s.save(meta("run-k", "tab-k", 10, false), out, DEFAULT_MAX_BYTES)
+        .await
+        .unwrap();
+    let back = s.outcome("run-k").await.unwrap().expect("stored");
+    assert!(back.results[0].row_keys.is_none());
+    assert_eq!(back.results[0].rows.len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn saves_reads_and_encrypts() {
     let dir = temp_dir("roundtrip");
     let k = key('a');

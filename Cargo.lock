@@ -3971,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-faiss"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -4087,7 +4087,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ksqldb"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-neo4j"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "aws-config",
  "aws-credential-types",

@@ -1285,6 +1285,7 @@ mod tests {
                     ("embedding".into(), json!([0, 1, 0])),
                 ],
                 row: vec![],
+                ..Default::default()
             }],
             &types,
         )
@@ -1314,6 +1315,7 @@ mod tests {
                 key: vec![("_id".into(), json!("a"))],
                 set: vec![("_id".into(), json!("b"))],
                 row: vec![],
+                ..Default::default()
             }],
             &[],
         )

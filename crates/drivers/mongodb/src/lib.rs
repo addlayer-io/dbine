@@ -1010,6 +1010,9 @@ impl MongoSession {
         match stmt.shape {
             Shape::Cursor | Shape::CountAgg => {
                 let first = cmd.keys().next().cloned().unwrap_or_default();
+                // Only a `find` that keeps `_id` as stored gives the rows'
+                // exact keys; an `aggregate`'s `_id` is whatever it computed.
+                let keyed = first == "find" && keeps_id(&cmd);
                 if matches!(first.as_str(), "find" | "aggregate") && !cmd.contains_key("comment") {
                     cmd.insert("comment", self.tag.as_str());
                 }
@@ -1032,6 +1035,13 @@ impl MongoSession {
                 }
                 let metas = self.result_vectors(&db, source.as_deref(), &docs).await;
                 push_docs_with(out, &docs, max_rows, &metas);
+                if let Some(keys) = row_keys(&docs).filter(|_| keyed) {
+                    let r = out.results.last_mut().expect("a result set");
+                    // One per row, in their order, or none.
+                    if keys.len() == r.rows.len() {
+                        r.row_keys = Some(keys);
+                    }
+                }
                 if more {
                     let r = out.results.last_mut().expect("a result set");
                     r.truncated = true;
@@ -1217,6 +1227,55 @@ fn push_docs_with(
             max_rows,
         );
     }
+}
+
+/// Whether a `find`'s documents come with their `_id` as stored: no
+/// projection, or one that leaves `_id` alone (`_id: 1`, or only other
+/// fields). One that trims it (`"_id.a": 1`, `_id: { a: 1 }`), computes it
+/// (`_id: "$x"`, `_id: { $concat: … }`) or drops it (`_id: 0`) gives values
+/// that may be another document's key, or none.
+fn keeps_id(cmd: &Document) -> bool {
+    let projection = match cmd.get("projection") {
+        None | Some(Bson::Null) => return true,
+        Some(Bson::Document(p)) => p,
+        Some(_) => return false,
+    };
+    projection.iter().all(|(k, v)| {
+        if k == "_id" {
+            match v {
+                Bson::Boolean(b) => *b,
+                Bson::Int32(n) => *n != 0,
+                Bson::Int64(n) => *n != 0,
+                Bson::Double(n) => *n != 0.0,
+                _ => false,
+            }
+        } else {
+            !k.starts_with("_id.")
+        }
+    })
+}
+
+/// The exact keys of a result's rows (`StatementResult::row_keys`), for a
+/// `find` whose documents come with their `_id` as stored ([`keeps_id`]):
+/// a compound `_id` (a document or an array), which its cell shows as
+/// relaxed JSON, as `{"_id": <its Extended JSON>}` ([`convert::exact`]);
+/// any other `_id` as null, its cell being the key the scripts take. `None`
+/// when no `_id` is compound: the cells are the keys.
+fn row_keys(docs: &[Document]) -> Option<Vec<serde_json::Value>> {
+    let compound = |d: &Document| matches!(d.get("_id"), Some(Bson::Document(_) | Bson::Array(_)));
+    if !docs.iter().any(compound) {
+        return None;
+    }
+    Some(
+        docs.iter()
+            .map(|d| match d.get("_id") {
+                Some(id @ (Bson::Document(_) | Bson::Array(_))) => {
+                    serde_json::json!({ "_id": convert::exact(id) })
+                }
+                _ => serde_json::Value::Null,
+            })
+            .collect(),
+    )
 }
 
 /// Every document that has the field `k` (not null) holds a BinData
@@ -1946,6 +2005,7 @@ mod tests {
                 key: vec![("_id".into(), serde_json::json!(i))],
                 set: vec![("nombre".into(), serde_json::json!("x\ny"))],
                 row: vec![],
+                ..Default::default()
             })
             .collect();
         let keys = vec![vec![("_id".to_string(), serde_json::json!(9))]];
@@ -2056,6 +2116,7 @@ mod tests {
             key: vec![("_id".into(), serde_json::json!(1))],
             set: vec![("q".into(), serde_json::json!([4.0, 5.0]))],
             row: Vec::new(),
+            ..Default::default()
         };
         let upd = d
             .update_script_typed(&target, std::slice::from_ref(&change), &cols)
@@ -2245,5 +2306,76 @@ mod tests {
         }
         let o = client_options(&c, Flavor::Mongo).await.unwrap();
         assert!(o.tls.is_none() && o.retry_writes.is_none());
+    }
+
+    /// A compound `_id`: its cell stays the relaxed JSON every other
+    /// nested field shows (and exports, charts, copies take), the column
+    /// untyped; the rows' exact keys go apart, in Extended JSON, and only
+    /// for a `find` that keeps `_id` as stored.
+    #[test]
+    fn a_compound_id_keys_its_rows_apart_from_its_cell() {
+        use mongodb::bson::oid::ObjectId;
+        let oid = ObjectId::parse_str("65a1b2c3d4e5f60718293a4b").unwrap();
+        let docs = vec![
+            doc! { "_id": { "a": 1, "b": "x" }, "n": 1 },
+            doc! { "_id": "{\"a\":1}", "n": 2 },
+            doc! { "_id": { "u": oid }, "n": 3 },
+            doc! { "_id": oid, "n": 4 },
+        ];
+        let mut out = QueryOutcome::default();
+        push_docs(&mut out, &docs, 10);
+        let r = &out.results[0];
+        assert_eq!(r.columns[0].type_name, "");
+        assert_eq!(
+            r.rows[2][0],
+            serde_json::json!(r#"{"u":"65a1b2c3d4e5f60718293a4b"}"#)
+        );
+        assert!(r.row_keys.is_none());
+        assert_eq!(
+            row_keys(&docs).unwrap(),
+            [
+                serde_json::json!({"_id": {"a": 1, "b": "x"}}),
+                serde_json::Value::Null,
+                serde_json::json!({"_id": {"u": {"$oid": "65a1b2c3d4e5f60718293a4b"}}}),
+                serde_json::Value::Null,
+            ]
+        );
+        // No compound `_id`: the cells are the keys.
+        assert!(row_keys(&[doc! { "_id": 1 }, doc! { "_id": oid }]).is_none());
+    }
+
+    /// The projections whose `_id` is the stored one: none, `_id: 1`, only
+    /// other fields. Not one that trims, computes or drops it.
+    #[test]
+    fn only_a_projection_that_keeps_id_keys_the_rows() {
+        let find = |p: Option<Document>| {
+            let mut c = doc! { "find": "c", "filter": {} };
+            if let Some(p) = p {
+                c.insert("projection", p);
+            }
+            c
+        };
+        for p in [
+            None,
+            Some(doc! {}),
+            Some(doc! { "_id": 1 }),
+            Some(doc! { "_id": true, "n": 1 }),
+            Some(doc! { "n": 1 }),
+            Some(doc! { "n": 0 }),
+            Some(doc! { "n.x": 1 }),
+        ] {
+            assert!(keeps_id(&find(p.clone())), "{p:?}");
+        }
+        for p in [
+            doc! { "_id.a": 1, "n": 1 },
+            doc! { "_id": { "a": 1 } },
+            doc! { "_id": 0 },
+            doc! { "_id": false },
+            doc! { "_id": "$n" },
+            doc! { "_id": { "$concat": ["$a", "x"] } },
+            doc! { "_id": { "$literal": 1 } },
+        ] {
+            assert!(!keeps_id(&find(Some(p.clone()))), "{p:?}");
+        }
     }
 }

@@ -364,6 +364,7 @@ async fn vectors_end_to_end() {
                             key: vec![("id".into(), json!(2))],
                             set: vec![("emb".into(), json!([0.5, 0.5, 0]))],
                             row: Vec::new(),
+                            ..Default::default()
                         }],
                     )
                     .unwrap();

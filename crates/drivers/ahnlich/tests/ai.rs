@@ -145,7 +145,7 @@ async fn texts_embedded_searched_edited_and_read_only() {
         let change = dbine_driver::RowChange {
             key: vec![("key".into(), json!("a red apple"))],
             set: vec![("key".into(), json!("a green apple"))],
-            row: vec![("key".into(), json!("a red apple")), ("lang".into(), json!("en"))],
+            row: vec![("key".into(), json!("a red apple")), ("lang".into(), json!("en"))], ..Default::default()
         };
         let upd = d.update_script_typed(&target, &[change], &types).unwrap();
         run(&mut s, &upd).await.expect("update");

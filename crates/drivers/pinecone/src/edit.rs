@@ -616,6 +616,7 @@ mod tests {
                 ("values".into(), json!([1, 2])),
             ],
             row: vec![],
+            ..Default::default()
         };
         let reqs = requests(&update_script(&target(), &[ch], &[]).unwrap());
         assert_eq!(reqs[0].0, "POST /indexes/movies/vectors/update");
@@ -634,6 +635,7 @@ mod tests {
                 ("year".into(), json!(2020)),
                 ("values".into(), json!("[1,2]")),
             ],
+            ..Default::default()
         };
         let script = update_script(&target(), &[ch], &[]).unwrap();
         assert!(script.starts_with("# "), "{script}");
@@ -648,6 +650,7 @@ mod tests {
             key: vec![("id".into(), json!("a"))],
             set: vec![("year".into(), Value::Null)],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(), &[no_row], &[]),
@@ -657,6 +660,7 @@ mod tests {
             key: vec![("id".into(), json!("a"))],
             set: vec![("id".into(), json!("b"))],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(), &[renamed], &[]),
@@ -666,6 +670,7 @@ mod tests {
             key: vec![("id".into(), json!("a"))],
             set: vec![("values".into(), Value::Null)],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(), &[no_vector], &[]),
@@ -675,6 +680,7 @@ mod tests {
             key: vec![("genre".into(), json!("x"))],
             set: vec![("genre".into(), json!("y"))],
             row: vec![],
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(), &[no_id], &[]),
@@ -708,6 +714,7 @@ mod tests {
             key: vec![("genre".into(), serde_json::json!("x"))],
             set: vec![("genre".into(), serde_json::json!("y"))],
             row: vec![],
+            ..Default::default()
         };
         let e = update_script(&t, &[change], &[]).unwrap_err();
         assert!(

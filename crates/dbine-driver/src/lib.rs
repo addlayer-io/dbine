@@ -801,6 +801,25 @@ pub trait Driver: Send + Sync {
         self.insert_script(target, &names, rows)
     }
 
+    /// [`Driver::insert_script_typed`] knowing which values are bytes:
+    /// `binary[i]` names the columns of `rows[i]` whose value is bytes the
+    /// user gave as such (a file loaded into the cell), as
+    /// [`RowChange::binary`] does for an edit: written as the engine's binary
+    /// literal whatever the column's type says, an empty `0x` too. The types
+    /// may all be unknown (`type_name` empty). Drivers that otherwise guess
+    /// bytes from the text (an untyped column, the grid's form) override it;
+    /// the default ignores `binary`.
+    fn insert_script_binary(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+        binary: &[Vec<String>],
+    ) -> Result<String> {
+        let _ = binary;
+        self.insert_script_typed(target, columns, rows)
+    }
+
     /// [`Driver::update_script`] knowing the target's column types (by
     /// name, in any order; a column not listed is untyped).
     fn update_script_typed(
@@ -2082,6 +2101,7 @@ mod tests {
                 key: key(),
                 set: vec![("c`".into(), serde_json::json!(2))],
                 row: vec![],
+                ..Default::default()
             };
             assert_eq!(
                 s.update_script(&t, &[change]).unwrap(),
@@ -2170,6 +2190,7 @@ mod tests {
                 key: vec![("k".into(), serde_json::json!(v))],
                 set: vec![("a".into(), serde_json::json!(v))],
                 row: vec![],
+                ..Default::default()
             };
             let up = s.update_script(&t, &[change]).unwrap();
             assert_eq!(up.matches(lit.as_str()).count(), 2, "{d}: {up}");

@@ -1546,6 +1546,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("j".into(), arr.clone())],
             row: Vec::new(),
+            ..Default::default()
         };
         for v in Variant::ALL {
             let ins = insert_script(v, None, "t", &cols, &[vec![arr.clone()]]);

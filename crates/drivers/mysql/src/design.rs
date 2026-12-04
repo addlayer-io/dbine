@@ -3002,6 +3002,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("v".into(), json!([0.5, 4]))],
             row: Vec::new(),
+            ..Default::default()
         }];
         assert_eq!(
             update_script(Variant::MariaDb, &target, &changes).unwrap(),

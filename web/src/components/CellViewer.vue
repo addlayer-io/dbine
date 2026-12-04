@@ -41,7 +41,7 @@ const props = defineProps<{
   /** "Cargar desde archivo…": how a file becomes the value, or why it can't; null: not editable. */
   load?: LoadMode | null;
 }>();
-const emit = defineEmits<{ close: []; load: [value: string] }>();
+const emit = defineEmits<{ close: []; load: [value: string, bytes: boolean] }>();
 
 // JsonTreeView opens this viewer itself: imported when the JSON view shows.
 const JsonTreeView = defineAsyncComponent(() => import('./JsonTreeView.vue'));
@@ -160,14 +160,16 @@ async function saveToFile() {
   await saveBinaryFile(toBase64(bytes), name, [{ name: kind?.toUpperCase() ?? t('results:viewer.binaryFilter'), extensions: [ext] }]);
 }
 
-async function loadFromFile() {
+/** `asBytes`: the user's pick where the cell takes either (`load.as` 'either'). */
+async function loadFromFile(asBytes?: boolean) {
   const mode = props.load;
   if (!mode || mode.as === null) return;
+  const bytes = mode.as === 'either' ? !!asBytes : mode.as === 'bytes';
   try {
     const path = await open({ multiple: false, directory: false });
     if (typeof path !== 'string') return;
-    const file = await cellsApi.readFile(path, mode.as === 'bytes');
-    emit('load', file.value);
+    const file = await cellsApi.readFile(path, bytes);
+    emit('load', file.value, bytes);
     shown.value = file.value;
     cut.value = false;
     notice.value = null;
@@ -236,8 +238,12 @@ async function loadFromFile() {
           <span v-if="info.bytes" :title="savable ? undefined : $t('results:viewer.saveCut')">
             <el-button :disabled="!savable" @click="saveToFile">{{ $t('results:viewer.save') }}</el-button>
           </span>
-          <span v-if="load" :title="load.as === null ? load.reason : undefined">
-            <el-button :disabled="load.as === null || reading" @click="loadFromFile">{{ $t('results:viewer.load') }}</el-button>
+          <template v-if="load?.as === 'either'">
+            <el-button :disabled="reading" @click="loadFromFile(false)">{{ $t('results:viewer.loadAsText') }}</el-button>
+            <el-button :disabled="reading" @click="loadFromFile(true)">{{ $t('results:viewer.loadAsBytes') }}</el-button>
+          </template>
+          <span v-else-if="load" :title="load.as === null ? load.reason : undefined">
+            <el-button :disabled="load.as === null || reading" @click="() => loadFromFile()">{{ $t('results:viewer.load') }}</el-button>
           </span>
         </template>
         <span class="cv-gap" />

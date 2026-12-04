@@ -658,7 +658,20 @@ impl State {
                 columns,
                 rows,
                 types,
-            } => Reply::Text(if types.is_empty() {
+                binary,
+            } => Reply::Text(if !binary.is_empty() {
+                // Untyped columns as their names: the marks are what count.
+                let typed: Vec<dbine_driver::ResultColumn> = if types.is_empty() {
+                    columns
+                        .iter()
+                        .map(|c| dbine_driver::ResultColumn::new(c.clone(), ""))
+                        .collect()
+                } else {
+                    types
+                };
+                self.driver(&driver)?
+                    .insert_script_binary(&target, &typed, &rows, &binary)?
+            } else if types.is_empty() {
                 self.driver(&driver)?
                     .insert_script(&target, &columns, &rows)?
             } else {

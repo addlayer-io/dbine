@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ має складене значення в {0}: комірка за ним не читається",
   "la lectura no trajo la columna {0}": "під час читання не повернувся стовпець {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "ключ має поле {0}: його назва містить «.» або починається з «$», тому клітинка за ним не читається",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "ключ має поле {0}: його назва містить «.» або починається з «$», тому він не ідентифікує документ",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "ключ має в {0} оператор або поле з «.» чи «$»: він не ідентифікує документ",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} приймає інструкції до {1}, а ця займає {2} МіБ: значення завелике, щоб записати його так (файл записується в hex, удвічі більший за свій розмір)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Інструкцій більше ніж {0}: виділіть частину, щоб перевірити її.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "сервер не відповів за {0} с під час перевірки синтаксису; повторіть спробу.",
@@ -22419,5 +22421,6 @@
   "opción desconocida «--{0}»: mirá «dbine --help»": "невідомий параметр «--{0}»: див. «dbine --help»",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} змінився за цей час і більше не є посиланням на DBine: його не чіпали",
   "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "«{0}» — виробниче підключення для проєкту «{1}» (його середовище «{2}» вимагає підтвердження): скрипт змінює дані або структуру і не був виконаний. Додайте --yes-production, щоб виконати його.",
-  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine не записує в OrientDB ім’я з «\\»: «{0}»"
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine не записує в OrientDB ім’я з «\\»: «{0}»",
+  "no se puede modificar un documento sin clave: el filtro quedaría vacío": "не можна змінити документ без ключа: фільтр був би порожнім"
 }

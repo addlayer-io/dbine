@@ -383,6 +383,8 @@
     "saveCut": "该值已被截断：只含一部分的文件不会是原始数据。",
     "binaryFilter": "二进制",
     "load": "从文件加载…",
+    "loadAsText": "从文件加载文本…",
+    "loadAsBytes": "从文件加载字节…",
     "loaded": "值已加载（{{size}}）：将在保存更改时应用。",
     "reasons": {
       "noTable": "结果并非来自 DBine 能识别的表",
@@ -392,6 +394,7 @@
       "keyMissing": "键的列 {{column}} 不在结果中",
       "keyNull": "键在 {{column}} 中为 NULL",
       "keyNotComparable": "键 {{column}} 无法按相等比较",
+      "keyFieldOrder": "键 {{column}} 是字段名为数字的文档，其字段顺序不会保留",
       "edited": "该单元格有未保存的更改",
       "newRow": "该行尚未写入表",
       "nested": "该值位于另一个字段内：查看器只能完整读取顶层字段"

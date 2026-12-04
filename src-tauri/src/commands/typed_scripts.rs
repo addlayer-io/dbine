@@ -88,6 +88,23 @@ pub(crate) fn insert_columns(
     driver.insert_script_typed(target, columns, rows)
 }
 
+/// [`insert`] knowing which values are bytes the user gave as such
+/// (`binary[i]`: the columns of `rows[i]`): with any, the driver's
+/// `insert_script_binary`, typed or not; without, as [`insert`].
+pub(crate) fn insert_marked(
+    driver: &dyn Driver,
+    target: &ObjectRef,
+    names: &[String],
+    types: &[ResultColumn],
+    rows: &[Vec<Value>],
+    binary: &[Vec<String>],
+) -> dbine_driver::Result<String> {
+    if binary.iter().all(Vec::is_empty) {
+        return insert(driver, target, names, types, rows);
+    }
+    driver.insert_script_binary(target, &for_names(names, types), rows, binary)
+}
+
 /// Changes to `target`'s rows, typed by `types` when one is known.
 pub(crate) fn update(
     driver: &dyn Driver,

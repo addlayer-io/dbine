@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { arrivalOrder } from '../composables/arrivalOrder';
 import type { GridState, PaneState } from '../composables/paneState';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, shallowRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
@@ -11,7 +11,8 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
-import { buildChanges, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type EditSetup, type Edits, type ScriptValue } from '../composables/gridEdit';
+import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, keysFromStatement, resolveEditing, resultStatement, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
+import { rowKeyOf, takeRowKeys } from '../composables/rowKeys';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
 import { useGridSearch } from '../composables/useGridSearch';
@@ -198,6 +199,32 @@ const deletes = reactive<Record<number, Set<number>>>({});
 const added = reactive<Record<number, Record<number, Cell>[]>>({});
 /** Documents (or rows) typed in "Agregar documento", pending. */
 const docs = ref<Record<string, unknown>[]>([]);
+/** The cells holding bytes the user gave as such ("Cargar desde archivo…"
+ *  as bytes), by the object of their row's edits (or new row's cells): it
+ *  follows its row through a sort, and goes with it. The changes mark them
+ *  (`binary`) so the driver writes bytes, an empty file too, and doesn't
+ *  guess from the text. */
+const bytesCells = new WeakMap<object, Set<number>>();
+/** Each row's exact key values the driver gave (`row_keys`: MongoDB's
+ *  compound `_id`), taken once per result as it arrives and bound to the
+ *  row itself (composables/rowKeys): never re-read by place, so an outcome
+ *  handed back after a local sort or an applied delete keys each row by
+ *  its own document. */
+watch(
+  () => [props.outcome, props.outcome?.results.length] as const,
+  ([o]) => { for (const r of o?.results ?? []) takeRowKeys(r); },
+  { immediate: true },
+);
+const exactKeys: ExactKeys = rowKeyOf;
+const bytesOf: BytesOf = (cells) => bytesCells.get(toRaw(cells));
+function markBytes(cells: Record<number, Cell>, c: number, bytes: boolean) {
+  const raw = toRaw(cells);
+  const set = bytesCells.get(raw);
+  if (bytes) {
+    if (set) set.add(c);
+    else bytesCells.set(raw, new Set([c]));
+  } else set?.delete(c);
+}
 watch(() => props.outcome, () => {
   for (const k of Object.keys(edits)) delete edits[Number(k)];
   for (const k of Object.keys(deletes)) delete deletes[Number(k)];
@@ -348,11 +375,17 @@ const own = computed(() => {
   const before = results.slice(0, i).filter((r, k) => r.statement === results[i].statement && props.resultSql?.[k] === sql);
   return { sql, index: before.length, set: before.filter((r) => r.columns.length).length };
 });
-/** The script whose `pos`-th SELECT the current result came from: its own
- *  statement when known, or the whole script. */
-function scriptOf(script: string | undefined): { script: string; pos: number } {
-  const o = own.value;
-  return o ? { script: o.sql, pos: o.set } : { script: script ?? '', pos: sets.value.findIndex((x) => x.i === active.value) };
+/** The statement the current result came from, for editing: the one at
+ *  its place in the script, or in a batch or a script run whole the query
+ *  it maps to, by the engine's way of running scripts
+ *  (gridEdit.resultStatement); or why that can't be told. A named result's
+ *  tab too: its script is its statement's text, its places in it. */
+function scriptOf(script: string | undefined): { script: string; pos: number; anchored: boolean; firstOfBatch?: boolean } | { reason: string } {
+  const i = active.value;
+  const o = props.outcome;
+  if (typeof i !== 'number' || !o) return { reason: t('core:gridEdit.resultUnknown') };
+  const mode = props.editSource ? conns.driverOf(props.editSource.connectionId)?.script_mode ?? 'whole' : 'whole';
+  return resultStatement(script ?? '', o.results, i, props.editSource?.language ?? 'sql', props.dialect ?? '', o.errors ?? [], mode);
 }
 
 /** How the current result can be edited, or why not. */
@@ -373,15 +406,26 @@ watch(
     const r = current.value;
     if (!src || !r || typeof active.value !== 'number') return;
     let target = src.target ?? null;
+    // A batch's first query: its key has to be its own columns (a query
+    // without a FROM of its own would read a glued statement's).
+    let firstQuery: { script: string; pos: number } | null = null;
     if (!target) {
-      const { script, pos } = scriptOf(src.script);
-      const inferred = inferTarget(script, pos, src.language, props.dialect ?? '');
+      const st = scriptOf(src.script);
+      if ('reason' in st) { setup.value = st.reason; return; }
+      const inferred = inferTarget(st.script, st.pos, src.language, props.dialect ?? '', st.anchored);
       if (!inferred.target) { setup.value = inferred.reason; return; }
       target = inferred.target;
+      if (st.firstOfBatch) firstQuery = st;
     }
     try {
       const res = await resolveEditing(src.connectionId, src.database, target, r.columns.map((c) => c.name));
-      if (seq === setupSeq) setup.value = res;
+      if (seq !== setupSeq) return;
+      const keys = typeof res === 'string' ? null : res.all ? r.columns.map((c) => c.name) : res.keyColumns;
+      if (firstQuery && keys && !keysFromStatement(firstQuery.script, firstQuery.pos, props.dialect ?? '', keys)) {
+        setup.value = t('core:gridEdit.resultUnknown');
+        return;
+      }
+      setup.value = res;
     } catch (e) {
       if (seq === setupSeq) setup.value = errorMessage(e);
     }
@@ -422,9 +466,10 @@ function resultTable(): { target: ObjectRef; source: (name: string) => string | 
   const src = props.editSource;
   if (!src) return null;
   if (src.target) return { target: src.target, source: (n) => n };
-  const { script, pos } = scriptOf(src.script);
-  const target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
-  const source = inferColumnSources(script, pos, props.dialect ?? '');
+  const st = scriptOf(src.script);
+  if ('reason' in st) return null;
+  const target = inferTarget(st.script, st.pos, src.language, props.dialect ?? '', st.anchored).target;
+  const source = inferColumnSources(st.script, st.pos, props.dialect ?? '');
   return target && source ? { target, source } : null;
 }
 // The cell editor's list (composables/cellPicker): a foreign key's rows and
@@ -496,15 +541,15 @@ watch(
     const driver = conns.driverOf(src.connectionId);
     const engine = driver?.name ?? '';
     const engineNo = driver?.supports_cell_value ? null : t('results:viewer.reasons.engine', { engine });
-    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex };
+    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex, exactKeys };
     if (typeof st === 'string') {
       cellSource.value = { ...base, table: null, columnOf: (n) => n, keyColumns: null, noRead: engineNo ?? st };
       return;
     }
     let columnOf: (name: string) => string | null = (n) => n;
     if (!src.target) {
-      const { script, pos } = scriptOf(src.script);
-      columnOf = inferColumnSources(script, pos, props.dialect ?? '') ?? columnOf;
+      const st = scriptOf(src.script);
+      if (!('reason' in st)) columnOf = inferColumnSources(st.script, st.pos, props.dialect ?? '') ?? columnOf;
     }
     let keyColumns: string[] | null = st.all ? null : st.keyColumns;
     if (!keyColumns && !engineNo && driver?.capabilities.foreign_keys && !driver.capabilities.billed_metadata) {
@@ -650,7 +695,7 @@ async function copyScript(format: 'sql_insert' | 'sql_update', columns: ResultCo
   const metas = columns.map(vectorMeta);
   // SET every column the WHERE leaves out (as the generic copy does).
   const changes = rows.map((row) => {
-    const key = rowKey(columns, row, s, props.dialect ?? '', editDriverId.value);
+    const key = rowKey(columns, row, s, props.dialect ?? '', editDriverId.value, exactKeys);
     const inKey = new Set(key.map(([n]) => n));
     return { key, set: names.flatMap((n, i) => (inKey.has(n) ? [] : [[n, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]])), row: [] };
   }).filter((ch) => ch.set.length);
@@ -772,7 +817,9 @@ const readOnlyColumns = computed<Record<number, string>>(() => {
   return out;
 });
 
-function onEdit(r: number, c: number, value: Cell | undefined) {
+/** `bytes`: the value is bytes the user gave as such (a file loaded into the
+ *  cell); any other edit of the cell clears that. */
+function onEdit(r: number, c: number, value: Cell | undefined, bytes = false) {
   if (typeof active.value !== 'number' || applying.value) return;
   if (value !== undefined && readOnlyColumns.value[c]) return;
   const base = current.value?.rows.length ?? 0;
@@ -781,16 +828,19 @@ function onEdit(r: number, c: number, value: Cell | undefined) {
     if (!cells) return;
     if (value === undefined) delete cells[c];
     else cells[c] = value;
+    markBytes(cells, c, bytes && value !== undefined);
     return;
   }
   const set = (edits[active.value] ??= {});
   if (value === undefined) {
     if (set[r]) {
       delete set[r][c];
+      markBytes(set[r], c, false);
       if (!Object.keys(set[r]).length) delete set[r];
     }
   } else {
     (set[r] ??= {})[c] = value;
+    markBytes(set[r], c, bytes);
   }
 }
 function discard() {
@@ -840,11 +890,13 @@ async function generate() {
   const dialect = props.dialect ?? '';
   try {
     const editable = !!s && typeof s === 'object' && !!r;
-    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value) : [])
+    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value, bytesOf, exactKeys) : [])
       .map((ch) => ({ ...ch, set: asDocPairs(r!.columns, ch.set), row: asDocPairs(r!.columns, ch.row) }));
     // In row order, so the script reads like the grid.
-    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value)) : [];
+    const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value, exactKeys)) : [];
     const inserts = [...(r ? buildInserts(r.columns, currentAdded.value).map((row) => asDocPairs(r.columns, row)) : []), ...docs.value.map((d) => Object.entries(d))];
+    // The new rows' bytes, row by row (the typed documents have none).
+    const insertBytes = r ? buildInsertBytes(r.columns, currentAdded.value, bytesOf) : [];
     if (!changes.length && !keys.length && !inserts.length) { code.value = ''; codeError.value = null; return; }
     // Without deletes / inserts the call stays as before (older behavior, same code).
     // The result's columns go with their types: the driver writes each value
@@ -853,6 +905,7 @@ async function generate() {
       connection_id: src.connectionId, target, changes,
       ...(keys.length ? { deletes: keys } : {}),
       ...(inserts.length ? { inserts, identity: editable ? s.identity : [] } : {}),
+      ...(insertBytes.some((b) => b.length) ? { insert_binary: insertBytes } : {}),
       ...(r ? { types: r.columns } : {}),
     };
     code.value = await invoke<string>('update_script', { args });
@@ -1493,7 +1546,7 @@ defineExpose({ busy, capture });
         @follow="(l, r) => follow(l, toFull(r))"
         @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
         @edit-start="ensureHints"
-        @edit="(r, c, v) => onEdit(toFull(r), c, v)"
+        @edit="(r, c, v, bytes) => onEdit(toFull(r), c, v, bytes)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"
         @filter="(c, st) => emit('filter', c, st)"

@@ -421,6 +421,8 @@
     "saveCut": "The value is cut off: a file with only part of it wouldn't be the original.",
     "binaryFilter": "Binary",
     "load": "Load from file…",
+    "loadAsText": "Load text from file…",
+    "loadAsBytes": "Load bytes from file…",
     "loaded": "Value loaded ({{size}}): it's applied when you save the changes.",
     "reasons": {
       "noTable": "the result doesn't come from a table that DBine can identify",
@@ -430,6 +432,7 @@
       "keyMissing": "the key column {{column}} isn't in the result",
       "keyNull": "the key has NULL in {{column}}",
       "keyNotComparable": "the key {{column}} isn't compared by equality",
+      "keyFieldOrder": "the key {{column}} is a document with numeric field names, whose order isn't preserved",
       "edited": "the cell has an unsaved change",
       "newRow": "the row isn't in the table yet",
       "nested": "the value is inside another field: the viewer reads in full only top-level fields"

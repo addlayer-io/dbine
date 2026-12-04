@@ -198,6 +198,7 @@ pub fn delete_script(
                     key: k.clone(),
                     set: Vec::new(),
                     row: Vec::new(),
+                    ..Default::default()
                 },
                 types,
             )
@@ -224,6 +225,7 @@ pub fn cell_command(
             key: key.to_vec(),
             set: Vec::new(),
             row: Vec::new(),
+            ..Default::default()
         },
         types,
     )?;
@@ -512,6 +514,7 @@ mod tests {
                 ("key".into(), json!("el perro")),
                 ("lang".into(), json!("es")),
             ],
+            ..Default::default()
         };
         assert_eq!(
             update_script(&target(), &[ch], &types("string")).unwrap(),

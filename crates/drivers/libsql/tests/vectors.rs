@@ -458,6 +458,7 @@ async fn vectors_end_to_end() {
                         key: vec![("id".into(), json!(2))],
                         set: vec![("emb".into(), json!([0.5, 0.5, 0]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                 )
                 .unwrap();
@@ -478,6 +479,7 @@ async fn vectors_end_to_end() {
                         key: vec![("id".into(), json!(2))],
                         set: vec![("emb64".into(), json!([0.25, 8]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                 )
                 .unwrap();
@@ -796,6 +798,7 @@ async fn typed_scripts_in_every_format() {
                             key: vec![("id".into(), json!(2))],
                             set: vec![("emb".into(), json!([4, -3, 2, -1]))],
                             row: Vec::new(),
+                            ..Default::default()
                         }],
                         &types,
                     )

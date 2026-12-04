@@ -191,6 +191,13 @@ pub fn literal(v: &Value) -> String {
     }
 }
 
+/// Bytes the user gave as such (a file loaded into the cell: the hex of a
+/// `0x…`, maybe empty) as a VARBINARY literal; [`literal`] can't tell an
+/// empty one from the text `0x`, which TDengine stores as those 2 bytes.
+fn bytes(hex: &str) -> String {
+    format!("'\\x{hex}'")
+}
+
 /// `INSERT INTO … (cols) VALUES (…) (…)`, 100 rows per statement.
 pub fn insert_script(
     db: Option<&str>,
@@ -198,13 +205,44 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
+    insert_script_binary(db, table, columns, rows, &[])
+}
+
+/// [`insert_script`] knowing which values are bytes the user gave as such:
+/// `binary[i]` names the columns of `rows[i]`, each written as `'\x…'`.
+pub fn insert_script_binary(
+    db: Option<&str>,
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    binary: &[Vec<String>],
+) -> String {
     let name = qualified(db, table);
     let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+    let value = |row: usize, i: usize, v: &Value| {
+        let marked = binary
+            .get(row)
+            .zip(columns.get(i))
+            .is_some_and(|(m, c)| m.contains(c));
+        match dbine_driver::json_bytes_hex(v).filter(|_| marked) {
+            Some(hex) => bytes(hex),
+            None => literal(v),
+        }
+    };
     rows.chunks(100)
-        .map(|chunk| {
+        .enumerate()
+        .map(|(n, chunk)| {
             let values: Vec<String> = chunk
                 .iter()
-                .map(|r| format!("({})", r.iter().map(literal).collect::<Vec<_>>().join(", ")))
+                .enumerate()
+                .map(|(k, r)| {
+                    let vals: Vec<String> = r
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| value(n * 100 + k, i, v))
+                        .collect();
+                    format!("({})", vals.join(", "))
+                })
                 .collect();
             format!(
                 "INSERT INTO {name} ({}) VALUES\n  {};",
@@ -249,7 +287,10 @@ pub fn update_script(
                 .join(", "),
             pairs
                 .iter()
-                .map(|(_, v)| literal(v))
+                .map(|(k, v)| match c.marked_bytes(k, v) {
+                    Some(hex) => bytes(hex),
+                    None => literal(v),
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -333,6 +374,39 @@ mod tests {
     }
 
     use super::*;
+
+    /// A file loaded as bytes, marked in the change or the new row, is a
+    /// VARBINARY literal, an empty one too (`'\x'`, which TDengine stores
+    /// as no bytes); unmarked, `0x` is the text it was.
+    #[test]
+    fn marked_bytes_are_varbinary() {
+        use serde_json::json;
+        let c = RowChange {
+            key: vec![("ts".into(), json!("2024-01-31 10:00:00.000"))],
+            set: vec![("b".into(), json!("0x")), ("t".into(), json!("0x"))],
+            binary: vec!["b".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            update_script(Some("db"), "t", &[c]).unwrap(),
+            "INSERT INTO `db`.`t` (`ts`, `b`, `t`) VALUES ('2024-01-31 10:00:00.000', '\\x', '0x');"
+        );
+        let cols = vec!["b".to_string(), "t".to_string()];
+        let rows = vec![
+            vec![json!("0x"), json!("0x")],
+            vec![json!("0x00FF"), json!("0x")],
+        ];
+        assert_eq!(
+            insert_script_binary(
+                Some("db"),
+                "t",
+                &cols,
+                &rows,
+                &[vec!["b".into()], vec!["b".into()]]
+            ),
+            "INSERT INTO `db`.`t` (`b`, `t`) VALUES\n  ('\\x', '0x')\n  ('\\x00FF', '0x');"
+        );
+    }
     use dbine_driver::ColumnDef;
     use serde_json::json;
 

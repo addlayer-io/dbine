@@ -651,7 +651,7 @@ async fn vector_live_data_compare_pgvector_against_duckdb_and_sync() {
                     &[RowChange {
                         key: vec![("id".into(), typed(0, &left[0]))],
                         set: vec![("v".into(), set)],
-                        row: vec![],
+                        row: vec![], ..Default::default()
                     }],
                 )
                 .map_err(|e| e.to_string())?;

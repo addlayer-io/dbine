@@ -160,7 +160,10 @@ function kindOf(v: unknown, key: Seg | null, depth: number): Kind {
   const s = String(v);
   // Top-level fields: the column's type says it; nested ones: by shape.
   const ty = depth === 1 && typeof key === 'string' ? columnType.value.get(key) ?? '' : '';
-  if (/objectid/.test(ty) || (key === '_id' && /^[0-9a-f]{24}$/i.test(s))) return 'objectId';
+  // A column of ObjectIds only; one that also holds other types (MongoDB's
+  // compound `_id`, `object|objectId`), only its 24 hex digits.
+  const hex = /^[0-9a-f]{24}$/i.test(s);
+  if (ty === 'objectid' || (hex && (key === '_id' || /(^|\|)objectid(\||$)/.test(ty)))) return 'objectId';
   if (/(^|\|)(date|datetime|timestamp)/.test(ty) || ISO.test(s)) return 'date';
   return 'string';
 }

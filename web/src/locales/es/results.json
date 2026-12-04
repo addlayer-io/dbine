@@ -432,6 +432,8 @@
     "saveCut": "El valor está cortado: un archivo con una parte no sería el original.",
     "binaryFilter": "Binario",
     "load": "Cargar desde archivo…",
+    "loadAsText": "Cargar texto desde archivo…",
+    "loadAsBytes": "Cargar bytes desde archivo…",
     "loaded": "Valor cargado ({{size}}): se aplica al guardar los cambios.",
     "reasons": {
       "noTable": "el resultado no viene de una tabla que DBine identifique",
@@ -441,6 +443,7 @@
       "keyMissing": "la columna {{column}} de la clave no está en el resultado",
       "keyNull": "la clave tiene NULL en {{column}}",
       "keyNotComparable": "la clave {{column}} no se compara por igualdad",
+      "keyFieldOrder": "la clave {{column}} es un documento con campos de nombre numérico, cuyo orden no se conserva",
       "edited": "la celda tiene un cambio sin guardar",
       "newRow": "la fila todavía no está en la tabla",
       "nested": "el valor está dentro de otro campo: el visor lee completos solo los campos de primer nivel"

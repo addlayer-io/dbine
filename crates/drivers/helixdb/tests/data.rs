@@ -129,6 +129,7 @@ async fn the_grid_inserts_updates_and_deletes() {
                         ("emb".into(), json!("[0.1,0.2]")),
                     ],
                     row: vec![],
+                    ..Default::default()
                 }],
                 &types(&cols_now),
             )
@@ -146,6 +147,7 @@ async fn the_grid_inserts_updates_and_deletes() {
                     key: vec![("$id".into(), get(&edges[0], "$id").clone())],
                     set: vec![("$to".into(), id_a.clone())],
                     row: vec![],
+                    ..Default::default()
                 }],
             )
             .unwrap_err();

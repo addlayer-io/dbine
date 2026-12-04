@@ -294,6 +294,7 @@ pub fn cell_command(
             key: key.to_vec(),
             set: Vec::new(),
             row: Vec::new(),
+            ..Default::default()
         },
         types,
     )?;
@@ -319,6 +320,7 @@ pub fn delete_script(
                     key: k.clone(),
                     set: Vec::new(),
                     row: Vec::new(),
+                    ..Default::default()
                 },
                 types,
             )
@@ -459,6 +461,7 @@ mod tests {
             key: vec![("key".into(), json!([1, 2]))],
             set: vec![("title".into(), json!("b")), ("lang".into(), Value::Null)],
             row: row.clone(),
+            ..Default::default()
         };
         assert_eq!(
             update_script(&target(None), &[change], &[]).unwrap(),
@@ -469,6 +472,7 @@ mod tests {
             key: vec![("lang".into(), json!("es"))],
             set: vec![("key".into(), json!([3, 4]))],
             row,
+            ..Default::default()
         };
         assert_eq!(
             update_script(&target(Some("s")), &[change], &[]).unwrap(),
@@ -479,6 +483,7 @@ mod tests {
             key: vec![("key".into(), json!([1, 2]))],
             set: vec![("title".into(), json!("b"))],
             row: Vec::new(),
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(None), &[partial], &[]),
@@ -488,6 +493,7 @@ mod tests {
             key: vec![("title".into(), json!("a"))],
             set: vec![("title".into(), json!("b"))],
             row: vec![("title".into(), json!("a"))],
+            ..Default::default()
         };
         assert!(matches!(
             update_script(&target(None), &[keyless], &[]),

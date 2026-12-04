@@ -534,27 +534,30 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
-    insert_rows(schema, table, columns, rows, &|_, v| literal(v))
+    insert_rows(schema, table, columns, rows, &|_, _, v| literal(v))
 }
 
-/// `INSERT … VALUES` in batches, each value written by `lit` (its column's
-/// position and the value).
+/// `INSERT … VALUES` in batches, each value written by `lit` (its row's and
+/// its column's positions, and the value).
 fn insert_rows(
     schema: Option<&str>,
     table: &str,
     columns: &[String],
     rows: &[Vec<Value>],
-    lit: &dyn Fn(usize, &Value) -> String,
+    lit: &dyn Fn(usize, usize, &Value) -> String,
 ) -> String {
     let name = qualified_name(Quote::Bracket, schema.filter(|s| !s.is_empty()), table);
     let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
     rows.chunks(INSERT_BATCH)
-        .map(|chunk| {
+        .enumerate()
+        .map(|(n, chunk)| {
             let tuples: Vec<String> = chunk
                 .iter()
-                .map(|r| {
+                .enumerate()
+                .map(|(k, r)| {
+                    let row = n * INSERT_BATCH + k;
                     let values: Vec<String> =
-                        r.iter().enumerate().map(|(i, v)| lit(i, v)).collect();
+                        r.iter().enumerate().map(|(i, v)| lit(row, i, v)).collect();
                     format!("({})", values.join(", "))
                 })
                 .collect();
@@ -568,9 +571,31 @@ fn insert_rows(
         .join("\n")
 }
 
-/// `UPDATE … WHERE <key>` per changed row, with the same T-SQL literals.
+/// `UPDATE … WHERE <key>` per changed row, with the same T-SQL literals; a
+/// value the change marks as bytes as a binary literal, an empty one too.
 pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -> String {
-    ddl::update_script_with(Quote::Bracket, schema, table, changes, &literal)
+    ddl::update_script_with_bytes(Quote::Bracket, schema, table, changes, &literal, &|h| {
+        bytes_literal(None, h)
+    })
+}
+
+/// Bytes the user gave as such (a file loaded into the cell: the hex of a
+/// `0x…`, maybe empty) as a binary literal whatever the column's type says:
+/// cast for a `sql_variant`, as [`typed_literal`] writes its values.
+fn bytes_literal(column: Option<&dbine_driver::ResultColumn>, hex: &str) -> String {
+    let variant = column.is_some_and(|c| {
+        c.type_name
+            .split('(')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .eq_ignore_ascii_case("sql_variant")
+    });
+    if variant {
+        format!("CAST(0x{hex} AS sql_variant)")
+    } else {
+        format!("0x{hex}")
+    }
 }
 
 pub fn delete_script(
@@ -703,8 +728,40 @@ pub fn insert_script_typed(
                 .collect()
         })
         .collect();
-    insert_rows(schema, table, &names, &rows, &|i, v| {
+    insert_rows(schema, table, &names, &rows, &|_, i, v| {
         typed_literal(keep.get(i).and_then(|&k| columns.get(k)), v)
+    })
+}
+
+/// [`insert_script_typed`] knowing which values are bytes the user gave as
+/// such: `binary[i]` names the columns of `rows[i]`, each written as a
+/// binary literal whatever its type says ([`bytes_literal`]).
+pub fn insert_script_binary(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[dbine_driver::ResultColumn],
+    rows: &[Vec<Value>],
+    binary: &[Vec<String>],
+) -> String {
+    let keep: Vec<usize> = (0..columns.len())
+        .filter(|&i| !is_server_made(&columns[i].type_name))
+        .collect();
+    let names: Vec<String> = keep.iter().map(|&i| columns[i].name.clone()).collect();
+    let rows: Vec<Vec<Value>> = rows
+        .iter()
+        .map(|r| {
+            keep.iter()
+                .map(|&i| r.get(i).cloned().unwrap_or(Value::Null))
+                .collect()
+        })
+        .collect();
+    insert_rows(schema, table, &names, &rows, &|row, i, v| {
+        let column = keep.get(i).and_then(|&k| columns.get(k));
+        let marked = column.is_some_and(|c| binary.get(row).is_some_and(|m| m.contains(&c.name)));
+        match dbine_driver::json_bytes_hex(v).filter(|_| marked) {
+            Some(hex) => bytes_literal(column, hex),
+            None => typed_literal(column, v),
+        }
     })
 }
 
@@ -727,8 +784,20 @@ pub fn update_script_typed(
         .iter()
         .map(|c| RowChange {
             key: c.key.iter().map(|(k, v)| (k.clone(), lit(k, v))).collect(),
-            set: c.set.iter().map(|(k, v)| (k.clone(), lit(k, v))).collect(),
+            // A value marked as bytes the user gave: a binary literal.
+            set: c
+                .set
+                .iter()
+                .map(|(k, v)| {
+                    let value = match c.marked_bytes(k, v) {
+                        Some(hex) => written(bytes_literal(column_type(types, k), hex), v),
+                        None => lit(k, v),
+                    };
+                    (k.clone(), value)
+                })
+                .collect(),
             row: Vec::new(),
+            ..Default::default()
         })
         .collect();
     ddl::update_script_with(Quote::Bracket, schema, table, &changes, &as_written)
@@ -1458,5 +1527,56 @@ mod tests {
         );
         assert_eq!(t.indexes[1].columns, ["a", "b"]);
         assert!(t.indexes[1].include.is_empty());
+    }
+
+    /// A file loaded as bytes, marked in the change or the new row, is a
+    /// binary literal whatever the column's type says (none known, a
+    /// `sql_variant`), an empty one too; unmarked, `0x` is text there.
+    #[test]
+    fn marked_bytes_are_binary_whatever_the_type() {
+        use dbine_driver::ResultColumn;
+        let c = RowChange {
+            key: vec![("id".into(), serde_json::json!(1))],
+            set: vec![
+                ("b".into(), serde_json::json!("0x")),
+                ("v".into(), serde_json::json!("0x")),
+                ("t".into(), serde_json::json!("0x")),
+            ],
+            binary: vec!["b".into(), "v".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            update_script(Some("dbo"), "t", std::slice::from_ref(&c)),
+            "UPDATE [dbo].[t] SET [b] = 0x, [v] = 0x, [t] = N'0x' WHERE [id] = 1;"
+        );
+        let types = [
+            ResultColumn::new("id", "int"),
+            ResultColumn::new("b", ""),
+            ResultColumn::new("v", "sql_variant"),
+            ResultColumn::new("t", "sql_variant"),
+        ];
+        assert_eq!(
+            update_script_typed(Some("dbo"), "t", &[c], &types),
+            "UPDATE [dbo].[t] SET [b] = 0x, [v] = CAST(0x AS sql_variant), [t] = CAST(N'0x' AS sql_variant) WHERE [id] = 1;"
+        );
+        let rows = vec![
+            vec![
+                serde_json::json!(1),
+                serde_json::json!("0x"),
+                serde_json::json!("0x"),
+                serde_json::json!("0x"),
+            ],
+            vec![
+                serde_json::json!(2),
+                serde_json::json!("0x"),
+                serde_json::json!(null),
+                serde_json::json!(null),
+            ],
+        ];
+        let marks = vec![vec!["b".to_string(), "v".to_string()], Vec::new()];
+        assert_eq!(
+            insert_script_binary(Some("dbo"), "t", &types, &rows, &marks),
+            "INSERT INTO [dbo].[t] ([id], [b], [v], [t]) VALUES\n  (1, 0x, CAST(0x AS sql_variant), CAST(N'0x' AS sql_variant)),\n  (2, N'0x', NULL, NULL);"
+        );
     }
 }

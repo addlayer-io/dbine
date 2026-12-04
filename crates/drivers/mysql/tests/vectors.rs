@@ -817,6 +817,7 @@ async fn steps(id: &'static str, url: String, db: Option<&'static str>, c: CaseD
                             ("j".into(), json!([7])),
                         ],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                     &types,
                 )
@@ -880,6 +881,7 @@ async fn steps(id: &'static str, url: String, db: Option<&'static str>, c: CaseD
                         key: vec![("id".into(), json!(3))],
                         set: vec![("v".into(), json!("[1, 1, 0]")), ("j".into(), json!([10]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                     &rtypes,
                 )
@@ -1026,6 +1028,7 @@ async fn steps(id: &'static str, url: String, db: Option<&'static str>, c: CaseD
                     key: vec![("id".into(), json!(2))],
                     set: vec![("v".into(), json!([0.25, -4, 8]))],
                     row: Vec::new(),
+                    ..Default::default()
                 }],
             )
             .expect("update_script");

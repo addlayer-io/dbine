@@ -1,4 +1,4 @@
-import type { Cell, ObjectRef, ResultColumn } from '../api/types';
+import type { Cell, DbObject, ObjectRef, ResultColumn, ScriptMode } from '../api/types';
 import { t } from '../i18n';
 import { useConnectionsStore } from '../stores/connections';
 import { rowversionTimestamp } from './completionMeta';
@@ -18,12 +18,26 @@ export type Edits = Record<number, Record<number, Cell>>;
 /** A value as the driver's scripts take it: a cell, or a vector's numbers. */
 export type ScriptValue = Cell | number[];
 
+/** A key value as the driver finds a row by it: a script value, or the
+ *  driver's exact value of the row's key (a document: MongoDB's compound
+ *  `_id`, see `keyCell`). */
+export type KeyValue = ScriptValue | Record<string, unknown> | unknown[];
+
 export interface RowChange {
-  key: [string, ScriptValue][];
+  key: [string, KeyValue][];
   set: [string, ScriptValue][];
   /** The whole original row (engines that rewrite rows whole use it). */
   row: [string, ScriptValue][];
+  /** The columns of `set` whose value is bytes the user gave as such (a
+   *  file loaded into the cell): the driver writes them as bytes whatever
+   *  the column's type says, an empty file too (`RowChange::binary`). Left
+   *  out when there are none. */
+  binary?: string[];
 }
+
+/** Which cells of a row's edits (or of a new row's cells) hold bytes the
+ *  user gave as such, by column index: a file loaded into the cell. */
+export type BytesOf = (cells: Record<number, Cell>) => ReadonlySet<number> | undefined;
 
 export interface EditSetup {
   target: ObjectRef;
@@ -76,18 +90,27 @@ function statements(sql: string, dialect: string): string[] {
   return out;
 }
 
+/** A MongoDB `find` call, `db.coll.find(` or `db.getCollection("…").find(`. */
+const FIND_CALL = String.raw`db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([\p{L}_$][\p{L}\p{N}_$.-]*?))\.find(?:One)?\s*\(`;
+/** A `find` command document. */
+const FIND_DOC = String.raw`\{\s*"find"\s*:\s*"([^"]+)"`;
+/** Space and comments before a MongoDB statement. */
+const SHELL_LEAD = String.raw`^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*`;
+
 /**
  * The table a result comes from, when its statement is a plain
  * `SELECT … FROM one_table [WHERE / ORDER BY / LIMIT…]` (no joins, unions,
  * grouping), or a MongoDB `db.coll.find(…)`. `resultIndex` is the result set's
  * position among the script's results; `dialect`, the editor's (how its
- * comments nest).
+ * comments nest). `anchored`: the statement starts the script (MongoDB's
+ * text from a result's place, see `resultStatement`), so a `find` further
+ * on is another statement's.
  */
-export function inferTarget(script: string, resultIndex: number, language: string, dialect = ''): { target: ObjectRef | null; reason: string | null } {
+export function inferTarget(script: string, resultIndex: number, language: string, dialect = '', anchored = false): { target: ObjectRef | null; reason: string | null } {
   const none = (reason: string) => ({ target: null, reason });
   if (language === 'json') {
-    const m = /db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([\p{L}_$][\p{L}\p{N}_$.-]*?))\.find(?:One)?\s*\(/u.exec(script)
-      ?? /"find"\s*:\s*"([^"]+)"/.exec(script);
+    const lead = anchored ? SHELL_LEAD : '';
+    const m = new RegExp(lead + FIND_CALL, 'u').exec(script) ?? new RegExp(lead + FIND_DOC, 'u').exec(script);
     const name = m?.[1] ?? m?.[2];
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.notFind'));
   }
@@ -105,7 +128,9 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   const st = pickSelect(script, resultIndex, dialect);
   if (!st) return none(t('core:gridEdit.queryNotFound'));
   if (/^\s*with\b/i.test(st)) return none(t('core:gridEdit.usesWith'));
-  if (/\b(join|union|intersect|except|group\s+by|having|distinct)\b/i.test(st)) return none(t('core:gridEdit.combinesRows'));
+  // Rows of several tables, or not a table's own: joins (APPLY and
+  // LATERAL are joins too), sets, groups, PIVOT and MATCH_RECOGNIZE.
+  if (/\b(join|union|intersect|except|group\s+by|having|distinct|apply|lateral|pivot|unpivot|match_recognize)\b/i.test(st)) return none(t('core:gridEdit.combinesRows'));
   // The statement's own FROM, not one of a subquery in the column list.
   const from = topLevelFrom(st);
   if (from < 0) return none(t('core:gridEdit.noTable'));
@@ -117,10 +142,165 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   if (/^\s*(?:(?:as\s+)?[\p{L}_][\p{L}\p{N}_]*\s*)?,/iu.test(after) || rest.trimStart().startsWith('(')) {
     return none(t('core:gridEdit.combinesTables'));
   }
+  // A name followed by `(` is a function's rows (`FROM f(1)`), not a table.
+  if (/^\s*\(/.test(after)) return none(t('core:gridEdit.tableUnknown'));
   const parts = [m[1], m[2], m[3]].filter(Boolean).map((p) => unquote(p!));
   const name = parts[parts.length - 1];
   const schema = parts.length >= 2 ? parts[parts.length - 2] : null;
   return { target: { kind: 'table', schema, name }, reason: null };
+}
+
+/** The words of a statement outside parentheses, quotes and quoted names,
+ *  lowercased, with where each starts. */
+function topWords(st: string): { w: string; at: number }[] {
+  const out: { w: string; at: number }[] = [];
+  let depth = 0;
+  for (let i = 0; i < st.length; i++) {
+    const ch = st[i];
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      const close = ch === '[' ? ']' : ch;
+      i = st.indexOf(close, i + 1);
+      if (i < 0) break;
+      continue;
+    }
+    if (ch === '(') depth++;
+    else if (ch === ')') depth--;
+    else if (depth === 0 && /[\p{L}_@#]/u.test(ch) && !/[\p{L}\p{N}_@#$]/u.test(st[i - 1] ?? ' ')) {
+      const m = /^[\p{L}_@#][\p{L}\p{N}_@#$]*/u.exec(st.slice(i))!;
+      out.push({ w: m[0].toLowerCase(), at: i });
+      i += m[0].length - 1;
+    }
+  }
+  return out;
+}
+
+/** The text of a statement outside parentheses, quotes and quoted names,
+ *  each of those blanked out. */
+function topText(st: string): string {
+  let out = '';
+  let depth = 0;
+  for (let i = 0; i < st.length; i++) {
+    const ch = st[i];
+    if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      const end = st.indexOf(ch === '[' ? ']' : ch, i + 1);
+      const to = end < 0 ? st.length : end;
+      out += ' '.repeat(to - i + 1);
+      i = to;
+      continue;
+    }
+    if (ch === '(') depth++;
+    out += depth > 0 ? ' ' : ch;
+    if (ch === ')') depth--;
+  }
+  return out;
+}
+
+/** A variable assigned (`@x = …`, `@x += …`, MySQL's `@x := …`). */
+const ASSIGNS = /@[\p{L}\p{N}_@#$]+\s*(?:[-+*/%&|^:]?=)(?!=)/u;
+
+/** A batch separator line (T-SQL's `GO`). */
+const GO_LINE = /^[ \t]*go(?:[ \t]+\d+)?[ \t]*;?[ \t]*$/gim;
+
+/** The first statement of `text` (up to its first `;`, comments out) when
+ *  it's a plain query that writes nothing: SELECT, or WITH … SELECT,
+ *  without INTO or a variable assigned; null otherwise. Statements glued
+ *  after it without `;` come with it: only its FROM, the first, counts
+ *  (see `keysFromStatement`). */
+function plainFirstQuery(text: string, dialect: string): string | null {
+  const first = statements(text, dialect)[0] ?? '';
+  const words = topWords(first);
+  let at = 0;
+  if (/^with\b/i.test(first)) {
+    const main = words.find((x) => x.at > 0 && /^(select|insert|update|delete|merge)$/.test(x.w));
+    if (main?.w !== 'select') return null;
+    at = main.at;
+  } else if (!/^select\b/i.test(first)) {
+    return null;
+  }
+  if (words.some((x) => x.w === 'into')) return null;
+  const query = first.slice(at);
+  const from = topWords(query).find((x) => x.w === 'from');
+  if (ASSIGNS.test(topText(query).slice(0, from ? from.at : query.length))) return null;
+  return first;
+}
+
+/**
+ * Where result `index` of a run came from in its `script`, for `inferTarget`
+ * and `inferColumnSources`: the text of its statement (`pos` 0, `anchored`),
+ * or why that can't be told, and then editing that result is refused.
+ * - Statement by statement (`mode` 'per_statement'), and MongoDB's and
+ *   Weaviate's statements, which their drivers place: the statement at the
+ *   result's place (`offset`), never a count of queries, which a failed
+ *   statement or a procedure's rows would shift.
+ * - A batch (SQL Server, SAP ASE, ODBC batches: its results share the
+ *   batch's place, up to its `GO`): only its first result, when its first
+ *   statement is a plain query (`plainFirstQuery`) and the run had no
+ *   error. A script run whole without places (Snowflake, BigQuery): only a
+ *   script of that one statement. Nothing
+ *   runs before that statement and a SELECT fires no trigger, so the first
+ *   result set is its; whatever follows, glued without `;` or not, only adds
+ *   later results, and those are refused. `firstOfBatch`: the key must be
+ *   the query's own (`keysFromStatement`).
+ */
+export function resultStatement(
+  script: string,
+  results: { columns: unknown[]; offset?: number | null }[],
+  index: number,
+  language: string,
+  dialect = '',
+  errors: { offset?: number | null }[] = [],
+  mode: ScriptMode = 'whole',
+): { script: string; pos: number; anchored: boolean; firstOfBatch?: boolean } | { reason: string } {
+  const unknown = { reason: t('core:gridEdit.resultUnknown') };
+  const r = results[index];
+  if (!r || !r.columns.length) return unknown;
+  const at = r.offset;
+  const placed = at != null && at >= 0 && at <= script.length;
+  const same = placed ? results.filter((x) => x.columns.length && x.offset === at) : [];
+  if (language !== 'sql' && language !== 'cql') {
+    if (placed) return same.length === 1 ? { script: script.slice(at), pos: 0, anchored: true } : unknown;
+    const sets = results.filter((x) => x.columns.length);
+    if (errors.length || sets.length !== 1) return unknown;
+    const queries = language === 'json'
+      ? (script.match(new RegExp(FIND_CALL, 'gu'))?.length ?? 0) + (script.match(new RegExp(FIND_DOC, 'gu'))?.length ?? 0)
+      : script.split(/\n\s*\n/).filter((u) => u.trim()).length;
+    return queries === 1 ? { script, pos: 0, anchored: false } : unknown;
+  }
+  if (placed && mode === 'per_statement') {
+    // One statement, one result: several are a procedure's, not a query's.
+    return same.length === 1 ? { script: statements(script.slice(at), dialect)[0] ?? '', pos: 0, anchored: true } : unknown;
+  }
+  if (errors.length) return unknown;
+  let text: string;
+  if (placed) {
+    if (results.find((x) => x.offset === at) !== r) return unknown;
+    // The batch, up to its GO.
+    let end = script.length;
+    if (dialect === 'mssql' || dialect === 'sybase') {
+      GO_LINE.lastIndex = at;
+      const go = GO_LINE.exec(script);
+      if (go) end = go.index;
+    }
+    text = script.slice(at, end);
+  } else {
+    if (results.some((x) => x.offset != null) || results[0] !== r) return unknown;
+    // Without places, only a script of one statement says whose its result
+    // is: the engine may show only some of several (BigQuery shows only the
+    // last one past 50 child jobs).
+    if (statements(script, dialect).length !== 1) return unknown;
+    text = script;
+  }
+  const query = plainFirstQuery(text, dialect);
+  return query ? { script: query, pos: 0, anchored: true, firstOfBatch: true } : unknown;
+}
+
+/** Whether `keys` (the result's key columns) are columns of the query's
+ *  own table, as its select list names them (by name, or `*`): a batch's
+ *  first query that has no FROM of its own would otherwise be read with the
+ *  FROM of a statement glued after it. */
+export function keysFromStatement(script: string, pos: number, dialect: string, keys: string[]): boolean {
+  const source = inferColumnSources(script, pos, dialect);
+  return !!source && keys.length > 0 && keys.every((k) => source(k) !== null);
 }
 
 /** The SELECT (or WITH) behind the script's `resultIndex`-th result. */
@@ -212,8 +392,19 @@ export function inferColumnSources(script: string, resultIndex: number, dialect 
 export async function resolveEditing(connectionId: string, database: string, target: ObjectRef, columns: string[]): Promise<EditSetup | string> {
   const conns = useConnectionsStore();
   // Looked up by name (what's known, else the server), not by reading the
-  // whole database.
-  const found = await conns.findObject(connectionId, database, target.schema || null, target.name);
+  // whole database. A name without its schema, on an engine with schemas,
+  // is the table only when one schema has that name: the session's own
+  // default schema isn't known, and with two the query could have read
+  // either one.
+  let found: DbObject | null;
+  if (target.schema || !conns.driverOf(connectionId)?.has_schemas) {
+    found = await conns.findObject(connectionId, database, target.schema || null, target.name);
+  } else {
+    const named = await conns.objectsNamed(connectionId, database, target.name);
+    if (!named) return t('core:gridEdit.tableUnknown');
+    if (new Set(named.map((o) => (o.schema ?? '').toLowerCase())).size > 1) return t('core:gridEdit.schemaAmbiguous', { name: target.name });
+    found = named.find((o) => o.name === target.name) ?? named[0] ?? null;
+  }
   const ref: ObjectRef = found ? { kind: found.kind, schema: found.schema, name: found.name } : target;
   const cols = await conns.loadColumns(connectionId, database, { ...ref, parent: found?.parent ?? null });
   const identity = cols.filter((c) => c.auto_increment).map((c) => c.name);
@@ -304,19 +495,71 @@ function identityVector(col: ResultColumn | undefined, v: Cell, setup: EditSetup
   return nums?.length && nums.every(float32Exact) ? nums : null;
 }
 
+/** A field name JavaScript puts before the others in an object. */
+const INDEX_NAME = /^(0|[1-9]\d*)$/;
+
+/** Whether a document (at any depth) has a field JavaScript reorders. */
+function reordered(v: unknown): boolean {
+  const stack = [v];
+  while (stack.length) {
+    const x = stack.pop();
+    if (Array.isArray(x)) stack.push(...x);
+    else if (x && typeof x === 'object') {
+      for (const [k, y] of Object.entries(x)) {
+        if (INDEX_NAME.test(k)) return true;
+        stack.push(y);
+      }
+    }
+  }
+  return false;
+}
+
+/** The exact key values the driver gave for a result's row
+ *  (`StatementResult.row_keys`, by the row: see ResultsPane), column →
+ *  value; none for most rows and results. */
+export type ExactKeys = (row: Cell[]) => Record<string, unknown> | null | undefined;
+
+/** A key column's value for the driver, or why the row can't be found by it. */
+export type KeyCell = { value: KeyValue } | { reason: 'keyFieldOrder' };
+
+/**
+ * The value of key column `k` that finds the row: the driver's exact value
+ * where it gave one (MongoDB's compound `_id`, which the cell shows as
+ * relaxed JSON: an ObjectId as its hex), else the cell as it is. The text
+ * alone never makes a document, so a string `_id` that reads like one stays
+ * a string, and only the drivers that give exact keys are concerned. A
+ * document with numeric field names can't be sent: JavaScript moved them
+ * first when it read the key, and MongoDB matches a document's fields in
+ * order (`keyFieldOrder`).
+ */
+export function keyCell(k: string, v: Cell, exact: Record<string, unknown> | null | undefined): KeyCell {
+  if (!exact || !Object.hasOwn(exact, k)) return { value: v };
+  const x = exact[k];
+  if (reordered(x)) return { reason: 'keyFieldOrder' };
+  return { value: x as KeyValue };
+}
+
 /**
  * How the WHERE finds a row: its key values (NULLs stay NULL: the driver
- * writes `IS NULL`). With every column as the key, binary and large values
- * are left out; a primary key with one of them can't identify the row
- * (throws, with the reason), except a vector where the driver keys each row
- * by it (Ahnlich): it goes as its numbers.
+ * writes `IS NULL`; the driver's exact value where it gave one, see
+ * `keyCell`). With every column as the key, binary and large values are
+ * left out; a primary key with one of them can't identify the row (throws,
+ * with the reason), except a vector where the driver keys each row by it
+ * (Ahnlich): it goes as its numbers.
  */
-export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = ''): [string, ScriptValue][] {
+export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = '', exactKeys?: ExactKeys): [string, KeyValue][] {
   const names = columns.map((c) => c.name);
-  const key: [string, ScriptValue][] = [];
+  const exact = exactKeys?.(row);
+  const key: [string, KeyValue][] = [];
   for (const k of setup.keyColumns) {
     const i = names.indexOf(k);
     const v = row[i] ?? null;
+    if (exact && Object.hasOwn(exact, k)) {
+      const cell = keyCell(k, v, exact);
+      if ('reason' in cell) throw new Error(t(`core:gridEdit.${cell.reason}`, { column: k }));
+      key.push([k, cell.value]);
+      continue;
+    }
     const vector = identityVector(columns[i], v, setup);
     if (comparableType(columns[i], dialect, driverId)) key.push([k, v]);
     else if (vector) key.push([k, vector]);
@@ -326,10 +569,22 @@ export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, d
   return key;
 }
 
-/** The edits as changes: key = original key values, set = new values (a
- *  vector's as its numbers, in `row` too). Rows in `skip` (marked for
- *  deletion) are left out. */
-export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = ''): RowChange[] {
+/** The names of `cells`' columns holding bytes the user gave as such. */
+function bytesNames(columns: ResultColumn[], cells: Record<number, Cell>, bytesOf: BytesOf): string[] {
+  const marked = bytesOf(cells);
+  if (!marked?.size) return [];
+  return Object.keys(cells)
+    .map(Number)
+    .filter((c) => marked.has(c) && columns[c] !== undefined)
+    .map((c) => columns[c].name);
+}
+
+/** The edits as changes: key = original key values (the driver's exact
+ *  ones where it gave them, `exactKeys`), set = new values (a vector's as
+ *  its numbers, in `row` too), binary = the set columns holding bytes the
+ *  user gave as such (`bytesOf`). Rows in `skip` (marked for deletion) are
+ *  left out. */
+export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = '', bytesOf: BytesOf = () => undefined, exactKeys?: ExactKeys): RowChange[] {
   const names = columns.map((c) => c.name);
   const metas = columns.map(vectorMeta);
   return Object.entries(edits)
@@ -337,10 +592,12 @@ export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edi
     .map(([r, cells]) => {
       const row = rows[Number(r)];
       const set = Object.entries(cells).map(([c, v]) => [names[Number(c)], scriptValue(metas[Number(c)], v)] as [string, ScriptValue]);
+      const binary = bytesNames(columns, cells, bytesOf);
       return {
-        key: rowKey(columns, row, setup, dialect, driverId),
+        key: rowKey(columns, row, setup, dialect, driverId, exactKeys),
         set,
         row: names.map((c, i) => [c, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]),
+        ...(binary.length ? { binary } : {}),
       };
     })
     .filter((c) => c.set.length);
@@ -356,6 +613,14 @@ export function buildInserts(columns: ResultColumn[], added: Record<number, Cell
       .map(([c, v]) => [columns[Number(c)]?.name, scriptValue(metas[Number(c)], v)] as [string, ScriptValue])
       .filter(([n]) => n !== undefined))
     .filter((r) => r.length);
+}
+
+/** For each row `buildInserts` gives, in its order, the columns holding
+ *  bytes the user gave as such (`bytesOf`): a file loaded into the cell. */
+export function buildInsertBytes(columns: ResultColumn[], added: Record<number, Cell>[], bytesOf: BytesOf): string[][] {
+  return added
+    .filter((cells) => Object.keys(cells).some((c) => columns[Number(c)] !== undefined))
+    .map((cells) => bytesNames(columns, cells, bytesOf));
 }
 
 /** What the user typed in a new row's cell, as a value of the column's type

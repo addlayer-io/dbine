@@ -364,6 +364,7 @@ pub fn update_script_typed(
             key: typed(&c.key),
             set: typed(&c.set),
             row: Vec::new(),
+            ..Default::default()
         })
         .collect();
     dbine_driver::ddl::update_script_with(Quote::Backtick, schema, table, &changes, &|v| {

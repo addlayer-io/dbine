@@ -675,26 +675,131 @@ pub(crate) fn key_filter(key: &[(String, Value)]) -> String {
     }
 }
 
-/// A key value with no name that starts with `$` or has a `.` at any depth
-/// of its documents and arrays: a literal value, never an operator
-/// document. Walked without recursion.
-fn operator_free(v: &Value) -> bool {
-    let mut stack = vec![v];
-    while let Some(x) = stack.pop() {
+/// A key value that matches exactly, never an operator document: no name
+/// that starts with `$` or has a `.` at any depth of its documents and
+/// arrays (an operator, `$where`'s JavaScript, a path), except MongoDB
+/// Extended JSON's wrappers, inside a document, of the exact shapes the
+/// results write the values JSON doesn't have in (`{"$oid": …}`, see
+/// [`crate::convert::exact`]), which the shell reads back as those values.
+/// A whole key value is never a wrapper (a regex there would match by
+/// pattern), nor is a top-level array's item. Walked without recursion.
+fn literal_key_value(v: &Value) -> bool {
+    // (value, inside a document)
+    let mut stack = vec![(v, false)];
+    while let Some((x, in_doc)) = stack.pop() {
         match x {
-            Value::Object(m) => {
-                for (k, y) in m {
-                    if k.starts_with('$') || k.contains('.') {
-                        return false;
-                    }
-                    stack.push(y);
+            Value::Object(m) if m.keys().any(|k| k.starts_with('$')) => {
+                if !in_doc {
+                    return false;
+                }
+                match ext_json_inner(m) {
+                    Some(inner) => stack.extend(inner.into_iter().map(|y| (y, true))),
+                    None => return false,
                 }
             }
-            Value::Array(a) => stack.extend(a),
+            Value::Object(m) => {
+                for (k, y) in m {
+                    if k.contains('.') {
+                        return false;
+                    }
+                    stack.push((y, true));
+                }
+            }
+            Value::Array(a) => stack.extend(a.iter().map(|y| (y, in_doc))),
             _ => {}
         }
     }
     true
+}
+
+/// An Extended JSON wrapper of the exact shape `Bson::into_relaxed_extjson`
+/// (and [`crate::convert::exact`]) writes: `Some` with the documents inside
+/// it that are values themselves (a `$scope`), to check as such; `None`
+/// for anything else.
+fn ext_json_inner(m: &Map<String, Value>) -> Option<Vec<&Value>> {
+    let only = |k: &str| if m.len() == 1 { m.get(k) } else { None };
+    let int_text = |v: &Value| {
+        v.as_str()
+            .is_some_and(|s| s.strip_prefix('-').unwrap_or(s).parse::<u64>().is_ok())
+    };
+    let pair = |v: &Value, a: &str, b: &str, ok: &dyn Fn(&Value) -> bool| {
+        v.as_object()
+            .is_some_and(|o| o.len() == 2 && o.get(a).is_some_and(ok) && o.get(b).is_some_and(ok))
+    };
+    let ok = if let Some(v) = only("$oid") {
+        v.as_str().is_some_and(is_object_id)
+    } else if let Some(v) = only("$date") {
+        match v {
+            Value::String(_) => true,
+            Value::Number(n) => n.is_i64(),
+            Value::Object(o) => o.len() == 1 && o.get("$numberLong").is_some_and(int_text),
+            _ => false,
+        }
+    } else if let Some(v) = only("$numberLong").or_else(|| only("$numberInt")) {
+        int_text(v)
+    } else if let Some(v) = ["$numberDouble", "$numberDecimal", "$symbol", "$code"]
+        .iter()
+        .find_map(|k| only(k))
+    {
+        v.is_string()
+    } else if let Some(v) = only("$binary") {
+        pair(v, "base64", "subType", &Value::is_string)
+    } else if let Some(v) = only("$timestamp") {
+        pair(v, "t", "i", &Value::is_u64)
+    } else if let Some(v) = only("$regularExpression") {
+        pair(v, "pattern", "options", &Value::is_string)
+    } else if let Some(v) = only("$minKey").or_else(|| only("$maxKey")) {
+        v == &json!(1)
+    } else if let Some(v) = only("$undefined") {
+        v == &Value::Bool(true)
+    } else if let Some(v) = only("$dbPointer") {
+        v.as_object().is_some_and(|o| {
+            o.len() == 2
+                && o.get("$ref").is_some_and(Value::is_string)
+                && o.get("$id").and_then(Value::as_object).is_some_and(|id| {
+                    id.len() == 1
+                        && id
+                            .get("$oid")
+                            .and_then(Value::as_str)
+                            .is_some_and(is_object_id)
+                })
+        })
+    } else if let (2, Some(code), Some(scope)) = (m.len(), m.get("$code"), m.get("$scope")) {
+        // Code with its scope: the scope is a document of values.
+        return (code.is_string()
+            && scope.is_object()
+            && !scope.as_object()?.keys().any(|k| k.starts_with('$')))
+        .then(|| vec![scope]);
+    } else {
+        false
+    };
+    ok.then(Vec::new)
+}
+
+/// The key of a document to edit or delete, as the client sent it (through
+/// Bastion, a remote one): each field a first-level name, each value a
+/// literal ([`literal_key_value`]), so the filter only ever matches that
+/// document's key exactly.
+fn check_key(key: &[(String, Value)]) -> Result<()> {
+    // `{ }` would take any document.
+    if key.is_empty() {
+        return Err(Error::Unsupported(
+            "no se puede modificar un documento sin clave: el filtro quedaría vacío".into(),
+        ));
+    }
+    for (k, v) in key {
+        if k.contains('.') || k.starts_with('$') {
+            return Err(Error::Unsupported(format!(
+                "la clave tiene el campo {k}: su nombre tiene «.» o empieza con «$», y no identifica un documento"
+            )));
+        }
+        if !literal_key_value(v) {
+            return Err(Error::Unsupported(format!(
+                "la clave tiene en {k} un operador o un campo con «.» o «$»: no identifica un documento"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The value viewer's read of one field of one document: `find` by its
@@ -716,14 +821,15 @@ pub(crate) fn cell_find(collection: &str, key: &[(String, Value)], field: &str) 
     // (`$where` runs JavaScript on the server), a dotted one a path. Only
     // first-level names make the filter, each matching its value exactly:
     // a scalar, or a document or array (a compound `_id`) with no `$` or
-    // dotted name at any depth, never an operator document.
+    // dotted name at any depth but Extended JSON's wrappers inside a
+    // document ([`literal_key_value`]), never an operator document.
     for (k, v) in key {
         if k.contains('.') || k.starts_with('$') {
             return Err(Error::Unsupported(format!(
                 "la clave tiene el campo {k}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él"
             )));
         }
-        if !operator_free(v) {
+        if !literal_key_value(v) {
             return Err(Error::Unsupported(format!(
                 "la clave tiene un valor compuesto en {k}: no se lee una celda por él"
             )));
@@ -760,7 +866,8 @@ pub fn update_script(
 
 /// [`update_script`] knowing the fields the results type `binData`
 /// (`bin`): their whole `0x…` (a file loaded into the cell) is `$set` as a
-/// `BinData` ([`bin_data`]).
+/// `BinData` ([`bin_data`]), as is a field a change marks as bytes
+/// (`RowChange::binary`).
 pub fn update_script_bin(
     target: &ObjectRef,
     changes: &[RowChange],
@@ -771,7 +878,22 @@ pub fn update_script_bin(
     let coll = format!("db.getCollection({})", q(&target.name));
     let mut out = Vec::new();
     for ch in changes.iter().filter(|c| !c.set.is_empty()) {
+        check_key(&ch.key)?;
         let filter = key_filter(&ch.key);
+        // The fields the change marks as bytes the user gave as such (a
+        // file loaded into the cell) are bytes too, whatever the results
+        // typed them: a field some documents hold as text, or none yet.
+        let marked;
+        let bin = if ch.binary.is_empty() {
+            bin
+        } else {
+            marked = bin
+                .iter()
+                .chain(&ch.binary)
+                .cloned()
+                .collect::<std::collections::HashSet<String>>();
+            &marked
+        };
         if keep_binary && ch.set.iter().any(|(_, v)| vector_value(v).is_some()) {
             let fields: Vec<String> =
                 ch.set
@@ -826,6 +948,7 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
                 "no se puede borrar un documento sin clave: el filtro quedaría vacío".into(),
             ));
         }
+        check_key(key)?;
         out.push(format!("{coll}.deleteOne({})", key_filter(key)));
     }
     Ok(out.join("\n"))
@@ -2382,5 +2505,205 @@ mod tests {
         assert!(!table_schema(&dflt, vec![], &[])
             .options
             .contains_key(CLUSTERED_NAME));
+    }
+
+    fn users() -> ObjectRef {
+        ObjectRef {
+            kind: "collection".into(),
+            schema: None,
+            name: "users".into(),
+        }
+    }
+
+    /// The hostile keys of `cell_find_refuses_operators_and_scripts_in_the_key`,
+    /// plus Extended JSON where it would be a pattern or a bad shape.
+    fn hostile_keys() -> Vec<Vec<(String, Value)>> {
+        vec![
+            vec![("$where".into(), json!("sleep(10000)||true"))],
+            vec![("$expr".into(), json!({"$eq": [1, 1]}))],
+            vec![("_id".into(), json!({"$ne": null}))],
+            vec![("_id".into(), json!({"$gt": ""}))],
+            vec![("k".into(), json!({"$regex": ".*"}))],
+            vec![("_id".into(), json!({"a": {"$ne": null}}))],
+            vec![("_id".into(), json!({"a": [1, {"b": {"$gt": 0}}]}))],
+            vec![("_id".into(), json!([{"$where": "true"}]))],
+            vec![("_id".into(), json!({"a.b": 1}))],
+            vec![("a.b".into(), json!(1))],
+            vec![("_id".into(), json!(1)), ("$where".into(), json!("true"))],
+            vec![("_id".into(), json!(1)), ("x".into(), json!({"$ne": 0}))],
+            // A whole key value in Extended JSON: a regex would match by
+            // pattern; none is what the grid sends.
+            vec![(
+                "_id".into(),
+                json!({"$regularExpression": {"pattern": ".*", "options": ""}}),
+            )],
+            vec![("_id".into(), json!({"$oid": "65a1b2c3d4e5f60718293a4b"}))],
+            // Inside a document, only the exact shapes the results write.
+            vec![("_id".into(), json!({"u": {"$oid": "65a1"}}))],
+            vec![(
+                "_id".into(),
+                json!({"u": {"$oid": "65a1b2c3d4e5f60718293a4b", "x": 1}}),
+            )],
+            vec![("_id".into(), json!({"u": {"$where": "true"}}))],
+            vec![("_id".into(), json!({"u": {"$date": {"$gt": 0}}}))],
+            vec![(
+                "_id".into(),
+                json!({"u": {"$code": "f()", "$scope": {"$where": "1"}}}),
+            )],
+            vec![(
+                "_id".into(),
+                json!({"u": {"$oid": "65a1b2c3d4e5f60718293a4b"}, "$x": 1}),
+            )],
+        ]
+    }
+
+    /// Review of the compound `_id`: the edits and deletes the grid writes
+    /// take the key the same way as the value viewer's read: only names
+    /// that are fields, and values that match exactly (no operator, no
+    /// `$where`, no pattern).
+    #[test]
+    fn scripts_refuse_operators_and_scripts_in_the_key() {
+        for key in hostile_keys() {
+            let up = RowChange {
+                key: key.clone(),
+                set: vec![("n".into(), json!(1))],
+                ..Default::default()
+            };
+            let r = update_script(&users(), &[up], false, &Default::default());
+            assert!(
+                matches!(r, Err(Error::Unsupported(_))),
+                "update {key:?}: {r:?}"
+            );
+            let r = delete_script(&users(), std::slice::from_ref(&key));
+            assert!(
+                matches!(r, Err(Error::Unsupported(_))),
+                "delete {key:?}: {r:?}"
+            );
+            let r = cell_find("users", &key, "f");
+            assert!(
+                matches!(r, Err(Error::Unsupported(_))),
+                "read {key:?}: {r:?}"
+            );
+        }
+    }
+
+    /// A compound `_id` comes from the grid as the document (its values
+    /// JSON doesn't have in Extended JSON, as the results write them), and
+    /// every script finds the document by it: the shell reads the wrappers
+    /// back as the BSON values, in the document's field order.
+    #[test]
+    fn a_compound_id_finds_its_document() {
+        let id = json!({
+            "u": {"$oid": "65a1b2c3d4e5f60718293a4b"},
+            "d": {"$date": "2024-01-31T13:45:00Z"},
+            "n": {"$numberLong": "9007199254740993"},
+            "x": [1, {"$numberDecimal": "1.5"}, {"$binary": {"base64": "AP8=", "subType": "00"}}],
+            "b": "x"
+        });
+        let key = vec![("_id".to_string(), id.clone())];
+        let up = RowChange {
+            key: key.clone(),
+            set: vec![("f".into(), json!(2))],
+            ..Default::default()
+        };
+        let update = update_script(&users(), &[up], false, &Default::default()).unwrap();
+        let delete = delete_script(&users(), std::slice::from_ref(&key)).unwrap();
+        let read = cell_find("users", &key, "f").unwrap();
+        let filter = format!("{{ \"_id\": {id} }}");
+        assert_eq!(
+            update,
+            format!("db.getCollection(\"users\").updateOne({filter}, {{ $set: {{ \"f\": 2 }} }})")
+        );
+        assert_eq!(
+            delete,
+            format!("db.getCollection(\"users\").deleteOne({filter})")
+        );
+        assert!(read.contains(&format!(".find({filter}, ")), "{read}");
+        let want = doc! {
+            "u": mongodb::bson::oid::ObjectId::parse_str("65a1b2c3d4e5f60718293a4b").unwrap(),
+            "d": mongodb::bson::DateTime::parse_rfc3339_str("2024-01-31T13:45:00Z").unwrap(),
+            "n": 9_007_199_254_740_993_i64,
+            "x": [
+                1,
+                Bson::Decimal128("1.5".parse().unwrap()),
+                Bson::Binary(mongodb::bson::Binary {
+                    subtype: mongodb::bson::spec::BinarySubtype::Generic,
+                    bytes: vec![0, 255],
+                }),
+            ],
+            "b": "x",
+        };
+        for text in [&update, &delete] {
+            let st = parse_script(text).unwrap();
+            let q = &st[0]
+                .cmd
+                .get_array(if text == &update {
+                    "updates"
+                } else {
+                    "deletes"
+                })
+                .unwrap()[0];
+            let got = q
+                .as_document()
+                .unwrap()
+                .get_document("q")
+                .unwrap()
+                .get_document("_id")
+                .unwrap();
+            assert_eq!(got, &want, "{text}");
+            assert_eq!(got.keys().collect::<Vec<_>>(), ["u", "d", "n", "x", "b"]);
+        }
+        // A string `_id` that reads like a document stays a string.
+        let key = vec![("_id".to_string(), json!("{\"a\":1}"))];
+        assert_eq!(
+            delete_script(&users(), &[key]).unwrap(),
+            r#"db.getCollection("users").deleteOne({ "_id": "{\"a\":1}" })"#
+        );
+    }
+
+    /// A file loaded into a field the results don't type `binData` (a
+    /// field some documents hold as text, or none yet) is bytes when the
+    /// change says so: a BinData, an empty file too; unmarked, the text.
+    #[test]
+    fn marked_bytes_are_bindata_whatever_the_field_type() {
+        let change = |v: &str, marked: bool| RowChange {
+            key: vec![("_id".into(), json!(1))],
+            set: vec![("b".into(), json!(v))],
+            binary: if marked { vec!["b".into()] } else { Vec::new() },
+            ..Default::default()
+        };
+        for (v, marked, want) in [
+            ("0x", true, r#"BinData(0, "")"#),
+            ("0x00FF", true, r#"BinData(0, "AP8=")"#),
+            ("0x00FF", false, r#""0x00FF""#),
+            ("0x", false, r#""0x""#),
+        ] {
+            for keep in [false, true] {
+                let up = update_script(&users(), &[change(v, marked)], keep, &Default::default())
+                    .unwrap();
+                assert_eq!(
+                    up,
+                    format!("db.getCollection(\"users\").updateOne({{ \"_id\": 1 }}, {{ $set: {{ \"b\": {want} }} }})"),
+                    "{v} marked: {marked}"
+                );
+            }
+        }
+    }
+
+    /// An edit without a key would update whichever document comes first:
+    /// refused, as a delete without one is.
+    #[test]
+    fn an_edit_without_a_key_is_refused() {
+        let up = RowChange {
+            key: vec![],
+            set: vec![("n".into(), json!(1))],
+            ..Default::default()
+        };
+        let r = update_script(&users(), &[up], false, &Default::default());
+        assert!(matches!(r, Err(Error::Unsupported(_))), "{r:?}");
+        assert!(matches!(
+            delete_script(&users(), &[vec![]]),
+            Err(Error::Unsupported(_))
+        ));
     }
 }

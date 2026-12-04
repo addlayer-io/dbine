@@ -1408,6 +1408,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("e".into(), json!([2, -1])), ("l".into(), json!([2, -1]))],
             row: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(
             update_script_typed(Flavor::Neo4j, &t, std::slice::from_ref(&change), &cols).unwrap(),
@@ -1430,6 +1431,7 @@ mod tests {
                 key: vec![("n".into(), json!(node(v.clone())))],
                 set: vec![("n".into(), json!(node(v.clone())))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();

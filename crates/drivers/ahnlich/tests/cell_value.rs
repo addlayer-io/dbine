@@ -49,6 +49,7 @@ fn load() -> RowChange {
             ("img".into(), json!("0x01")),
             ("t".into(), json!("corto")),
         ],
+        ..Default::default()
     }
 }
 

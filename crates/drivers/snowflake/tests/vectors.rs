@@ -210,6 +210,7 @@ async fn scenario(d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("ID".into(), json!(2))],
                 set: vec![("EMB".into(), rows[0][1].clone())],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -315,6 +316,7 @@ async fn scenario(d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("ID".into(), json!(1))],
                 set: vec![("EMB".into(), rows[0][1].clone())],
                 row: Vec::new(),
+                ..Default::default()
             }],
             &r.columns,
         )

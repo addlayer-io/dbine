@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "キーが {0} で複合値になっています。それではセルを読み取れません",
   "la lectura no trajo la columna {0}": "読み取り結果に列 {0} が含まれていませんでした",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "キーにフィールド {0} があります。名前に「.」が含まれるか「$」で始まるため、それではセルを読み取れません",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "キーにフィールド {0} があります。名前に「.」が含まれるか「$」で始まるため、ドキュメントを特定できません",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "キーの {0} に演算子、または「.」か「$」を含むフィールドがあります。ドキュメントを特定できません",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} が受け付けるステートメントは最大 {1} ですが、このステートメントは {2} MiB あります。値が大きすぎるため、この方法では書き込めません(ファイルは hex で書き込まれ、サイズが 2 倍になります)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "ステートメントが {0} 件を超えています。確認する部分を選択してください。",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "構文の確認中にサーバーが {0} 秒以内に応答しませんでした。もう一度お試しください。",
@@ -22419,5 +22421,6 @@
   "opción desconocida «--{0}»: mirá «dbine --help»": "不明なオプション「--{0}」です。「dbine --help」を参照してください",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} はその間に変更され、DBine へのリンクではなくなりました。変更していません",
   "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "「{0}」はプロジェクト「{1}」の本番接続です(環境「{2}」は確認が必要です)。スクリプトはデータまたは構造を変更するため、実行されませんでした。実行するには --yes-production を追加してください。",
-  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine は、「\\」を含む名前を OrientDB に書き込みません:「{0}」"
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine は、「\\」を含む名前を OrientDB に書き込みません:「{0}」",
+  "no se puede modificar un documento sin clave: el filtro quedaría vacío": "キーのないドキュメントは変更できません。フィルターが空になってしまいます"
 }

@@ -341,6 +341,7 @@ async fn native_vectors(d: &dyn Driver, s: &mut Box<dyn Session>) {
                     ("small".into(), edit[0][2].clone()),
                 ],
                 row: Vec::new(),
+                ..Default::default()
             }],
             &r.columns,
         )
@@ -375,6 +376,7 @@ async fn native_vectors(d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("id".into(), json!(2))],
                 set: vec![("emb".into(), json!([1.5, 0, 0]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -410,6 +412,7 @@ async fn native_vectors(d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("n".into(), json!(text))],
                 set: vec![("n".into(), json!(edited))],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -817,6 +820,7 @@ async fn scenario(id: &str, d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("id".into(), json!(2))],
                 set: vec![("emb".into(), edit[0][1].clone())],
                 row: Vec::new(),
+                ..Default::default()
             }],
         )
         .unwrap();
@@ -836,6 +840,7 @@ async fn scenario(id: &str, d: &dyn Driver, s: &mut Box<dyn Session>) {
                 key: vec![("id".into(), json!(2))],
                 set: vec![("emb".into(), json!([0.5, 0.25, -1.5]))],
                 row: Vec::new(),
+                ..Default::default()
             }],
             &out.results[0].columns,
         )

@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "a chave tem um valor composto em {0}: uma célula não é lida por ele",
   "la lectura no trajo la columna {0}": "a leitura não trouxe a coluna {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "a chave tem o campo {0}: o nome dele contém “.” ou começa com “$”, e não se lê uma célula por ele",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "a chave tem o campo {0}: o nome dele contém “.” ou começa com “$”, e não identifica um documento",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "a chave tem em {0} um operador ou um campo com “.” ou “$”: não identifica um documento",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} aceita instruções de até {1} e esta ocupa {2} MiB: o valor é grande demais para ser gravado assim (um arquivo é gravado em hex, o dobro do seu tamanho)",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "Há mais de {0} instruções: selecione uma parte para verificá-la.",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "o servidor não respondeu em {0} s ao verificar a sintaxe; tente novamente.",
@@ -22419,5 +22421,6 @@
   "opción desconocida «--{0}»: mirá «dbine --help»": "opção desconhecida “--{0}”: veja “dbine --help”",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} mudou nesse meio tempo e não é mais um link para o DBine: não foi alterado",
   "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "“{0}” é de produção para o projeto “{1}” (o ambiente “{2}” exige confirmação): o script altera dados ou estrutura e não foi executado. Adicione --yes-production para executá-lo.",
-  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "O DBine não escreve no OrientDB um nome com “\\”: “{0}”"
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "O DBine não escreve no OrientDB um nome com “\\”: “{0}”",
+  "no se puede modificar un documento sin clave: el filtro quedaría vacío": "não é possível modificar um documento sem chave: o filtro ficaria vazio"
 }

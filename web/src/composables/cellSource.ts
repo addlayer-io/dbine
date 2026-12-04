@@ -2,14 +2,16 @@ import type { CellAddress } from '../api/cells';
 import type { TableSchema } from '../api/schema-types';
 import type { Cell, ObjectRef, ResultColumn } from '../api/types';
 import { t } from '../i18n';
-import { comparableType } from './gridEdit';
+import { comparableType, keyCell, type ExactKeys, type KeyValue } from './gridEdit';
 
 // Where a result's cell lives, for the value viewer's whole-value read
 // (`cell_value`): the rows' table, the key that finds exactly one row
 // (primary key or `_id`, else a unique key whose columns are all in the
 // result), and the column. When there's no such address the viewer says why
 // and shows what the grid has; it never reads by a key that could match
-// another row (a NULL in a unique key, a value `=` can't compare).
+// another row (a NULL in a unique key, a value `=` can't compare). Where
+// the driver gave a row's exact key (MongoDB's compound `_id`), it goes as
+// that, never as the cell's text (gridEdit.keyCell).
 
 export interface CellSource {
   connectionId: string;
@@ -27,12 +29,14 @@ export interface CellSource {
   noRead: string | null;
   /** `writes_binary_hex` of the driver. */
   binaryEdits: boolean;
+  /** The driver's exact key values of a row (`StatementResult.row_keys`). */
+  exactKeys?: ExactKeys;
 }
 
 /** Why a cell has no address. */
 export type NoAddress =
   | { reason: 'noRead' | 'expression' | 'noKey' | 'newRow' | 'edited' }
-  | { reason: 'keyMissing' | 'keyNull' | 'keyNotComparable'; column: string };
+  | { reason: 'keyMissing' | 'keyNull' | 'keyNotComparable' | 'keyFieldOrder'; column: string };
 
 export const isAddress = (a: CellAddress | NoAddress): a is CellAddress => !('reason' in a);
 
@@ -44,13 +48,20 @@ export function cellAddress(s: CellSource, columns: ResultColumn[], row: Cell[],
   const column = s.columnOf(columns[c]?.name ?? '');
   if (column === null) return { reason: 'expression' };
   if (!s.keyColumns) return { reason: 'noKey' };
-  const key: [string, Cell][] = [];
+  const key: [string, KeyValue][] = [];
+  const exact = s.exactKeys?.(row);
   for (const k of s.keyColumns) {
     const i = columns.findIndex((col) => {
       const of = s.columnOf(col.name);
       return of !== null && same(of, k);
     });
     if (i < 0) return { reason: 'keyMissing', column: k };
+    if (exact && Object.hasOwn(exact, k)) {
+      const cell = keyCell(k, row[i], exact);
+      if ('reason' in cell) return { reason: cell.reason, column: k };
+      key.push([k, cell.value]);
+      continue;
+    }
     if (row[i] === null || row[i] === undefined) return { reason: 'keyNull', column: k };
     if (!comparableType(columns[i], s.dialect)) return { reason: 'keyNotComparable', column: k };
     key.push([k, row[i]]);
@@ -76,7 +87,8 @@ export function noAddressText(n: NoAddress, s: CellSource | null | undefined): s
     case 'noRead': return s?.noRead ?? t('results:viewer.reasons.noTable');
     case 'keyMissing':
     case 'keyNull':
-    case 'keyNotComparable': return t(`results:viewer.reasons.${n.reason}`, { column: n.column });
+    case 'keyNotComparable':
+    case 'keyFieldOrder': return t(`results:viewer.reasons.${n.reason}`, { column: n.column });
     default: return t(`results:viewer.reasons.${n.reason}`);
   }
 }

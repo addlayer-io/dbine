@@ -433,6 +433,8 @@
     "saveCut": "Il valore è troncato: un file con solo una parte non sarebbe l'originale.",
     "binaryFilter": "Binario",
     "load": "Carica da file…",
+    "loadAsText": "Carica testo da file…",
+    "loadAsBytes": "Carica byte da file…",
     "loaded": "Valore caricato ({{size}}): viene applicato al salvataggio delle modifiche.",
     "reasons": {
       "noTable": "il risultato non proviene da una tabella che DBine identifichi",
@@ -442,6 +444,7 @@
       "keyMissing": "la colonna {{column}} della chiave non è nel risultato",
       "keyNull": "la chiave ha NULL in {{column}}",
       "keyNotComparable": "la chiave {{column}} non si confronta per uguaglianza",
+      "keyFieldOrder": "la chiave {{column}} è un documento con campi dal nome numerico, il cui ordine non si conserva",
       "edited": "la cella ha una modifica non salvata",
       "newRow": "la riga non è ancora nella tabella",
       "nested": "il valore è dentro un altro campo: il visualizzatore legge per intero solo i campi di primo livello"

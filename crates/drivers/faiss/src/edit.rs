@@ -234,6 +234,7 @@ mod tests {
                 ("t".into(), Value::Null),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(
             split(&update_script(&t(), &[ch]).unwrap()),

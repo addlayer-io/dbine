@@ -422,6 +422,32 @@ pub fn update_script_with(
     changes: &[crate::RowChange],
     lit: &dyn Fn(&Value) -> String,
 ) -> String {
+    update_script_marked(quote, schema, table, changes, lit, None)
+}
+
+/// [`update_script_with`] writing a value the change marks as bytes the
+/// user gave as such ([`crate::RowChange::marked_bytes`]: a file loaded into
+/// the cell, an empty one too) as `bytes(hex)`, the engine's binary
+/// literal, for a driver that otherwise tells bytes from text by the text.
+pub fn update_script_with_bytes(
+    quote: Quote,
+    schema: Option<&str>,
+    table: &str,
+    changes: &[crate::RowChange],
+    lit: &dyn Fn(&Value) -> String,
+    bytes: &dyn Fn(&str) -> String,
+) -> String {
+    update_script_marked(quote, schema, table, changes, lit, Some(bytes))
+}
+
+fn update_script_marked(
+    quote: Quote,
+    schema: Option<&str>,
+    table: &str,
+    changes: &[crate::RowChange],
+    lit: &dyn Fn(&Value) -> String,
+    bytes: Option<&dyn Fn(&str) -> String>,
+) -> String {
     let name = qualified_name(quote, schema.filter(|s| !s.is_empty()), table);
     changes
         .iter()
@@ -430,7 +456,13 @@ pub fn update_script_with(
             let set: Vec<String> = c
                 .set
                 .iter()
-                .map(|(k, v)| format!("{} = {}", quote_ident(quote, k), lit(v)))
+                .map(|(k, v)| {
+                    let value = match (bytes, c.marked_bytes(k, v)) {
+                        (Some(b), Some(hex)) => b(hex),
+                        _ => lit(v),
+                    };
+                    format!("{} = {}", quote_ident(quote, k), value)
+                })
                 .collect();
             let wh: Vec<String> = c
                 .key
@@ -509,6 +541,39 @@ pub fn delete_script(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A value the change marks as bytes goes as the driver's binary
+    /// literal, an empty one too; the rest (and the key) as `lit` writes it.
+    #[test]
+    fn marked_bytes_take_the_binary_literal() {
+        let c = crate::RowChange {
+            key: vec![("id".into(), serde_json::json!("0x"))],
+            set: vec![
+                ("b".into(), serde_json::json!("0x")),
+                ("t".into(), serde_json::json!("0x")),
+            ],
+            binary: vec!["b".into()],
+            ..Default::default()
+        };
+        let lit = |v: &Value| sql_literal(&SqlFlavor::ansi(), v);
+        let bin = |h: &str| format!("X'{h}'");
+        assert_eq!(
+            update_script_with_bytes(
+                Quote::Double,
+                None,
+                "t",
+                std::slice::from_ref(&c),
+                &lit,
+                &bin
+            ),
+            "UPDATE \"t\" SET \"b\" = X'', \"t\" = '0x' WHERE \"id\" = '0x';"
+        );
+        // Without the bytes literal, as before.
+        assert_eq!(
+            update_script_with(Quote::Double, None, "t", &[c], &lit),
+            "UPDATE \"t\" SET \"b\" = '0x', \"t\" = '0x' WHERE \"id\" = '0x';"
+        );
+    }
 
     #[test]
     fn empty_check_and_default_are_left_out_of_the_ddl() {

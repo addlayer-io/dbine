@@ -263,6 +263,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("vec".into(), json!([1, 0]))],
             row: vec![],
+            ..Default::default()
         };
         assert_eq!(
             update_script(&t("docs"), &[change], &types),

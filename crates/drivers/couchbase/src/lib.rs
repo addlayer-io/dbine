@@ -2782,6 +2782,7 @@ mod tests {
                 ("a".into(), json!([1, 1, 1])),
             ],
             row: Vec::new(),
+            ..Default::default()
         };
         let s = d
             .update_script_typed(&target, std::slice::from_ref(&ch), &columns[..3])

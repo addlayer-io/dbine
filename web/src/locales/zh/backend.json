@@ -22283,6 +22283,8 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "该键在 {0} 中是复合值：无法据此读取单元格",
   "la lectura no trajo la columna {0}": "读取结果中没有列 {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法通过它读取单元格",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法标识文档",
+  "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": "键在 {0} 中包含运算符，或含有“.”或“$”的字段：无法标识文档",
   "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} 接受的语句最大为 {1}，而此语句占用 {2} MiB：该值太大，无法以这种方式写入（文件以 hex 写入，大小翻倍）",
   "Hay más de {0} sentencias: seleccioná una parte para verificarla.": "语句超过 {0} 条：请选择一部分进行检查。",
   "el servidor no respondió en {0} s verificando la sintaxis; volvé a intentar.": "服务器在检查语法时 {0} 秒内未响应；请重试。",
@@ -22419,5 +22421,6 @@
   "opción desconocida «--{0}»: mirá «dbine --help»": "未知选项“--{0}”：请参阅“dbine --help”",
   "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": "{0} 在此期间已更改，不再是指向 DBine 的链接：未做修改",
   "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": "“{0}”是项目“{1}”的生产连接（其环境“{2}”要求确认）：该脚本会更改数据或结构，因此未执行。添加 --yes-production 以执行。",
-  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine 不会向 OrientDB 写入包含“\\”的名称：“{0}”"
+  "DBine no escribe en OrientDB un nombre con «\\»: «{0}»": "DBine 不会向 OrientDB 写入包含“\\”的名称：“{0}”",
+  "no se puede modificar un documento sin clave: el filtro quedaría vacío": "无法修改没有键的文档：筛选条件将为空"
 }

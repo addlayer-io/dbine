@@ -111,6 +111,7 @@ async fn grid_edits_insert_update_and_delete() {
                 ("emb".into(), json!("[0,0,0,1]")),
             ],
             row: vec![],
+            ..Default::default()
         };
         let script = d.update_script_typed(&coll(a), &[ch], &types).unwrap();
         run(&mut s, &script).await.expect(&script);
@@ -126,6 +127,7 @@ async fn grid_edits_insert_update_and_delete() {
             key: vec![("id".into(), json!(1))],
             set: vec![("price".into(), Value::Null)],
             row: vec![],
+            ..Default::default()
         };
         run(
             &mut s,

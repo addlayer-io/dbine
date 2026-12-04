@@ -65,6 +65,12 @@ fn temporal(s: &str) -> Option<&'static str> {
     ok.then_some("TIMESTAMP")
 }
 
+/// Bytes the user gave as such (a file loaded into the cell, `0x…`, an
+/// empty one too) as a `varbinary` literal.
+fn bytes(hex: &str) -> String {
+    format!("X'{hex}'")
+}
+
 /// Multi-row `INSERT … VALUES` with double-quoted identifiers.
 pub fn insert_script(
     schema: Option<&str>,
@@ -72,16 +78,48 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
+    insert_script_binary(schema, table, columns, rows, &[])
+}
+
+/// [`insert_script`] knowing which values are bytes the user gave as such:
+/// `binary[i]` names the columns of `rows[i]`, each written as `X'…'` (an
+/// empty file too, which [`literal`] can't tell from the text `0x`).
+pub fn insert_script_binary(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    binary: &[Vec<String>],
+) -> String {
     let name = qualified_name(Quote::Double, schema.filter(|s| !s.is_empty()), table);
     let cols: Vec<String> = columns
         .iter()
         .map(|c| quote_ident(Quote::Double, c))
         .collect();
+    let value = |row: usize, i: usize, v: &Value| {
+        let marked = binary
+            .get(row)
+            .zip(columns.get(i))
+            .is_some_and(|(m, c)| m.contains(c));
+        match dbine_driver::json_bytes_hex(v).filter(|_| marked) {
+            Some(hex) => bytes(hex),
+            None => literal(v),
+        }
+    };
     rows.chunks(100)
-        .map(|chunk| {
+        .enumerate()
+        .map(|(n, chunk)| {
             let tuples: Vec<String> = chunk
                 .iter()
-                .map(|r| format!("({})", r.iter().map(literal).collect::<Vec<_>>().join(", ")))
+                .enumerate()
+                .map(|(k, r)| {
+                    let values: Vec<String> = r
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| value(n * 100 + k, i, v))
+                        .collect();
+                    format!("({})", values.join(", "))
+                })
                 .collect();
             format!(
                 "INSERT INTO {name} ({}) VALUES\n  {};",
@@ -94,13 +132,21 @@ pub fn insert_script(
 }
 
 /// `UPDATE … SET … WHERE …;` per edited row, with the same typed literals
-/// (the connector decides whether UPDATE is supported, e.g. Iceberg).
+/// (the connector decides whether UPDATE is supported, e.g. Iceberg); a
+/// value the change marks as bytes as `X'…'`, an empty one too.
 pub fn update_script(
     schema: Option<&str>,
     table: &str,
     changes: &[dbine_driver::RowChange],
 ) -> String {
-    dbine_driver::ddl::update_script_with(Quote::Double, schema, table, changes, &literal)
+    dbine_driver::ddl::update_script_with_bytes(
+        Quote::Double,
+        schema,
+        table,
+        changes,
+        &literal,
+        &bytes,
+    )
 }
 
 /// `DELETE … WHERE <key>` per row key, with the same typed literals (the
@@ -179,5 +225,30 @@ mod tests {
         ];
         let s = insert_script(Some("s"), "t", &["id".into(), "d".into()], &rows);
         assert_eq!(s, "INSERT INTO \"s\".\"t\" (\"id\", \"d\") VALUES\n  (1, DATE '2024-01-31'),\n  (2, NULL);");
+    }
+
+    /// A file loaded as bytes is `X'…'` when the change or the new row
+    /// marks it, an empty one too; an unmarked `0x` is text, as before.
+    #[test]
+    fn marked_bytes_are_varbinary() {
+        let c = dbine_driver::RowChange {
+            key: vec![("id".into(), json!(1))],
+            set: vec![("b".into(), json!("0x")), ("t".into(), json!("0x"))],
+            binary: vec!["b".into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            update_script(None, "t", &[c]),
+            "UPDATE \"t\" SET \"b\" = X'', \"t\" = '0x' WHERE \"id\" = 1;"
+        );
+        let cols = vec!["b".to_string(), "t".to_string()];
+        let rows = vec![
+            vec![json!("0x"), json!("0x")],
+            vec![json!("0x"), json!("0x00FF")],
+        ];
+        assert_eq!(
+            insert_script_binary(None, "t", &cols, &rows, &[vec!["b".into()]]),
+            "INSERT INTO \"t\" (\"b\", \"t\") VALUES\n  (X'', '0x'),\n  ('0x', X'00FF');"
+        );
     }
 }

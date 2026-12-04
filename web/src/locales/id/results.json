@@ -383,6 +383,8 @@
     "saveCut": "Nilai terpotong: file yang hanya berisi sebagian bukan lagi aslinya.",
     "binaryFilter": "Biner",
     "load": "Muat dari file…",
+    "loadAsText": "Muat teks dari file…",
+    "loadAsBytes": "Muat byte dari file…",
     "loaded": "Nilai dimuat ({{size}}): diterapkan saat perubahan disimpan.",
     "reasons": {
       "noTable": "hasil tidak berasal dari tabel yang dapat diidentifikasi DBine",
@@ -392,6 +394,7 @@
       "keyMissing": "kolom kunci {{column}} tidak ada dalam hasil",
       "keyNull": "kunci bernilai NULL pada {{column}}",
       "keyNotComparable": "kunci {{column}} tidak dibandingkan dengan kesamaan",
+      "keyFieldOrder": "kunci {{column}} adalah dokumen dengan nama bidang berupa angka, yang urutannya tidak dipertahankan",
       "edited": "sel memiliki perubahan yang belum disimpan",
       "newRow": "baris belum ada di tabel",
       "nested": "nilai berada di dalam bidang lain: penampil hanya membaca lengkap bidang tingkat atas"

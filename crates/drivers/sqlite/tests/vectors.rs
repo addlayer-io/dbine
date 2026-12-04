@@ -127,6 +127,7 @@ async fn libsql_vector_columns_in_a_file() {
                         key: vec![("id".into(), json!(1))],
                         set: vec![("e".into(), json!([3, 4.25]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                 )
                 .unwrap();
@@ -144,6 +145,7 @@ async fn libsql_vector_columns_in_a_file() {
                             ("b".into(), json!([1, -1, 1])),
                         ],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                 )
                 .unwrap();
@@ -291,6 +293,7 @@ async fn typed_scripts_write_each_format_in_a_file() {
                         key: vec![("id".into(), json!(1))],
                         set: vec![("B".into(), json!([3, 4.25])), ("a".into(), json!([1, 2]))],
                         row: Vec::new(),
+                        ..Default::default()
                     }],
                     &types[2..],
                 )

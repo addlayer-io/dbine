@@ -15,7 +15,7 @@ import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import CellViewer from './CellViewer.vue';
 import type { CellAddress } from '../api/cells';
 import { addressFor, isAddress, noAddressText, type CellSource } from '../composables/cellSource';
-import { editsInline, isBinaryType, isCut, looksBinary, type LoadMode } from '../composables/cellValue';
+import { editsInline, isCut, loadKind, looksBinary, type LoadMode } from '../composables/cellValue';
 import { ELEMENT_NAMES, checkVector, isDense, sameVector, shownVectorMeta, vectorMeta, vectorPreview, type VectorPreview } from '../composables/vector';
 import { vectorProblemText } from '../composables/vectorLabels';
 import { columnKind, describe, menuFor, parseFilter, type ColumnFilter, type FilterMenuEntry, type FilterState } from '../composables/gridFilter';
@@ -102,7 +102,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   /** A cell's new value; `undefined` reverts it. */
-  edit: [row: number, col: number, value: Cell | undefined];
+  /** `bytes`: the value is bytes the user gave as such (a file loaded into
+   *  the cell), which the driver writes as bytes whatever the column says. */
+  edit: [row: number, col: number, value: Cell | undefined, bytes?: boolean];
   /** Mark (`true`) or unmark rows for deletion. */
   delete: [rows: number[], mark: boolean];
   /** A column's filter changed; `null` clears it. */
@@ -1253,17 +1255,24 @@ function openViewer(r: number, c: number) {
     load: loadMode(r, c, value),
   };
 }
-/** How "Cargar desde archivo…" sets the cell: bytes into a binary column
- *  (where the driver writes them), text into any other; null: not editable. */
+/** How "Cargar desde archivo…" sets the cell (cellValue.loadKind): bytes
+ *  into a binary column (where the driver writes them), text or bytes as
+ *  the user picks into a new row's untyped SQLite column, text into any
+ *  other; null: not editable. */
 function loadMode(r: number, c: number, value: Cell): LoadMode | null {
   if (!canEditCell(r, c) || isDeleted(r)) return null;
-  if (!isBinaryType(typeAt(c)) && !looksBinary(value, typeAt(c))) return { as: 'text' };
-  return props.cellSource?.binaryEdits ? { as: 'bytes' } : { as: null, reason: t('results:viewer.loadBinaryNo', { engine: props.cellSource?.engine ?? '' }) };
+  // SQLite's and libSQL's untyped columns store what they're given.
+  const untypedBytes = props.cellSource?.dialect === 'sqlite';
+  const kind = loadKind(typeAt(c), value, { added: isAdded(r), binaryEdits: !!props.cellSource?.binaryEdits, untypedBytes });
+  if (kind === 'noBytes') return { as: null, reason: t('results:viewer.loadBinaryNo', { engine: props.cellSource?.engine ?? '' }) };
+  return { as: kind };
 }
-function onViewerLoad(value: string) {
+/** `bytes`: the file was read as bytes (`0x…`), by the cell's mode or the
+ *  user's pick. */
+function onViewerLoad(value: string, bytes: boolean) {
   const v = viewer.value;
   if (!v) return;
-  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value); return; }
+  if (bytes) { emit('edit', v.r, v.c, value, true); return; }
   if (isAdded(v.r)) { emit('edit', v.r, v.c, coerceNew(typeAt(v.c), value)); return; }
   const original = props.rows[v.r]?.[v.c] ?? null;
   const next = coerce(original, value);

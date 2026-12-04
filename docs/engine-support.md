@@ -1576,8 +1576,36 @@ new one (`Driver::update_script`).
 
 - **Which results can be edited:**
   - an object's data tab;
-  - a query that reads from a single table (no JOIN, UNION, GROUP BY or WITH);
+  - a query that reads from a single table (no JOIN, APPLY, LATERAL, UNION,
+    GROUP BY, PIVOT, MATCH_RECOGNIZE or WITH, and not a function's rows such
+    as `FROM f(1)`). A table named without its schema is edited only when
+    one schema has a table of that name: DBine doesn't know the session's
+    default schema, so with two (`dbo.orders` and `archive.orders`) it asks
+    for the schema in the query;
   - in MongoDB, a `db.<collection>.find(…)`.
+- **Which query a result is, in a script with several:**
+  - On engines that run a script statement by statement, the one that
+    starts where the run placed the result (each result carries its
+    statement's place), never the n-th query of the script, which a failed
+    statement or a procedure's rows would make another table. MongoDB's and
+    Weaviate's drivers place their statements the same way.
+  - A script the engine runs whole without placing its results
+    (Snowflake, BigQuery) is edited only when it's that one statement: with
+    several, the engine may show only some results (BigQuery shows only the
+    last one past 50 child jobs), and none says whose it is.
+  - In a batch (SQL Server, SAP ASE and the ODBC presets that run a script
+    batch by batch, up to each `GO`), only the first result can be edited,
+    and only when the first statement is a plain query: `SELECT`, or `WITH … SELECT`, without `INTO` or a variable
+    assigned, with nothing before it, and the run had no error. Nothing
+    runs before that statement and a `SELECT` fires no trigger, so the
+    first result set is its; whatever follows only adds later results,
+    which the grid doesn't edit: it says it can't tell which query each
+    one was. Its key also has to be one of that query's own columns. So a
+    batch that starts with `SET NOCOUNT ON;`, a `DECLARE` or any other
+    statement edits none of its results: put the query in a batch of its
+    own (after a `GO`), or run it alone. Queries separated by `GO` are
+    each the first of their batch.
+  - A named result's tab follows the same rules over its statement's text.
 - **Which row is updated:**
   - by the primary key, which has to be in the result;
   - if the table has no key, by all columns, and the UI warns about it.
@@ -1685,6 +1713,30 @@ Engines that do not delete rows (the item shows disabled with the reason):
 Manticore with a NULL key; TDengine needs the timestamp as the only key (and
 `tbname` on a supertable); Solr, Elasticsearch, Qdrant, Chroma, Milvus, Weaviate, CouchDB, Cassandra, Cosmos DB
 and DynamoDB need the key or the full document id (in Qdrant and Chroma, the record's `id`; in Weaviate, the object's; in Milvus, the primary key; in Ahnlich, the vector; Pinecone needs the record's id, `_id` in a document index).
+
+**A compound `_id`** (a document, on MongoDB, Amazon DocumentDB, FerretDB and
+Cosmos DB for MongoDB): its cell shows it as every nested value, relaxed
+JSON (an ObjectId as its hex, a date as text), which can't find the
+document back. So a `find` also gives each row's exact `_id` apart from
+the cells (`row_keys`), in MongoDB Extended JSON (`{"$oid": "…"}`,
+`{"$date": "…"}`) and in the document's field order, and the edit, the
+delete and the value viewer find the document by that, never by the
+cell's text: a string `_id` that only reads like one (`'{"a":1}'`) stays a
+string. Only a `find` whose projection keeps `_id` as stored gives them (no
+projection, `_id: 1`, or only other fields): one that trims it
+(`"_id.a": 1`), computes it or leaves it out, and an `aggregate`, give
+none, and their rows' keys are the cells' text, which finds no document
+rather than another one. They're never shown, exported or stored: a result
+read back from the results store has none. A document with numeric field
+names is refused, with the reason (JavaScript moves them first, and
+MongoDB compares a document's fields in order). The other document engines
+key rows by a string id (CouchDB's and Elasticsearch's `_id`, Couchbase's
+document key, Cosmos DB's `id`) or by scalar key attributes (DynamoDB), so
+a key there is never a document. Whatever the client sends, the edit and
+delete code take only field names and literal values in the key, and a key
+at all: a `$` or dotted name (an operator, `$where`) is refused at any
+depth, except Extended JSON wrappers of the exact shapes above, and only
+inside a document.
 
 ### Adding rows and documents
 
@@ -1812,7 +1864,7 @@ and a value past it comes back cut there and says so.
 | LanceDB | The update script's typed literals. | Yes |
 | Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
 | Apache Cassandra, ScyllaDB, Amazon Keyspaces | By the primary key, with the typed update script's `fromJson(…)` literals (a `uuid` or `blob` key by its type); a key part that is null reads nothing, since CQL has no `IS NULL` on a key. | Cassandra, ScyllaDB |
-| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` without one matches as that value. Only first-level fields: a value inside another field shows as the grid has it. | MongoDB |
+| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` matches as the document the `find` gave as the row's exact key (see [Deleting rows](#deleting-rows)). Only first-level fields: a value inside another field shows as the grid has it. | MongoDB, FerretDB |
 | Redis, Valkey, Dragonfly | `HGET` for a hash's field and `XRANGE <id> <id>` for a stream's entry. A string's, list's, set's, sorted set's or vector set's rows have no key of their own, and a search index's results are read by opening the document's key: those show the grid's value. | Redis |
 | etcd | `get <key>`. | Yes |
 | Ahnlich, Ahnlich AI | `GETKEY`, with the key as `DELKEY` writes it (DB and AI stores). | Ahnlich |
@@ -1853,9 +1905,9 @@ column and key names and escapes the key's values.
 
 | Engine | How the bytes are written |
 |---|---|
-| SQLite, libSQL / Turso | `X'…'` into a column whose type says bytes (BLOB, BINARY), and into an untyped or NUMERIC one only in the grid's form for bytes (`0x` and uppercase hex pairs), so hex-looking text such as an Ethereum address stays text; never into a text column (TEXT affinity). In the `SET`, the INSERT and the key. |
+| SQLite, libSQL / Turso | `X'…'` for a loaded file, an empty one too, whatever the column's type. Other values: into a column whose type says bytes (BLOB, BINARY), and into an untyped or NUMERIC one only in the grid's form for bytes (`0x` and uppercase hex pairs), so hex-looking text such as an Ethereum address stays text; never into a text column (TEXT affinity). In the `SET`, the INSERT and the key. |
 | MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
-| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…` (an empty file too, `0x`), into a `binary`, `varbinary` or `image` column, which a result types `BigBinary`, `BigVarBin` and `Image`; a binary key the same way. |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…` (an empty file too, `0x`), into a `binary`, `varbinary` or `image` column, which a result types `BigBinary`, `BigVarBin` and `Image`, and a loaded file into any column (cast for a `sql_variant`); a binary key the same way. |
 | Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW` (a result types a BLOB `LONG RAW`, as the client fetches it); past a SQL literal's 2,000 bytes, a PL/SQL block that builds a temporary LOB 16,000 bytes at a time, as the INSERT does. |
 | PostgreSQL, AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, KingbaseES, Materialize, openGauss, RisingWave, TimescaleDB, YugabyteDB | `bytea`'s hex input, `'\x…'`, through each variant's own string literal (CockroachDB's `bytes` too). |
 | Amazon Redshift | `FROM_HEX('…')` into a `VARBYTE`. |
@@ -1870,23 +1922,39 @@ column and key names and escapes the key's values.
 | Apache Hive, Cloudera CDP (Hive por HTTP) | `unhex('…')`. |
 | Spark Thrift Server, Apache Kyuubi, Apache Ignite 2, Apache Ignite 3, Mimer SQL | `X'…'`. |
 | Snowflake | `TO_BINARY('…', 'HEX')`. |
-| Amazon Athena, Trino, Presto, Starburst | `X'…'` into a `varbinary` (where the connector takes UPDATE and INSERT: Iceberg tables, for instance). |
+| Amazon Athena, Trino, Presto, Starburst | `X'…'` into a `varbinary` (where the connector takes UPDATE and INSERT: Iceberg tables, for instance); an empty file is `X''`. |
 | Google BigQuery | `FROM_HEX('…')` into `BYTES`, in the `SET` and in the `WHERE`; a statement past the query limit (about 1 MB: a file of about 500 KB, written as hex) is refused before it's sent. |
 | Dremio | `FROM_HEX('…')` into a `VARBINARY` (Iceberg tables), in the `SET` and in the `WHERE`. |
 | Databricks SQL, Azure Databricks | `X'…'`. |
 | Google Cloud Spanner | `FROM_HEX('…')`; a statement past its 1 MB limit (a file of about 500 KB, written as hex) is refused before it's sent. |
 | Apache Phoenix | `DECODE('…', 'HEX')`. |
-| TDengine | `'\x…'` into a VARBINARY; a statement past its 1 MB limit is refused before it's sent. |
+| TDengine | `'\x…'` into a VARBINARY (an empty file `'\x'`); a statement past its 1 MB limit is refused before it's sent. |
 | LanceDB | `X'…'`. |
 | Apache Cassandra, ScyllaDB, Amazon Keyspaces | A blob's `0x…`, through the typed update's `fromJson(…)`; on Apache Cassandra a statement past the native protocol's 16 MiB frame (a file of about 8 MiB) is refused before it's sent. |
-| MongoDB, Amazon DocumentDB, FerretDB | `BinData(0, "…")`, in a field of a `find` whose values are all BinData (the column's type is `binData`). |
+| MongoDB, Amazon DocumentDB, FerretDB | `BinData(0, "…")`, in a field of a `find` whose values are all BinData (the column's type is `binData`), and a loaded file into any field. |
 | Ahnlich, Ahnlich AI | An image or audio field's bytes. |
+
+**A loaded file is marked as bytes.** The grid tells the change code which
+values are files loaded as bytes (`RowChange::binary` for an edit, and per
+new row for an INSERT), so where the column's type doesn't say it holds
+bytes the driver doesn't guess from the text: SQLite and libSQL (an untyped
+or NUMERIC column), SQL Server (a `sql_variant`, or a type not known),
+Trino, Athena and TDengine (which otherwise take `0x` and hex for bytes,
+and an empty `0x` for text) and MongoDB (a field whose values aren't all
+BinData) write the loaded file as bytes, an empty one too. A new row's
+cell in a column without a type on SQLite or libSQL, which has no value yet
+to tell, offers both **Load text from file…** and **Load bytes from
+file…**; on other engines an empty type name only means the type isn't
+known, and a file goes as text there. A value typed in the cell keeps each
+engine's rule above. The engines that decide by the
+column's type alone need no mark. An older driver host ignores the mark.
 
 Each driver has a unit test of the statement it writes. Checked live: the
 engines of the table above that were, plus PostgreSQL, CockroachDB, H2,
 Google BigQuery (the emulator) and Dremio; SAP HANA, Snowflake, Databricks,
 Amazon Athena, Trino, Presto, Starburst and the ODBC presets have unit
-tests only.
+tests only. The empty file was checked live on SQLite, libSQL, MongoDB and
+FerretDB, and its literal on SQL Server, Trino and TDengine.
 
 ### Engines that don't load binaries yet
 

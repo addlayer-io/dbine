@@ -458,6 +458,8 @@
     "saveCut": "Wartość jest obcięta: plik zawierający tylko jej część nie byłby oryginałem.",
     "binaryFilter": "Binarne",
     "load": "Wczytaj z pliku…",
+    "loadAsText": "Wczytaj tekst z pliku…",
+    "loadAsBytes": "Wczytaj bajty z pliku…",
     "loaded": "Wartość wczytana ({{size}}): zostanie zastosowana po zapisaniu zmian.",
     "reasons": {
       "noTable": "wynik nie pochodzi z tabeli, którą DBine potrafi zidentyfikować",
@@ -467,6 +469,7 @@
       "keyMissing": "kolumny {{column}} klucza nie ma w wyniku",
       "keyNull": "klucz ma NULL w {{column}}",
       "keyNotComparable": "klucza {{column}} nie można porównywać przez równość",
+      "keyFieldOrder": "klucz {{column}} to dokument z polami o nazwach liczbowych, których kolejność nie jest zachowywana",
       "edited": "komórka ma niezapisaną zmianę",
       "newRow": "wiersza nie ma jeszcze w tabeli",
       "nested": "wartość znajduje się w innym polu: przeglądarka odczytuje w całości tylko pola najwyższego poziomu"

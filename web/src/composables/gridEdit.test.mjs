@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, keysFromStatement, resolveEditing, resultStatement, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -204,5 +204,261 @@ test('a nested block comment is one comment where the dialect nests them, as the
   for (const dialect of ['mysql', 'oracle', 'sqlite', '']) {
     assert.deepEqual(inferTarget('SELECT * FROM /* a /* b */ orders', 0, 'sql', dialect), table('orders'), dialect);
     assert.equal(inferColumnSources('SELECT /* a /* b */ id FROM orders', 0, dialect)?.('id'), 'id', dialect);
+  }
+});
+
+// MongoDB's compound `_id`: the cell shows relaxed JSON (an ObjectId as its
+// hex), so the driver gives each row's exact key apart (`row_keys`), and the
+// key takes that, never the cell's text.
+const byId = { target: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'], all: false, note: null, identity: [] };
+const idCols = [{ name: '_id', type_name: '' }, { name: 'n', type_name: '' }];
+
+test("a compound _id goes to the driver as the driver's exact key, not as the cell's text", () => {
+  const doc = ['{"u":"65a1b2c3d4e5f60718293a4b","b":"x"}', 5];
+  const exact = new Map([[doc, { _id: { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' } }]]);
+  const exactKeys = (row) => exact.get(row);
+  assert.deepEqual(rowKey(idCols, doc, byId, '', '', exactKeys), [['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' }]]);
+  // Edits and deletes take the same key; a row without one, its cell.
+  const plain = ['65a1b2c3d4e5f60718293a4b', 6];
+  const changes = buildChanges(idCols, [doc, plain], { 0: { 1: 7 }, 1: { 1: 8 } }, byId, '', new Set(), '', undefined, exactKeys);
+  assert.deepEqual(changes.map((c) => c.key), [[['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, b: 'x' }]], [['_id', '65a1b2c3d4e5f60718293a4b']]]);
+});
+
+test('without exact keys the cell is the key: a string that reads like JSON stays a string', () => {
+  for (const type_name of ['', 'string', 'object', 'object|string']) {
+    assert.deepEqual(rowKey([{ name: '_id', type_name }], ['{"a":1}'], byId), [['_id', '{"a":1}']], type_name);
+  }
+  // A null entry, or one without the column: the cell.
+  assert.deepEqual(rowKey(idCols, ['{"a":1}', 1], byId, '', '', () => null), [['_id', '{"a":1}']]);
+  assert.deepEqual(rowKey(idCols, ['{"a":1}', 1], byId, '', '', () => ({ other: 1 })), [['_id', '{"a":1}']]);
+});
+
+test('an exact key with numeric field names is refused: JavaScript reordered them', () => {
+  assert.deepEqual(keyCell('_id', 'x', { _id: { b: 1, 2: 3 } }), { reason: 'keyFieldOrder' });
+  assert.deepEqual(keyCell('_id', 'x', { _id: { a: [{ 10: 1 }] } }), { reason: 'keyFieldOrder' });
+  assert.throws(() => rowKey(idCols, ['x', 1], byId, '', '', () => ({ _id: { b: 1, 2: 3 } })), /core:gridEdit\.keyFieldOrder/);
+  // A name that only starts with a digit keeps its place.
+  assert.deepEqual(keyCell('_id', 'x', { _id: { b: 1, '2a': 3 } }), { value: { b: 1, '2a': 3 } });
+});
+
+test('ARRAY and OBJECT columns of other engines key by their text, as before', () => {
+  // Snowflake: a table without a primary key keys by every column.
+  const cols = [{ name: 'ID', type_name: 'NUMBER' }, { name: 'TAGS', type_name: 'ARRAY' }, { name: 'META', type_name: 'OBJECT' }, { name: 'A', type_name: 'array' }, { name: 'O', type_name: 'object' }];
+  const row = [1, '[1,2,3]', '{"2":"x","b":1}', '[1]', '{"a":1}'];
+  const all = { target: { kind: 'table', schema: 'PUBLIC', name: 'T' }, keyColumns: cols.map((c) => c.name), all: true, note: null, identity: [] };
+  assert.deepEqual(rowKey(cols, row, all, 'snowflake'), [['ID', 1], ['TAGS', '[1,2,3]'], ['META', '{"2":"x","b":1}'], ['A', '[1]'], ['O', '{"a":1}']]);
+  assert.equal(buildChanges(cols, [row], { 0: { 0: 2 } }, all, 'snowflake').length, 1);
+});
+
+// "Cargar desde archivo…" into a cell as bytes: the change says which
+// values are bytes, so the driver doesn't guess from the text.
+test('a file loaded as bytes is marked in the change; typed text is not', () => {
+  const cols = [{ name: 'id', type_name: 'INTEGER' }, { name: 'b', type_name: '' }, { name: 't', type_name: '' }];
+  const rows = [[1, '0xAB', 'x'], [2, null, 'y']];
+  const edits = { 0: { 1: '0x', 2: '0x' }, 1: { 2: 'z' } };
+  const loaded = new Map([[edits[0], new Set([1])]]);
+  const changes = buildChanges(cols, rows, edits, byPk, 'sqlite', new Set(), '', (cells) => loaded.get(cells));
+  assert.deepEqual(changes[0].binary, ['b']);
+  assert.deepEqual(changes[0].set, [['b', '0x'], ['t', '0x']]);
+  // Without bytes the change is as before: no `binary` at all.
+  assert.ok(!('binary' in changes[1]));
+  assert.ok(!('binary' in buildChanges(cols, rows, edits, byPk, 'sqlite')[0]));
+});
+
+test("a new row's loaded file is marked, row by row as the inserts go", () => {
+  const cols = [{ name: 'id', type_name: 'INTEGER' }, { name: 'b', type_name: '' }];
+  const added = [{ 0: 1, 1: '0x' }, {}, { 0: 2, 1: '0x' }];
+  const loaded = new Map([[added[0], new Set([1])]]);
+  assert.equal(buildInserts(cols, added).length, 2);
+  assert.deepEqual(buildInsertBytes(cols, added, (cells) => loaded.get(cells)), [['b'], []]);
+});
+
+// A script with several results: each one edits the table (or collection)
+// of the statement that produced it. Statement by statement, the result's
+// place (`offset`) is its statement's. A batch, or a script the engine runs
+// whole, maps its results to its queries only when every statement in it is
+// a plain query or one known to return no rows, and the run had no error;
+// anything else refuses editing rather than guessing.
+const set = (offset, cols = 1) => ({ columns: Array.from({ length: cols }, (_, i) => ({ name: `c${i}`, type_name: '' })), offset, rows: [] });
+const targetOf = (script, results, i, language, dialect = '', errors = [], mode = 'per_statement') => {
+  const st = resultStatement(script, results, i, language, dialect, errors, mode);
+  if ('reason' in st) return st.reason;
+  const found = inferTarget(st.script, st.pos, language, dialect, st.anchored);
+  return found.target?.name ?? found.reason;
+};
+const UNKNOWN = 'core:gridEdit.resultUnknown';
+// Every result of a batch at `at`, `n` of them.
+const batchSets = (n, at = 0) => Array.from({ length: n }, () => set(at));
+
+test("two finds: each result edits its own find's collection", () => {
+  const script = 'db.a.find({})\ndb.b.find({})';
+  const results = [set(0), set(14)];
+  assert.equal(targetOf(script, results, 0, 'json', '', [], 'whole'), 'a');
+  assert.equal(targetOf(script, results, 1, 'json', '', [], 'whole'), 'b');
+  // A statement before it that isn't a find: still its own.
+  const mixed = 'db.a.insertOne({ _id: 1 })\ndb.b.find({})\ndb.a.find({})';
+  const r = [set(0, 0), set(27), set(41)];
+  assert.equal(targetOf(mixed, r, 1, 'json', '', [], 'whole'), 'b');
+  assert.equal(targetOf(mixed, r, 2, 'json', '', [], 'whole'), 'a');
+  // The result of an aggregate: no find at its place, not the next one's.
+  const agg = 'db.a.aggregate([])\ndb.b.find({})';
+  assert.equal(targetOf(agg, [set(0), set(19)], 0, 'json', '', [], 'whole'), 'core:gridEdit.notFind');
+});
+
+test('statement by statement: each result edits its own table, a failed one before included', () => {
+  const script = 'SELECT * FROM a;\nSELECT * FROM b;';
+  assert.equal(targetOf(script, [set(0), set(17)], 0, 'sql'), 'a');
+  assert.equal(targetOf(script, [set(0), set(17)], 1, 'sql'), 'b');
+  // The first one failed (no result): the only result is b's.
+  const failed = 'SELECT * FROM a WHERE 1/0 = 1;\nSELECT * FROM b;';
+  assert.equal(targetOf(failed, [set(31)], 0, 'sql', '', [{ offset: 0 }]), 'b');
+  // A procedure's result at its place: no SELECT there, so no table.
+  const exec = 'CALL p();\nSELECT * FROM b;';
+  assert.equal(targetOf(exec, [set(0), set(10)], 0, 'sql'), 'core:gridEdit.queryNotFound');
+  assert.equal(targetOf(exec, [set(0), set(10)], 1, 'sql'), 'b');
+});
+
+// A batch (SQL Server, SAP ASE, ODBC batches) or a script run whole without
+// places (Snowflake, BigQuery): only the first result can be edited, and
+// only when the first statement is a plain query. Nothing runs before it
+// and a SELECT fires no trigger, so the first result set is its; whatever
+// follows, glued or not, only adds later results, which are refused.
+const batch = (script, results, i, dialect = 'mssql', errors = []) => targetOf(script, results, i, 'sql', dialect, errors, 'batches');
+const whole = (script, results, i, dialect = 'snowflake', errors = []) => targetOf(script, results, i, 'sql', dialect, errors, 'whole');
+
+test("a batch: its first result is its first query's, the others are refused", () => {
+  assert.equal(batch('SELECT * FROM customers;', batchSets(1), 0), 'customers');
+  assert.equal(batch('SELECT * FROM customers', batchSets(1), 0), 'customers');
+  // Two in one batch: the first, not the second.
+  const two = 'SELECT * FROM a; SELECT * FROM b;';
+  assert.equal(batch(two, batchSets(2), 0), 'a');
+  assert.equal(batch(two, batchSets(2), 1), UNKNOWN);
+  // Separated by GO, each one starts its batch.
+  const go = 'SELECT * FROM a\nGO\nSELECT * FROM b\nGO\n';
+  assert.equal(batch(go, [set(0), set(19)], 0), 'a');
+  assert.equal(batch(go, [set(0), set(19)], 1), 'b');
+  // Glued after a first query: only later results, refused.
+  const glued = 'SELECT * FROM customers\nSELECT * FROM products; SET NOEXEC ON; SELECT * FROM orders;';
+  assert.equal(batch(glued, batchSets(3), 0), 'customers');
+  assert.equal(batch(glued, batchSets(3), 1), UNKNOWN);
+  assert.equal(batch(glued, batchSets(3), 2), UNKNOWN);
+  // A run with an error: nothing.
+  assert.equal(batch(two, batchSets(1), 0, 'mssql', [{ offset: 0 }]), UNKNOWN);
+});
+
+test('a batch whose first statement is not a plain query is refused whole', () => {
+  const refused = [
+    // Every round's probes.
+    'SELECT * INTO #recent FROM orders; SELECT * FROM customers;',
+    'DECLARE @n int; SET @n = 1; SELECT * FROM customers WHERE id = @n;',
+    'SELECT @n = COUNT(*) FROM orders; SELECT id, name FROM products;',
+    'DECLARE @n int; DECLARE c CURSOR FOR SELECT id FROM t; OPEN c; SELECT @n = COUNT(*) FROM orders; FETCH NEXT FROM c; SELECT id, name FROM products;',
+    'DECLARE @x int = 0; SELECT @x += id FROM orders; SELECT * FROM customers\nSELECT * FROM products;',
+    'DECLARE @n int = 1, @x int; SELECT TOP (@n) @x = id FROM orders; SELECT * INTO #t FROM customers\nSELECT * FROM products;',
+    'SELECT TOP 5 @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT DISTINCT @x -= id FROM orders; SELECT * FROM customers;',
+    'SELECT /* first */ @x = id FROM orders; SELECT * FROM customers;',
+    'SELECT id, @x = name FROM orders; SELECT * FROM customers;',
+    'SET NOCOUNT ON; SELECT * FROM customers;',
+    'EXEC p; SELECT * FROM a;',
+    'sp_who; SELECT * FROM a;',
+    'UPDATE t SET n = 1 OUTPUT inserted.n; SELECT * FROM a;',
+    'DROP TABLE IF EXISTS #t\nFETCH NEXT FROM c\nRETURN; SELECT id, name FROM orders;',
+    "CREATE TABLE #t (id int, name nvarchar(10)) ON [PRIMARY]\nINSERT INTO #t OUTPUT inserted.id, inserted.name VALUES (1, 'x')\nRETURN; SELECT id, name FROM orders;",
+    'BEGIN TRAN\nDBCC USEROPTIONS\nGOTO done; SELECT * FROM orders; done:',
+  ];
+  for (const script of refused) {
+    const n = 3;
+    for (let i = 0; i < n; i++) assert.equal(batch(script, batchSets(n), i), UNKNOWN, `${script} [${i}]`);
+  }
+});
+
+test('scripts run whole without places: the same rule', () => {
+  assert.equal(whole('SELECT * FROM customers;', [set(null)], 0), 'customers');
+  assert.equal(whole('SELECT * FROM ds.a', [set(null)], 0, 'bigquery'), 'a');
+  // Several statements: the engine may show only some results (BigQuery
+  // shows only the last past 50 child jobs), so none says whose it is.
+  const two = 'SELECT * FROM a; UPDATE c SET n = 1; SELECT * FROM b;';
+  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 0, 'bigquery'), UNKNOWN);
+  assert.equal(whole(two, [set(null), set(null, 0), set(null)], 2, 'bigquery'), UNKNOWN);
+  const loop = 'SELECT * FROM ds.a; FOR r IN (SELECT n FROM UNNEST(GENERATE_ARRAY(1,60)) AS n) DO INSERT INTO ds.log VALUES (r.n); END FOR; SELECT * FROM ds.b;';
+  assert.equal(whole(loop, [set(null)], 0, 'bigquery'), UNKNOWN);
+  for (const script of [
+    'CALL get_rows(); SELECT * FROM orders WHERE id = 1/0;',
+    'SET x = (SELECT COUNT(*) FROM orders); SELECT * FROM customers;',
+    'LET x := 1; SELECT * FROM customers;',
+    'DECLARE x INT64 DEFAULT 1; SELECT * FROM customers;',
+    'BEGIN SELECT * FROM orders; END; SELECT * FROM customers;',
+    'CREATE TABLE recent AS SELECT * FROM orders; SELECT * FROM customers;',
+  ]) {
+    assert.equal(whole(script, [set(null), set(null)], 0), UNKNOWN, script);
+    assert.equal(whole(script, [set(null), set(null)], 1), UNKNOWN, script);
+  }
+  assert.equal(whole('SELECT * FROM a;', [set(null)], 0, 'snowflake', [{ offset: null }]), UNKNOWN);
+});
+
+test("a named result's tab: its statement's text, places relative to it", () => {
+  // The tab holds one unit of the script (`script` = its text) and its
+  // results, placed in that text: the same rule applies.
+  assert.equal(batch('SELECT * FROM customers; SELECT * FROM orders;', batchSets(2), 0), 'customers');
+  assert.equal(batch('SELECT * FROM customers; SELECT * FROM orders;', batchSets(2), 1), UNKNOWN);
+  assert.equal(batch('FETCH NEXT FROM c; SELECT * FROM products;', batchSets(2), 1), UNKNOWN);
+});
+
+test("a batch's first query without a FROM of its own never takes a glued statement's table", () => {
+  // `SELECT 1 AS id` glued to a statement with a FROM: that FROM isn't the
+  // query's, and its key isn't one of the query's columns.
+  for (const script of ['SELECT 1 AS id\nDELETE FROM customers WHERE id = 1', 'SELECT 1 AS id\nSELECT * FROM customers', 'SELECT 1 AS id\nFETCH NEXT FROM customers']) {
+    const st = resultStatement(script, batchSets(1), 0, 'sql', 'mssql', [], 'batches');
+    assert.ok(!('reason' in st) && st.firstOfBatch, script);
+    assert.equal(keysFromStatement(st.script, st.pos, 'mssql', ['id']), false, script);
+  }
+  // A query's own columns, by name or `*`, are its key.
+  assert.equal(keysFromStatement('SELECT id, name FROM customers\nFETCH NEXT FROM c', 0, 'mssql', ['id']), true);
+  assert.equal(keysFromStatement('SELECT * FROM customers', 0, 'mssql', ['id']), true);
+});
+
+// Which table a query reads: a table-valued function or rows combined
+// with others (APPLY, PIVOT, LATERAL…) aren't one table.
+test('a function in FROM, APPLY, PIVOT and their kin are refused', () => {
+  const refused = (sql) => inferTarget(sql, 0, 'sql', 'mssql').target;
+  assert.equal(refused('SELECT * FROM f(1)'), null);
+  assert.equal(refused('SELECT * FROM dbo.f (1) AS x'), null);
+  assert.equal(refused('SELECT * FROM orders o CROSS APPLY (SELECT TOP 1 * FROM archive a WHERE a.id = o.id) y'), null);
+  assert.equal(refused('SELECT * FROM orders o OUTER APPLY dbo.lines(o.id) l'), null);
+  assert.equal(refused('SELECT * FROM sales PIVOT (SUM(n) FOR m IN ([1], [2])) p'), null);
+  assert.equal(refused('SELECT * FROM sales UNPIVOT (n FOR m IN (a, b)) u'), null);
+  assert.equal(inferTarget('SELECT * FROM orders o, LATERAL (SELECT 1) x', 0, 'sql', 'postgres').target, null);
+  assert.equal(inferTarget('SELECT * FROM t MATCH_RECOGNIZE (PATTERN (a)) m', 0, 'sql', 'snowflake').target, null);
+  // A plain table still is one.
+  assert.equal(inferTarget('SELECT * FROM dbo.orders WITH (NOLOCK)', 0, 'sql', 'mssql').target?.name, 'orders');
+});
+
+// A name without its schema is the table only when one schema has it: the
+// session's own default isn't known, and two schemas with that name could
+// be either.
+test('an unqualified name resolves only when one schema has it', async () => {
+  const cols = [{ name: 'id', data_type: 'int', nullable: false, primary_key: true, auto_increment: false, default_value: null }];
+  const conns = (objects) => ({
+    findObject: async (_c, _d, schema, name) => objects.find((o) => o.name === name && (schema == null || o.schema === schema)) ?? null,
+    objectsNamed: async (_c, _d, name) => objects.filter((o) => o.name.toLowerCase() === name.toLowerCase()),
+    loadColumns: async () => cols,
+    driverOf: () => ({ id: 'sqlserver', has_schemas: true }),
+  });
+  const orders = (schema) => ({ kind: 'table', schema, name: 'orders', parent: null });
+  const bare = { kind: 'table', schema: null, name: 'orders' };
+  try {
+    globalThis.__conns = conns([orders('dbo'), orders('archive')]);
+    assert.equal(await resolveEditing('c1', 'db', bare, ['id']), 'core:gridEdit.schemaAmbiguous {"name":"orders"}');
+    // Written with its schema: that one.
+    const qualified = await resolveEditing('c1', 'db', { ...bare, schema: 'archive' }, ['id']);
+    assert.equal(qualified.target.schema, 'archive');
+    globalThis.__conns = conns([orders('dbo')]);
+    assert.equal((await resolveEditing('c1', 'db', bare, ['id'])).target.schema, 'dbo');
+    // The lookup failed: not known, refused.
+    globalThis.__conns = { ...conns([orders('dbo')]), objectsNamed: async () => null };
+    assert.equal(typeof await resolveEditing('c1', 'db', bare, ['id']), 'string');
+  } finally {
+    delete globalThis.__conns;
   }
 });

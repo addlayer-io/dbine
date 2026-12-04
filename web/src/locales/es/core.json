@@ -101,6 +101,9 @@
     "missingKey": "el resultado no incluye la clave primaria ({{columns}}): agregala al SELECT para poder editar",
     "noPrimaryKey": "La tabla no tiene clave primaria: el WHERE usa todas las columnas (puede afectar más de una fila si hay duplicados).",
     "keyNotComparable": "la clave de la fila incluye «{{column}}», con un valor binario o largo que no se puede comparar en el WHERE",
+    "schemaAmbiguous": "hay más de un objeto «{{name}}» en la base, en esquemas distintos: escribí su esquema en la consulta (esquema.{{name}}) para editar",
+    "resultUnknown": "no se sabe qué consulta del script dio este resultado: ejecutala sola para editarlo",
+    "keyFieldOrder": "la clave de la fila incluye «{{column}}», un documento con campos de nombre numérico: su orden no se conserva y no encontraría el documento",
     "noComparableColumns": "ninguna columna de la fila se puede comparar en el WHERE: son todas binarias o largas",
     "skippedColumns": "Las columnas binarias o largas ({{columns}}) quedan fuera del WHERE."
   },

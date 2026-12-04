@@ -334,6 +334,7 @@ mod tests {
                 ("emb".into(), json!("[1,2]")),
             ],
             row: vec![],
+            ..Default::default()
         };
         let text = update_script(&target(), &[ch], &types()).unwrap();
         assert_eq!(
@@ -346,6 +347,7 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("id".into(), json!(2))],
             row: vec![],
+            ..Default::default()
         };
         let e = update_script(&target(), &[moved], &types()).unwrap_err();
         assert!(e.to_string().contains("clave primaria"), "{e}");
@@ -353,12 +355,14 @@ mod tests {
             key: vec![("id".into(), json!(1))],
             set: vec![("id".into(), json!("1")), ("title".into(), json!("x"))],
             row: vec![],
+            ..Default::default()
         };
         assert!(update_script(&target(), &[same], &types()).is_ok());
         let no_key = RowChange {
             key: vec![("a".into(), json!(1)), ("b".into(), json!(2))],
             set: vec![("title".into(), json!("x"))],
             row: vec![],
+            ..Default::default()
         };
         assert!(update_script(&target(), &[no_key], &types()).is_err());
     }

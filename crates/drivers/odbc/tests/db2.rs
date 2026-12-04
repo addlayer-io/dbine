@@ -272,6 +272,7 @@ async fn typed_edit_scripts_round_trip() {
                     ("I".into(), json!("[9,-9,9,-9]")),
                 ],
                 row: Vec::new(),
+                ..Default::default()
             };
             let sql = d
                 .update_script_typed(&target, &[change], cols)

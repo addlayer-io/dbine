@@ -212,7 +212,7 @@ async fn hostile_names_stay_one_name() {
                 &[RowChange {
                     key: key(2),
                     set: vec![(X.to_string(), json!("z'\\"))],
-                    row: vec![],
+                    row: vec![], ..Default::default()
                 }],
             )
             .map_err(|e| e.to_string())?;

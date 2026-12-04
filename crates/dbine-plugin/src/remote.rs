@@ -1445,6 +1445,7 @@ impl Driver for RemoteDriver {
             columns: columns.to_vec(),
             rows: rows.to_vec(),
             types: Vec::new(),
+            binary: Vec::new(),
         })?)
     }
     fn insert_script_typed(
@@ -1460,6 +1461,24 @@ impl Driver for RemoteDriver {
             columns: columns.iter().map(|c| c.name.clone()).collect(),
             rows: rows.to_vec(),
             types: columns.to_vec(),
+            binary: Vec::new(),
+        })?)
+    }
+    fn insert_script_binary(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<serde_json::Value>],
+        binary: &[Vec<String>],
+    ) -> Result<String> {
+        // An older host ignores `binary` and writes the typed script.
+        text(self.blocking(Call::InsertScript {
+            driver: self.id(),
+            target: target.clone(),
+            columns: columns.iter().map(|c| c.name.clone()).collect(),
+            rows: rows.to_vec(),
+            types: columns.to_vec(),
+            binary: binary.to_vec(),
         })?)
     }
     fn filtered_browse(&self, browse: &str, filters: &[ColumnFilter]) -> Result<String> {
