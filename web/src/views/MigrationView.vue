@@ -3,7 +3,8 @@ import ConnectionState from '../components/ConnectionState.vue';
 import { ensureConnectedOrTell, useConnectionGate } from '../composables/connectionGate';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { TranslationComponent as I18nT, useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { locale } from '../i18n';
@@ -397,7 +398,7 @@ async function runMigration() {
       ? t('migration:confirm.sync', { count, where, engine })
       : t(`migration:confirm.create${options.data ? 'Data' : ''}${options.drop ? 'Drop' : ''}`, { count, where, engine });
   try {
-    await ElMessageBox.confirm(message, actionLabel.value, { confirmButtonText: actionLabel.value, cancelButtonText: t('common:cancel'), type: 'warning' });
+    await confirmBox(message, actionLabel.value, { confirmButtonText: actionLabel.value, cancelButtonText: t('common:cancel'), type: 'warning' });
   } catch { return; }
   if (!(await ensureConnectedOrTell(props.tab.connectionId)) || !(await ensureConnectedOrTell(targetConnection.value))) return;
   runMode.value = mode.value;
@@ -462,7 +463,7 @@ async function resumeRun(r: RunInfo) {
 }
 async function forgetRun(r: RunInfo) {
   try {
-    await ElMessageBox.confirm(t('migration:interrupted.forgetConfirm'), t('migration:interrupted.forget'), {
+    await confirmBox(t('migration:interrupted.forgetConfirm'), t('migration:interrupted.forget'), {
       confirmButtonText: t('migration:interrupted.forget'), cancelButtonText: t('common:cancel'), type: 'warning',
     });
   } catch { return; }

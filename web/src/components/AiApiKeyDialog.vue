@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
@@ -94,7 +95,7 @@ async function save() {
 async function remove() {
   if (!kind.value || !props.provider) return;
   try {
-    await ElMessageBox.confirm(t('ai:api.removeConfirm', { provider: tb(props.provider.label) }), t('ai:api.remove'), {
+    await confirmBox(t('ai:api.removeConfirm', { provider: tb(props.provider.label) }), t('ai:api.remove'), {
       type: 'warning', confirmButtonText: t('ai:api.remove'), cancelButtonText: t('common:cancel'),
     });
   } catch { return; }

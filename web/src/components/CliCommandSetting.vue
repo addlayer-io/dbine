@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorKind, errorMessage } from '../api/client';
 import { cliCommandApi, type CliCommandStatus } from '../api/cliCommand';
@@ -50,7 +51,7 @@ async function act() {
     ? t('settings:general.cliConfirmRemove', { link: s.link })
     : t('settings:general.cliConfirmInstall', { link: s.link, app: s.app });
   try {
-    await ElMessageBox.confirm(message, t('settings:general.cliCommand'), {
+    await confirmBox(message, t('settings:general.cliCommand'), {
       confirmButtonText: buttonLabel.value,
       cancelButtonText: t('common:cancel'),
       type: a === 'remove' ? 'warning' : 'info',

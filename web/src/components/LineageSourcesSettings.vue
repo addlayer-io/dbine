@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import type { SavedConnection } from '../api/types';
@@ -21,7 +22,7 @@ onMounted(() => void conns.loadHidden().catch((e) => ElMessage.error(errorMessag
 
 async function forget(c: SavedConnection) {
   try {
-    await ElMessageBox.confirm(t('dependencies:sources.forgetConfirm', { name: c.name }), t('dependencies:sources.forget'), {
+    await confirmBox(t('dependencies:sources.forgetConfirm', { name: c.name }), t('dependencies:sources.forget'), {
       type: 'warning', confirmButtonText: t('dependencies:sources.forget'), cancelButtonText: t('common:cancel'), autofocus: false,
     });
   } catch {

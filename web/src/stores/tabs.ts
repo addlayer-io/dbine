@@ -1,7 +1,8 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { watch } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { api } from '../api/client';
 import type { ConnectionConfig, LineageScope, Notebook, ObjectRef, ProjectTarget, SavedQuery } from '../api/types';
 import { emptySpec, type QuerySpec } from '../api/queryBuilder';
@@ -348,7 +349,7 @@ export async function confirmDisconnect(connectionId: string): Promise<boolean> 
   const running = ids.filter((id) => runningTabs.has(id)).length;
   if (!running) return true;
   try {
-    await ElMessageBox.confirm(tr('explorer:disconnectRunning', { count: running }), tr('common:disconnect'), {
+    await confirmBox(tr('explorer:disconnectRunning', { count: running }), tr('common:disconnect'), {
       type: 'warning', confirmButtonText: tr('common:disconnect'), cancelButtonText: tr('common:cancel'),
     });
     return true;

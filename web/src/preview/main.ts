@@ -6,6 +6,7 @@
 // |docs (documents with nested fields: the JSON tree view)|docs-edit (the tree alone, editable)
 // |query[&sample=editor|q] (⌘-click, unknown names, parameters, snippets, a table's columns on hover: preview/editor-samples.ts)
 //   [&paste=1] (format on paste turned on)
+//   [&confirm=1] (an UPDATE on the production connection: the run asks first, RunConfirmDialog: preview/prodrun-samples.ts)
 // |query&sample=named[&exec=1][&again=1][&rename=1][&show=<name>] (named results and the run lens: preview/named-samples.ts)
 // |projects[&sidebar=explorer] (the whole workbench over a fake backend: preview/projects-samples.ts)
 // |timeline[&tab=tq|tf|to] (the history sidebar's "Esta pestaña" next to a stand-in editor: preview/timeline-samples.ts)
@@ -151,6 +152,7 @@ import { tb } from '../i18n/backend';
 import { connStringPreview, driveConnStringPreview, installConnStringPreview } from './connstring-samples';
 import { setProductionTags } from '../composables/prodTags';
 import { confirmRunPreview } from './confirm-samples';
+import { PROD_RUN_SQL, prodRunInvoke } from './prodrun-samples';
 
 // What `production_tags` answers in the app (dbine_core::production).
 setProductionTags(['prod', 'production', 'prd', 'produccion', 'producción']);
@@ -776,13 +778,14 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
       if (cmd === 'list_secret_accounts') return SAMPLE_ACCOUNTS;
       if (view === 'query') {
         if (cmd === 'save_query') return (a?.args as { query: unknown }).query;
+        if (params.get('confirm') && cmd === 'execute_query') return prodRunInvoke(a?.args);
         // sample=editor finds `select *` (its quick fix expands the star).
         if (cmd === 'lint_script' && params.get('sample') !== 'editor') return [];
         // …&tx=open: Manual leaves a transaction open.
         if (cmd === 'set_tab_autocommit' || cmd === 'tab_transaction_state') return params.get('tx') === 'open' && !(a?.args as { autocommit?: boolean }).autocommit ? 'open' : null;
         if (cmd === 'get_query') {
           const sample = params.get('sample');
-          const sql = sample === 'editor' ? EDITOR_SAMPLE_SQL : sample === 'q' ? Q_SAMPLE : sample === 'dax' ? DAX_SAMPLE : sample === 'named' ? NAMED_SAMPLE_SQL : 'select top 10 * from ventas.clientes';
+          const sql = sample === 'editor' ? EDITOR_SAMPLE_SQL : sample === 'q' ? Q_SAMPLE : sample === 'dax' ? DAX_SAMPLE : sample === 'named' ? NAMED_SAMPLE_SQL : params.get('confirm') ? PROD_RUN_SQL : 'select top 10 * from ventas.clientes';
           return { id: 'q1', name: 'Query', sql, connection_id: 'c1', database: null, folder: null, updated_at: '' };
         }
         if (params.get('sample') === 'editor') return installEditorSample.invoke(cmd, a?.args);

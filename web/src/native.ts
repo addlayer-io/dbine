@@ -1,4 +1,4 @@
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from './composables/confirm';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask } from '@tauri-apps/plugin-dialog';
 import { t } from './i18n';
@@ -125,7 +125,7 @@ export async function confirmNative(
     return await ask(message, { title: opts.title, kind: opts.kind ?? 'warning', okLabel: opts.okLabel, cancelLabel });
   } catch {
     // No native dialog (outside Tauri, or refused): the in-app one.
-    return ElMessageBox.confirm(message, opts.title, {
+    return confirmBox(message, opts.title, {
       type: opts.kind ?? 'warning', confirmButtonText: opts.okLabel, cancelButtonText: cancelLabel,
     }).then(() => true, () => false);
   }

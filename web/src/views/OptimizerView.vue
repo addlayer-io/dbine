@@ -3,7 +3,8 @@ import ConnectionState from '../components/ConnectionState.vue';
 import { useConnectionGate } from '../composables/connectionGate';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorKind, errorMessage } from '../api/client';
 import { optimizerApi, type Analysis, type Candidate, type IndexHint, type Measure, type OptimizerNote } from '../api/optimizer';
@@ -267,7 +268,7 @@ async function use(c: Candidate, how: 'new' | 'replace') {
   const proven = c.source === 'rule' && !c.verify;
   if (v === 'different' || (v !== 'same' && v !== 'planOnly' && !proven)) {
     try {
-      await ElMessageBox.confirm(t(v === 'different' ? 'optimizer:confirmUse.different' : 'optimizer:confirmUse.unverified'), t('optimizer:confirmUse.title'), {
+      await confirmBox(t(v === 'different' ? 'optimizer:confirmUse.different' : 'optimizer:confirmUse.unverified'), t('optimizer:confirmUse.title'), {
         confirmButtonText: t('optimizer:confirmUse.go'),
         cancelButtonText: t('common:cancel'),
         type: 'warning',

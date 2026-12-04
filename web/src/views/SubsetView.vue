@@ -4,6 +4,7 @@ import { ensureConnectedOrTell, useConnectionGate } from '../composables/connect
 import { computed, onUnmounted, reactive, ref, watch } from 'vue';
 import { listen } from '@tauri-apps/api/event';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import {
@@ -218,7 +219,7 @@ async function copy() {
         inputValidator: (v) => v.trim() === word || t('subset:typeName', { name: word }),
       });
     } else {
-      await ElMessageBox.confirm(summary, t('subset:confirmTitle'), { confirmButtonText: t('subset:copy'), cancelButtonText: t('common:cancel'), type: 'warning' });
+      await confirmBox(summary, t('subset:confirmTitle'), { confirmButtonText: t('subset:copy'), cancelButtonText: t('common:cancel'), type: 'warning' });
     }
   } catch {
     return;

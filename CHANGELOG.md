@@ -39,6 +39,7 @@
 - **Column filters with special characters:** in the data grid, Solr finds a negative number by equality and keeps a tab in a value; on Access and dBase a filter whose value has `%`, `_` or `[` no longer fails; CouchDB filters a field whose name has a dot as that field; InfluxDB 1 filters a value ending in a backslash; and on TDengine a value like `0x1F2E` matches a text column too.
 - **A parameter used twice on Oracle:** a query or notebook cell that uses the same `{{parameter}}` more than once no longer fails with "positional bind values are required".
 - **Renaming a Couchbase field whose name has a backslash:** the indexes on that field are now rebuilt with the new name.
+- **Confirmations wait for a deliberate answer:** pressing Enter (or Cmd/Ctrl+Enter, or Space) to start an action no longer also confirms the warning it opens, not even when the key is held down. A confirmation now opens with no button selected and waits for a new key press or a click.
 
 ## [1.8.0] - 2026-12-02
 

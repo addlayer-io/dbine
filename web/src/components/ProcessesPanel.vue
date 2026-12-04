@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { locksApi, type ServerProcess } from '../api/locks';
@@ -237,7 +238,7 @@ async function copySql(p: ServerProcess) {
 async function confirmAndRun(p: ServerProcess, kind: 'kill' | 'cancel') {
   const k = `processes:${kind}`;
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       t(`${k}Confirm`, { id: p.id, user: p.user ?? '?' }) + (p.sql ? `\n\n${p.sql.slice(0, 400)}` : ''),
       t(`${k}Title`),
       { confirmButtonText: t(`${k}Action`), cancelButtonText: t('common:cancel'), type: 'warning', customStyle: { whiteSpace: 'pre-wrap' } },

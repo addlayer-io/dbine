@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { h, onBeforeUnmount, onMounted, ref } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessage } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
 import { LINK_CHANGED_EVENT, LINK_PAIR_EVENT, devicesApi, type Device, type LinkInvite, type LinkStatus, type PairAsk, type RemoteSetting } from '../api/devices';
@@ -56,7 +57,7 @@ async function pickRemote(v: 'public' | 'own' | 'off') {
   if (v === 'public' && before !== 'public') {
     try {
       const text = h('div', { style: 'white-space: pre-line; line-height: 1.5' }, t('devices:publicConfirm'));
-      await ElMessageBox.confirm(text, t('devices:publicConfirmTitle'), {
+      await confirmBox(text, t('devices:publicConfirmTitle'), {
         type: 'warning',
         confirmButtonText: t('devices:publicConfirmOk'),
         cancelButtonText: t('common:cancel'),
@@ -129,7 +130,7 @@ async function answer(accept: boolean) {
 // -- phones -------------------------------------------------------------------
 async function remove(d: Device) {
   try {
-    await ElMessageBox.confirm(t('devices:removeConfirm', { name: d.name }), t('devices:remove'), { type: 'warning', confirmButtonText: t('devices:remove'), cancelButtonText: t('common:cancel') });
+    await confirmBox(t('devices:removeConfirm', { name: d.name }), t('devices:remove'), { type: 'warning', confirmButtonText: t('devices:remove'), cancelButtonText: t('common:cancel') });
   } catch {
     return;
   }

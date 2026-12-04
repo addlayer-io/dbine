@@ -1,4 +1,4 @@
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from './confirm';
 import { api, errorKind, type CommandErrorShape } from '../api/client';
 import type { SecretSourceApproval } from '../api/types';
 import { tb } from '../i18n/backend';
@@ -48,7 +48,7 @@ export async function askApproveSecretSource(e: unknown): Promise<boolean> {
   const body = escape(t('connection:source.approval.body', { name: a.connection_name || '—', field: tb(a.field_label) }));
   const kind = escape(t(`connection:source.kind.${a.source.kind}`));
   try {
-    await ElMessageBox.confirm(
+    await confirmBox(
       `<p>${body}</p><p><strong>${kind}</strong></p>${rows}<p style="margin-top:10px">${escape(t('connection:source.approval.warning'))}</p>`,
       t('connection:source.approval.title'),
       {

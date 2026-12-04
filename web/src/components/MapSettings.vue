@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { ElMessageBox } from 'element-plus';
+import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import {
   DEFAULT_TILES, PRESETS, TILE_NOTICE, TILE_SETTINGS, setTileKey, tileKey, tileLayerSpec, validTemplate,
@@ -25,7 +25,7 @@ const enabled = computed({
   set: async (on: boolean) => {
     if (on && !settings.get<boolean>(TILE_NOTICE, false)) {
       try {
-        await ElMessageBox.confirm(t('map:privacy'), t('map:settings.noticeTitle'), {
+        await confirmBox(t('map:privacy'), t('map:settings.noticeTitle'), {
           confirmButtonText: t('map:settings.noticeOk'),
           cancelButtonText: t('common:cancel'),
           type: 'info',

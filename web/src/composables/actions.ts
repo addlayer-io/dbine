@@ -1,5 +1,6 @@
 import { ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
+import { confirmBox } from './confirm';
 import { errorMessage } from '../api/client';
 import type { SavedQuery } from '../api/types';
 import { t } from '../i18n';
@@ -123,7 +124,7 @@ export async function dropObjects(connectionId: string, database: string, object
   const where = `${server}${database ? ` · ${database}` : ''}`;
   try {
     if (objects.length === 1) {
-      await ElMessageBox.confirm(t('core:actions.dropObjects.confirmOne', { name: label(objects[0]), where }), t('common:delete'), {
+      await confirmBox(t('core:actions.dropObjects.confirmOne', { name: label(objects[0]), where }), t('common:delete'), {
         confirmButtonText: t('common:delete'), cancelButtonText: t('common:cancel'), type: 'error', confirmButtonClass: 'el-button--danger',
       });
     } else {
