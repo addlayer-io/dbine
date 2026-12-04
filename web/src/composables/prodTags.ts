@@ -13,3 +13,9 @@ export function setProductionTags(list: string[]): void {
 export function isProdTag(tag: string): boolean {
   return tags.has(tag.trim().toLowerCase());
 }
+
+/** The tabs a production database marks (red top border, "PROD" chip): the
+ *  editors QueryView renders, a query or a project file. */
+export function marksProd(kind: string): boolean {
+  return kind === 'query' || kind === 'file';
+}

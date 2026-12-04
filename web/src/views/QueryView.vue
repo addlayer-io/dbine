@@ -1845,6 +1845,7 @@ function runOverflow(i: number) {
          status bar (StatusBar.vue). What doesn't fit here goes to "…". -->
     <div ref="bar" class="nm-toolbar qv-bar">
       <div class="qv-group" data-ov-fixed>
+        <span v-if="prod" class="qv-prod" :title="$t('query:prodChipTip')">{{ $t('query:prodChip') }}</span>
         <template v-if="!runnable" />
         <template v-else-if="!running">
           <el-tooltip :disabled="!unbound" :content="$t('projects:file.pickBase')" placement="bottom">
@@ -2295,6 +2296,10 @@ function runOverflow(i: number) {
 .qv-bar { container-type: inline-size; overflow: hidden; position: relative; }
 .qv-bar > * { flex-shrink: 0; }
 .qv-group, .qv-ov { display: inline-flex; align-items: center; gap: 6px; }
+.qv-prod {
+  flex: none; padding: 0 5px; border: 1px solid var(--nm-danger); border-radius: 3px;
+  color: var(--nm-danger); font-size: 11px; font-weight: 600; line-height: 18px; letter-spacing: 0.02em;
+}
 .qv-group > .el-button + .el-button { margin-left: 0; }
 .qv-bar :deep(.el-button-group) { display: inline-flex; flex-wrap: nowrap; flex-shrink: 0; }
 .qv-bar :deep(.el-button) { white-space: nowrap; }

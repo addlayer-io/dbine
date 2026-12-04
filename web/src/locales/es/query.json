@@ -61,6 +61,8 @@
     "quiet": "No volver a preguntar en esta pestaña",
     "runAnyway": "Ejecutar igual"
   },
+  "prodChip": "PROD",
+  "prodChipTip": "Conexión de producción: DBine pide confirmación antes de ejecutar un cambio",
   "status": {
     "ready": "Listo",
     "noStatement": "No hay ninguna sentencia en el cursor.",

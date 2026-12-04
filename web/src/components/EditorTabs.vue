@@ -13,6 +13,8 @@ import { MAX_GROUPS } from '../stores/editorGroups';
 import { isMac } from '../composables/shortcuts';
 import { bindingLabel } from '../composables/commands';
 import { reopenClosedTab } from '../composables/reopenTab';
+import { marksProd } from '../composables/prodTags';
+import { isProdConnection } from '../composables/tags';
 
 // Editor tab strip, like open files in VS Code. Preview tabs show their
 // title in italics until kept (double-click or edit). Pinned tabs come first,
@@ -82,7 +84,7 @@ const grouping = computed(() => new Set(mine.value.filter((t) => !t.pinned).map(
 
 type Row =
   | { type: 'group'; connectionId: string; name: string; driver: string; color: string; count: number; collapsed: boolean }
-  | { type: 'tab'; t: Tab; title: string; tooltip: string; color: string | null; icon: string; pinned: boolean };
+  | { type: 'tab'; t: Tab; title: string; tooltip: string; color: string | null; icon: string; pinned: boolean; prod: boolean };
 
 const rows = computed<Row[]>(() => {
   const list = mine.value;
@@ -114,6 +116,9 @@ const rows = computed<Row[]>(() => {
       // A pinned tab shows no name: its tooltip says it.
       tooltip: pinned ? `${tip.startsWith(shown) ? tip : `${shown} — ${tip}`} · ${tr('workbench:tabs.pinned')}` : tip,
       color: inGroup ? groupColor(t.connectionId) : conns.colorOf(t.connectionId),
+      // A production database's editor: red top border and "PROD" (it
+      // follows the connection's tags as they change).
+      prod: marksProd(t.kind) && isProdConnection(conns.byId(t.connectionId), t.database),
       icon: { context: 'memo', query: 'document', file: 'document', notebook: 'notebook', fileDiff: 'files', object: 'grid', designer: 'edit-pen', diagram: 'share', monitor: 'odometer', profiler: 'view', migration: 'switch', compare: 'files', dataCompare: 'data-analysis', security: 'user', backups: 'box', indexes: 'collection', dependencies: 'link', search: 'search', health: 'first-aid-kit', scheduledTask: 'alarm-clock', serverJob: 'timer', schedulerObject: 'edit-pen', schedulerLog: 'tickets', connection: 'connection', queryBuilder: 'set-up', subset: 'scissor', optimizer: 'trend-charts' }[t.kind],
     });
   });
@@ -296,7 +301,7 @@ function onDrop(e: DragEvent) {
         v-else
         class="et-tab"
         :class="{
-          active: r.t.id === activeId, preview: r.t.preview, pinned: r.pinned, grouped: grouping && !!r.t.connectionId && !r.pinned,
+          active: r.t.id === activeId, preview: r.t.preview, pinned: r.pinned, grouped: grouping && !!r.t.connectionId && !r.pinned, prod: r.prod,
           'drop-before': dropAt?.id === r.t.id && !dropAt.after, 'drop-after': dropAt?.id === r.t.id && dropAt.after,
         }"
         role="tab"
@@ -330,6 +335,7 @@ function onDrop(e: DragEvent) {
           @blur="commitRename"
         />
         <span v-else-if="!r.pinned" class="et-name">{{ r.title }}</span>
+        <span v-if="r.prod" class="et-prod" :title="tr('query:prodChipTip')">{{ tr('query:prodChip') }}</span>
         <span
           v-if="ui.unsaved[r.t.id]"
           class="et-dirty"
@@ -379,6 +385,14 @@ function onDrop(e: DragEvent) {
   content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
   background: var(--tab-color, var(--ide-focus));
 }
+.et-tab.prod::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: var(--nm-danger);
+}
+.et-prod {
+  flex: none; padding: 0 4px; border: 1px solid var(--nm-danger); border-radius: 3px;
+  color: var(--nm-danger); font-size: 10px; font-weight: 600; line-height: 14px; letter-spacing: 0.02em;
+}
 .et-tab::after {
   content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
   background: var(--tab-color, transparent); opacity: 0.6;
@@ -424,6 +438,8 @@ function onDrop(e: DragEvent) {
    (as VS Code); drop markers while a tab is dragged. */
 .et.unfocused .et-tab.active { color: var(--nm-text-dim); }
 .et.unfocused .et-tab.active::before { opacity: 0.35; }
+/* Production stays marked in full in a group without the focus. */
+.et.unfocused .et-tab.prod::before { opacity: 1; }
 .et-tab.drop-before { box-shadow: inset 2px 0 0 var(--ide-focus); }
 .et-tab.drop-after { box-shadow: inset -2px 0 0 var(--ide-focus); }
 .et.dropping .et-fill { box-shadow: inset 2px 0 0 var(--ide-focus); background: color-mix(in srgb, var(--ide-focus) 12%, transparent); }
