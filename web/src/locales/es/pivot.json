@@ -37,6 +37,7 @@
     "others_one": "{{n}} valor de columna más, junto en «Otros»",
     "others_many": "{{n}} valores de columna más, juntos en «Otros»",
     "others_other": "{{n}} valores de columna más, juntos en «Otros»",
-    "cut": "Más de {{cells}} celdas: se muestran las primeras filas y los totales cubren solo lo que se ve"
+    "cut": "Más de {{cells}} celdas: se muestran las primeras filas y los totales cubren solo lo que se ve",
+    "dropped": "Demasiados grupos: faltan celdas y no se muestran los totales. Elegí menos campos o filtrá la consulta."
   }
 }

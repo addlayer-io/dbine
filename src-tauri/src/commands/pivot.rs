@@ -28,7 +28,8 @@ use crate::commands::schema::driver_of;
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_driver::aggregate::{
-    self, groups_from_grouped, AggregateMethod, AggregateSpec, ChartKind, GroupStats, Measure,
+    self, groups_from_grouped, AggregateMethod, AggregateSpec, ChartKind, GroupStats, Grouped,
+    Measure,
 };
 use dbine_driver::{Driver, Language, Session};
 use serde::{Deserialize, Serialize};
@@ -72,8 +73,13 @@ pub struct PivotGroups {
     /// The client path stopped at its row cap: the groups cover the first
     /// rows.
     pub rows_capped: bool,
-    /// More groups than asked for: the last ones were left out.
+    /// More groups than asked for: the last ones (in key order) were left
+    /// out.
     pub groups_truncated: bool,
+    /// The client path kept at most `GROUPS_IN_MEMORY` (200,000) groups and
+    /// left out the rows of later ones, wherever they fall: any cell may be
+    /// missing, so the UI shows no totals.
+    pub groups_dropped: bool,
 }
 
 /// The spec for the pivot's fields (`keys`: row fields, then column
@@ -187,6 +193,7 @@ pub(crate) async fn pivot_on(
                             rows_scanned,
                             rows_capped: false,
                             groups_truncated: truncated,
+                            groups_dropped: false,
                         });
                     }
                     Err(e) => {
@@ -207,17 +214,24 @@ pub(crate) async fn pivot_on(
         .lock()
         .map_err(|_| CommandError::Internal("agregador de la tabla dinámica".into()))?
         .finish_groups()?;
-    let max = spec.max_groups as usize;
-    let truncated = g.groups_dropped || g.groups.len() > max;
+    Ok(client_groups(g, spec.max_groups as usize))
+}
+
+/// The client path's groups (sorted by their keys) as the answer: cut to
+/// `max` at the end; groups dropped past the memory cap are said apart, as
+/// they can be anywhere.
+fn client_groups(g: Grouped, max: usize) -> PivotGroups {
+    let truncated = g.groups.len() > max;
     let mut groups = g.groups;
     groups.truncate(max);
-    Ok(PivotGroups {
+    PivotGroups {
         groups,
         method: AggregateMethod::Client,
         rows_scanned: Some(g.rows_scanned),
         rows_capped: g.rows_capped,
         groups_truncated: truncated,
-    })
+        groups_dropped: g.groups_dropped,
+    }
 }
 
 /// The pivot's groups over the whole result of `query`.
@@ -290,6 +304,36 @@ mod tests {
         assert!(pivot_spec(&[], &count).unwrap().x.is_none());
         assert!(pivot_spec(&k(&["a", "a"]), &count).is_err());
         assert!(pivot_spec(&k(&["a"]), &[]).is_err());
+    }
+
+    #[test]
+    fn groups_dropped_on_the_client_are_reported_apart_from_a_cut() {
+        let g = |k: &str| GroupStats {
+            keys: vec![Some(k.into())],
+            n: 1,
+            values: vec![Some(1.0)],
+        };
+        let grouped = |dropped| aggregate::Grouped {
+            groups: vec![g("a"), g("b"), g("c")],
+            rows_scanned: 5,
+            rows_capped: false,
+            groups_dropped: dropped,
+        };
+        let cut = client_groups(grouped(false), 2);
+        assert_eq!(
+            (cut.groups.len(), cut.groups_truncated, cut.groups_dropped),
+            (2, true, false)
+        );
+        let dropped = client_groups(grouped(true), 10);
+        assert_eq!(
+            (
+                dropped.groups.len(),
+                dropped.groups_truncated,
+                dropped.groups_dropped
+            ),
+            (3, false, true)
+        );
+        assert_eq!(dropped.rows_scanned, Some(5));
     }
 
     #[test]

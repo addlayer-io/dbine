@@ -138,3 +138,21 @@ test('a cut says how many groups it read', () => {
   assert.equal(cut.cap, 3);
   assert.equal(shapePivot(s, pivotRequest(s), data([g('a', 'x')]), L).cap, 0);
 });
+
+test('groups dropped past the memory cap leave no totals', () => {
+  const s = { rows: ['r'], columns: ['c'], values: [{ column: 'v', func: 'sum' }], scale: false };
+  const req = pivotRequest(s);
+  // Arrival order: (a, y), then many b groups; (a, x) came past the cap and was dropped.
+  const groups = [{ keys: ['a', 'y'], n: 1, values: [1] }, { keys: ['b', '0'], n: 1, values: [1] }];
+  const t = shapePivot(s, req, data(groups, { method: 'client', groups_dropped: true }), L);
+  assert.deepEqual([t.totals, t.dropped, t.cut], [false, true, false]);
+  assert.deepEqual(t.rowKeys, [['a'], ['b']]);
+  const value = (v) => `${v.func}(${v.column})`;
+  const sheet = pivotSheet(t, s, { total: 'Total', value });
+  assert.deepEqual(sheet.columns.map((c) => c.name), ['r', '0', 'y']);
+  assert.deepEqual(sheet.rows, [['a', null, 1], ['b', 1, null]]);
+  assert.deepEqual(columnHeads(t, s, { total: 'Total', value }), [['0', 'y']]);
+  // A plain cut keeps its totals.
+  const cut = shapePivot(s, req, data(groups, { groups_truncated: true }), L);
+  assert.deepEqual([cut.totals, cut.dropped], [true, false]);
+});

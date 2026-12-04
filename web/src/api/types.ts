@@ -1901,8 +1901,11 @@ export interface PivotGroups {
   rows_scanned: number | null;
   /** The client path stopped at 1,000,000 rows: the groups cover those. */
   rows_capped: boolean;
-  /** More than 100,000 groups: the last ones were left out. */
+  /** More than 100,000 groups: the last ones (in key order) were left out. */
   groups_truncated: boolean;
+  /** The client path kept at most 200,000 groups and left out the rows of
+   *  later ones, anywhere: show no totals. */
+  groups_dropped: boolean;
 }
 
 

@@ -51,6 +51,9 @@ export interface PivotData {
   rows_scanned: number | null;
   rows_capped: boolean;
   groups_truncated: boolean;
+  /** The client path kept at most 200,000 groups in memory and left out the
+   *  rows of later ones: any cell may be missing, so no totals. */
+  groups_dropped?: boolean;
 }
 
 /** One measure's running state, as the backend's client path keeps it. */
@@ -146,6 +149,12 @@ export interface PivotTable {
   /** With a cut, how many groups were read (the cap that cut them: 100,000,
    *  or 10,000 on an older driver host); else 0. */
   cap: number;
+  /** Groups were dropped anywhere (see `PivotData.groups_dropped`): the
+   *  cells shown are right, others are missing. */
+  dropped: boolean;
+  /** Whether the totals are shown: never when groups were dropped (they
+   *  would leave out values silently). */
+  totals: boolean;
 }
 
 /** Merged measures: `m[i]` for measure `i`. */
@@ -238,6 +247,8 @@ export function shapePivot(s: PivotSettings, req: PivotRequest, data: PivotData,
     ranges,
     cut,
     cap: cut ? data.groups.length : 0,
+    dropped: !!data.groups_dropped,
+    totals: !data.groups_dropped,
   };
 }
 
@@ -258,11 +269,11 @@ function columnName(t: PivotTable, c: number, s: PivotSettings, v: number, L: Sh
 
 /** The table as rows to export, as it is shown: the row fields' labels,
  *  each column's values, the row totals (with column fields), and a total
- *  row (with row fields). */
+ *  row (with row fields); no totals when groups were dropped. */
 export function pivotSheet(t: PivotTable, s: PivotSettings, L: SheetLabels): { columns: ResultColumn[]; rows: Cell[][] } {
   const nv = s.values.length;
   const nc = t.colKeys.length;
-  const totals = s.columns.length > 0;
+  const totals = t.totals && s.columns.length > 0;
   const columns: ResultColumn[] = s.rows.map((name) => ({ name, type_name: 'text' }));
   for (let c = 0; c < nc; c++) {
     for (let v = 0; v < nv; v++) columns.push({ name: columnName(t, c, s, v, L).join(' · '), type_name: 'double' });
@@ -279,7 +290,7 @@ export function pivotSheet(t: PivotTable, s: PivotSettings, L: SheetLabels): { c
     if (totals) row.push(...t.rowTotals[r]);
     return row;
   });
-  if (s.rows.length) {
+  if (t.totals && s.rows.length) {
     const row: Cell[] = s.rows.map((_, i) => (i ? null : L.total));
     for (let c = 0; c < nc; c++) row.push(...t.colTotals[c]);
     if (totals) row.push(...t.grand);
@@ -302,7 +313,7 @@ export function columnHeads(t: PivotTable, s: PivotSettings, L: SheetLabels): st
     if (names) raw[levels].push(L.value(s.values[v]));
   };
   for (const key of t.colKeys) for (let v = 0; v < nv; v++) push(key, v);
-  if (levels) for (let v = 0; v < nv; v++) push([L.total], v);
+  if (levels && t.totals) for (let v = 0; v < nv; v++) push([L.total], v);
   return raw.map((row, i) => row.map((label, j) => {
     if (!j || label !== row[j - 1]) return label;
     for (let k = 0; k < i; k++) if (raw[k][j] !== raw[k][j - 1]) return label;

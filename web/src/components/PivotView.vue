@@ -204,9 +204,11 @@ const note = computed(() => {
   const tb = table.value;
   if (tb && tb.folded > 0) parts.push(t('pivot:note.others', { count: tb.folded, n: n(tb.folded) }));
   if (tb?.cut) parts.push(t('pivot:note.cut', { cells: n(tb.cap) }));
+  if (tb?.dropped) parts.push(t('pivot:note.dropped'));
   return parts.join(' · ');
 });
-const warn = computed(() => mode.value === 'partial');
+/** The numbers don't cover the whole result: say so in the warning colour. */
+const warn = computed(() => mode.value === 'partial' || !!table.value?.dropped);
 
 // -- the table (only the visible rows and columns are rendered) -----------------------------------
 const rowH = computed(() => Math.round((gridFontSize.value * 22) / 12));
@@ -216,9 +218,9 @@ const nv = computed(() => conf.value.values.length);
 const leftW = computed(() => KEY_W * conf.value.rows.length);
 const headH = computed(() => rowH.value * Math.max(1, heads.value.length));
 /** Rendered columns: each column key's values, then the row totals. */
-const bodyCols = computed(() => (table.value ? (table.value.colKeys.length + (conf.value.columns.length ? 1 : 0)) * nv.value : 0));
+const bodyCols = computed(() => (table.value ? (table.value.colKeys.length + (table.value.totals && conf.value.columns.length ? 1 : 0)) * nv.value : 0));
 /** Rendered rows: each row key, then the total row. */
-const totalRow = computed(() => conf.value.rows.length > 0);
+const totalRow = computed(() => !!table.value?.totals && conf.value.rows.length > 0);
 const bodyRows = computed(() => (table.value ? table.value.rowKeys.length + (totalRow.value ? 1 : 0) : 0));
 const body = ref<HTMLDivElement | null>(null);
 const scroll = ref({ top: 0, left: 0, width: 0, height: 0 });
@@ -350,7 +352,7 @@ async function exportAs(format: ExportFormat) {
         </template>
       </el-dropdown>
     </div>
-    <div v-if="mode === 'whole' && (running || failed || cancelled || note)" class="pv-note" :class="{ err: !!failed }">
+    <div v-if="mode === 'whole' && (running || failed || cancelled || note)" class="pv-note" :class="{ err: !!failed || (warn && !running) }">
       <template v-if="running">
         <el-icon class="is-loading"><ei-loading /></el-icon>
         <span>{{ $t('pivot:note.running') }}</span>
@@ -365,7 +367,7 @@ async function exportAs(format: ExportFormat) {
         <span>{{ $t('pivot:note.cancelled') }}</span>
       </template>
       <template v-else>
-        <el-icon><ei-data-analysis /></el-icon>
+        <el-icon><ei-warning-filled v-if="warn" /><ei-data-analysis v-else /></el-icon>
         <span class="pv-note-text">{{ note }}</span>
         <button class="pv-link" @click="compute">{{ $t('pivot:note.refresh') }}</button>
       </template>

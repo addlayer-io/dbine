@@ -1,9 +1,10 @@
-// view=pivot[&set=loaded|partial|whole][&cut=1][&fail=1][&slow=1][&scale=1][&theme=light]
+// view=pivot[&set=loaded|partial|whole][&cut=1][&dropped=1][&fail=1][&slow=1][&scale=1][&theme=light]
 //   The results pane's "Tabla dinámica" over 600 sales rows (region, year,
 //   channel, amount). set=loaded: the whole result is loaded; set=partial:
 //   cut with no run to read again (the loaded rows, marked partial);
 //   set=whole: cut with a source, over a mocked pivot_aggregate (2,050 years
-//   for the "Otros" note; &cut=1: groups_truncated, &fail=1: it fails,
+//   for the "Otros" note; &cut=1: groups_truncated, &dropped=1: groups
+//   dropped past the client's memory cap (no totals), &fail=1: it fails,
 //   &slow=1: it takes 30 s, to cancel it). &scale=1: settings with the
 //   colour scale on.
 import { h } from 'vue';
@@ -60,7 +61,11 @@ function installPivotMock(params: URLSearchParams) {
       for (const v of domain(keys[at])) walk(at + 1, [...prefix, v]);
     };
     walk(0, []);
-    return { groups, method: 'server', rows_scanned: params.get('cut') ? null : 1_284_310, rows_capped: false, groups_truncated: !!params.get('cut') };
+    const dropped = !!params.get('dropped');
+    return {
+      groups, method: dropped ? 'client' : 'server', rows_scanned: params.get('cut') ? null : 1_284_310, rows_capped: false,
+      groups_truncated: !!params.get('cut'), groups_dropped: dropped,
+    };
   };
   (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = { transformCallback: () => 0, invoke };
 }
