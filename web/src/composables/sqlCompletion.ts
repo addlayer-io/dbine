@@ -488,6 +488,39 @@ export function sourcesAt(doc: string, pos: number, tree: NameNode, dialect = ''
   return sourcesInMasked(maskSql(doc, dialect), pos, tree);
 }
 
+/** The names every query of the statement at `pos` reads (its subqueries
+ *  and CTEs too): what a new alias must not repeat. */
+function statementSources(masked: string, pos: number, tree: NameNode): QuerySource[] {
+  const stmt = statementAt(masked, pos);
+  const scope = new StatementScope(masked.slice(stmt.from, stmt.to), tree);
+  const out: QuerySource[] = [];
+  const walk = (g: Group) => {
+    if (g.query) for (const s of scope.sources(g)) out.push({ name: s.name, aliased: s.aliased, path: s.path ?? null, columns: [] });
+    g.children.forEach(walk);
+  };
+  walk(scope.root);
+  return out;
+}
+
+/** A table related to the query's tables, offered first after JOIN. */
+export interface RelatedTable {
+  path: string[];
+  label: string;
+  detail: string;
+}
+
+/** What a table position adds to name completion (CodeEditor's smarter
+ *  completion; absent: nothing). */
+export interface SlotOptions {
+  /** After JOIN: the tables related by foreign key to `sources`. */
+  joinTables?: (sources: QuerySource[]) => RelatedTable[];
+  /** The alias to append to a table picked here (null: none). `sources`:
+   *  the names the statement already reads; `after`: the rest of the line
+   *  after the name; `before`: the text before the name (its schema path
+   *  left out), masked (maskSql). */
+  alias?: (table: string, sources: QuerySource[], after: string, before: string) => string | null;
+}
+
 /** What the name completion found: options, or a request (the names, or a
  *  table's columns, aren't loaded yet). */
 export interface NameAnswer {
@@ -506,11 +539,14 @@ export interface NameAnswer {
  *  name (`sales.`, `orders.`, an alias, a CTE). Aliases, CTEs and the
  *  columns offered come from the statement under the cursor only, and from
  *  the query (or subquery) it is in. `quote` wraps a name that needs it
- *  (`[x]`, `"x"`). `dialect`: the editor's, for how its comments nest. */
-export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (label: string) => string, dialect = ''): NameAnswer {
+ *  (`[x]`, `"x"`). `dialect`: the editor's, for how its comments nest.
+ *  `extra`: what a table position adds (SlotOptions). */
+export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (label: string) => string, dialect = '', extra?: SlotOptions): NameAnswer {
   if (inStringOrComment(ctx)) return { result: null };
   const word = ctx.matchBefore(/[\w$#]*/) ?? { from: ctx.pos, text: '' };
-  let parents = parentsBefore(ctx.state.sliceDoc(Math.max(0, word.from - 300), word.from));
+  const lookFrom = Math.max(0, word.from - 300);
+  const typedPath = parentsAt(ctx.state.sliceDoc(lookFrom, word.from));
+  let parents = typedPath.parents;
   const slot = !parents.length && isTableSlot(ctx.state.sliceDoc(Math.max(0, word.from - LOOK_BACK), word.from));
   // A table position opens the list by itself (CodeEditor's openTableList):
   // then it is an explicit request, and so is ⌃Space.
@@ -554,7 +590,21 @@ export function nameCompletion(ctx: CompletionContext, tree: NameNode, quote: (l
     return { result: null, needColumns: table?.path };
   }
 
-  const options = level.flatMap((n) => n.children).map((c) => option(c));
+  // A table picked where FROM or JOIN takes one may get an alias (`extra.alias`).
+  const pathFrom = lookFrom + typedPath.from;
+  const wordEnd = ctx.pos + (/^[\w$#]*/.exec(ctx.state.sliceDoc(ctx.pos, ctx.state.doc.lineAt(ctx.pos).to))?.[0].length ?? 0);
+  const after = ctx.state.sliceDoc(wordEnd, ctx.state.doc.lineAt(ctx.pos).to);
+  const aliasBefore = masked.slice(Math.max(0, pathFrom - LOOK_BACK), pathFrom);
+  let taken: QuerySource[] | undefined;
+  /** The statement's names, without the one being typed. */
+  const takenNames = () =>
+    (taken ??= statementSources(masked.slice(0, pathFrom) + masked.slice(pathFrom, wordEnd).replace(/[^\n]/g, ' ') + masked.slice(wordEnd), pathFrom, tree));
+  const withAlias = (o: Completion, label: string): Completion => {
+    const alias = extra?.alias?.(label, takenNames(), after, aliasBefore);
+    return alias ? { ...o, apply: `${bare(label) ? label : quote(label)} ${alias}` } : o;
+  };
+  const aliasing = !!extra?.alias && isTableSlot(aliasBefore);
+  const options = level.flatMap((n) => n.children).map((c) => (aliasing && c.type === 'class' ? withAlias(option(c), c.label) : option(c)));
   if (!parents.length && slot) {
     // The statement's CTEs are tables too.
     for (const c of ctes) options.push({ label: c.name!, type: 'class', ...(bare(c.name!) ? {} : { apply: quote(c.name!) }) });

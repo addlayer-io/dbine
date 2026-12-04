@@ -37,6 +37,7 @@ import SnippetSettings from './SnippetSettings.vue';
 import ShortcutSettings from './ShortcutSettings.vue';
 import { VIM_SETTING } from '../composables/commands';
 import { RUN_LENS_SETTING } from '../composables/resultNames';
+import { AUTO_ALIAS_SETTING } from '../composables/autoAlias';
 import { GRID_TYPES_KEY } from '../composables/gridHeader';
 import MailSettings from './MailSettings.vue';
 import McpSettings from './McpSettings.vue';
@@ -255,6 +256,12 @@ const longQuerySecs = computed({
 const vimMode = computed({
   get: () => settings.get<boolean>(VIM_SETTING, false),
   set: (v) => settings.set(VIM_SETTING, v),
+});
+/** "Agregar alias automáticamente": a table completed after FROM or JOIN
+ *  gets an alias (on unless turned off). */
+const autoAlias = computed({
+  get: () => settings.get<boolean>(AUTO_ALIAS_SETTING, true) !== false,
+  set: (v) => settings.set(AUTO_ALIAS_SETTING, v),
 });
 /** "▶ Ejecutar" over each statement of a query editor (on unless turned off). */
 const runLens = computed({
@@ -644,6 +651,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div class="st-row">
           <div><strong>{{ $t('settings:general.vim') }}</strong><span>{{ $t('settings:general.vimHelp') }}</span></div>
           <el-switch v-model="vimMode" />
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('settings:general.autoAlias') }}</strong><span>{{ $t('settings:general.autoAliasHelp') }}</span></div>
+          <el-switch v-model="autoAlias" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('settings:general.runLens') }}</strong><span>{{ $t('settings:general.runLensHelp') }}</span></div>
