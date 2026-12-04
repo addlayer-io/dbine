@@ -19626,7 +19626,7 @@
   "Tamaño de la base (MB)": "Розмір бази (МБ)",
   "Tamaño de página de búsqueda": "Розмір сторінки пошуку",
   "Tamaño de temporales (MB)": "Розмір тимчасових (МБ)",
-  "Tamaño del historial de tareas (MiB)": "Розмір історії задач (MiB)",
+  "Tamaño del historial de tareas (MiB)": "Розмір історії задач (МіБ)",
   "Tamaño del log (MB)": "Розмір журналу (МБ)",
   "Tamaño inicial": "Початковий розмір",
   "Tamaño mínimo": "Мінімальний розмір",
@@ -22216,7 +22216,7 @@
   "este motor no informa los parámetros de sus rutinas": "цей рушій не повідомляє параметри своїх підпрограм",
   "este motor no tiene rutinas almacenadas con parámetros": "у цьому рушії немає збережених підпрограм із параметрами",
   "el archivo no es texto UTF-8 y la columna guarda texto": "файл не є текстом UTF-8, а стовпець зберігає текст",
-  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "розмір файлу — {0} байт: завантажується до 16 MiB",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "розмір файлу — {0} байт: завантажується до 16 МіБ",
   "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "поле {0} не читається окремо: його назва містить «.» або починається з «$»",
   "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "у результатах пошукового індексу значення не читається окремо: відкрийте ключ документа",
   "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "у Redis {0} рядок не має власного ключа: значення не читається окремо",
@@ -22228,5 +22228,5 @@
   "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ має складене значення в {0}: комірка за ним не читається",
   "la lectura no trajo la columna {0}": "під час читання не повернувся стовпець {0}",
   "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "ключ має поле {0}: його назва містить «.» або починається з «$», тому клітинка за ним не читається",
-  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} приймає інструкції до {1}, а ця займає {2} MiB: значення завелике, щоб записати його так (файл записується в hex, удвічі більший за свій розмір)"
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} приймає інструкції до {1}, а ця займає {2} МіБ: значення завелике, щоб записати його так (файл записується в hex, удвічі більший за свій розмір)"
 }
