@@ -515,6 +515,10 @@ async fn session_calls(a: &mut Box<dyn Session>, b: &mut Box<dyn Session>) {
     both!("index_usage", index_usage(&t));
     let r = v(json!({"kind": "function", "schema": "ventas", "name": "total"}));
     both!("routine_parameters", routine_parameters(&r));
+    both!(
+        "check_syntax",
+        check_syntax("SELECT * FROM clientes; SELEC 1")
+    );
     both!("key_range", key_range(&t, "id"));
     both!("profiler_poll", profiler_poll());
     both!("profiler_stop", profiler_stop());

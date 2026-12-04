@@ -2471,6 +2471,22 @@ impl Session for RemoteSession {
             Ok(_) => Err(unexpected()),
         }
     }
+    /// A host built before the call answers `Unsupported`, passed on: the
+    /// app reads it as "not available".
+    async fn check_syntax(&mut self, sql: &str) -> Result<Vec<dbine_driver::SyntaxIssue>> {
+        match self
+            .host
+            .call(Call::CheckSyntax {
+                session: self.id,
+                sql: sql.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::SyntaxIssues(v)) => Ok(v),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         match self
             .host

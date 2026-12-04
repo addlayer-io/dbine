@@ -738,6 +738,12 @@ pub enum Call {
         target: ObjectRef,
         request: dbine_driver::VectorSearch,
     },
+    /// Verificar sintaxis (`Session::check_syntax`). A host published before
+    /// it answers `Unsupported`, which the app reads as not available.
+    CheckSyntax {
+        session: u64,
+        sql: String,
+    },
 }
 
 /// Host → app.
@@ -866,6 +872,7 @@ pub enum Reply {
     Routines(Vec<dbine_driver::RoutineSignature>),
     ObjectPage(dbine_driver::ObjectPage),
     VectorSearch(dbine_driver::VectorSearchScript),
+    SyntaxIssues(Vec<dbine_driver::SyntaxIssue>),
 }
 
 /// What a driver says about itself without a connection: the connection
@@ -1939,6 +1946,14 @@ mod tests {
                 },
                 "RoutineParameters",
             ),
+            (
+                70,
+                Call::CheckSyntax {
+                    session: 3,
+                    sql: "SELECT 1".into(),
+                },
+                "CheckSyntax",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -1985,6 +2000,45 @@ mod tests {
             rmp_serde::from_slice::<Call>(&body).unwrap(),
             Call::ScriptChanges { session: 3, .. }
         ));
+    }
+
+    #[test]
+    fn syntax_issues_round_trip() {
+        use dbine_driver::SyntaxIssue;
+        let v = vec![
+            SyntaxIssue {
+                statement_index: 1,
+                offset: Some(9),
+                message: "m".into(),
+            },
+            SyntaxIssue {
+                statement_index: 3,
+                offset: None,
+                message: "n".into(),
+            },
+        ];
+        let body = rmp_serde::to_vec_named(&Reply::SyntaxIssues(v.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::SyntaxIssues(back) => assert_eq!(back, v),
+            o => panic!("{o:?}"),
+        }
+        // A newer host's issue, with a field this build doesn't know.
+        #[derive(Serialize)]
+        struct Newer {
+            statement_index: usize,
+            message: String,
+            line: u32,
+        }
+        let b = rmp_serde::to_vec_named(&Newer {
+            statement_index: 0,
+            message: "x".into(),
+            line: 2,
+        })
+        .unwrap();
+        assert_eq!(
+            rmp_serde::from_slice::<SyntaxIssue>(&b).unwrap().offset,
+            None
+        );
     }
 
     #[test]
