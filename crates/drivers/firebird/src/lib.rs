@@ -587,6 +587,14 @@ impl Driver for FirebirdDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key. A
+    /// loaded file isn't written as bytes (`writes_binary_hex` stays
+    /// false): Firebird's results carry no column types, so a script can't
+    /// tell a binary column from a text one.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     /// The indexes and keys, without counters (see [`index_usage`]).
     fn supports_index_usage(&self) -> bool {
         true
@@ -1217,6 +1225,32 @@ impl Session for FirebirdSession {
         query: &dbine_driver::search::CodeSearch,
     ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
         self.search_code_impl(query).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the bare
+    /// table name (no schemas, as the update script) and its literals; the
+    /// BLOB is converted on the connection's thread under the viewer's
+    /// limit (`ValueScope`). The client names the columns only with a row,
+    /// so a read that brings neither found no row.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::sql::quote_ident(Quote::Double, &req.table.name);
+        let (stmt, pairs) = dbine_driver::cell::cell_statement(Quote::Double, &table, req)?;
+        let text = stmt.render(|i| dbine_driver::ddl::sql_literal(&schema::flavor(), &pairs[i].1));
+        let mut out = QueryOutcome::default();
+        let max = usize::try_from(req.max_bytes).unwrap_or(usize::MAX);
+        dbine_driver::values_up_to(max, self.execute(&text, 2, &mut out)).await?;
+        if out.error.is_none()
+            && out
+                .results
+                .iter()
+                .all(|r| r.columns.is_empty() && r.rows.is_empty())
+        {
+            return Ok(dbine_driver::CellValue::default());
+        }
+        dbine_driver::cell::take_cell(out, &req.column, req.max_bytes)
     }
 
     async fn index_usage(
@@ -1933,6 +1967,21 @@ fn sequence_sql(name: &str, r: &[Column]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        use dbine_driver::sql::{quote_ident, Quote};
+        let r = hostile_request();
+        let table = quote_ident(Quote::Double, &r.table.name);
+        let (st, pairs) = cell_statement(Quote::Double, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| dbine_driver::ddl::sql_literal(&super::schema::flavor(), &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        let d = super::drivers().remove(0);
+        assert!(d.supports_cell_value() && !d.writes_binary_hex());
+    }
+
     #[test]
     fn errors_without_sqlerr_get_isqls_codes() {
         let pk = FbError::Sql {

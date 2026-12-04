@@ -192,6 +192,9 @@ fn literal(v: &Value) -> String {
 /// column's as the plain literal, an array as its own JSON text. A column
 /// without a type as [`literal`].
 fn typed_literal(c: Option<&ResultColumn>, v: &Value) -> String {
+    if let Some(b) = c.and_then(|c| binary_literal(&c.type_name, v)) {
+        return b;
+    }
     match c.map(|c| (c, vector::column_kind(c))) {
         Some((_, Some(kind))) => vector::typed_literal(kind, v).unwrap_or_else(|| literal(v)),
         Some((c, None)) if !c.type_name.trim().is_empty() => {
@@ -199,6 +202,25 @@ fn typed_literal(c: Option<&ResultColumn>, v: &Value) -> String {
         }
         _ => literal(v),
     }
+}
+
+/// A whole `0x…` (a file loaded into the cell, or the bytes the results
+/// gave) for a BLOB, VARBINARY or BINARY column as HANA's binary literal,
+/// `X'…'`; `None` for any other column or value (a cut one included).
+fn binary_literal(type_name: &str, v: &Value) -> Option<String> {
+    let hex = dbine_driver::json_bytes_hex(v)?;
+    let t = type_name.trim().to_ascii_uppercase();
+    let base = t.split('(').next().unwrap_or("").trim();
+    matches!(base, "BLOB" | "VARBINARY" | "BINARY").then(|| format!("X'{hex}'"))
+}
+
+/// A key value of `column` as the typed update script writes it in its
+/// `WHERE`: a binary key by its bytes ([`binary_literal`]), the rest as
+/// [`literal`]. The value viewer reads a cell by it.
+fn key_literal(types: &[ResultColumn], column: &str, v: &Value) -> String {
+    column_type(types, column)
+        .and_then(|c| binary_literal(&c.type_name, v))
+        .unwrap_or_else(|| literal(v))
 }
 
 /// A value already written as its literal, for the generic script
@@ -573,6 +595,18 @@ impl Driver for HanaDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, or a CLOB/NCLOB at 64 Ki characters,
+    /// read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB or VARBINARY as `X'…'` (see
+    /// [`binary_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// The indexes, keys and row-store sizes, without counters (see [`index_usage`]).
     fn supports_index_usage(&self) -> bool {
         true
@@ -677,7 +711,7 @@ impl Driver for HanaDriver {
                 key: c
                     .key
                     .iter()
-                    .map(|(k, v)| (k.clone(), written(literal(v), v)))
+                    .map(|(k, v)| (k.clone(), written(key_literal(types, k, v), v)))
                     .collect(),
                 set: c
                     .set
@@ -1369,6 +1403,21 @@ impl Session for HanaSession {
         schema::database_schema(self).await
     }
 
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's literals; a LOB is read up to the viewer's
+    /// limit ([`lob_cap`]).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let quote = schema::flavor().quote;
+        let table = dbine_driver::cell::table_sql(quote, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, quote, &table, &|c, v| {
+            Ok(key_literal(&req.types, c, v))
+        })
+        .await
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -1871,9 +1920,15 @@ async fn cell(v: HdbValue<'static>) -> Value {
 }
 
 /// How much of a LOB of `total` to read: up to `cap` for the grid, all of
-/// it for a sink's run ([`dbine_driver::values_whole`]).
+/// it for a sink's run ([`dbine_driver::values_whole`]), and for the value
+/// viewer one more than its limit ([`dbine_driver::binary_cap`]: enough
+/// to know the value goes on), never the whole of a bigger one.
 fn lob_cap(total: u64, cap: u32) -> u32 {
     if dbine_driver::values_whole() {
+        let total = match dbine_driver::binary_cap() {
+            Some(limit) => total.min(limit as u64 + 1),
+            None => total,
+        };
         u32::try_from(total).unwrap_or(u32::MAX)
     } else {
         cap
@@ -1930,6 +1985,87 @@ mod tests {
         let _whole = dbine_driver::WholeValues::set(true);
         assert_eq!(lob_cap(5_000_000, TEXT_CAP), 5_000_000);
         assert_eq!(lob_cap(u64::MAX, BLOB_CAP), u32::MAX);
+    }
+
+    fn ready<F: std::future::Future>(f: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(f)
+    }
+
+    #[test]
+    fn a_blob_is_read_up_to_the_viewer_limit() {
+        assert_eq!(
+            ready(dbine_driver::values_up_to(10, async {
+                lob_cap(5_000_000, BLOB_CAP)
+            })),
+            11
+        );
+        assert_eq!(
+            ready(dbine_driver::values_up_to(10, async {
+                lob_cap(4, BLOB_CAP)
+            })),
+            4
+        );
+    }
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let quote = schema::flavor().quote;
+        let (st, pairs) = cell_statement(quote, &table_sql(quote, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        let types = [ResultColumn::new("ID", "VARBINARY(16)")];
+        assert_eq!(key_literal(&types, "ID", &Value::from("0x0A0B")), "X'0A0B'");
+        assert_eq!(key_literal(&[], "ID", &Value::from("0x0A0B")), "'0x0A0B'");
+    }
+
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        let d = drivers().remove(0);
+        assert!(d.supports_cell_value() && d.writes_binary_hex());
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("S".into()),
+            name: "T".into(),
+        };
+        let types = [
+            ResultColumn::new("ID", "INTEGER"),
+            ResultColumn::new("B", "BLOB"),
+            ResultColumn::new("V", "VARBINARY(10)"),
+            ResultColumn::new("C", "NVARCHAR(10)"),
+        ];
+        let change = dbine_driver::RowChange {
+            key: vec![("ID".into(), Value::from(1))],
+            set: vec![
+                ("B".into(), Value::from("0x00FF")),
+                ("V".into(), Value::from("0x00FF")),
+                ("C".into(), Value::from("0x00FF")),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            d.update_script_typed(&t, &[change], &types).unwrap(),
+            r#"UPDATE "S"."T" SET "B" = X'00FF', "V" = X'00FF', "C" = '0x00FF' WHERE "ID" = 1;"#
+        );
+        let ins = d
+            .insert_script_typed(
+                &t,
+                &types,
+                &[vec![
+                    Value::from(1),
+                    Value::from("0x00FF"),
+                    Value::Null,
+                    Value::Null,
+                ]],
+            )
+            .unwrap();
+        assert!(ins.contains("(1, X'00FF', NULL, NULL)"), "{ins}");
     }
 
     use super::*;
