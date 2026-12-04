@@ -8,6 +8,7 @@
 //! 2 any error, refusal or usage error.
 
 pub(crate) mod args;
+mod compare;
 pub(crate) mod connections;
 #[cfg(windows)]
 mod console_windows;
@@ -250,17 +251,14 @@ pub(crate) async fn execute(
     command: Command,
     data_out: DataOut,
 ) -> CommandResult<Outcome> {
-    if let Some(done) = without_state(&command) {
-        return done;
-    }
     match command {
+        Command::Compare(cmd) => compare::run(state, cmd).await,
         Command::Snapshot(cmd) => snapshot::run(state, cmd).await,
         Command::Export(cmd) => export::run(state, cmd, data_out).await,
         Command::Docs(cmd) => docs::run(state, cmd).await,
         Command::Run(cmd) => run::run(state, cmd).await,
-        _ => Err(CommandError::BadRequest(
-            "este comando todavía no está disponible".into(),
-        )),
+        // Help, version and what's to come: they need no state.
+        stateless => without_state(&stateless).unwrap_or_else(|| Ok(Outcome::default())),
     }
 }
 

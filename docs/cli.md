@@ -149,6 +149,62 @@ out. What couldn't be read is printed as warnings and kept in the snapshot.
 
 JSON fields: `path`, `tables` and `objects`.
 
+## compare
+
+```
+dbine compare --source <side> --target <side> [--report <file.html|file.md>] [--script <file.sql>] [--include-drops]
+              [--apply [--atomic] [--yes-production]] [--fail-on-diff] [--ignore-case] [--ignore-schema] [--ignore-comments]
+```
+
+Compares two schemas as expected (`--source`) → actual (`--target`): what to
+change in the target so it looks like the source.
+
+**Sides:**
+
+| Side | What it reads |
+|---|---|
+| `conn:<name\|id>[/<database>]` | a saved connection, live. The database is after the last `/`: a name that holds a `/` and no database ends in `/` (`conn:Prod / EU/`). A connection string is refused. |
+| `snapshot:<file>` | a `.dbine-schema.json` snapshot |
+| `folder:<dir>` | a scripts folder the generator wrote (its `model.dbine-schema.json`) |
+| `git:<project>[@<rev>]:<path>` | a snapshot, or a folder's `model.dbine-schema.json`, in a project's git repository at a revision: a commit hash, a branch, a tag or `HEAD` (the default). The project is its name or id, as in the Projects view. The path is the rest, `:` included. |
+
+- **Reading it:** an object only in the target is *added*, one only in the
+  source *removed*, one in both that differs *changed*. Each one is listed,
+  then the counts.
+- **Scope:** a snapshot or folder that took part of a database (some
+  schemas, some objects) is compared only on what it took: what lies outside
+  it on the other side is neither added nor removed, and no script drops it.
+- **Folders:** a script edited by hand since the folder was written, or one
+  that is missing, is a warning (`editado a mano`): the comparison reads the
+  folder's model, not the edited script.
+- **Git:** the revision is resolved when the command runs; the output records
+  the full commit. A revision that git could take as an option is refused
+  before git runs.
+- **`--report`:** the comparison as a self-contained HTML page or as
+  Markdown, in DBine's language, as the Compare view's report.
+- **`--script`:** the script that makes the target like the source, in the
+  target's engine, whatever the target is (a snapshot's or folder's engine
+  too). Without `--include-drops` it doesn't drop what only the target has,
+  and says so in a comment.
+- **`--apply`:** runs that script on the target, which must be `conn:`. It
+  stops at the first error. With `--atomic`, all or nothing where the engine
+  runs structure statements inside a transaction (SQLite, PostgreSQL, SQL
+  Server…; engine-support lists them); on an engine without manual
+  transactions it is refused, and on one whose structure statements commit
+  by themselves it warns. A production target needs `--yes-production`.
+- **Exit code:** 2 on any error (a failed `--apply` included); otherwise 1
+  with `--fail-on-diff` when there are differences, else 0. The differences
+  are the ones found before applying.
+- **Options:** `--ignore-case` matches names in any case, `--ignore-schema`
+  pairs by name only (one schema against another), `--ignore-comments`
+  leaves comments out.
+- JSON fields: `source` and `target` (`kind`, `label`, `driver`, `database`,
+  `path`, `commit` for a git side, `taken_at`…), `differences`, `added`,
+  `removed`, `changed`, `equal`, `items` (`kind`, `key`, `status`: `added`,
+  `removed` or `changed`), and when asked `report` (its path), `script`
+  (`path`, `statements`, `warnings`) and `applied` (`done`, `failed` with its
+  `index` and `message`, `rolled_back`).
+
 ## run
 
 ```
@@ -193,7 +249,10 @@ A connection is production when it has one of the tags `prod`, `production`,
   runs. One that changes data or structure (a write after a read included;
   commented-out code doesn't count) is refused with exit code 2 and the list
   of what it changes, and nothing runs. `--yes-production` runs it.
-- `--yes-production` is only taken by `run` (and `compare --apply`).
+- `dbine compare --apply` on a production target lists the statements it
+  would run (the destructive ones marked) and runs none of them without
+  `--yes-production`.
+- `--yes-production` is only taken by `run` and `compare --apply`.
 
 ## Coming later
 
