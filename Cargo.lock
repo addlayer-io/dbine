@@ -4072,7 +4072,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-kdb"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4283,7 +4283,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-powerbi"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-buffer 58.4.2",
