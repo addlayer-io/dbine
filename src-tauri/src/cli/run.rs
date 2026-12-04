@@ -932,6 +932,44 @@ mod tests {
                 "",
                 "SELECT count(*) AS n FROM sys.databases WHERE name = 'cli_p09_x'",
             );
+            // A leading ALTER VIEW, which implicit transactions don't open
+            // one for, is rolled back too.
+            script(
+                &state,
+                "CREATE VIEW cli_p09_v AS SELECT 1 AS a",
+                &[db[0], db[1]],
+            );
+            let (view_code, jv) = script(
+                &state,
+                "ALTER VIEW cli_p09_v AS SELECT 2 AS a\nGO\nINSERT INTO cli_p09_missing VALUES (1)\nGO\n",
+                &["--atomic", db[0], db[1]],
+            );
+            let view = rows(&state, "tempdb", "SELECT a FROM cli_p09_v");
+            script(&state, "DROP VIEW IF EXISTS cli_p09_v", &[db[0], db[1]]);
+            // A procedure that turns implicit transactions off inside: its
+            // INSERT is in the transaction opened before the first statement.
+            script(
+                &state,
+                "CREATE TABLE cli_p09_t (a int)\nGO\nCREATE PROCEDURE cli_p09_p AS BEGIN SET IMPLICIT_TRANSACTIONS OFF; INSERT INTO cli_p09_t VALUES (1); END\nGO\n",
+                &[db[0], db[1]],
+            );
+            let (proc_code, jp) = script(
+                &state,
+                "EXEC cli_p09_p\nGO\nINSERT INTO cli_p09_missing VALUES (1)\nGO\n",
+                &["--atomic", db[0], db[1]],
+            );
+            let inserted = rows(&state, "tempdb", "SELECT count(*) AS n FROM cli_p09_t");
+            // The transaction is open before the first statement runs.
+            let (_, jo) = script(
+                &state,
+                "IF @@TRANCOUNT = 0 RAISERROR('sin transaccion', 16, 1)\nGO\nINSERT INTO cli_p09_missing VALUES (1)\nGO\n",
+                &["--atomic", db[0], db[1]],
+            );
+            script(
+                &state,
+                "DROP PROCEDURE IF EXISTS cli_p09_p\nGO\nDROP TABLE IF EXISTS cli_p09_t\nGO\n",
+                &[db[0], db[1]],
+            );
             script(&state, "DROP TABLE IF EXISTS cli_p09_a", &[db[0], db[1]]);
             assert_eq!(refused, 2, "{jr}");
             assert!(
@@ -949,6 +987,14 @@ mod tests {
             );
             assert_eq!(ju["undone"], "all");
             assert_eq!(tables, "n\n0\n", "SQL Server's DDL is rolled back");
+            assert_eq!(view_code, 2, "{jv}");
+            assert_eq!(view, "a\n1\n", "the ALTER VIEW was undone");
+            assert_eq!(jv["undone"], "all", "{jv}");
+            assert_eq!(proc_code, 2, "{jp}");
+            assert_eq!(inserted, "n\n0\n", "the procedure's INSERT was undone");
+            assert_eq!(jp["undone"], "unknown", "a procedure can commit: {jp}");
+            assert!(!jo.to_string().contains("sin transaccion"), "{jo}");
+            assert!(jo.to_string().contains("cli_p09_missing"), "{jo}");
         }
 
         #[test]

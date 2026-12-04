@@ -264,20 +264,32 @@ and the errors.
     ([`engine-support.md`](engine-support.md#command-line-dbine)); on the
     others it is refused before connecting.
   - A script that controls the transaction by itself (`BEGIN`, `START
-    TRANSACTION`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SAVE TRAN`, MySQL's
-    `LOCK TABLES` and `SET autocommit`…), or that holds a statement that
-    can't run inside a transaction (`CREATE` or `DROP DATABASE`, `VACUUM`,
-    `ALTER SYSTEM`, `CREATE INDEX CONCURRENTLY`, SQLite's `ATTACH`…), is
+    TRANSACTION`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `SAVE TRAN`, `PREPARE
+    TRANSACTION`, `COMMIT`/`ROLLBACK PREPARED`, MySQL's `LOCK TABLES`, and
+    `autocommit` or `IMPLICIT_TRANSACTIONS` anywhere), that holds a
+    statement that can't run inside a transaction (`CREATE` or `DROP
+    DATABASE`, `VACUUM`, `ALTER SYSTEM`, `CREATE INDEX CONCURRENTLY`,
+    SQLite's `ATTACH`…), or, on MySQL and MariaDB, code in a versioned
+    comment (`/*! … */`, which runs but can't be read beforehand), is
     refused before anything runs, with the line that stops it.
+  - On SQL Server the transaction opens before the first statement, so a
+    statement that implicit transactions don't open one for (a bare `EXEC`,
+    `BULK INSERT`…) is inside it too.
   - A statement counts as rolled back only when nothing committed it: the
     session says after each statement whether its transaction is still
     open, where the engine tells. On many engines (MySQL, MariaDB and Oracle
     among them) each structure statement commits by itself, and what ran
     before it, even when it then fails: the command warns about it, and
     there an UPDATE or DELETE counts as rolled back only when every
-    statement after it, up to the one that failed, was plain data (a `CALL`
-    or an `EXEC` makes it unconfirmed). engine-support lists where structure
-    statements are rolled back too.
+    statement after it, up to the one that failed, was plain data.
+    engine-support lists where structure statements are rolled back too.
+  - A procedure can commit: on every engine, what ran up to a `CALL`, an
+    `EXEC` or an Oracle `BEGIN … END` block is unconfirmed. So is what ran
+    before a failure that ended the transaction by itself (a deadlock, SQL
+    Server's `XACT_ABORT`).
+  - Tables that don't support transactions (MySQL's MyISAM, MEMORY…) can't
+    be rolled back, and the command can't tell them apart: a change to one
+    stays, even when the summary says the script was undone.
   - The summary says whether the whole script was undone, part of it stayed
     applied, or it can't be told.
 - Any statement error exits with code 2, with the summary.

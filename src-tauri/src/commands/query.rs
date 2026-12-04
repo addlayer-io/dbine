@@ -1104,7 +1104,20 @@ pub(crate) async fn run_unattended_atomic(
     let mut in_transaction = Vec::new();
     let committed = {
         let mut session = entry.session.lock().await;
-        let started = session.set_autocommit(false).await;
+        let mut started = session.set_autocommit(false).await;
+        // SQL Server's implicit transactions open only on some statements:
+        // a bare `EXEC`, a `BULK INSERT`… before the first one would commit
+        // on their own. The transaction opens before the first unit.
+        if started.is_ok() && driver.info().dialect == "mssql" {
+            let mut opened = QueryOutcome::default();
+            started = match session.execute("BEGIN TRANSACTION", 0, &mut opened).await {
+                Ok(()) => match opened.errors.first() {
+                    Some(e) => Err(Error::Query(e.message.clone())),
+                    None => Ok(()),
+                },
+                Err(e) => Err(e),
+            };
+        }
         let finished = match started {
             Err(e) => Some(Err(e)),
             Ok(()) => {
