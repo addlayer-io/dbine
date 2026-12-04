@@ -161,7 +161,8 @@ and queries are organized inside each database.
   session. Details: [`docs/script-execution.md`](docs/script-execution.md).
 - **Cell editing:** when a cell is modified, the update code is generated in
   the engine's language. DBine doesn't run it: it appends it to the query and
-  you decide.
+  you decide. Editing a foreign-key cell lists the referenced rows to pick
+  from, and enum columns offer their values.
 - **Add rows and documents:** new rows are added to the pending changes
   together with edits and deletions, and the insert code comes out in each
   engine's language (SQL, Redis commands, `insertMany`, Cypher…). Document
