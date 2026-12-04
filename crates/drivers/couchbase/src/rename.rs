@@ -286,6 +286,19 @@ mod tests {
     }
 
     #[test]
+    fn a_backtick_in_a_name_is_written_single_as_the_server_does() {
+        // Couchbase 8.0.2 writes an index's names verbatim between
+        // backticks: it can't even create an index on `c``d` (its own
+        // rewrite reads `` `c`d` `` and fails at `d`, checked live), so the
+        // name is looked for that way, never doubled.
+        assert_eq!(
+            rename_in("(`c`d` is not missing)", "c`d", "x").as_deref(),
+            Some("(`x` is not missing)")
+        );
+        assert_eq!(rename_in("(`c``d` is not missing)", "c`d", "x"), None);
+    }
+
+    #[test]
     fn nested_and_longer_names_are_not_the_field() {
         assert_eq!(rename_in("(`dir`.`pepe`)", "pepe", "x"), None);
         assert_eq!(rename_in("`pepes`", "pepe", "x"), None);
