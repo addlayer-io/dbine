@@ -101,7 +101,7 @@ jobs:
             os: macos-latest
             target: aarch64-apple-darwin
           - name: macos-x64
-            os: macos-15-intel
+            os: macos-latest
             target: x86_64-apple-darwin
           - name: linux-x64
             os: ubuntu-22.04
@@ -171,9 +171,11 @@ jobs:
           - name: macos-arm64
             os: macos-latest
             target: aarch64-apple-darwin
-          # A native Intel runner (no cross-compiling of native deps).
+          # Built on Apple Silicon for Intel: every native dep is vendored (cc,
+          # cmake) or comes from the SDK, so it cross-compiles; the manifests come
+          # from the host itself (Rosetta) or from one built for this machine.
           - name: macos-x64
-            os: macos-15-intel
+            os: macos-latest
             target: x86_64-apple-darwin
           - name: linux-x64
             os: ubuntu-22.04
@@ -366,6 +368,9 @@ jobs:
           DBINE_GOOGLE_CLIENT_ID: ${{ secrets.DBINE_GOOGLE_CLIENT_ID }}
           DBINE_GOOGLE_CLIENT_SECRET: ${{ secrets.DBINE_GOOGLE_CLIENT_SECRET }}
           DBINE_MICROSOFT_CLIENT_ID: ${{ secrets.DBINE_MICROSOFT_CLIENT_ID }}
+          # `vite build` peaks at 1.8–2 GB of heap, which is Node's default
+          # limit on the 7 GB Apple Silicon runners (it ran out there).
+          NODE_OPTIONS: --max-old-space-size=4096
         with:
           tauriScript: npx --yes @tauri-apps/cli@^2
           # tauri.updater.conf.json: also the signed updater packages.
@@ -396,6 +401,15 @@ jobs:
         shell: bash
         run: |
           app=$(ls -d target/${{ matrix.target }}/release/bundle/macos/*.app | head -1)
+          # Both Macs build on Apple Silicon: the Intel app must hold Intel code.
+          # (No `case` inside `$( )`: macOS's bash 3.2 can't parse it.)
+          want=arm64
+          if [[ "${{ matrix.target }}" == x86_64-* ]]; then want=x86_64; fi
+          for bin in "$app"/Contents/MacOS/*; do
+            archs=$(lipo -archs "$bin")
+            echo "$bin: $archs"
+            [ "$archs" = "$want" ] || { echo "::error::$bin is $archs, not $want"; exit 1; }
+          done
           codesign --verify --deep --strict --verbose=2 "$app"
           codesign -dvv "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Runtime)"
           # The ticket of a just-accepted notarization can take a moment to
