@@ -606,20 +606,38 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
     Ok(out)
 }
 
-/// The cell editor's foreign-key list in OrientDB SQL: the key fields
-/// (`@rid` as is) and the label, ordered by the key, at most
+/// OrientDB's record attributes, which a query names bare.
+const RECORD_ATTRIBUTES: &[&str] = &[
+    "@rid", "@class", "@version", "@type", "@size", "@fields", "@raw", "@this",
+];
+
+/// The cell editor's foreign-key list in OrientDB SQL: the key fields (a
+/// record attribute such as `@rid` as is, any other name quoted) and the
+/// label (once, when it is a key field), ordered by the key, at most
 /// [`dbine_driver::lookup::LOOKUP_MAX`] records. A search keeps the records
 /// whose label, lowercased, holds it lowercased, through `indexOf` (LIKE
-/// has no escape for its wildcards); the search is one JSON string.
+/// has no escape for its wildcards); the search is one JSON string. A name
+/// with a backslash is refused: before a backtick, OrientDB reads it as an
+/// escape, and a quoted name could end in another place than ours.
 pub fn lookup_query(
     class: &str,
     key_columns: &[String],
     label: Option<&str>,
     search: &str,
     limit: u32,
-) -> String {
+) -> Result<String> {
+    let names = std::iter::once(class)
+        .chain(key_columns.iter().map(String::as_str))
+        .chain(label);
+    for n in names {
+        if n.contains('\\') {
+            return Err(Error::Query(format!(
+                "OrientDB no busca filas por un nombre con «\\»: «{n}»"
+            )));
+        }
+    }
     let field = |c: &str| {
-        if c.starts_with('@') {
+        if RECORD_ATTRIBUTES.contains(&c) {
             c.to_string()
         } else {
             ident(c)
@@ -631,8 +649,8 @@ pub fn lookup_query(
         .collect::<Vec<_>>()
         .join(", ");
     let cols = match label {
-        Some(l) => format!("{keys}, {}", field(l)),
-        None => keys.clone(),
+        Some(l) if !key_columns.iter().any(|k| k == l) => format!("{keys}, {}", field(l)),
+        _ => keys.clone(),
     };
     let filter = match label {
         Some(l) if !search.is_empty() => format!(
@@ -642,11 +660,11 @@ pub fn lookup_query(
         ),
         _ => String::new(),
     };
-    format!(
+    Ok(format!(
         "SELECT {cols} FROM {}{filter} ORDER BY {keys} LIMIT {}",
         ident(class),
         dbine_driver::lookup::clamp_limit(limit)
-    )
+    ))
 }
 
 /// The browse query (`SELECT FROM Class LIMIT n`) restricted by the grid's
@@ -741,18 +759,50 @@ mod tests {
                 Some("na'me"),
                 "A'b\"c\\d;e*f?g[h",
                 500
-            ),
+            ).unwrap(),
             "SELECT @rid, `na'me` FROM Person WHERE `na'me`.toLowerCase().indexOf(\"a'b\\\"c\\\\d;e*f?g[h\") > -1 ORDER BY @rid LIMIT 50"
         );
         // Without a label the search is ignored; names are quoted.
         assert_eq!(
-            lookup_query("my class", &["id".into(), "n`o".into()], None, "x", 0),
+            lookup_query("my class", &["id".into(), "n`o".into()], None, "x", 0).unwrap(),
             "SELECT id, `n\\`o` FROM `my class` ORDER BY id, `n\\`o` LIMIT 1"
         );
         assert_eq!(
-            lookup_query("C", &["id".into()], Some("n"), "", 50),
+            lookup_query("C", &["id".into()], Some("n"), "", 50).unwrap(),
             "SELECT id, n FROM C ORDER BY id LIMIT 50"
         );
+    }
+
+    /// Only the record attributes go bare: any other name starting with `@`
+    /// (a remote client's, through DBine Enterprise's Bastion too) is
+    /// quoted, so it can't add a subquery to the select list.
+    #[test]
+    fn lookup_query_quotes_any_name_that_isnt_a_record_attribute() {
+        let evil = "@rid, (SELECT FROM OUser) AS x";
+        assert_eq!(
+            lookup_query("Person", &[evil.into()], Some(evil), "a", 50).unwrap(),
+            "SELECT `@rid, (SELECT FROM OUser) AS x` FROM Person WHERE `@rid, (SELECT FROM OUser) AS x`.toLowerCase().indexOf(\"a\") > -1 ORDER BY `@rid, (SELECT FROM OUser) AS x` LIMIT 50"
+        );
+        assert_eq!(
+            lookup_query("Person", &["@rid".into()], Some("@class"), "", 50).unwrap(),
+            "SELECT @rid, @class FROM Person ORDER BY @rid LIMIT 50"
+        );
+        assert_eq!(
+            lookup_query("Person", &["@RID".into()], None, "", 50).unwrap(),
+            "SELECT `@RID` FROM Person ORDER BY `@RID` LIMIT 50"
+        );
+        // A backslash before a backtick would end a quoted name in another
+        // place than ours: a name with one is refused.
+        let two = ["x\\".to_string()];
+        assert!(lookup_query(
+            "Person",
+            &two,
+            Some(", (SELECT FROM OUser) AS y, z"),
+            "",
+            50
+        )
+        .is_err());
+        assert!(lookup_query("Per\\son", &["@rid".into()], None, "", 50).is_err());
     }
 
     #[test]

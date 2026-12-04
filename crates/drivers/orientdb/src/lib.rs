@@ -1349,7 +1349,7 @@ impl Session for OrientSession {
                 "la búsqueda de filas necesita las columnas de la clave".into(),
             ));
         }
-        let q = ddl::lookup_query(&table.name, key_columns, label_column, search, limit);
+        let q = ddl::lookup_query(&table.name, key_columns, label_column, search, limit)?;
         let mut out = QueryOutcome::default();
         self.statement(&q, dbine_driver::lookup::LOOKUP_MAX as usize, &mut out)
             .await?;
