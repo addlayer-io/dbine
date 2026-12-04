@@ -610,6 +610,57 @@ export interface ObjectRef {
   name: string;
 }
 
+/** "Buscar en la base › Datos" (`search_values`, `dbine_driver::value_search`). */
+export type ValueKind = 'text' | 'number' | 'date' | 'uuid' | 'json';
+export type ValueMatch = 'exact' | 'contains' | 'starts_with';
+export interface KeyPart { column: string; value: Cell }
+export interface ValueHit {
+  table: ObjectRef;
+  /** The column, field or hash field; '' for a key's whole value. */
+  column: string;
+  kind: ValueKind | string;
+  /** As shown: cut to 200 characters around the match. */
+  value: string;
+  /** `value` is the whole cell. */
+  whole: boolean;
+  /** The row's primary key. */
+  key: KeyPart[];
+}
+export interface SkippedTable { table: ObjectRef; reason: 'time' | 'error'; message: string }
+export interface ValueSearchArgs {
+  connection_id: string;
+  database: string;
+  search_id: string;
+  value: string;
+  mode: ValueMatch;
+  case_sensitive: boolean;
+  /** Empty: every schema. */
+  schemas: string[];
+  /** Text the table's name contains, ignoring case. */
+  table_filter: string;
+  /** Empty: all five. */
+  kinds: ValueKind[];
+  max_per_table: number;
+  table_time_limit_s: number;
+  /** Engines with key search. */
+  key_pattern: string;
+}
+export interface ValueSearchResult {
+  hits: ValueHit[];
+  /** Tables in scope. */
+  tables: number;
+  /** Tables searched to the end. */
+  searched: number;
+  skipped: SkippedTable[];
+  /** Tables that reached the per-table maximum. */
+  capped: ObjectRef[];
+  /** The 10,000-hit cap stopped the search. */
+  truncated: boolean;
+  cancelled: boolean;
+}
+/** The `value-search-progress` event: one table done. */
+export interface ValueSearchProgress { search_id: string; done: number; total: number; hits: ValueHit[]; skipped: SkippedTable | null; capped: ObjectRef | null }
+
 export interface ColumnInfo {
   name: string;
   data_type: string;

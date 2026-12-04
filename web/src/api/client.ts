@@ -7,6 +7,7 @@ import type {
 } from './types';
 import type { ColumnFilter } from '../composables/gridFilter';
 import type { MultiDbResponse } from './types';
+import type { ValueSearchArgs, ValueSearchResult } from './types';
 
 // Every backend command, in one place. Commands take one `args` object whose
 // fields are snake_case (serde's default on the Rust side).
@@ -132,6 +133,10 @@ export const api = {
   /** A database's schemas, empty ones too; null: the driver doesn't list them. */
   listSchemas: (connectionId: string, database: string) =>
     invoke<SchemaInfo[] | null>('list_schemas', { args: { connection_id: connectionId, database } }),
+  /** "Buscar en la base › Datos": a value in the data of every table in
+   *  scope, table by table (`value-search-progress`); cancel with
+   *  `cancel_query` on `search:<search_id>`. */
+  searchValues: (args: ValueSearchArgs) => invoke<ValueSearchResult>('search_values', { args }),
   /** One page of a database's objects: a tree folder, a search, a lookup.
    *  `fresh`: from the server, not a list kept a moment ago; `tree`: on the
    *  tree's own session. */
