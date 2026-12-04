@@ -47,6 +47,10 @@ dbine-drivers = { path = "../crates/dbine-drivers", default-features = false }
 dbine-tunnel = { path = "../crates/dbine-tunnel" }
 dbine-sync = { path = "../crates/dbine-sync" }
 dbine-schema = { path = "../crates/dbine-schema" }
+# The editor's syntax check (lint/syntax.rs): each engine's grammar. The copy
+# datafusion already brings (no second one); std only, so the parser keeps
+# its own depth limit and no `recursive` crate comes in.
+sqlparser = { version = "0.62.0", default-features = false, features = ["std"] }
 dbine-transfer = { path = "../crates/dbine-transfer" }
 dbine-ai = { path = "../crates/dbine-ai" }
 dbine-vecmap = { path = "../crates/dbine-vecmap" }

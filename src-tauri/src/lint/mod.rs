@@ -15,7 +15,10 @@ mod lex;
 mod mongo;
 mod shell;
 mod sql;
+pub(crate) mod syntax;
 mod vector;
+
+pub use syntax::Grammar;
 
 use dbine_driver::sql::ScriptDialect;
 use dbine_driver::{DriverInfo, Language};
