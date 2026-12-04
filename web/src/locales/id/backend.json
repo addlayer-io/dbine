@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: tidak dapat membaca label enum: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine tidak tahu cara \"{0}\" menulis teks sehingga pencarian tidak dikirim: pilih jenis koneksi milik mesin tersebut untuk mencari",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB tidak mencari baris berdasarkan nama yang mengandung «\\»: «{0}»",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine tidak tahu cara «{0}» mengutip nama dan tidak mencari baris berdasarkan nama yang mengandung «\\»: «{1}»"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine tidak tahu cara «{0}» mengutip nama dan tidak mencari baris berdasarkan nama yang mengandung «\\»: «{1}»",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "file bukan teks UTF-8 dan kolom menyimpan teks",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "ukuran file {0} byte: hingga 16 MiB dimuat",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "bidang {0} tidak dibaca sendiri: namanya mengandung \".\" atau diawali \"$\"",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "pada hasil indeks pencarian, nilai tidak dibaca terpisah: buka kunci dokumen",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "pada {0} Redis, baris tidak memiliki kunci sendiri: nilai tidak dibaca terpisah",
+  "este motor no lee un valor por su clave": "mesin ini tidak membaca nilai berdasarkan kuncinya",
+  "falta la clave de la fila: sin ella no se lee una celda": "kunci baris tidak ada: tanpanya sel tidak dapat dibaca",
+  "falta la columna a leer": "kolom yang akan dibaca tidak ada",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "kunci baris bernilai null: Cassandra tidak mencari berdasarkan itu",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "kunci tidak mengidentifikasi satu baris: ada lebih dari satu dengan nilai tersebut",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "kunci bernilai komposit pada {0}: sel tidak dibaca berdasarkan itu",
+  "la lectura no trajo la columna {0}": "pembacaan tidak membawa kolom {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "kunci memiliki bidang {0}: namanya mengandung \".\" atau diawali \"$\", sehingga sel tidak dibaca lewat bidang itu",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} menerima pernyataan hingga {1} dan yang ini berukuran {2} MiB: nilainya terlalu besar untuk ditulis seperti ini (file ditulis dalam hex, dua kali ukurannya)"
 }

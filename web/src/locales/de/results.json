@@ -344,7 +344,8 @@
     "editJsonTitle": "{{path}} bearbeiten",
     "removeField": "Dieses Feld entfernen",
     "edited": "Geändert: mit „Speichern“ gespeichert",
-    "apply": "Anwenden"
+    "apply": "Anwenden",
+    "cutInside": "«{{name}}» enthält einen abgeschnittenen Wert: Beim Bearbeiten würde nur ein Teil geschrieben. Öffnen Sie diesen Wert im Viewer, um ihn vollständig zu sehen."
   },
   "search": {
     "open": "Im Ergebnis suchen ({{key}})",
@@ -380,5 +381,47 @@
     "noSearch_one": "1 Zeile von {{table}} (keine Textspalte zum Suchen vorhanden)",
     "first_other": "Erste {{count}} Zeilen von {{table}}: zum Suchen eingeben",
     "noSearch_other": "Erste {{count}} Zeilen von {{table}} (keine Textspalte zum Suchen vorhanden)"
+  },
+  "viewer": {
+    "views": {
+      "text": "Text",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Bild"
+    },
+    "reading": "Vollständiger Wert wird gelesen…",
+    "cutWhy": "Das Raster hat diesen Wert abgeschnitten geliefert und er kann nicht vollständig gelesen werden: {{reason}}.",
+    "limit": "Angezeigt werden die ersten {{size}}: das ist das Limit des Viewers (Einstellungen › Allgemein).",
+    "gone": "Keine Zeile hat diesen Schlüssel mehr: Angezeigt wird, was das Raster geliefert hat.",
+    "readFailed": "Der vollständige Wert konnte nicht gelesen werden: {{error}}",
+    "textShown": "Angezeigt wird das erste MiB des Texts; Kopieren kopiert den ganzen Wert.",
+    "pdf": "Das ist ein PDF: Es hat keine Vorschau, weil das Öffnen eine unverschlüsselte temporäre Datei erfordern würde. Speichern Sie es in einer Datei, um es zu öffnen.",
+    "imageFailed": "Das Bild konnte nicht angezeigt werden: Es wird als Hex angezeigt.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bytes {{from}}–{{to}} von {{total}}",
+    "firstPage": "Erste Seite",
+    "prevPage": "Vorherige Seite",
+    "nextPage": "Nächste Seite",
+    "lastPage": "Letzte Seite",
+    "save": "In Datei speichern…",
+    "saveCut": "Der Wert ist abgeschnitten: Eine Datei mit nur einem Teil wäre nicht das Original.",
+    "binaryFilter": "Binär",
+    "load": "Aus Datei laden…",
+    "loaded": "Wert geladen ({{size}}): Er wird beim Speichern der Änderungen angewendet.",
+    "reasons": {
+      "noTable": "das Ergebnis stammt nicht aus einer Tabelle, die DBine identifizieren kann",
+      "engine": "{{engine}} liest einen Wert nicht über seinen Schlüssel",
+      "expression": "die Spalte ist ein Ausdruck der Abfrage",
+      "noKey": "die Zeile hat im Ergebnis keinen Primär- oder eindeutigen Schlüssel",
+      "keyMissing": "die Schlüsselspalte {{column}} ist nicht im Ergebnis enthalten",
+      "keyNull": "der Schlüssel hat NULL in {{column}}",
+      "keyNotComparable": "der Schlüssel {{column}} wird nicht auf Gleichheit verglichen",
+      "edited": "die Zelle hat eine ungespeicherte Änderung",
+      "newRow": "die Zeile ist noch nicht in der Tabelle",
+      "nested": "der Wert liegt in einem anderen Feld: Der Viewer liest nur Felder der obersten Ebene vollständig"
+    },
+    "loadBinaryNo": "{{engine}} schreibt noch keine Binärdaten in das Änderungsskript: Laden Sie die Datei mit einem eigenen Skript.",
+    "cutNoEdit": "Der Wert ist abgeschnitten: Beim Bearbeiten würde nur ein Teil geschrieben. Verwenden Sie Aus Datei laden… im Viewer."
   }
 }

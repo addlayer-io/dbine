@@ -492,3 +492,6 @@ compare.json:report.scopeSchemas
 compare.json:source.snapshot
 compare.json:source.git
 compare.json:source.revision
+results.json:viewer.views.text
+results.json:viewer.views.hex
+results.json:viewer.dims

@@ -109,6 +109,15 @@ pub struct TdDriver {
     info: DriverInfo,
 }
 
+/// TDengine's limit on a statement (1 MB): a change script whose statement
+/// is longer (a big file loaded into a cell) is refused before it's sent
+/// ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "TDengine", "1 MB")
+}
+
 #[async_trait]
 impl Driver for TdDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
@@ -124,6 +133,18 @@ impl Driver for TdDriver {
     /// in the session (sent as the database of the next ones).
     fn script_mode(&self) -> dbine_driver::ScriptMode {
         dbine_driver::ScriptMode::PerStatement
+    }
+
+    /// A VARBINARY the grid cut at 1 KiB, read whole by its row's key (the
+    /// timestamp, as the update script).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a VARBINARY as `'\x…'`, which the update
+    /// script already writes for any `0x…` ([`ddl::literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
     }
 
     fn supports_explain(&self) -> bool {
@@ -221,7 +242,7 @@ impl Driver for TdDriver {
         columns: &[String],
         rows: &[Vec<Value>],
     ) -> Result<String> {
-        Ok(ddl::insert_script(
+        fits(ddl::insert_script(
             target.schema(),
             &target.name,
             columns,
@@ -230,7 +251,10 @@ impl Driver for TdDriver {
     }
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-        ddl::update_script(target.schema(), &target.name, changes).map_err(Error::Unsupported)
+        fits(
+            ddl::update_script(target.schema(), &target.name, changes)
+                .map_err(Error::Unsupported)?,
+        )
     }
 
     fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
@@ -762,6 +786,23 @@ impl Session for TdSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the table
+    /// named as the update script names it, the key as its literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = ddl::qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Backtick,
+            &table,
+            &|_, v| Ok(ddl::literal(v)),
+        )
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self.strings("SELECT SERVER_VERSION()").await?;
         Ok(format!(

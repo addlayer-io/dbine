@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: enum 레이블을 읽을 수 없습니다: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine이 「{0}」의 텍스트 기록 방식을 알 수 없어 검색을 보내지 않습니다. 검색하려면 해당 엔진의 연결 유형을 선택하세요",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB는 「\\」가 포함된 이름으로 행을 검색하지 않습니다: 「{0}」",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine은 「{0}」가 이름을 인용하는 방식을 알 수 없어 「\\」가 포함된 이름으로 행을 검색하지 않습니다: 「{1}」"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine은 「{0}」가 이름을 인용하는 방식을 알 수 없어 「\\」가 포함된 이름으로 행을 검색하지 않습니다: 「{1}」",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "파일이 UTF-8 텍스트가 아닌데 열에는 텍스트가 저장됩니다",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "파일 크기가 {0}바이트입니다. 최대 16 MiB까지 불러옵니다",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "필드 {0}은(는) 단독으로 읽을 수 없습니다. 이름에 \".\"이 있거나 \"$\"로 시작합니다",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "검색 인덱스 결과에서는 값을 따로 읽을 수 없습니다. 문서 키를 여십시오",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "Redis {0}에서는 행에 고유한 키가 없어 값을 따로 읽을 수 없습니다",
+  "este motor no lee un valor por su clave": "이 엔진은 키로 값을 읽지 않습니다",
+  "falta la clave de la fila: sin ella no se lee una celda": "행의 키가 없습니다. 키가 없으면 셀을 읽을 수 없습니다",
+  "falta la columna a leer": "읽을 열이 없습니다",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "행의 키가 null 값입니다. Cassandra는 null로 검색하지 않습니다",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "키가 한 행을 특정하지 못합니다. 해당 값을 가진 행이 둘 이상입니다",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "키가 {0}에서 복합 값입니다. 이로는 셀을 읽을 수 없습니다",
+  "la lectura no trajo la columna {0}": "읽기 결과에 열 {0}이(가) 없습니다",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "키에 필드 {0}이(가) 있습니다. 이름에 「.」이 포함되어 있거나 「$」로 시작하므로 이 필드로는 셀을 읽을 수 없습니다",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0}은(는) 최대 {1}까지의 구문을 허용하는데 이 구문은 {2} MiB입니다. 값이 너무 커서 이 방식으로는 기록할 수 없습니다(파일은 hex로 기록되며 크기가 두 배가 됩니다)"
 }

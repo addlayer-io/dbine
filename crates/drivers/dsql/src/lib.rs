@@ -9,6 +9,8 @@
 
 #[path = "../../dynamodb/src/aws.rs"]
 mod aws;
+#[path = "../../postgres/src/bytea.rs"]
+mod bytea;
 mod index_usage;
 // tokio-postgres over rustls, shared with the PostgreSQL driver.
 mod monitor;
@@ -279,6 +281,58 @@ impl Driver for DsqlDriver {
                 template: "CREATE FUNCTION \"{schema}\".\"{name}\"(p_id integer)\nRETURNS integer\nLANGUAGE sql\nAS $$\n    SELECT p_id * 2\n$$;".into(),
             },
         ]
+    }
+
+    /// A bytea the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a bytea column as its hex input, `'\x…'`
+    /// ([`bytea`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
+    /// The default INSERTs, with bytes as bytea's hex input.
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<Json>],
+    ) -> Result<String> {
+        let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+        self.insert_script(target, &names, &bytea::bytea_rows(columns, rows))
+    }
+
+    /// The default UPDATEs, with bytes as bytea's hex input (in the key
+    /// too: the grid gives a bytea key as `0x…`).
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        let mut changes = changes.to_vec();
+        for c in &mut changes {
+            bytea::bytea_pairs(types, &mut c.set);
+            bytea::bytea_pairs(types, &mut c.key);
+        }
+        self.update_script(target, &changes)
+    }
+
+    /// The default DELETEs, a bytea key as its hex input.
+    fn delete_script_typed(
+        &self,
+        target: &ObjectRef,
+        keys: &[Vec<(String, Json)>],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        let mut keys = keys.to_vec();
+        for k in &mut keys {
+            bytea::bytea_pairs(types, k);
+        }
+        self.delete_script(target, &keys)
     }
 
     /// The indexes, without usage counters (see `index_usage`).
@@ -1396,6 +1450,20 @@ impl Session for DsqlSession {
         permissions::check(&self.client).await
     }
 
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the default update script's literals (a bytea key as its hex
+    /// input); the bytea is converted under the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(key_literal(&req.types, c, v))
+        })
+        .await
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -1411,6 +1479,15 @@ impl Session for DsqlSession {
     ) -> Result<dbine_driver::DependencyReport> {
         references::references(self, target, scan).await
     }
+}
+
+/// A key value of `column` as the default update script writes it
+/// (`ddl::sql_literal` with ANSI strings), a bytea's `0x…` as its hex
+/// input ([`bytea`]).
+fn key_literal(types: &[ResultColumn], column: &str, v: &Json) -> String {
+    let mut pair = [(column.to_string(), v.clone())];
+    bytea::bytea_pairs(types, &mut pair);
+    ddl::sql_literal(&ddl::SqlFlavor::ansi(), &pair[0].1)
 }
 
 /// A text cell as JSON, by the column's type.
@@ -1446,6 +1523,60 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Double, &table_sql(Quote::Double, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        // A bytea key by its bytes; text that looks like bytes stays text.
+        let types = [
+            ResultColumn::new("id", "bytea"),
+            ResultColumn::new("code", "text"),
+        ];
+        assert_eq!(
+            key_literal(&types, "id", &Json::from("0x0A0B")),
+            r"'\x0a0b'"
+        );
+        assert_eq!(
+            key_literal(&types, "code", &Json::from("0x0A0B")),
+            "'0x0A0B'"
+        );
+    }
+
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        let d = &drivers()[0];
+        assert!(d.supports_cell_value() && d.writes_binary_hex());
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: Some("public".into()),
+            name: "dbine_cv".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "int4"),
+            ResultColumn::new("b", "bytea"),
+        ];
+        let change = dbine_driver::RowChange {
+            key: vec![("id".into(), Json::from(1))],
+            set: vec![("b".into(), Json::from("0x00FF"))],
+            ..Default::default()
+        };
+        let up = d.update_script_typed(&t, &[change], &types).unwrap();
+        assert_eq!(
+            up,
+            r#"UPDATE "public"."dbine_cv" SET "b" = '\x00ff' WHERE "id" = 1;"#
+        );
+        let ins = d
+            .insert_script_typed(&t, &types, &[vec![Json::from(1), Json::from("0x00FF")]])
+            .unwrap();
+        assert!(ins.contains(r"(1, '\x00ff')"), "{ins}");
+    }
 
     #[test]
     fn writes_open_transactions() {

@@ -3046,6 +3046,36 @@ impl Session for MySqlSession {
         }))
     }
 
+    /// One cell by its row's key (see [`dbine_driver::cell`]): bound where
+    /// the variant binds, else (and for a key with bytes, which don't bind
+    /// as text) as the update script's literals, backslashes doubled.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        let v = self.variant;
+        // Manticore's tables have no database part (as its UPDATE).
+        let table = if v == Variant::Manticore {
+            quote_ident(Quote::Backtick, &req.table.name)
+        } else {
+            table_sql(Quote::Backtick, &req.table)
+        };
+        let binary = |c: &str| crate::design::binary_column(&req.types, c);
+        let lit = |c: &str, x: &serde_json::Value| Ok(crate::design::key_literal(v, x, binary(c)));
+        if req
+            .key
+            .iter()
+            .any(|(c, x)| binary(c) && dbine_driver::json_bytes_hex(x).is_some())
+        {
+            let (stmt, pairs) = cell_statement(Quote::Backtick, &table, req)?;
+            let text =
+                stmt.render(|i| crate::design::key_literal(v, &pairs[i].1, binary(&pairs[i].0)));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Backtick, &table, &lit).await
+    }
+
     /// `SHOW INDEX` plus the engine's usage counters (see `index_usage`).
     async fn index_usage(
         &mut self,

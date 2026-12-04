@@ -461,6 +461,17 @@ impl Driver for SnowflakeDriver {
         true
     }
 
+    /// A BINARY the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BINARY column as `TO_BINARY('…', 'HEX')`
+    /// (see [`ddl::key_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// Hybrid tables' indexes and every table's foreign keys; no usage
     /// counters (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
@@ -1771,6 +1782,19 @@ impl Session for SnowflakeSession {
         _scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::DependencyReport> {
         Ok(dbine_driver::DependencyReport::default())
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's literals (backslashes doubled).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(ddl::key_literal(&req.types, c, v))
+        })
+        .await
     }
 
     async fn index_usage(

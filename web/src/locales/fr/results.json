@@ -364,7 +364,8 @@
     "editJsonTitle": "Modifier {{path}}",
     "removeField": "Retirer ce champ",
     "edited": "Modifié : enregistré avec « Enregistrer »",
-    "apply": "Appliquer"
+    "apply": "Appliquer",
+    "cutInside": "« {{name}} » contient une valeur tronquée : la modifier n'écrirait qu'une partie. Ouvrez cette valeur dans la visionneuse pour la voir en entier."
   },
   "search": {
     "open": "Rechercher dans le résultat ({{key}})",
@@ -405,5 +406,47 @@
     "noSearch_many": "{{count}} premières lignes de {{table}} (aucune colonne de texte où rechercher)",
     "first_other": "{{count}} premières lignes de {{table}} : saisissez pour rechercher",
     "noSearch_other": "{{count}} premières lignes de {{table}} (aucune colonne de texte où rechercher)"
+  },
+  "viewer": {
+    "views": {
+      "text": "Texte",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Image"
+    },
+    "reading": "Lecture de la valeur complète…",
+    "cutWhy": "La grille a fourni cette valeur tronquée et elle ne peut pas être lue en entier : {{reason}}.",
+    "limit": "Affichage des {{size}} premiers : c'est la limite de la visionneuse (Paramètres › Général).",
+    "gone": "Aucune ligne n'a plus cette clé : affichage de ce que la grille a fourni.",
+    "readFailed": "Impossible de lire la valeur complète : {{error}}",
+    "textShown": "Affichage du premier Mio du texte ; Copier copie la valeur entière.",
+    "pdf": "Ceci est un PDF : il n'a pas d'aperçu, car l'ouvrir nécessiterait un fichier temporaire non chiffré. Enregistrez-le dans un fichier pour l'ouvrir.",
+    "imageFailed": "Impossible d'afficher l'image : affichage en hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Octets {{from}}–{{to}} sur {{total}}",
+    "firstPage": "Première page",
+    "prevPage": "Page précédente",
+    "nextPage": "Page suivante",
+    "lastPage": "Dernière page",
+    "save": "Enregistrer dans un fichier…",
+    "saveCut": "La valeur est tronquée : un fichier ne contenant qu'une partie ne serait pas l'original.",
+    "binaryFilter": "Binaire",
+    "load": "Charger depuis un fichier…",
+    "loaded": "Valeur chargée ({{size}}) : elle est appliquée à l'enregistrement des modifications.",
+    "reasons": {
+      "noTable": "le résultat ne provient pas d'une table que DBine identifie",
+      "engine": "{{engine}} ne lit pas une valeur par sa clé",
+      "expression": "la colonne est une expression de la requête",
+      "noKey": "la ligne n'a pas de clé primaire ni unique dans le résultat",
+      "keyMissing": "la colonne {{column}} de la clé n'est pas dans le résultat",
+      "keyNull": "la clé a NULL dans {{column}}",
+      "keyNotComparable": "la clé {{column}} ne se compare pas par égalité",
+      "edited": "la cellule a une modification non enregistrée",
+      "newRow": "la ligne n'est pas encore dans la table",
+      "nested": "la valeur est dans un autre champ : la visionneuse ne lit en entier que les champs de premier niveau"
+    },
+    "loadBinaryNo": "{{engine}} n'écrit pas encore de binaires dans le script de modifications : chargez le fichier avec votre propre script.",
+    "cutNoEdit": "La valeur est tronquée : la modifier n'écrirait qu'une partie. Utilisez Charger depuis un fichier… dans la visionneuse."
   }
 }

@@ -13,6 +13,8 @@
     "copyFormatHelp": "Lo que copia ⌘C en la grilla de resultados.",
     "maxRows": "Filas máximas por query",
     "maxRowsHelp": "Tope de filas que trae cada ejecución en el editor.",
+    "viewerLimit": "Límite del visor de valores (MiB)",
+    "viewerLimitHelp": "Cuánto lee como máximo el visor de una celda cuando trae un valor completo (de 1 a 128 MiB).",
     "keptResults": "Resultados que conserva cada editor",
     "keptResultsHelp": "Cuántas ejecuciones anteriores sin fijar quedan en pestañas debajo del editor. Las fijadas no cuentan y solo se cierran a mano.",
     "keepResults": "Conservar resultados al cerrar DBine",

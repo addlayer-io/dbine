@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0} : impossible de lire les libellés de l'enum : {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine ne sait pas comment « {0} » écrit les textes et n'envoie pas la recherche : choisissez le type de connexion de ce moteur pour rechercher",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB ne recherche pas de lignes par un nom contenant «\\» : « {0} »",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine ne sait pas comment « {0} » délimite les noms et ne recherche pas de lignes par un nom contenant «\\» : « {1} »"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine ne sait pas comment « {0} » délimite les noms et ne recherche pas de lignes par un nom contenant «\\» : « {1} »",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "le fichier n'est pas du texte UTF-8 et la colonne stocke du texte",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "le fichier pèse {0} octets : jusqu'à 16 Mio sont chargés",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "le champ {0} ne se lit pas seul : son nom contient « . » ou commence par « $ »",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "dans les résultats d'un index de recherche, la valeur ne se lit pas à part : ouvrez la clé du document",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "dans un {0} Redis, une ligne n'a pas de clé propre : la valeur ne se lit pas à part",
+  "este motor no lee un valor por su clave": "ce moteur ne lit pas une valeur par sa clé",
+  "falta la clave de la fila: sin ella no se lee una celda": "la clé de la ligne est manquante : sans elle, une cellule ne peut pas être lue",
+  "falta la columna a leer": "la colonne à lire est manquante",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "la clé de la ligne a une valeur nulle : Cassandra ne recherche pas par elle",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "la clé n'identifie pas une seule ligne : plusieurs ont ces valeurs",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "la clé a une valeur composite dans {0} : une cellule n'est pas lue par elle",
+  "la lectura no trajo la columna {0}": "la lecture n'a pas renvoyé la colonne {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "la clé a le champ {0} : son nom contient « . » ou commence par « $ », et une cellule n'est pas lue par lui",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} accepte des instructions d'au plus {1} et celle-ci occupe {2} MiB : la valeur est trop grande pour être écrite ainsi (un fichier s'écrit en hex, le double de sa taille)"
 }

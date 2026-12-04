@@ -491,6 +491,8 @@ pub fn run() {
             commands::export::export_query_to_file,
             commands::chart::chart_aggregate,
             commands::pivot::pivot_aggregate,
+            commands::cells::cell_value,
+            commands::cells::read_value_file,
             commands::schema::database_schema,
             commands::schema::table_ddl,
             commands::schema::insert_script,

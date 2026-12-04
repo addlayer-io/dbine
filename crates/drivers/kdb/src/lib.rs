@@ -191,6 +191,11 @@ pub struct KdbDriver {
 
 #[async_trait]
 impl Driver for KdbDriver {
+    /// A byte vector the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> &DriverInfo {
         &self.info
     }
@@ -851,6 +856,16 @@ impl Session for KdbSession {
     }
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
+    }
+
+    /// One cell by its row's key ([`edit::cell_select`]), converted up
+    /// to the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = edit::cell_select(&req.table.name, &req.key, &req.column)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
     }
 
     async fn server_version(&mut self) -> Result<String> {

@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: nie można odczytać etykiet enum: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine nie wie, jak „{0}” zapisuje teksty, i nie wysyła wyszukiwania: wybierz typ połączenia tego silnika, aby wyszukiwać",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB nie wyszukuje wierszy po nazwie zawierającej „\\”: „{0}”",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine nie wie, jak „{0}” cytuje nazwy, i nie wyszukuje wierszy po nazwie zawierającej „\\”: „{1}”"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine nie wie, jak „{0}” cytuje nazwy, i nie wyszukuje wierszy po nazwie zawierającej „\\”: „{1}”",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "plik nie jest tekstem UTF-8, a kolumna przechowuje tekst",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "plik ma {0} bajtów: wczytywane jest do 16 MiB",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "pola {0} nie można odczytać osobno: jego nazwa zawiera „.” lub zaczyna się od „$”",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "w wynikach indeksu wyszukiwania wartości nie odczytuje się osobno: otwórz klucz dokumentu",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "w {0} Redisa wiersz nie ma własnego klucza: wartości nie odczytuje się osobno",
+  "este motor no lee un valor por su clave": "ten silnik nie odczytuje wartości według jej klucza",
+  "falta la clave de la fila: sin ella no se lee una celda": "brak klucza wiersza: bez niego nie można odczytać komórki",
+  "falta la columna a leer": "brak kolumny do odczytu",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "klucz wiersza ma wartość pustą: Cassandra nie wyszukuje według niej",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "klucz nie identyfikuje jednego wiersza: więcej niż jeden ma te wartości",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "klucz ma w {0} wartość złożoną: komórki nie odczytuje się według niej",
+  "la lectura no trajo la columna {0}": "odczyt nie zwrócił kolumny {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "klucz ma pole {0}: jego nazwa zawiera „.” lub zaczyna się od „$”, więc komórka nie jest przez nie odczytywana",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} przyjmuje instrukcje do {1}, a ta zajmuje {2} MiB: wartość jest za duża, aby zapisać ją w ten sposób (plik jest zapisywany w hex, dwukrotnie większy od swojego rozmiaru)"
 }

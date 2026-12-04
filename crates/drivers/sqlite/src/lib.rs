@@ -263,6 +263,17 @@ impl Driver for SqliteDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB column as `X'…'` (see
+    /// [`vector::scripts`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn backup(&self) -> Option<dbine_driver::BackupSpec> {
         Some(backup::spec())
     }
@@ -362,9 +373,9 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
 {
     // A sink's run converts its cells whole on that thread too.
-    let whole = dbine_driver::values_whole();
+    let scope = dbine_driver::ValueScope::current();
     tokio::task::spawn_blocking(move || {
-        let _whole = dbine_driver::WholeValues::set(whole);
+        let _scope = scope.enter();
         f()
     })
     .await
@@ -592,6 +603,30 @@ impl Session for SqliteSession {
             .await?;
         out.merge(local);
         res
+    }
+
+    /// One cell by its row's key, with the key's values bound (see
+    /// [`dbine_driver::cell`]), or as the typed update script's literals
+    /// when the key holds bytes; the blob is converted on the connection's
+    /// thread under the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        use vector::scripts::{key_has_bytes, typed_key_literal};
+        let table = table_sql(Quote::Double, &req.table);
+        let lit = |c: &str, v: &serde_json::Value| {
+            typed_key_literal(vector::Engine::Sqlite, &req.types, c, v)
+        };
+        // Bytes don't bind as the grid's `0x…` text: such a key goes as
+        // the update script's `X'…'`.
+        if key_has_bytes(&req.types, &req.key) {
+            let (stmt, pairs) = cell_statement(Quote::Double, &table, req)?;
+            let text = stmt.render(|i| lit(&pairs[i].0, &pairs[i].1));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Double, &table, &|c, v| Ok(lit(c, v))).await
     }
 
     /// One statement on a connection that can't write, under an authorizer

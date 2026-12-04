@@ -723,6 +723,14 @@ pub enum Call {
         session: u64,
         routine: ObjectRef,
     },
+    /// One cell of a row, whole up to `request.max_bytes`
+    /// (`Session::cell_value`). A host published before it answers
+    /// `Unsupported`; the app only asks drivers whose manifest says
+    /// `supports_cell_value`.
+    CellValue {
+        session: u64,
+        request: dbine_driver::CellRequest,
+    },
     /// One page of the database's objects (`Session::list_objects_page`). A
     /// host published before it, or a driver without it, answers
     /// `Unsupported`: the app then pages `list_objects` itself.
@@ -876,6 +884,7 @@ pub enum Reply {
     SchedulerLogs(Vec<dbine_driver::MonitorTable>),
     Functions(Vec<dbine_driver::FunctionInfo>),
     Routines(Vec<dbine_driver::RoutineSignature>),
+    CellValue(dbine_driver::CellValue),
     ObjectPage(dbine_driver::ObjectPage),
     VectorSearch(dbine_driver::VectorSearchScript),
     /// Only ever answers `Call::LookupRows`, which only an app that knows it sends.
@@ -959,6 +968,15 @@ pub struct DriverMeta {
     /// in older manifests: not offered).
     #[serde(default)]
     pub supports_index_usage: bool,
+    /// The value viewer reads a cut value whole (`Session::cell_value`;
+    /// absent in older manifests: not offered).
+    #[serde(default)]
+    pub supports_cell_value: bool,
+    /// Change scripts write a whole `0x…` into a binary column as bytes
+    /// (`Driver::writes_binary_hex`; absent in older manifests: "Cargar
+    /// desde archivo…" isn't offered on binary columns).
+    #[serde(default)]
+    pub writes_binary_hex: bool,
     /// Queries read other databases as `db.table` (`Driver::cross_database`;
     /// absent in older manifests: not offered).
     #[serde(default)]
@@ -1042,6 +1060,8 @@ impl DriverMeta {
             script_defaults: Some(d.script_defaults()),
             supports_manual_transactions: d.supports_manual_transactions(),
             supports_index_usage: d.supports_index_usage(),
+            supports_cell_value: d.supports_cell_value(),
+            writes_binary_hex: d.writes_binary_hex(),
             cross_database: d.cross_database(),
             supports_index_toggle: d.supports_index_toggle(),
             supports_refresh_statistics: d.supports_refresh_statistics(),
@@ -1253,6 +1273,70 @@ mod tests {
             .leak();
         let back: dbine_driver::Field = rmp_serde::from_slice(plain).unwrap();
         assert!(!back.directory);
+    }
+
+    /// The value viewer's flags: an older app reads a newer manifest
+    /// (they're ignored), and a newer app reads an older one (they're
+    /// absent: not offered).
+    #[test]
+    fn the_cell_flags_reach_older_and_newer_apps() {
+        struct Flags(DriverInfo);
+        #[async_trait::async_trait]
+        impl dbine_driver::Driver for Flags {
+            fn info(&self) -> &DriverInfo {
+                &self.0
+            }
+            async fn connect(
+                &self,
+                _: &ConnectionConfig,
+                _: Option<&str>,
+            ) -> dbine_driver::Result<Box<dyn dbine_driver::Session>> {
+                Err(Error::Unsupported("test".into()))
+            }
+            fn supports_cell_value(&self) -> bool {
+                true
+            }
+            fn writes_binary_hex(&self) -> bool {
+                true
+            }
+        }
+        let d = Flags(DriverInfo {
+            tls: Default::default(),
+            tls_port: None,
+            id: "flags",
+            name: "Flags",
+            family: dbine_driver::Family::Relational,
+            language: dbine_driver::Language::Sql,
+            dialect: "standard",
+            default_port: 0,
+            fields: vec![],
+            databases_label: "",
+            has_schemas: true,
+            object_kinds: vec![],
+        });
+        let meta = DriverMeta::of("flags", &d);
+        assert!(meta.supports_cell_value && meta.writes_binary_hex);
+        #[derive(Deserialize)]
+        struct OldMeta {
+            supports_index_usage: bool,
+        }
+        // On the wire (MessagePack) and in the manifest file (JSON).
+        let body = rmp_serde::to_vec_named(&meta).unwrap();
+        let old: OldMeta = rmp_serde::from_slice(&body).unwrap();
+        assert!(!old.supports_index_usage);
+        let text = serde_json::to_string(&meta).unwrap();
+        let old: OldMeta = serde_json::from_str(&text).unwrap();
+        assert!(!old.supports_index_usage);
+        // An older host's manifest: neither key.
+        let mut v: Value = rmp_serde::from_slice(&body).unwrap();
+        let fields = v.as_object_mut().unwrap();
+        assert!(fields.remove("supports_cell_value").is_some());
+        assert!(fields.remove("writes_binary_hex").is_some());
+        let body = rmp_serde::to_vec_named(&v).unwrap();
+        let back: DriverMeta = rmp_serde::from_slice(&body).unwrap();
+        assert!(!back.supports_cell_value && !back.writes_binary_hex);
+        let back: DriverMeta = serde_json::from_value(v).unwrap();
+        assert!(!back.supports_cell_value && !back.writes_binary_hex);
     }
 
     #[test]
@@ -2023,6 +2107,14 @@ mod tests {
                 },
                 "LookupRows",
             ),
+            (
+                64,
+                Call::CellValue {
+                    session: 3,
+                    request: dbine_driver::cell::hostile_request(),
+                },
+                "CellValue",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -2469,6 +2561,44 @@ mod tests {
         let body = rmp_serde::to_vec_named(&Reply::IndexUsage(report.clone())).unwrap();
         match rmp_serde::from_slice::<Reply>(&body).unwrap() {
             Reply::IndexUsage(back) => assert_eq!(back, report),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_cell_value_round_trips() {
+        let request = dbine_driver::cell::hostile_request();
+        let body = rmp_serde::to_vec_named(&ToHost::Call {
+            id: 9,
+            call: Call::CellValue {
+                session: 3,
+                request: request.clone(),
+            },
+        })
+        .unwrap();
+        match rmp_serde::from_slice::<ToHost>(&body).unwrap() {
+            ToHost::Call {
+                id: 9,
+                call:
+                    Call::CellValue {
+                        session,
+                        request: back,
+                    },
+            } => {
+                assert_eq!(session, 3);
+                // Key order, the null key value and the limit come back as sent.
+                assert_eq!(back, request);
+            }
+            other => panic!("{other:?}"),
+        }
+        let v = dbine_driver::CellValue {
+            value: json!("0x00FF…"),
+            found: true,
+            truncated: true,
+        };
+        let body = rmp_serde::to_vec_named(&Reply::CellValue(v.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::CellValue(back) => assert_eq!(back, v),
             other => panic!("{other:?}"),
         }
     }

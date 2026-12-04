@@ -280,9 +280,12 @@ fn slot_in(v: Variant, c: &dbine_driver::ResultColumn, described: bool) -> Slot 
             "string" | "var_string" | "varchar" | "blob" | "tiny_blob" | "medium_blob"
             | "long_blob" | "binary" | "varbinary" | "tinyblob" | "mediumblob" | "longblob",
         ) => Slot::Text,
-        // MariaDB sends its vectors as a VAR_STRING (binary): a BLOB (its
-        // JSON and TEXT columns too) or a fixed STRING isn't one, nor is a
-        // catalog's binary type (its vectors say `vector(n)`).
+        // MariaDB sends its vectors as a VAR_STRING (binary), which a result
+        // names `varbinary` with no size (`cells::result_column`): as
+        // without types. A catalog's `varbinary(n)` has its size.
+        (Variant::MariaDb, "var_string" | "varbinary") if !t.contains('(') => Slot::Unknown,
+        // A BLOB (its JSON and TEXT columns too) or a fixed STRING isn't one,
+        // nor is a catalog's binary type (its vectors say `vector(n)`).
         (
             Variant::MariaDb,
             "string" | "blob" | "tiny_blob" | "medium_blob" | "long_blob" | "binary" | "varbinary"
@@ -2982,8 +2985,13 @@ mod tests {
             assert_eq!(s(Variant::AuroraMySql, ty), Slot::Text, "{ty}");
         }
         assert_eq!(s(Variant::MariaDb, "longtext"), Slot::Text);
-        // MariaDB's come as a VAR_STRING: its JSON's BLOB isn't one.
+        // MariaDB's come as a VAR_STRING: its JSON's BLOB isn't one. A
+        // result names that binary VAR_STRING `varbinary` (no size), its
+        // JSON's BLOB `longtext`.
         assert_eq!(s(Variant::MariaDb, "var_string"), Slot::Unknown);
+        assert_eq!(s(Variant::MariaDb, "varbinary"), Slot::Unknown);
+        assert_eq!(s(Variant::MariaDb, "longtext"), Slot::Text);
+        assert_eq!(s(Variant::MySql, "varbinary"), Slot::Text);
         for ty in ["blob", "long_blob", "string", "binary(4)", "varbinary(8)"] {
             assert_eq!(s(Variant::MariaDb, ty), Slot::Text, "{ty}");
         }

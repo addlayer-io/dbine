@@ -200,6 +200,10 @@ export interface DriverInfo {
   supports_manual_transactions?: boolean;
   /** A table's indexes with their usage (`Session::index_usage`). */
   supports_index_usage?: boolean;
+  /** Its sessions read one cell whole by the row's key (`Session::cell_value`). */
+  supports_cell_value?: boolean;
+  /** Its change scripts write a whole `0x…` value into a binary column as bytes (`Driver::writes_binary_hex`). */
+  writes_binary_hex?: boolean;
   /** Queries read other databases as `db.table` (`Driver::cross_database`):
    *  the editor completes their tables and columns. */
   cross_database?: boolean;

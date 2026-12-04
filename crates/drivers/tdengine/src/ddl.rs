@@ -307,6 +307,18 @@ pub fn delete_script(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        let r = hostile_request();
+        let table = super::qualified(r.table.schema(), &r.table.name);
+        let (st, pairs) = cell_statement(dbine_driver::sql::Quote::Backtick, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| super::literal(&pairs[i].1)),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a''b"c\\d;e`]' AND `n` IS NULL"#
+        );
+    }
+
     use super::*;
     use dbine_driver::ColumnDef;
     use serde_json::json;

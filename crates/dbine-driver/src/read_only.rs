@@ -1041,6 +1041,14 @@ impl Session for ReadOnlySession {
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<crate::IndexUsageReport>> {
         self.inner.index_usage(table).await
     }
+    /// A read of one cell by its key (a `SELECT`, or the engine's own key
+    /// read): nothing to guard.
+    async fn cell_value(
+        &mut self,
+        req: &crate::cell::CellRequest,
+    ) -> Result<crate::cell::CellValue> {
+        self.inner.cell_value(req).await
+    }
     async fn dependents(
         &mut self,
         target: &crate::DependencyTarget,
@@ -1531,6 +1539,17 @@ mod tests {
                 label: None,
             }])
         }
+
+        async fn cell_value(
+            &mut self,
+            req: &crate::cell::CellRequest,
+        ) -> crate::error::Result<crate::cell::CellValue> {
+            self.0.lock().unwrap().push(format!("cell {}", req.column));
+            Ok(crate::cell::CellValue {
+                found: true,
+                ..Default::default()
+            })
+        }
     }
 
     #[test]
@@ -1552,6 +1571,18 @@ mod tests {
             vec![crate::RoutineSignature::default()]
         );
         assert_eq!(*log.lock().unwrap(), ["routine f"]);
+    }
+
+    /// The value viewer's read reaches the driver on a read-only session:
+    /// it only reads.
+    #[test]
+    fn cell_value_passes_through_read_only() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let req = crate::cell::hostile_request();
+        assert!(ready(ro.cell_value(&req)).unwrap().found);
+        assert_eq!(*log.lock().unwrap(), [format!("cell {}", req.column)]);
     }
 
     #[test]

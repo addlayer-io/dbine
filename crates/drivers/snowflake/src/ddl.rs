@@ -416,8 +416,7 @@ pub fn update_script_typed(
     types: &[ResultColumn],
 ) -> String {
     let name = table_name(schema, table);
-    let lit =
-        |col: &str, v: &Json| value_as(v, vector_element(types.iter().find(|c| c.name == col)));
+    let lit = |col: &str, v: &Json| key_literal(types, col, v);
     changes
         .iter()
         .filter(|c| !c.set.is_empty())
@@ -450,6 +449,21 @@ pub fn update_script_typed(
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A value of `col` as the typed update script writes it, in its `SET`
+/// and its `WHERE`: a whole `0x…` (a file loaded into the cell, or the
+/// bytes the results gave) into a BINARY column through
+/// `TO_BINARY('…', 'HEX')`, a vector cast to its column's element, the rest
+/// as [`value`]. The value viewer reads a cell by it.
+pub fn key_literal(types: &[ResultColumn], col: &str, v: &Json) -> String {
+    let c = types.iter().find(|c| c.name == col);
+    if let (Some(c), Some(hex)) = (c, dbine_driver::json_bytes_hex(v)) {
+        if matches!(kind_of(&c.type_name), Kind::Binary) {
+            return format!("TO_BINARY('{hex}', 'HEX')");
+        }
+    }
+    value_as(v, vector_element(c))
 }
 
 /// `DELETE … WHERE <key>` per row key, with the same literals as [`update_script`].
@@ -700,6 +714,24 @@ pub fn assemble(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        use serde_json::json;
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Double, &table_sql(Quote::Double, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\\d;e`]' AND "n" IS NULL"#
+        );
+        // A BINARY key by its bytes.
+        let types = [ResultColumn::new("ID", "BINARY(16)")];
+        assert_eq!(
+            key_literal(&types, "ID", &json!("0x0A0B")),
+            "TO_BINARY('0A0B', 'HEX')"
+        );
+    }
 
     /// Issue #240: BINARY values went as '0x…' text, which Snowflake's
     /// default hex input refuses.

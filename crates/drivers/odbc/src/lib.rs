@@ -429,6 +429,18 @@ impl Driver for OdbcDriver {
         design::eng(self.preset) != design::Eng::NetSuite
     }
 
+    /// A binary value the grid cut at 1 KiB, or a text at 8 MiB, read whole
+    /// by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a binary column as the engine's binary
+    /// literal, on the presets that have one ([`design::writes_binary`]).
+    fn writes_binary_hex(&self) -> bool {
+        design::writes_binary(self.preset)
+    }
+
     /// The indexes and keys of the ODBC catalog, with the engine's counters
     /// where it keeps them per index (see [`index_usage`]).
     fn supports_index_usage(&self) -> bool {
@@ -1107,9 +1119,9 @@ impl OdbcSession {
     ) -> Result<T> {
         let inner = self.inner.clone();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let conn = inner.conn.lock().unwrap_or_else(|e| e.into_inner());
             inner
                 .slot
@@ -1795,6 +1807,23 @@ impl Session for OdbcSession {
             }
         }
         Ok(tables)
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), quoted as
+    /// the preset quotes and the key as its typed literals; the value is
+    /// read on the connection's thread up to the viewer's limit
+    /// (`ValueScope`).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let p = self.preset;
+        let quote = design::quote(p);
+        let table = dbine_driver::cell::table_sql(quote, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, quote, &table, &|c, v| {
+            Ok(design::key_literal(p, &req.types, c, v))
+        })
+        .await
     }
 
     async fn index_usage(

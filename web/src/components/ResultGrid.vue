@@ -13,6 +13,9 @@ import { createLookupSearch, filterOptions, lookupFills, pickerKey, setSelected,
 import { nextSort } from '../composables/gridSort';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import CellViewer from './CellViewer.vue';
+import type { CellAddress } from '../api/cells';
+import { addressFor, isAddress, noAddressText, type CellSource } from '../composables/cellSource';
+import { editsInline, isBinaryType, isCut, looksBinary, type LoadMode } from '../composables/cellValue';
 import { ELEMENT_NAMES, checkVector, isDense, sameVector, shownVectorMeta, vectorMeta, vectorPreview, type VectorPreview } from '../composables/vector';
 import { vectorProblemText } from '../composables/vectorLabels';
 import { columnKind, describe, menuFor, parseFilter, type ColumnFilter, type FilterMenuEntry, type FilterState } from '../composables/gridFilter';
@@ -94,6 +97,8 @@ const props = defineProps<{
   marks?: ArrayLike<number> | null;
   /** How the grid looked before its tab was paused: it starts that way. */
   initialState?: GridState | null;
+  /** Where the value viewer reads a cut value whole (composables/cellSource.ts). */
+  cellSource?: CellSource | null;
 }>();
 const emit = defineEmits<{
   /** A cell's new value; `undefined` reverts it. */
@@ -604,9 +609,9 @@ function onKey(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
   const sel = selection.value;
   if (sel && !mod && !e.altKey) {
-    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(sel.r, sel.c); return; }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (viewsFirst(sel.r, sel.c)) openViewer(sel.r, sel.c); else startEdit(sel.r, sel.c); return; }
     if (canEditCell(sel.r, sel.c) && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); startEdit(sel.r, sel.c, ''); return; }
-    if (canEditCell(sel.r, sel.c) && e.key.length === 1) { e.preventDefault(); startEdit(sel.r, sel.c, e.key); return; }
+    if (canEditCell(sel.r, sel.c) && e.key.length === 1) { e.preventDefault(); if (inlineOk(sel.r, sel.c)) startEdit(sel.r, sel.c, e.key); else cutNoEdit(sel.r, sel.c); return; }
   }
   if (rowSel.value && !mod && !e.altKey && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); toggleDelete(selectedRows()); return; }
   if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); copyAs(copyFormat.value); return; }
@@ -656,6 +661,8 @@ function startEdit(r: number, c: number, text?: string) {
   const readOnly = props.readOnlyColumns?.[c];
   if (readOnly) { ElMessage.info({ message: t('results:grid.cantEdit', { reason: readOnly }), duration: 3500 }); return; }
   if (isDeleted(r)) { ElMessage.info({ message: t('results:grid.rowDeleted'), duration: 3500 }); return; }
+  // The editor would start with only part of a cut value, and write that part back.
+  if (text === undefined && !inlineOk(r, c)) { cutNoEdit(r, c); return; }
   const v = valueAt(r, c);
   selection.value = { r, c };
   anchor.value = null;
@@ -1217,9 +1224,50 @@ function linkItems(r: number, c: number): MenuItem[] {
 }
 
 // -- viewer / menu ---------------------------------------------------------------
-const viewer = ref<{ title: string; value: Cell; vector: VectorMeta | null } | null>(null);
+// The value viewer (CellViewer.vue) shows the value as the grid does (with
+// its pending edit), reads a cut one whole by the row's key where the
+// source gives an address, and "Cargar desde archivo…" sets an editable cell.
+const viewer = ref<{
+  r: number; c: number; title: string; value: Cell; vector: VectorMeta | null;
+  column: ResultColumn | null; address: CellAddress | null; noRead: string | null; load: LoadMode | null;
+} | null>(null);
+const typeAt = (c: number) => props.columns[c]?.type_name ?? '';
+/** Binary values open in the viewer (hex, picture), not in the inline editor. */
+const viewsFirst = (r: number, c: number) => looksBinary(valueAt(r, c), typeAt(c)) || !inlineOk(r, c);
+/** A cut value isn't edited in place: it would be written back as only its part. */
+const inlineOk = (r: number, c: number) => editsInline(valueAt(r, c), typeAt(c));
+/** Why a cell isn't edited in place: it's cut, or a value inside its document is. */
+function cutReason(r: number, c: number): string {
+  return isCut(valueAt(r, c), typeAt(c)) ? t('results:viewer.cutNoEdit') : t('results:tree.cutInside', { name: props.columns[c]?.name ?? '' });
+}
+function cutNoEdit(r: number, c: number) {
+  ElMessage.info({ message: cutReason(r, c), duration: 5000 });
+}
 function openViewer(r: number, c: number) {
-  viewer.value = { title: props.columns[c]?.name ?? '', value: props.rows[r]?.[c] ?? null, vector: vecShowMetas.value[c] ?? null };
+  const value = valueAt(r, c);
+  const at = addressFor(props.cellSource, props.columns, props.rows[r] ?? [], c, { added: isAdded(r), edited: isEdited(r, c) });
+  viewer.value = {
+    r, c, title: props.columns[c]?.name ?? '', value, vector: vecShowMetas.value[c] ?? null, column: props.columns[c] ?? null,
+    address: isAddress(at) ? at : null,
+    noRead: isAddress(at) ? null : noAddressText(at, props.cellSource),
+    load: loadMode(r, c, value),
+  };
+}
+/** How "Cargar desde archivo…" sets the cell: bytes into a binary column
+ *  (where the driver writes them), text into any other; null: not editable. */
+function loadMode(r: number, c: number, value: Cell): LoadMode | null {
+  if (!canEditCell(r, c) || isDeleted(r)) return null;
+  if (!isBinaryType(typeAt(c)) && !looksBinary(value, typeAt(c))) return { as: 'text' };
+  return props.cellSource?.binaryEdits ? { as: 'bytes' } : { as: null, reason: t('results:viewer.loadBinaryNo', { engine: props.cellSource?.engine ?? '' }) };
+}
+function onViewerLoad(value: string) {
+  const v = viewer.value;
+  if (!v) return;
+  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value); return; }
+  if (isAdded(v.r)) { emit('edit', v.r, v.c, coerceNew(typeAt(v.c), value)); return; }
+  const original = props.rows[v.r]?.[v.c] ?? null;
+  const next = coerce(original, value);
+  emit('edit', v.r, v.c, sameValue(next, original) ? undefined : next);
 }
 
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -1256,7 +1304,7 @@ function onContext(e: MouseEvent, r: number, c: number | null) {
   if (c !== null) items.push(...linkItems(r, c));
   items.push(...similarItems(r, c));
   if (c !== null) {
-    items.push({ label: t('results:grid.editCell'), shortcut: 'F2', divided: true, disabled: !canEditCell(r, c), action: () => startEdit(r, c) });
+    items.push({ label: t('results:grid.editCell'), shortcut: 'F2', divided: true, disabled: !canEditCell(r, c) || !inlineOk(r, c), hint: canEditCell(r, c) && !inlineOk(r, c) ? cutReason(r, c) : undefined, action: () => startEdit(r, c) });
     items.push({ label: t('results:grid.setNull'), disabled: !canEditCell(r, c) || isDeleted(r), action: () => setNull(r, c) });
     items.push(delItem, addItem);
     if (isEdited(r, c)) items.push({ label: t('results:grid.undoChange'), action: () => emit('edit', r, c, undefined) });
@@ -1415,7 +1463,7 @@ function columnsMenu(e: MouseEvent) {
           @mousedown="onCellDown($event, i, c)"
           @mouseenter="onCellEnter(i, c); hoverStart($event, i, c)"
           @mouseleave="hideSoon()"
-          @dblclick="canEditCell(i, c) ? startEdit(i, c) : openViewer(i, c)"
+          @dblclick="canEditCell(i, c) && !viewsFirst(i, c) ? startEdit(i, c) : openViewer(i, c)"
           @contextmenu="onContext($event, i, c)"
         ><span v-if="vecAt(i, c)" class="rg-vec"><span class="rg-vtext">{{ vecAt(i, c)!.text }}</span><span
           v-if="vecAt(i, c)!.dims != null" class="rg-vdims" :class="{ sparse: vecAt(i, c)!.sparse }" :title="vecTitle(c, vecAt(i, c)!)"
@@ -1448,7 +1496,18 @@ function columnsMenu(e: MouseEvent) {
       @server="choosePick(pickItems.length)"
     />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
-    <CellViewer v-if="viewer" :title="viewer.title" :value="viewer.value" :vector="viewer.vector" @close="viewer = null" />
+    <CellViewer
+      v-if="viewer"
+      :title="viewer.title"
+      :value="viewer.value"
+      :vector="viewer.vector"
+      :column="viewer.column"
+      :address="viewer.address"
+      :no-read="viewer.noRead"
+      :load="viewer.load"
+      @load="onViewerLoad"
+      @close="viewer = null"
+    />
     <Teleport to="body">
       <div
         v-if="peek"

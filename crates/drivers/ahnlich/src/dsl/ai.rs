@@ -445,6 +445,16 @@ pub fn delkey_text(keys: &[StoreInput], store: &str, schema: Option<&str>) -> St
     )
 }
 
+/// `GETKEY` of these inputs, written as [`delkey_text`] writes them.
+pub fn getkey_text(keys: &[StoreInput], store: &str, schema: Option<&str>) -> String {
+    let list: Vec<String> = keys.iter().map(input).collect();
+    format!(
+        "GETKEY ({}) {}",
+        list.join(", "),
+        super::in_store(store, schema)
+    )
+}
+
 /// The `CREATESTORE` of `r`.
 pub fn create_text(r: &aq::CreateStore) -> String {
     let mut text = format!(

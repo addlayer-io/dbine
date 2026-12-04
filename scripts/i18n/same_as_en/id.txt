@@ -547,3 +547,5 @@ compare.json:report.path
 compare.json:report.commit
 compare.json:source.snapshot
 compare.json:source.git
+results.json:viewer.views.hex
+results.json:viewer.dims

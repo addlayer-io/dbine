@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}：无法读取枚举标签：{1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine 不清楚“{0}”如何写入文本，因此不会发送搜索：请选择该引擎自己的连接类型后再搜索",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB 不支持按包含“\\”的名称查找行：“{0}”",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine 不知道“{0}”如何引用名称，因此不支持按包含“\\”的名称查找行：“{1}”"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine 不知道“{0}”如何引用名称，因此不支持按包含“\\”的名称查找行：“{1}”",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "文件不是 UTF-8 文本，而该列存储的是文本",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "文件大小为 {0} 字节：最多加载 16 MiB",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "字段 {0} 无法单独读取：其名称包含“.”或以“$”开头",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "在搜索索引的结果中，值无法单独读取：请打开文档的键",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "在 Redis 的 {0} 中，行没有自己的键：值无法单独读取",
+  "este motor no lee un valor por su clave": "此引擎不支持按键读取值",
+  "falta la clave de la fila: sin ella no se lee una celda": "缺少该行的键：没有它就无法读取单元格",
+  "falta la columna a leer": "缺少要读取的列",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "该行的键为空值：Cassandra 不按空值查找",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "该键无法唯一确定一行：有多行具有这些值",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "该键在 {0} 中是复合值：无法据此读取单元格",
+  "la lectura no trajo la columna {0}": "读取结果中没有列 {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "键包含字段 {0}：其名称含有“.”或以“$”开头，因此无法通过它读取单元格",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} 接受的语句最大为 {1}，而此语句占用 {2} MiB：该值太大，无法以这种方式写入（文件以 hex 写入，大小翻倍）"
 }

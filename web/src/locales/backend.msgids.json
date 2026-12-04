@@ -57540,6 +57540,9 @@
  "el archivo no coincide con el publicado (SHA-256): se borró, reintentá": [
   "crates/dbine-plugin/src/install.rs"
  ],
+ "el archivo no es texto UTF-8 y la columna guarda texto": [
+  "src-tauri/src/commands/cells.rs"
+ ],
  "el archivo no es un backup de DBine": [
   "crates/dbine-sync/src/crypto.rs"
  ],
@@ -57561,6 +57564,9 @@
  "el archivo no trae {0}": [
   "crates/dbine-ai/src/embedded.rs",
   "crates/drivers/duckdb/src/loader.rs"
+ ],
+ "el archivo pesa {0} bytes: se cargan hasta 16 MiB": [
+  "src-tauri/src/commands/cells.rs"
  ],
  "el arreglo tiene un elemento que no es un valor simple: {0}": [
   "crates/drivers/phoenix/src/transfer.rs"
@@ -57606,6 +57612,9 @@
  ],
  "el campo {0} está en una ruta JSON compuesta ({1}): escribí ese documento con JSON.SET a mano": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": [
+  "crates/drivers/mongodb/src/ddl.rs"
  ],
  "el campo «{0}» de la colección de destino no se guarda (stored=false y sin docValues): Solr aceptaría el valor y lo descartaría, así que después se leería como NULL. Cambiá el campo a stored=true o dejalo fuera de la carga.": [
   "crates/drivers/solr/src/transfer.rs"
@@ -59882,6 +59891,9 @@
  "en la última terminó «{0}»": [
   "crates/drivers/snowflake/src/scheduler/logs.rs"
  ],
+ "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": [
+  "crates/drivers/redis/src/ddl.rs"
+ ],
  "en modo WAL el tamaño de página no cambia: hay que pasar antes el diario a DELETE": [
   "crates/drivers/sqlite/src/properties.rs"
  ],
@@ -59896,6 +59908,9 @@
  ],
  "en un motor de grafos, los nodos de una etiqueta no se copian sin sus relaciones": [
   "crates/dbine-transfer/src/clone_table.rs"
+ ],
+ "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": [
+  "crates/drivers/redis/src/ddl.rs"
  ],
  "en una colección de series temporales no se puede renombrar el campo de tiempo ni el de metadatos": [
   "crates/drivers/mongodb/src/rename.rs"
@@ -60788,6 +60803,9 @@
   "crates/drivers/postgres/src/functions.rs",
   "crates/drivers/spanner/src/functions.rs"
  ],
+ "este motor no lee un valor por su clave": [
+  "crates/dbine-driver/src/lib.rs"
+ ],
  "este motor no limita las filas en la consulta": [
   "src-tauri/src/commands/query_builder.rs"
  ],
@@ -61652,6 +61670,12 @@
  "falta la clave de la condición": [
   "crates/drivers/ahnlich/src/dsl.rs"
  ],
+ "falta la clave de la fila: sin ella no se lee una celda": [
+  "crates/dbine-driver/src/cell.rs",
+  "crates/drivers/etcd/src/lib.rs",
+  "crates/drivers/mongodb/src/ddl.rs",
+  "src-tauri/src/commands/cells.rs"
+ ],
  "falta la clave del secreto de Vault (password)": [
   "crates/dbine-core/src/secret_sources.rs"
  ],
@@ -61663,6 +61687,9 @@
  ],
  "falta la colección donde guardar el backup (por ejemplo nodelocal://1/backups)": [
   "crates/drivers/postgres/src/backup.rs"
+ ],
+ "falta la columna a leer": [
+  "src-tauri/src/commands/cells.rs"
  ],
  "falta la columna de una medida": [
   "crates/dbine-driver/src/aggregate.rs"
@@ -63024,6 +63051,9 @@
  "la clave de la cuenta no es base64 válido": [
   "crates/drivers/cosmosdb/src/lib.rs"
  ],
+ "la clave de la fila tiene un valor nulo: Cassandra no busca por él": [
+  "crates/drivers/cassandra/src/lib.rs"
+ ],
  "la clave de la organización de Zoho Vault no se pudo descifrar con la clave privada": [
   "src-tauri/src/secret_sources/zoho.rs"
  ],
@@ -63076,6 +63106,9 @@
  "la clave funciona, pero no hay modelos: escribí uno": [
   "crates/dbine-ai/src/api.rs"
  ],
+ "la clave no identifica una sola fila: hay más de una con esos valores": [
+  "crates/dbine-driver/src/cell.rs"
+ ],
  "la clave primaria": [
   "crates/dbine-schema/src/dialect/mssql.rs",
   "crates/dbine-schema/src/dialect/oracle.rs",
@@ -63127,6 +63160,13 @@
  ],
  "la clave privada usa el cifrado antiguo de OpenSSL: convertila a PKCS#8 (openssl pkcs8 -topk8) o usá un archivo PKCS#12": [
   "src-tauri/src/secret_sources/https.rs"
+ ],
+ "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": [
+  "crates/drivers/mongodb/src/ddl.rs"
+ ],
+ "la clave tiene un valor compuesto en {0}: no se lee una celda por él": [
+  "crates/dbine-driver/src/cell.rs",
+  "crates/drivers/mongodb/src/ddl.rs"
  ],
  "la clave {0} está repetida en el mapa y solo quedaría una": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -63974,6 +64014,9 @@
  ],
  "la lectura no trae la columna «{0}»: ningún documento de la base tiene ese campo": [
   "crates/drivers/couchdb/src/transfer.rs"
+ ],
+ "la lectura no trajo la columna {0}": [
+  "crates/dbine-driver/src/cell.rs"
  ],
  "la lectura pidió {0} columnas y el servidor devolvió {1}": [
   "crates/drivers/odbc/src/transfer.rs"
@@ -66856,6 +66899,7 @@
   "crates/drivers/hana/src/lib.rs"
  ],
  "no se pudo leer el archivo: {0}": [
+  "src-tauri/src/commands/cells.rs",
   "src-tauri/src/commands/imports.rs",
   "src-tauri/src/commands/projects.rs"
  ],
@@ -67065,7 +67109,8 @@
   "crates/dbine-core/src/conn_import/ads.rs",
   "crates/dbine-core/src/conn_import/dbeaver.rs",
   "crates/dbine-core/src/conn_import/dbgate.rs",
-  "crates/dbine-core/src/conn_import/ssms.rs"
+  "crates/dbine-core/src/conn_import/ssms.rs",
+  "src-tauri/src/commands/cells.rs"
  ],
  "no se pudo leer «{0}»: {1}": [
   "src-tauri/src/commands/notebook.rs",
@@ -71248,6 +71293,9 @@
  "{0} Vistas, rutinas y triggers no se convierten a otro motor: se omitieron {1} objeto(s).\n": [
   "src-tauri/src/commands/scripts.rs"
  ],
+ "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": [
+  "crates/dbine-driver/src/cell.rs"
+ ],
  "{0} admite hasta 38 dígitos; el origen tiene {1}.": [
   "crates/dbine-schema/src/dialect/spark.rs"
  ],
@@ -74750,6 +74798,7 @@
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
  "«{0}» no es un archivo": [
+  "src-tauri/src/commands/cells.rs",
   "src-tauri/src/commands/projects.rs"
  ],
  "«{0}» no es un archivo Markdown (.md) válido": [

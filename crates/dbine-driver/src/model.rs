@@ -30,7 +30,7 @@ pub struct SchemaInfo {
 }
 
 /// Which object a call is about.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ObjectRef {
     pub kind: String,
     pub schema: Option<String>,
@@ -53,7 +53,7 @@ pub struct ColumnInfo {
     pub default_value: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ResultColumn {
     pub name: String,
     /// Engine type name when the driver knows it ("" otherwise), with the
@@ -626,34 +626,88 @@ pub fn json_f64(v: f64) -> serde_json::Value {
 }
 
 thread_local! {
-    static WHOLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SCOPE: std::cell::Cell<ValueScope> = const {
+        std::cell::Cell::new(ValueScope {
+            whole: false,
+            cap: None,
+        })
+    };
 }
 
 /// Whether this thread converts cells whole: a row sink takes them (an
 /// export, a database script, a copy, a compare…), so no display cap
 /// applies ([`json_bytes`]' 1 KiB, a driver's cap on long text). The grid
 /// keeps the caps; what a sink writes or compares never gets a value cut
-/// short (issue #240). Set by [`whole_values`], and on a thread of its own
-/// by [`WholeValues`].
+/// short (issue #240). Set by [`whole_values`] and [`values_up_to`], and on
+/// a thread of its own by [`WholeValues`] or [`ValueScope::enter`].
 pub fn values_whole() -> bool {
-    WHOLE.with(|w| w.get())
+    SCOPE.with(|s| s.get().whole)
+}
+
+/// The byte limit binary values are cut at while cells convert whole for
+/// the value viewer ([`values_up_to`]); `None`: no limit. Only binary has
+/// it: a driver's text cap is lifted whole, and the viewer's read cuts the
+/// one text it asked for itself.
+pub fn binary_cap() -> Option<usize> {
+    SCOPE.with(|s| s.get().cap)
+}
+
+/// What [`values_whole`] and [`binary_cap`] say on this thread, to set on
+/// another: a driver that converts rows on a thread of its own
+/// (`spawn_blocking`) takes it with [`ValueScope::current`] where the run
+/// started and enters it on that thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ValueScope {
+    pub whole: bool,
+    pub cap: Option<usize>,
+}
+
+impl ValueScope {
+    /// This thread's scope.
+    pub fn current() -> Self {
+        SCOPE.with(|s| s.get())
+    }
+
+    /// This scope on this thread while the guard lives; the one it had comes
+    /// back on drop.
+    #[must_use]
+    pub fn enter(self) -> ValueScopeGuard {
+        ValueScopeGuard(SCOPE.with(|s| s.replace(self)))
+    }
+}
+
+/// Puts back the scope a thread had before [`ValueScope::enter`].
+pub struct ValueScopeGuard(ValueScope);
+
+impl Drop for ValueScopeGuard {
+    fn drop(&mut self) {
+        SCOPE.with(|s| s.set(self.0));
+    }
 }
 
 /// While alive, this thread converts cells whole (or not); the setting it
-/// had comes back on drop. A driver that converts rows on a thread of its
-/// own (`spawn_blocking`) sets there what [`values_whole`] said where the
-/// run started.
+/// had comes back on drop. Only [`values_whole`] changes: a
+/// [`binary_cap`] stays as it was.
 pub struct WholeValues(bool);
 
 impl WholeValues {
     pub fn set(on: bool) -> Self {
-        WholeValues(WHOLE.with(|w| w.replace(on)))
+        WholeValues(SCOPE.with(|s| {
+            let mut scope = s.get();
+            let was = std::mem::replace(&mut scope.whole, on);
+            s.set(scope);
+            was
+        }))
     }
 }
 
 impl Drop for WholeValues {
     fn drop(&mut self) {
-        WHOLE.with(|w| w.set(self.0));
+        SCOPE.with(|s| {
+            let mut scope = s.get();
+            scope.whole = self.0;
+            s.set(scope);
+        });
     }
 }
 
@@ -664,13 +718,33 @@ pub fn whole_values<F: std::future::Future>(
     run: F,
 ) -> impl std::future::Future<Output = F::Output> {
     WholeRun {
-        on,
+        scope: ValueScope {
+            whole: on,
+            cap: None,
+        },
+        run: Box::pin(run),
+    }
+}
+
+/// `run` with cells converted whole (every driver's text cap lifted, as
+/// `whole_values(true, …)`), except binary, cut at `max` bytes (`…` marks
+/// the cut): the value viewer's read of one cell, which must stay under the
+/// viewer's limit however large the value is.
+pub fn values_up_to<F: std::future::Future>(
+    max: usize,
+    run: F,
+) -> impl std::future::Future<Output = F::Output> {
+    WholeRun {
+        scope: ValueScope {
+            whole: true,
+            cap: Some(max),
+        },
         run: Box::pin(run),
     }
 }
 
 struct WholeRun<F> {
-    on: bool,
+    scope: ValueScope,
     run: std::pin::Pin<Box<F>>,
 }
 
@@ -680,14 +754,19 @@ impl<F: std::future::Future> std::future::Future for WholeRun<F> {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<F::Output> {
-        let _whole = WholeValues::set(self.on);
+        let _scope = self.scope.enter();
         self.run.as_mut().poll(cx)
     }
 }
 
-/// Binary shown as `0x…` hex, cut at 1 KiB ([`values_whole`]: whole).
+/// Binary shown as `0x…` hex, cut at 1 KiB ([`values_whole`]: whole, or cut
+/// at [`binary_cap`] when the viewer set one).
 pub fn json_bytes(b: &[u8]) -> serde_json::Value {
-    let max = if values_whole() { usize::MAX } else { 1024 };
+    let max = if values_whole() {
+        binary_cap().unwrap_or(usize::MAX)
+    } else {
+        1024
+    };
     json_bytes_upto(b, max)
 }
 
@@ -716,10 +795,11 @@ pub fn json_bytes_hex(v: &serde_json::Value) -> Option<&str> {
 /// geometry serialization, SpatiaLite / GeoPackage blobs) as `0x…` hex,
 /// whole: the results' map view decodes them in the UI, so they aren't cut at
 /// 1 KiB like other binary. Past 16 MiB they are cut like binary (`…`), and
-/// the map counts them as unreadable.
+/// the map counts them as unreadable. Whole for a sink's run, or cut at
+/// [`binary_cap`] for the value viewer.
 pub fn json_spatial_bytes(b: &[u8]) -> serde_json::Value {
     let max = if values_whole() {
-        usize::MAX
+        binary_cap().unwrap_or(usize::MAX)
     } else {
         16 * 1024 * 1024
     };
@@ -1069,6 +1149,85 @@ mod tests {
         assert!(is_spatial_blob(&sl));
         assert!(is_spatial_blob(b"GP\x00\x01\xE6\x10\x00\x00\x01"));
         assert!(!is_spatial_blob(&[0xCA, 0xFE]));
+    }
+
+    fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        match f
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+        {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("pending"),
+        }
+    }
+
+    /// The value viewer's read: every cap lifted, binary cut at its limit.
+    #[test]
+    fn binary_is_cut_at_the_viewer_limit() {
+        use serde_json::json;
+        let (cut, whole, inside) = ready(values_up_to(3, async {
+            (
+                json_bytes(&[1, 2, 3, 4]),
+                json_bytes(&[1, 2, 3]),
+                (values_whole(), binary_cap()),
+            )
+        }));
+        assert_eq!(cut, json!("0x010203…"));
+        assert_eq!(whole, json!("0x010203"));
+        assert_eq!(inside, (true, Some(3)));
+        assert_eq!((values_whole(), binary_cap()), (false, None));
+        assert!(json_bytes(&[0u8; 1025]).as_str().unwrap().ends_with('…'));
+        // A spatial value is binary too: the same limit.
+        let spatial = ready(values_up_to(2, async { json_spatial_bytes(&[7, 7, 7]) }));
+        assert_eq!(spatial, json!("0x0707…"));
+    }
+
+    /// A driver that converts rows on a blocking thread of its own carries
+    /// the scope there: the limit holds on that thread too.
+    #[test]
+    fn a_value_scope_crosses_to_a_blocking_thread() {
+        use serde_json::json;
+        let got = ready(values_up_to(2, async {
+            let s = ValueScope::current();
+            std::thread::spawn(move || {
+                let _g = s.enter();
+                json_bytes(&[9, 9, 9])
+            })
+            .join()
+            .unwrap()
+        }));
+        assert_eq!(got, json!("0x0909…"));
+        // Dropping the guard puts back what the thread had.
+        {
+            let _g = ValueScope {
+                whole: true,
+                cap: Some(5),
+            }
+            .enter();
+            assert_eq!((values_whole(), binary_cap()), (true, Some(5)));
+        }
+        assert_eq!(ValueScope::current(), ValueScope::default());
+    }
+
+    #[test]
+    fn whole_values_still_lift_every_cap() {
+        let v = ready(whole_values(true, async {
+            assert_eq!(binary_cap(), None);
+            json_bytes(&[0u8; 2000])
+        }));
+        assert!(!v.as_str().unwrap().ends_with('…'));
+        // `WholeValues::set` touches only `whole`: a cap set around it stays.
+        let _g = ValueScope {
+            whole: false,
+            cap: Some(4),
+        }
+        .enter();
+        {
+            let _w = WholeValues::set(true);
+            assert_eq!(binary_cap(), Some(4));
+        }
+        assert_eq!(ValueScope::current().cap, Some(4));
     }
 }
 

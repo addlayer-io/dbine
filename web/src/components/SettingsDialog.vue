@@ -51,6 +51,7 @@ import SshProfilesSettings from './SshProfilesSettings.vue';
 import LineageSourcesSettings from './LineageSourcesSettings.vue';
 import { checkForUpdateNow, checkingForUpdate, formatBytes } from '../composables/updates';
 import { ALL_ROWS } from '../composables/queryControls';
+import { VIEWER_LIMIT_DEFAULT, VIEWER_LIMIT_KEY, VIEWER_LIMIT_MAX, VIEWER_LIMIT_MIN, viewerLimitBytes } from '../composables/cellValue';
 import { KEPT_RESULTS_DEFAULT, KEPT_RESULTS_OPTIONS, KEPT_RESULTS_SETTING, keptLimit } from '../composables/resultRuns';
 import {
   KEEP_RESULTS_SETTING, RESULTS_SPACE_DEFAULT, RESULTS_SPACE_OPTIONS, RESULTS_SPACE_SETTING, keepResults, noteResultsClear, resultsSpace,
@@ -112,6 +113,11 @@ const copyFormat = computed({
 const maxRows = computed({
   get: () => settings.get<number>('query.maxRows', 5000),
   set: (v) => settings.set('query.maxRows', v),
+});
+/** MiB the value viewer reads at most when it brings a cut value whole (composables/cellValue.ts). */
+const viewerLimit = computed({
+  get: () => viewerLimitBytes(settings.get<unknown>(VIEWER_LIMIT_KEY, VIEWER_LIMIT_DEFAULT)) / 2 ** 20,
+  set: (v: number | undefined) => settings.set(VIEWER_LIMIT_KEY, v ?? VIEWER_LIMIT_DEFAULT),
 });
 /** Unpinned results a query editor keeps (composables/resultRuns.ts). */
 const keptResults = computed({
@@ -614,6 +620,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
             <el-option v-for="n in maxRowsOptions" :key="n" :label="n.toLocaleString(locale())" :value="n" />
             <el-option :label="$t('query:status.rowsAllOption')" :value="ALL_ROWS" />
           </el-select>
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('settings:general.viewerLimit') }}</strong><span>{{ $t('settings:general.viewerLimitHelp') }}</span></div>
+          <el-input-number v-model="viewerLimit" :min="VIEWER_LIMIT_MIN" :max="VIEWER_LIMIT_MAX" :step="16" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('settings:general.keptResults') }}</strong><span>{{ $t('settings:general.keptResultsHelp') }}</span></div>

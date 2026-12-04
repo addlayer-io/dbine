@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: не удалось прочитать метки enum: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine не знает, как «{0}» записывает текст, и не отправляет поиск: выберите тип подключения этого движка, чтобы выполнить поиск",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB не ищет строки по имени с «\\»: «{0}»",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine не знает, как «{0}» заключает имена в кавычки, и не ищет строки по имени с «\\»: «{1}»"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine не знает, как «{0}» заключает имена в кавычки, и не ищет строки по имени с «\\»: «{1}»",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "файл не является текстом UTF-8, а столбец хранит текст",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "размер файла — {0} байт: загружается до 16 МиБ",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "поле {0} не читается отдельно: его имя содержит «.» или начинается с «$»",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "в результатах поискового индекса значение не читается отдельно: откройте ключ документа",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "в Redis {0} у строки нет собственного ключа: значение не читается отдельно",
+  "este motor no lee un valor por su clave": "этот движок не читает значение по его ключу",
+  "falta la clave de la fila: sin ella no se lee una celda": "отсутствует ключ строки: без него ячейку прочитать нельзя",
+  "falta la columna a leer": "отсутствует столбец для чтения",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "ключ строки имеет нулевое значение: Cassandra не ищет по нему",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "ключ не определяет одну строку: таких значений больше чем в одной",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ имеет составное значение в {0}: ячейка по нему не читается",
+  "la lectura no trajo la columna {0}": "при чтении не вернулся столбец {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "в ключе есть поле {0}: его имя содержит «.» или начинается с «$», и ячейка по нему не читается",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} принимает инструкции размером до {1}, а эта занимает {2} МиБ: значение слишком велико, чтобы записать его так (файл записывается в hex, вдвое больше его размера)"
 }

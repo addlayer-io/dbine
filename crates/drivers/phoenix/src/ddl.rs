@@ -12,7 +12,7 @@ use dbine_driver::ddl::{sql_literal, SqlFlavor};
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Error, Field, FieldKind, IndexDef,
-    KeyDef, Result, RowChange, TableSchema,
+    KeyDef, Result, ResultColumn, RowChange, TableSchema,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -42,8 +42,21 @@ fn index_column(c: &str) -> String {
     }
 }
 
+/// A Phoenix string literal: its lexer reads backslash escapes (`\'`,
+/// `\t`, `\n`, `\\`…) besides a doubled quote, so a backslash is doubled
+/// too (`C:\temp` would read as `C:`, a tab and `emp`).
 fn lit(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "''"))
+}
+
+/// A value as a Phoenix literal: text through [`lit`], the rest as the
+/// standard literals (numbers, booleans, NULL).
+fn value_literal(v: &Value) -> String {
+    match v {
+        Value::String(s) => lit(s),
+        Value::Array(_) | Value::Object(_) => lit(&v.to_string()),
+        other => sql_literal(&SqlFlavor::ansi(), other),
+    }
 }
 
 fn table_name(schema: Option<&str>, name: &str) -> String {
@@ -403,24 +416,69 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
-    let flavor = SqlFlavor::ansi();
+    let columns: Vec<ResultColumn> = columns.iter().map(|c| ResultColumn::new(c, "")).collect();
+    insert_script_typed(schema, table, &columns, rows)
+}
+
+/// [`insert_script`] with each value written for its column's type
+/// ([`typed_literal`]); `columns` in the rows' order.
+pub fn insert_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[ResultColumn],
+    rows: &[Vec<Value>],
+) -> String {
     let head = format!(
         "UPSERT INTO {} ({}) VALUES",
         table_name(schema, table),
-        columns.iter().map(|c| q(c)).collect::<Vec<_>>().join(", ")
+        columns
+            .iter()
+            .map(|c| q(&c.name))
+            .collect::<Vec<_>>()
+            .join(", ")
     );
     rows.iter()
         .map(|r| {
             format!(
                 "{head} ({});",
                 r.iter()
-                    .map(|v| sql_literal(&flavor, v))
+                    .enumerate()
+                    .map(|(i, v)| match columns.get(i) {
+                        Some(c) => typed_literal(std::slice::from_ref(c), &c.name, v),
+                        None => value_literal(v),
+                    })
                     .collect::<Vec<_>>()
                     .join(", ")
             )
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A value of `col` as the typed scripts write it: a whole `0x…` (a file
+/// loaded into the cell, or the bytes the results gave) into a BINARY or
+/// VARBINARY column as `DECODE('…', 'HEX')`, the rest as Phoenix's
+/// literals ([`value_literal`]). The value viewer reads a cell by it.
+pub fn typed_literal(types: &[ResultColumn], col: &str, v: &Value) -> String {
+    let binary = types
+        .iter()
+        .find(|c| c.name == col)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(col)))
+        .is_some_and(|c| {
+            let t = c.type_name.trim().to_ascii_uppercase();
+            let base = t.split('(').next().unwrap_or("").trim();
+            matches!(base, "BINARY" | "VARBINARY")
+        });
+    match dbine_driver::json_bytes_hex(v) {
+        Some(hex) if binary => format!("DECODE('{hex}', 'HEX')"),
+        _ => value_literal(v),
+    }
+}
+
+/// `DELETE … WHERE <key>` per row key, with Phoenix's literals
+/// ([`value_literal`]: a backslash doubled).
+pub fn delete_script(schema: Option<&str>, table: &str, keys: &[Vec<(String, Value)>]) -> String {
+    dbine_driver::ddl::delete_script_with(Quote::Double, schema, table, keys, &value_literal)
 }
 
 /// The browse query restricted by the grid's column filters. Phoenix's
@@ -435,8 +493,17 @@ pub fn filtered_browse(
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    // Phoenix's literals double a backslash ([`value_literal`]), as the
+    // cell path's: its lexer reads `\t` as a tab. A LIKE pattern keeps its
+    // meaning: the lexer gives `\%` back as LIKE's escaped `%`.
     let flavor = SqlFlavor::ansi();
-    let literal = |v: &Value| sql_literal(&flavor, v);
+    let literal = |v: &Value| {
+        if phoenix {
+            value_literal(v)
+        } else {
+            sql_literal(&flavor, v)
+        }
+    };
     let style = SqlFilterStyle {
         quote: Quote::Double,
         literal: &literal,
@@ -466,7 +533,17 @@ pub fn filtered_browse(
 /// columns. The key must be there and must not be among the edited columns
 /// (that would write a new row and leave the old one).
 pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -> Result<String> {
-    let flavor = SqlFlavor::ansi();
+    update_script_typed(schema, table, changes, &[])
+}
+
+/// [`update_script`] with each value written for its column's type
+/// ([`typed_literal`]).
+pub fn update_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    changes: &[RowChange],
+    types: &[ResultColumn],
+) -> Result<String> {
     let name = table_name(schema, table);
     let mut out = Vec::new();
     for c in changes.iter().filter(|c| !c.set.is_empty()) {
@@ -494,7 +571,7 @@ pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -
                 .join(", "),
             pairs
                 .iter()
-                .map(|(_, v)| sql_literal(&flavor, v))
+                .map(|(k, v)| typed_literal(types, k, v))
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
@@ -680,6 +757,46 @@ pub fn from_catalog(rows: Vec<Vec<Value>>) -> Vec<TableSchema> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        let r = hostile_request();
+        let table = super::table_name(r.table.schema(), &r.table.name);
+        let (st, pairs) = cell_statement(super::Quote::Double, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| super::typed_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\\d;e`]' AND "n" IS NULL"#
+        );
+        let types = [super::ResultColumn::new("ID", "VARBINARY")];
+        assert_eq!(
+            super::typed_literal(&types, "ID", &serde_json::json!("0x0A0B")),
+            "DECODE('0A0B', 'HEX')"
+        );
+    }
+
+    /// Phoenix's lexer reads backslash escapes in a string (`\'`, `\t`,
+    /// `\n`, `\\`…), so a backslash is written doubled (review of #310):
+    /// `C:\temp` went in as `C:` + a tab + `emp`, as a key and as a value.
+    #[test]
+    fn backslashes_round_trip_in_keys_and_values() {
+        let v = serde_json::json!("C:\\temp");
+        assert_eq!(super::typed_literal(&[], "K", &v), r"'C:\\temp'");
+        assert_eq!(super::lit("it's \\n"), r"'it''s \\n'");
+        let change = RowChange {
+            key: vec![("K".into(), v.clone())],
+            set: vec![("V".into(), serde_json::json!("a\\'b"))],
+            ..Default::default()
+        };
+        assert_eq!(
+            super::update_script_typed(None, "T", &[change], &[]).unwrap(),
+            r#"UPSERT INTO "T" ("K", "V") VALUES ('C:\\temp', 'a\\''b');"#
+        );
+        let ins = super::insert_script(None, "T", &["K".into()], &[vec![v.clone()]]);
+        assert_eq!(ins, r#"UPSERT INTO "T" ("K") VALUES ('C:\\temp');"#);
+        let del = super::delete_script(None, "T", &[vec![("K".into(), v)]]);
+        assert!(del.contains(r#"WHERE "K" = 'C:\\temp'"#), "{del}");
+    }
+
     use super::*;
     use serde_json::json;
 
@@ -702,11 +819,40 @@ mod tests {
         ];
         assert_eq!(
             filtered_browse(browse, &filters, true).unwrap(),
-            "SELECT *\nFROM \"S\".\"T\"\nWHERE \"NOMBRE\" = 'O''Brien'\n  AND \"NOTA\" LIKE '50\\%%'\n  AND \"N\" > 2\n  AND \"BAJA\" IS NULL\n  AND \"ID\" IN (1, 2)\nLIMIT 200"
+            "SELECT *\nFROM \"S\".\"T\"\nWHERE \"NOMBRE\" = 'O''Brien'\n  AND \"NOTA\" LIKE '50\\\\%%'\n  AND \"N\" > 2\n  AND \"BAJA\" IS NULL\n  AND \"ID\" IN (1, 2)\nLIMIT 200"
         );
         assert!(filtered_browse(browse, &filters[1..2], false)
             .unwrap()
             .contains("LIKE '50\\%%' ESCAPE '\\'"));
+    }
+
+    /// Review of #310: a grid filter's value went as the standard literal,
+    /// so `C:\temp` read `\t` as a tab and matched nothing. Phoenix's
+    /// filter values double a backslash, as the cell path's; a generic
+    /// Avatica server keeps the standard literal.
+    #[test]
+    fn filter_values_double_a_backslash() {
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let f = |op: FilterOp| ColumnFilter {
+            column: "P".into(),
+            op,
+            values: vec![json!("C:\\temp")],
+            sql: None,
+        };
+        let browse = "SELECT *\nFROM \"T\"";
+        assert_eq!(
+            filtered_browse(browse, &[f(FilterOp::Eq)], true).unwrap(),
+            r#"SELECT *
+FROM "T"
+WHERE "P" = 'C:\\temp'"#
+        );
+        // A LIKE pattern escapes its backslash for LIKE, then the literal
+        // doubles both.
+        let like = filtered_browse(browse, &[f(FilterOp::Contains)], true).unwrap();
+        assert!(like.ends_with(r#""P" LIKE '%C:\\\\temp%'"#), "{like}");
+        assert!(filtered_browse(browse, &[f(FilterOp::Eq)], false)
+            .unwrap()
+            .ends_with(r#""P" = 'C:\temp'"#));
     }
 
     fn t() -> TableSchema {

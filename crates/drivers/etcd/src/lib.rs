@@ -119,6 +119,11 @@ pub struct EtcdDriver {
 
 #[async_trait]
 impl Driver for EtcdDriver {
+    /// A binary value the grid cut at 1 KiB, read whole by its key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> &DriverInfo {
         &self.info
     }
@@ -436,6 +441,21 @@ fn unb64(v: Option<&Value>) -> Vec<u8> {
     v.and_then(Value::as_str)
         .and_then(|s| B64.decode(s).ok())
         .unwrap_or_default()
+}
+
+/// The value viewer's read of one key: `get <key>`, the key quoted as the
+/// editor reads it back ([`command::quote_arg`]: a key that looks like a
+/// flag or has spaces, quotes or backslashes goes in `"…"`).
+fn cell_command(key: &[(String, Value)]) -> Result<String> {
+    let k = key
+        .iter()
+        .find(|(c, _)| c.eq_ignore_ascii_case("key"))
+        .and_then(|(_, v)| v.as_str())
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            Error::Unsupported("falta la clave de la fila: sin ella no se lee una celda".into())
+        })?;
+    Ok(format!("get {}", command::quote_arg(k)))
 }
 
 /// proto3 JSON sends int64 as strings.
@@ -765,6 +785,16 @@ impl Session for EtcdSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
+    /// One key's value (or another column of its row) by the key, with
+    /// `get`, converted up to the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = cell_command(&req.key)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let r = self.call("/v3/maintenance/status", json!({})).await?;
         Ok(format!(
@@ -1452,6 +1482,24 @@ fn monitor_metrics(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_command_quotes_the_key() {
+        use serde_json::json;
+        assert_eq!(
+            super::cell_command(&[("key".into(), json!("a b\"c\\d;e"))]).unwrap(),
+            r#"get "a b\"c\\d;e""#
+        );
+        assert_eq!(
+            super::cell_command(&[("key".into(), json!("--prefix"))]).unwrap(),
+            r#"get "--prefix""#
+        );
+        assert_eq!(
+            super::cell_command(&[("key".into(), json!("/app/x"))]).unwrap(),
+            "get /app/x"
+        );
+        assert!(super::cell_command(&[]).is_err());
+    }
+
     use super::*;
 
     #[test]

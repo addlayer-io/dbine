@@ -246,6 +246,39 @@ impl Driver for DremioDriver {
         Ok(ddl::update_script(target.schema(), &target.name, changes))
     }
 
+    /// A whole `0x…` goes into a binary column as `FROM_HEX('…')`.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<Value>],
+    ) -> Result<String> {
+        Ok(ddl::insert_script_typed(
+            target.schema(),
+            &target.name,
+            columns,
+            rows,
+        ))
+    }
+
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        Ok(ddl::update_script_typed(
+            target.schema(),
+            &target.name,
+            changes,
+            types,
+        ))
+    }
+
     fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
         Ok(ddl::delete_script(target.schema(), &target.name, keys))
     }

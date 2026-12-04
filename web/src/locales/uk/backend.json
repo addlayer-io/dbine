@@ -22271,5 +22271,19 @@
   "{0}: no se pudieron leer las etiquetas de los enum: {1}": "{0}: не вдалося прочитати мітки enum: {1}",
   "DBine no sabe cómo escribe los textos «{0}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar": "DBine не знає, як «{0}» записує текст, і не надсилає пошук: виберіть тип підключення цього рушія, щоб виконати пошук",
   "OrientDB no busca filas por un nombre con «\\»: «{0}»": "OrientDB не шукає рядки за назвою з «\\»: «{0}»",
-  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine не знає, як «{0}» беруть імена в лапки, і не шукає рядки за назвою з «\\»: «{1}»"
+  "DBine no sabe cómo cita los nombres «{0}» y no busca filas por un nombre con «\\»: «{1}»": "DBine не знає, як «{0}» беруть імена в лапки, і не шукає рядки за назвою з «\\»: «{1}»",
+  "el archivo no es texto UTF-8 y la columna guarda texto": "файл не є текстом UTF-8, а стовпець зберігає текст",
+  "el archivo pesa {0} bytes: se cargan hasta 16 MiB": "розмір файлу — {0} байт: завантажується до 16 МіБ",
+  "el campo {0} no se lee solo: su nombre tiene «.» o empieza con «$»": "поле {0} не читається окремо: його назва містить «.» або починається з «$»",
+  "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento": "у результатах пошукового індексу значення не читається окремо: відкрийте ключ документа",
+  "en un {0} de Redis una fila no tiene clave propia: el valor no se lee aparte": "у Redis {0} рядок не має власного ключа: значення не читається окремо",
+  "este motor no lee un valor por su clave": "цей рушій не читає значення за його ключем",
+  "falta la clave de la fila: sin ella no se lee una celda": "відсутній ключ рядка: без нього комірку прочитати неможливо",
+  "falta la columna a leer": "відсутній стовпець для читання",
+  "la clave de la fila tiene un valor nulo: Cassandra no busca por él": "ключ рядка має нульове значення: Cassandra не шукає за ним",
+  "la clave no identifica una sola fila: hay más de una con esos valores": "ключ не визначає один рядок: таких значень більше ніж в одного",
+  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": "ключ має складене значення в {0}: комірка за ним не читається",
+  "la lectura no trajo la columna {0}": "під час читання не повернувся стовпець {0}",
+  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": "ключ має поле {0}: його назва містить «.» або починається з «$», тому клітинка за ним не читається",
+  "{0} acepta sentencias de hasta {1} y esta ocupa {2} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)": "{0} приймає інструкції до {1}, а ця займає {2} МіБ: значення завелике, щоб записати його так (файл записується в hex, удвічі більший за свій розмір)"
 }

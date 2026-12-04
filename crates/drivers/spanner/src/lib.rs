@@ -27,7 +27,7 @@ mod transfer;
 mod vector_search;
 
 use base64::Engine;
-use dbine_driver::sql::{qualified_name, quote_ident, select_top, split_statements, Limit, Quote};
+use dbine_driver::sql::{select_top, split_statements, Limit, Quote};
 use dbine_driver::{
     async_trait, json_bytes, json_f64, json_i64, kinds, Capabilities, ColumnDef, ColumnInfo,
     ConnectionConfig, CreateTemplate, DbObject, DdlParts, DesignerSpec, Driver, DriverInfo, Error,
@@ -280,6 +280,17 @@ impl Driver for SpannerDriver {
         true
     }
 
+    /// A BYTES the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BYTES column as `FROM_HEX('…')` (see
+    /// [`typed_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// The catalog's indexes and foreign keys, with the per-index read and
     /// write counts of `SPANNER_SYS.TABLE_OPERATIONS_STATS_HOUR` (see
     /// `index_usage`).
@@ -359,7 +370,7 @@ impl Driver for SpannerDriver {
         columns: &[String],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(insert_script(target, columns, rows))
+        fits(insert_script(target, columns, rows))
     }
 
     /// A FLOAT64 vector column's values as `ARRAY<FLOAT64>[…]`: neither
@@ -370,7 +381,7 @@ impl Driver for SpannerDriver {
         columns: &[ResultColumn],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(insert_script_typed(target, columns, rows))
+        fits(insert_script_typed(target, columns, rows))
     }
 
     fn update_script(
@@ -378,7 +389,7 @@ impl Driver for SpannerDriver {
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
     ) -> Result<String> {
-        update_script(target, changes)
+        fits(update_script(target, changes)?)
     }
 
     fn update_script_typed(
@@ -387,7 +398,7 @@ impl Driver for SpannerDriver {
         changes: &[dbine_driver::RowChange],
         types: &[ResultColumn],
     ) -> Result<String> {
-        update_script_typed(target, changes, types)
+        fits(update_script_typed(target, changes, types)?)
     }
 
     fn delete_script(
@@ -940,12 +951,26 @@ const OPT_STORED: &str = "stored";
 /// Columns left out of `SELECT *` (the TOKENLIST ones of search indexes).
 const OPT_HIDDEN: &str = "hidden";
 
+/// Spanner's limit on a statement's text (1 MB): a change script whose
+/// statement is longer (a big file loaded into a cell) is refused before
+/// it's sent ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "Cloud Spanner", "1 MB")
+}
+
+/// A GoogleSQL quoted name: `` `name` `` with a backslash written `\\` and
+/// a backtick `\``, the string escapes (doubling a backtick isn't one).
 fn bq(name: &str) -> String {
-    quote_ident(Quote::Backtick, name)
+    format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 
 fn bq_qualified(schema: Option<&str>, name: &str) -> String {
-    qualified_name(Quote::Backtick, schema.filter(|s| !s.is_empty()), name)
+    match schema.filter(|s| !s.is_empty()) {
+        Some(s) => format!("{}.{}", bq(s), bq(name)),
+        None => bq(name),
+    }
 }
 
 /// A column as CREATE TABLE and `ADD COLUMN` write it: type, NOT NULL, and
@@ -1130,7 +1155,10 @@ fn insert_script_typed(target: &ObjectRef, columns: &[ResultColumn], rows: &[Vec
                     let cells: Vec<String> = r
                         .iter()
                         .enumerate()
-                        .map(|(i, v)| literal_as(v, floats.get(i).copied().unwrap_or("FLOAT32")))
+                        .map(|(i, v)| match columns.get(i) {
+                            Some(c) => typed_literal(Some(c), v),
+                            None => literal_as(v, floats.get(i).copied().unwrap_or("FLOAT32")),
+                        })
                         .collect();
                     format!("({})", cells.join(", "))
                 })
@@ -1139,6 +1167,26 @@ fn insert_script_typed(target: &ObjectRef, columns: &[ResultColumn], rows: &[Vec
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// A value for a column whose type the caller knows: a whole `0x…` (a
+/// file loaded into the cell, or the bytes the results gave) into a BYTES
+/// column as `FROM_HEX('…')`, a vector in its column's float type, the rest
+/// as [`literal`].
+fn typed_literal(c: Option<&ResultColumn>, v: &Json) -> String {
+    if let (Some(c), Some(hex)) = (c, dbine_driver::json_bytes_hex(v)) {
+        let t = c.type_name.trim().to_ascii_uppercase();
+        if t == "BYTES" || t.starts_with("BYTES(") {
+            return format!("FROM_HEX('{hex}')");
+        }
+    }
+    literal_as(v, vector_float(c))
+}
+
+/// A value of `col` as the typed update script writes it, in its `SET`
+/// and its `WHERE` ([`typed_literal`]); the value viewer reads a cell by it.
+fn key_literal(types: &[ResultColumn], col: &str, v: &Json) -> String {
+    typed_literal(types.iter().find(|c| c.name == col), v)
 }
 
 /// `UPDATE … WHERE <key>` per changed row, with GoogleSQL literals.
@@ -1163,8 +1211,7 @@ fn update_script_typed(
         ));
     }
     let name = bq_qualified(target.schema(), &target.name);
-    let lit =
-        |col: &str, v: &Json| literal_as(v, vector_float(types.iter().find(|c| c.name == col)));
+    let lit = |col: &str, v: &Json| key_literal(types, col, v);
     Ok(changes
         .iter()
         .filter(|c| !c.set.is_empty())
@@ -1843,6 +1890,19 @@ impl Session for SpannerSession {
         Ok(out)
     }
 
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's GoogleSQL literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = bq_qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value_with(self, req, &bq, &table, &|c, v| {
+            Ok(key_literal(&req.types, c, v))
+        })
+        .await
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -2093,14 +2153,7 @@ fn push_rows(r: &Json, max_rows: usize, out: &mut QueryOutcome) {
 }
 
 fn qualified(obj: &ObjectRef) -> String {
-    match obj.schema() {
-        Some(s) => format!(
-            "{}.{}",
-            quote_ident(Quote::Backtick, s),
-            quote_ident(Quote::Backtick, &obj.name)
-        ),
-        None => quote_ident(Quote::Backtick, &obj.name),
-    }
+    bq_qualified(obj.schema(), &obj.name)
 }
 
 /// `INT64`, `ARRAY<STRING>`, `STRUCT<…>`.
@@ -2195,6 +2248,102 @@ mod tests {
             s.render(|_| "?".into()),
             "SELECT `id`, `n\\\\\\` FROM d.t; DELETE FROM d.t WHERE TRUE; -- ` FROM `s\\``.`t` ORDER BY `id` LIMIT 50"
         );
+    }
+
+    /// GoogleSQL quoted names take the string escapes: a backslash is
+    /// `\\` and a backtick `\``. Doubling a backtick isn't one (review of
+    /// #310): a name ending in `\` swallowed the closing quote.
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement_with, hostile_request};
+        let r = hostile_request();
+        let table = bq_qualified(r.table.schema(), &r.table.name);
+        let (st, pairs) = cell_statement_with(&bq, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT `c";--` FROM `s"1`.`t\`2]` WHERE `k'3` = 'a\x27b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        // A column `x\` and a column with a backtick stay one name each.
+        let mut r = hostile_request();
+        r.column = "x\\".into();
+        r.key = vec![
+            ("a`b".into(), Json::from(1)),
+            ("c\\".into(), Json::from("v")),
+        ];
+        let (st, pairs) = cell_statement_with(&bq, "`t`", &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT `x\\` FROM `t` WHERE `a\`b` = 1 AND `c\\` = 'v'"#
+        );
+        assert_eq!(bq_qualified(Some("s\\"), "t`"), r#"`s\\`.`t\``"#);
+        let types = [ResultColumn::new("id", "BYTES(16)")];
+        assert_eq!(
+            key_literal(&types, "id", &Json::from("0x0A0B")),
+            "FROM_HEX('0A0B')"
+        );
+    }
+
+    /// Review of #310: Spanner takes a statement of about 1 MB; a bigger
+    /// file loaded into a cell is refused before it's sent, naming the
+    /// limit.
+    #[test]
+    fn a_load_past_the_statement_limit_is_refused() {
+        let d = drivers().pop().unwrap();
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "INT64"),
+            ResultColumn::new("b", "BYTES(MAX)"),
+        ];
+        let change = |n: usize| dbine_driver::RowChange {
+            key: vec![("id".into(), Json::from(1))],
+            set: vec![("b".into(), Json::from(format!("0x{}", "AB".repeat(n))))],
+            ..Default::default()
+        };
+        let big = Json::from(format!("0x{}", "AB".repeat(600_000)));
+        for r in [
+            d.update_script_typed(&t, &[change(600_000)], &types),
+            d.insert_script_typed(&t, &types, &[vec![Json::from(1), big]]),
+        ] {
+            match r {
+                Err(Error::Unsupported(m)) => assert!(m.contains("1 MB"), "{m}"),
+                other => panic!("{:?}", other.map(|s| s.len())),
+            }
+        }
+        assert!(d
+            .update_script_typed(&t, &[change(400_000)], &types)
+            .is_ok());
+    }
+
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        let d = drivers().pop().unwrap();
+        assert!(d.supports_cell_value() && d.writes_binary_hex());
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "INT64"),
+            ResultColumn::new("b", "BYTES(MAX)"),
+        ];
+        let change = dbine_driver::RowChange {
+            key: vec![("id".into(), Json::from(1))],
+            set: vec![("b".into(), Json::from("0x00FF"))],
+            ..Default::default()
+        };
+        assert_eq!(
+            d.update_script_typed(&t, &[change], &types).unwrap(),
+            "UPDATE `t` SET `b` = FROM_HEX('00FF') WHERE `id` = 1;"
+        );
+        let ins = d
+            .insert_script_typed(&t, &types, &[vec![Json::from(1), Json::from("0x00FF")]])
+            .unwrap();
+        assert!(ins.contains("(1, FROM_HEX('00FF'))"), "{ins}");
     }
 
     /// The Google API is https (verified by reqwest's roots); only a typed

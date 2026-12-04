@@ -69,7 +69,9 @@
     "longQueryNotice": "긴 쿼리가 끝나면 알림",
     "longQueryNoticeHelp": "편집기의 쿼리가 이 시간(초) 이상 걸리고 해당 창이 앞에 있지 않을 때 시스템 알림을 표시합니다. 알림에는 어느 연결에서 끝났거나 실패했는지와 소요 시간이 표시되며, 쿼리 텍스트나 데이터는 포함되지 않습니다. 연결된 휴대폰도 같은 시간을 사용합니다.",
     "autoAlias": "별칭 자동 추가",
-    "autoAliasHelp": "FROM 또는 JOIN 뒤에서 테이블을 완성하면 편집기가 단어의 첫 글자로 만든 별칭(order_items → oi)을 추가합니다. 문장 내 다른 별칭과 겹치지 않습니다."
+    "autoAliasHelp": "FROM 또는 JOIN 뒤에서 테이블을 완성하면 편집기가 단어의 첫 글자로 만든 별칭(order_items → oi)을 추가합니다. 문장 내 다른 별칭과 겹치지 않습니다.",
+    "viewerLimit": "값 뷰어 제한(MiB)",
+    "viewerLimitHelp": "셀 뷰어가 전체 값을 가져올 때 읽는 최대 크기입니다(1~128 MiB)."
   },
   "sync": {
     "folderDialogTitle": "DBine 백업 폴더",

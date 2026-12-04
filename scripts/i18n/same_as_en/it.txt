@@ -444,3 +444,5 @@ compare.json:report.commit
 compare.json:source.live
 compare.json:source.snapshot
 compare.json:source.git
+results.json:viewer.views.hex
+results.json:viewer.dims

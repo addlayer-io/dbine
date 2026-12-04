@@ -146,3 +146,5 @@ backend:member list | endpoint status | alarm list | compaction <revisión>
 backend:user list | user add <usuario> <contraseña> | user passwd <usuario> <contraseña> | user delete <usuario> | user get <usuario>
 compare.json:report.kind.git
 compare.json:source.git
+results.json:viewer.views.hex
+results.json:viewer.dims

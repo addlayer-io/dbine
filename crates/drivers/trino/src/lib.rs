@@ -246,6 +246,12 @@ impl Driver for TrinoDriver {
         rename::script(self.flavor, req)
     }
 
+    /// A whole `0x…` goes into a `varbinary` as `X'…'` ([`literal::literal`]),
+    /// in the update and insert scripts alike.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn insert_script(
         &self,
         target: &ObjectRef,

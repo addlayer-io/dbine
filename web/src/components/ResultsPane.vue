@@ -39,6 +39,7 @@ import { useConnectionsStore } from '../stores/connections';
 import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
 import { billedFirstRows, cellHints, LOOKUP_LIMIT, lookupCacheKey, validatorEnums, VALIDATOR_DRIVERS, type CellHint, type LookupHint } from '../composables/cellPicker';
 import { lookupRows } from '../api/lookup';
+import { uniqueKey, type CellSource } from '../composables/cellSource';
 import { cellQuery, indexMetric, searchableColumns, similarRequest, tableHints } from '../composables/vectorSearch';
 import type { TableSchema } from '../api/schema-types';
 import { vectorSearchQuery } from '../api/vectorSearch';
@@ -476,6 +477,51 @@ function lookupFor(hint: LookupHint, search: string) {
   if (!hint.billed || search) return read();
   return billedFirstRows.get(lookupCacheKey(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label), read);
 }
+// -- the value viewer's whole reads (composables/cellSource) ---------------------------------
+// Where a cut cell is read whole: the result's table (as editing found it),
+// its columns' place in the table, and the key that finds one row: the
+// primary key, else a unique key from the relations the links already read
+// (no read of its own). Engines without `cell_value` say so.
+const cellSource = ref<CellSource | null>(null);
+let cellSeq = 0;
+watch(
+  () => [editKey.value, active.value, props.outcome, setup.value] as const,
+  async () => {
+    const seq = ++cellSeq;
+    cellSource.value = null;
+    const src = props.editSource;
+    const r = current.value;
+    const st = setup.value;
+    if (!src || !r || typeof active.value !== 'number' || st === null) return;
+    const driver = conns.driverOf(src.connectionId);
+    const engine = driver?.name ?? '';
+    const engineNo = driver?.supports_cell_value ? null : t('results:viewer.reasons.engine', { engine });
+    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex };
+    if (typeof st === 'string') {
+      cellSource.value = { ...base, table: null, columnOf: (n) => n, keyColumns: null, noRead: engineNo ?? st };
+      return;
+    }
+    let columnOf: (name: string) => string | null = (n) => n;
+    if (!src.target) {
+      const { script, pos } = scriptOf(src.script);
+      columnOf = inferColumnSources(script, pos, props.dialect ?? '') ?? columnOf;
+    }
+    let keyColumns: string[] | null = st.all ? null : st.keyColumns;
+    if (!keyColumns && !engineNo && driver?.capabilities.foreign_keys && !driver.capabilities.billed_metadata) {
+      try {
+        const tables = await relationsSchema(src.connectionId, src.database);
+        if (seq !== cellSeq) return;
+        const names = r.columns.map((c) => columnOf(c.name)).filter((n): n is string => n !== null);
+        keyColumns = uniqueKey(findTable(tables, st.target), names);
+      } catch {
+        // No unique key known: cut values say why they aren't read.
+      }
+    }
+    if (seq === cellSeq) cellSource.value = { ...base, table: st.target, columnOf, keyColumns, noRead: engineNo };
+  },
+  { immediate: true },
+);
+
 function follow(link: FkLink, row: number) {
   const src = props.editSource;
   const values = link.cols.map((c) => current.value?.rows[row]?.[c] ?? null);
@@ -1406,6 +1452,7 @@ defineExpose({ busy, capture });
         :insertable="canInsert"
         :deletable="canDelete && !applying"
         :no-delete-reason="noDeleteReason"
+        :cell-source="cellSource"
         @edit="onEdit"
         @delete="onDelete"
         @filter="(c, st) => emit('filter', c, st)"
@@ -1442,6 +1489,7 @@ defineExpose({ busy, capture });
         :only-columns="finder.columnsShown"
         :marks="searchMarks"
         :similar-columns="similarColumns"
+        :cell-source="cellSource"
         @follow="(l, r) => follow(l, toFull(r))"
         @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
         @edit-start="ensureHints"

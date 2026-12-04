@@ -363,7 +363,8 @@
     "editJsonTitle": "Editar {{path}}",
     "removeField": "Quitar este campo",
     "edited": "Modificado: se guarda con «Guardar»",
-    "apply": "Aplicar"
+    "apply": "Aplicar",
+    "cutInside": "«{{name}}» tiene adentro un valor cortado: editarlo lo escribiría con solo una parte. Abrí ese valor en el visor para verlo entero."
   },
   "search": {
     "open": "Buscar en el resultado ({{key}})",
@@ -404,5 +405,47 @@
     "serverSearch": "Buscar «{{text}}» en el servidor",
     "error": "No se pudieron leer las filas de {{table}}: {{error}}",
     "setHelp": "Enter marca o desmarca; Tab guarda"
+  },
+  "viewer": {
+    "views": {
+      "text": "Texto",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Imagen"
+    },
+    "reading": "Leyendo el valor completo…",
+    "cutWhy": "La grilla trae este valor cortado y no se puede leer completo: {{reason}}.",
+    "limit": "Se muestran los primeros {{size}}: es el límite del visor (Configuración › General).",
+    "gone": "Ninguna fila tiene ya esa clave: se muestra lo que trae la grilla.",
+    "readFailed": "No se pudo leer el valor completo: {{error}}",
+    "textShown": "Se muestra el primer MiB del texto; Copiar copia el valor entero.",
+    "pdf": "Es un PDF: no tiene vista previa, porque abrirlo pediría un archivo temporal sin cifrar. Guardalo en un archivo para abrirlo.",
+    "imageFailed": "No se pudo mostrar la imagen: se muestra en hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bytes {{from}}–{{to}} de {{total}}",
+    "firstPage": "Primera página",
+    "prevPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "lastPage": "Última página",
+    "save": "Guardar en archivo…",
+    "saveCut": "El valor está cortado: un archivo con una parte no sería el original.",
+    "binaryFilter": "Binario",
+    "load": "Cargar desde archivo…",
+    "loaded": "Valor cargado ({{size}}): se aplica al guardar los cambios.",
+    "reasons": {
+      "noTable": "el resultado no viene de una tabla que DBine identifique",
+      "engine": "{{engine}} no lee un valor por su clave",
+      "expression": "la columna es una expresión de la consulta",
+      "noKey": "la fila no tiene clave primaria ni única en el resultado",
+      "keyMissing": "la columna {{column}} de la clave no está en el resultado",
+      "keyNull": "la clave tiene NULL en {{column}}",
+      "keyNotComparable": "la clave {{column}} no se compara por igualdad",
+      "edited": "la celda tiene un cambio sin guardar",
+      "newRow": "la fila todavía no está en la tabla",
+      "nested": "el valor está dentro de otro campo: el visor lee completos solo los campos de primer nivel"
+    },
+    "loadBinaryNo": "{{engine}} todavía no escribe binarios en el código de cambios: cargá el archivo con un script propio.",
+    "cutNoEdit": "El valor está cortado: editarlo escribiría solo una parte. Usá Cargar desde archivo… en el visor."
   }
 }
