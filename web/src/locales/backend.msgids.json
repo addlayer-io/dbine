@@ -60727,7 +60727,8 @@
  "este motor no informa los parámetros de sus rutinas": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/odbc/src/functions.rs",
-  "crates/drivers/postgres/src/functions.rs"
+  "crates/drivers/postgres/src/functions.rs",
+  "crates/drivers/spanner/src/functions.rs"
  ],
  "este motor no limita las filas en la consulta": [
   "src-tauri/src/commands/query_builder.rs"

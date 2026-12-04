@@ -109,7 +109,7 @@ impl SpannerSession {
                 Err(_) => false,
             };
         if missing {
-            tracing::debug!("spanner: no routine views: {e}");
+            tracing::debug!("spanner: routine views missing: {e}");
             return Err(Error::Unsupported(
                 "este motor no informa los parámetros de sus rutinas".into(),
             ));
