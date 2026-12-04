@@ -10,7 +10,7 @@ use crate::commands::schema::driver_of;
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_driver::{kinds, Driver, ObjectRef, QueryOutcome, SyncScript, TableChange, TableSchema};
-use dbine_schema::compare::{CodeObject, CompareOptions, CompareResult, DbModel};
+use dbine_schema::compare::{CodeObject, CompareOptions, CompareResult, DbModel, Status};
 use dbine_schema::renames::{self, RenameHint};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
@@ -308,8 +308,174 @@ pub async fn schema_sync_script(
 
 pub(crate) fn sync_script(state: &AppState, args: ScriptArgs) -> CommandResult<SyncScript> {
     let driver = driver_of(state, &args.connection_id)?;
-    let mut objects = args.objects;
-    let extra = dependent_views(&args.tables, &objects, &args.views);
+    script_of(driver.as_ref(), &args.tables, args.objects, &args.views)
+}
+
+/// What makes a target like a source: the scheduled step's, the command
+/// line's.
+pub(crate) struct SyncPlan {
+    pub tables: Vec<TableChange>,
+    pub objects: Vec<ObjectChange>,
+    /// The target's views, for the ones over a table that changes.
+    pub views: Vec<CodeObject>,
+    /// Objects only the target has (dropped only with `include_drops`).
+    pub only_target: u64,
+    /// Tables and code objects that aren't equal; what lies outside a
+    /// side's scope isn't compared.
+    pub differences: usize,
+}
+
+/// The plan that makes `target` like `source`: tables to create, alter or
+/// drop, code objects to create, replace or drop. When pairing ignores the
+/// schema, what's carried over takes the target's (`target_schemas` when it
+/// has no table to tell it).
+pub(crate) fn sync_plan(
+    source: &DbModel,
+    target: &DbModel,
+    options: &CompareOptions,
+    include_drops: bool,
+    target_schemas: &[String],
+) -> SyncPlan {
+    let result = dbine_schema::compare::compare(source, target, options);
+    let target_schema = target
+        .tables
+        .iter()
+        .find_map(|t| t.schema.clone())
+        .or_else(|| target_schemas.first().cloned());
+    let retarget = |mut t: TableSchema, like: Option<&TableSchema>| {
+        if options.ignore_schema {
+            t.schema = like.map_or(target_schema.clone(), |l| l.schema.clone());
+        }
+        t
+    };
+    let mut tables = Vec::new();
+    let mut only_target = 0u64;
+    for d in &result.tables {
+        let l = d.left.and_then(|i| source.tables.get(i));
+        let r = d.right.and_then(|i| target.tables.get(i));
+        match (d.status, l, r) {
+            (Status::Changed, Some(l), Some(r)) => tables.push(TableChange::Alter {
+                old: r.clone(),
+                new: retarget(l.clone(), Some(r)),
+            }),
+            (Status::OnlyLeft, Some(l), _) => tables.push(TableChange::Create {
+                table: retarget(l.clone(), None),
+            }),
+            (Status::OnlyRight, _, Some(r)) => {
+                only_target += 1;
+                if include_drops {
+                    tables.push(TableChange::Drop { table: r.clone() });
+                }
+            }
+            _ => {}
+        }
+    }
+    let carried = |o: &CodeObject, like: Option<&CodeObject>| {
+        let mut o = o.clone();
+        if options.ignore_schema {
+            o.schema = like.map_or(target_schema.clone(), |l| l.schema.clone());
+        }
+        o
+    };
+    let mut objects = Vec::new();
+    for d in &result.objects {
+        let l = d.left.and_then(|i| source.objects.get(i));
+        let r = d.right.and_then(|i| target.objects.get(i));
+        match (d.status, l, r) {
+            (Status::Changed, Some(l), Some(r)) => objects.push(ObjectChange::Replace {
+                object: carried(l, Some(r)),
+            }),
+            (Status::OnlyLeft, Some(l), _) => objects.push(ObjectChange::Create {
+                object: carried(l, None),
+            }),
+            (Status::OnlyRight, _, Some(r)) => {
+                only_target += 1;
+                if include_drops {
+                    objects.push(ObjectChange::Drop { object: r.clone() });
+                }
+            }
+            _ => {}
+        }
+    }
+    let differences = result
+        .tables
+        .iter()
+        .filter(|t| t.status != Status::Equal)
+        .count()
+        + result
+            .objects
+            .iter()
+            .filter(|o| o.status != Status::Equal)
+            .count();
+    SyncPlan {
+        tables,
+        objects,
+        views: target
+            .objects
+            .iter()
+            .filter(|o| o.kind == kinds::VIEW)
+            .cloned()
+            .collect(),
+        only_target,
+        differences,
+    }
+}
+
+/// [`sync_script`] for a driver rather than a connection: a snapshot's or a
+/// folder's target has none.
+pub(crate) fn sync_script_for(driver: &dyn Driver, plan: &SyncPlan) -> CommandResult<SyncScript> {
+    script_of(driver, &plan.tables, plan.objects.clone(), &plan.views)
+}
+
+/// The script's `.sql` file: its warnings as comments, what only the target
+/// has and isn't dropped, then each statement with the driver's separator.
+pub(crate) fn script_file_text(
+    driver: &dyn Driver,
+    script: &SyncScript,
+    only_target: u64,
+    include_drops: bool,
+) -> String {
+    let sep = driver.script_separator();
+    let mut body = String::new();
+    for w in &script.warnings {
+        body.push_str(&format!(
+            "-- {}\n",
+            crate::commands::scripts::comment_text(w)
+        ));
+    }
+    if !include_drops && only_target > 0 {
+        let what = if only_target == 1 {
+            "1 objeto está".to_string()
+        } else {
+            format!("{only_target} objetos están")
+        };
+        body.push_str(&format!(
+            "-- {what} solo en el destino: no se borran (opción «Incluir borrados»).\n"
+        ));
+    }
+    body.push('\n');
+    for st in &script.statements {
+        let t = st.trim_end();
+        if sep.is_empty() {
+            body.push_str(t);
+            body.push_str(if t.ends_with(';') { "\n\n" } else { ";\n\n" });
+        } else {
+            body.push_str(&format!("{t}\n{sep}\n\n"));
+        }
+    }
+    body
+}
+
+/// The script for these changes on `driver`: code objects that go first,
+/// the tables, then the code objects that come (views over new columns).
+fn script_of(
+    driver: &dyn Driver,
+    tables: &[TableChange],
+    objects: Vec<ObjectChange>,
+    views: &[CodeObject],
+) -> CommandResult<SyncScript> {
+    let mut objects = objects;
+    let extra = dependent_views(tables, &objects, views);
     let note = (!extra.is_empty()).then(|| {
         format!(
             "Se borran y se vuelven a crear las vistas que usan las tablas modificadas: {}.",
@@ -324,12 +490,12 @@ pub(crate) fn sync_script(state: &AppState, args: ScriptArgs) -> CommandResult<S
                 .join(", ")
         )
     });
-    let unmade = views_on_dropped_columns(&args.tables, &extra);
+    let unmade = views_on_dropped_columns(tables, &extra);
     objects.extend(extra);
-    let mut script = plan(driver.as_ref(), &args.tables, &objects)?;
+    let mut script = plan(driver, tables, &objects)?;
     script.warnings.extend(note);
     script.warnings.extend(unmade);
-    let triggers = rebuilt_triggers(&args.tables, &script.statements, &objects, &args.views);
+    let triggers = rebuilt_triggers(tables, &script.statements, &objects, views);
     if !triggers.is_empty() {
         script.warnings.push(format!(
             "Se vuelven a crear los triggers de las tablas que se reconstruyen: {}.",
@@ -1107,72 +1273,54 @@ struct SyncProgress<'a> {
 /// Minimum gap between two progress events of one run (the last one always goes).
 const PROGRESS_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
 
-/// Run the script on the target, statement by statement; stops at the first
-/// error. Refused on read-only connections.
-#[tauri::command(rename_all = "camelCase")]
-pub async fn schema_sync_run(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    args: RunArgs,
-) -> CommandResult<RunResult> {
-    let conn = state
-        .store
-        .get_connection(&args.connection_id)?
-        .ok_or_else(|| CommandError::NotFound("conexión inexistente".into()))?;
+fn refuse_read_only(conn: &dbine_core::SavedConnection) -> CommandResult<()> {
     if conn.config.read_only {
         return Err(CommandError::BadRequest(format!(
             "«{}» es de solo lectura: no se pueden aplicar cambios",
             conn.name
         )));
     }
-    let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
-    // Production asks first: nothing runs, no session opens.
-    if let Some(items) = production_gate(driver.as_ref(), &conn.tags, &args) {
-        return Ok(RunResult {
-            done: 0,
-            failed: None,
-            rolled_back: false,
-            needs_confirmation: items,
-        });
-    }
-    let atomic = args.atomic
+    Ok(())
+}
+
+/// Run `statements` on a live database under `key` (`cancel_query` stops
+/// it), stopping at the first error; all or nothing with `atomic` where the
+/// engine has manual transactions and runs DDL inside one. Refused on
+/// read-only connections. `progress(done)` once the session is registered
+/// (0) and after each statement. Shared by [`schema_sync_run`] and
+/// `dbine compare --apply`; the production check is the caller's.
+pub(crate) async fn run_sync(
+    state: &AppState,
+    key: &str,
+    connection_id: &str,
+    database: &str,
+    statements: &[String],
+    atomic: bool,
+    progress: &(dyn Fn(usize) + Send + Sync),
+) -> CommandResult<RunResult> {
+    let conn = state
+        .store
+        .get_connection(connection_id)?
+        .ok_or_else(|| CommandError::NotFound("conexión inexistente".into()))?;
+    refuse_read_only(&conn)?;
+    let driver = crate::commands::schema::driver_of(state, connection_id)?;
+    let atomic = atomic
         && driver.supports_manual_transactions()
         && driver.rename_spec().is_some_and(|s| s.transactional);
-    if let Some(db) = args.close_database.as_deref().filter(|d| !d.is_empty()) {
-        state
-            .sessions
-            .retain(|_, e| !(e.connection_id == args.connection_id && e.database == db));
-    }
-    let key = format!("sync:{}", args.run_id);
     let entry = state
-        .dedicated_session(&key, &args.connection_id, &args.database, false)
+        .dedicated_session(key, connection_id, database, false)
         .await?;
     if atomic {
         if let Err(e) = entry.session.lock().await.set_autocommit(false).await {
-            state.sessions.remove(&key);
+            state.sessions.remove(key);
             return Err(e.into());
         }
     }
-    let total = args.statements.len();
-    let emit = |done| {
-        let _ = app.emit(
-            "schema-sync-progress",
-            SyncProgress {
-                run_id: &args.run_id,
-                done,
-                total,
-            },
-        );
-    };
-    emit(0);
-    let mut last = std::time::Instant::now();
+    let total = statements.len();
+    progress(0);
     let mut done = 0;
     let mut failed = None;
-    for (i, sql) in args.statements.iter().enumerate() {
-        if last.elapsed() >= PROGRESS_EVERY {
-            emit(done);
-            last = std::time::Instant::now();
-        }
+    for (i, sql) in statements.iter().enumerate() {
         if entry.cancelled.load(std::sync::atomic::Ordering::Relaxed) {
             failed = Some((i, "cancelado".to_string()));
             break;
@@ -1194,6 +1342,8 @@ pub async fn schema_sync_run(
                 break;
             }
         }
+        drop(s);
+        progress(done);
     }
     let mut rolled_back = false;
     if atomic {
@@ -1207,14 +1357,77 @@ pub async fn schema_sync_run(
             rolled_back = s.rollback().await.is_ok();
         }
     }
-    state.sessions.remove(&key);
-    emit(done);
+    state.sessions.remove(key);
     Ok(RunResult {
         done,
         failed,
         rolled_back,
         needs_confirmation: Vec::new(),
     })
+}
+
+/// Run the script on the target, statement by statement; stops at the first
+/// error. Refused on read-only connections.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn schema_sync_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: RunArgs,
+) -> CommandResult<RunResult> {
+    let conn = state
+        .store
+        .get_connection(&args.connection_id)?
+        .ok_or_else(|| CommandError::NotFound("conexión inexistente".into()))?;
+    refuse_read_only(&conn)?;
+    let driver = crate::commands::schema::driver_of(&state, &args.connection_id)?;
+    // Production asks first: nothing runs, no session opens.
+    if let Some(items) = production_gate(driver.as_ref(), &conn.tags, &args) {
+        return Ok(RunResult {
+            done: 0,
+            failed: None,
+            rolled_back: false,
+            needs_confirmation: items,
+        });
+    }
+    if let Some(db) = args.close_database.as_deref().filter(|d| !d.is_empty()) {
+        state
+            .sessions
+            .retain(|_, e| !(e.connection_id == args.connection_id && e.database == db));
+    }
+    let key = format!("sync:{}", args.run_id);
+    let total = args.statements.len();
+    let emit = |done| {
+        let _ = app.emit(
+            "schema-sync-progress",
+            SyncProgress {
+                run_id: &args.run_id,
+                done,
+                total,
+            },
+        );
+    };
+    // The first event says the session is registered (a cancel reaches it
+    // from then on); then at most one per PROGRESS_EVERY, and the last.
+    let last = std::sync::Mutex::new(std::time::Instant::now());
+    let progress = |done: usize| {
+        let Ok(mut last) = last.lock() else { return };
+        if done == 0 || last.elapsed() >= PROGRESS_EVERY {
+            emit(done);
+            *last = std::time::Instant::now();
+        }
+    };
+    let ran = run_sync(
+        &state,
+        &key,
+        &args.connection_id,
+        &args.database,
+        &args.statements,
+        args.atomic,
+        &progress,
+    )
+    .await?;
+    emit(ran.done);
+    Ok(ran)
 }
 
 #[cfg(test)]
@@ -1249,6 +1462,174 @@ mod tests {
             Some((true, false))
         )
         .is_err());
+    }
+
+    fn tbl(name: &str, ty: &str) -> TableSchema {
+        TableSchema {
+            kind: "table".into(),
+            name: name.into(),
+            columns: vec![dbine_driver::ColumnDef {
+                name: "a".into(),
+                data_type: ty.into(),
+                nullable: true,
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    fn sqlite(tables: Vec<TableSchema>) -> DbModel {
+        DbModel {
+            driver: "sqlite".into(),
+            tables,
+            ..Default::default()
+        }
+    }
+
+    /// `create t1`, `alter t2`, `drop t3`: what a plan does to each table.
+    fn ops(p: &SyncPlan) -> Vec<String> {
+        p.tables
+            .iter()
+            .map(|c| match c {
+                TableChange::Create { table } => format!("create {}", table.name),
+                TableChange::Alter { new, .. } => format!("alter {}", new.name),
+                TableChange::Drop { table } => format!("drop {}", table.name),
+            })
+            .collect()
+    }
+
+    /// The plan the scheduled step and the command line share.
+    #[test]
+    fn sync_plan_matches_the_step() {
+        let source = sqlite(vec![tbl("t1", "integer"), tbl("t2", "integer")]);
+        let target = sqlite(vec![tbl("t2", "text"), tbl("t3", "integer")]);
+        let o = CompareOptions::default();
+        let p = sync_plan(&source, &target, &o, false, &[]);
+        assert_eq!(ops(&p), ["create t1", "alter t2"]);
+        assert_eq!((p.only_target, p.differences), (1, 3));
+        let p = sync_plan(&source, &target, &o, true, &[]);
+        assert_eq!(ops(&p), ["create t1", "alter t2", "drop t3"]);
+    }
+
+    #[test]
+    fn sync_plan_never_drops_outside_scope() {
+        use dbine_schema::scope::{ObjectKey, Pick, Scope};
+        let mut source = sqlite(vec![tbl("t1", "integer"), tbl("t2", "integer")]);
+        source.scope = Some(Scope {
+            schemas: Pick::All,
+            kinds: Pick::All,
+            objects: Pick::Only(
+                ["t1", "t2"]
+                    .iter()
+                    .map(|n| ObjectKey {
+                        schema: None,
+                        kind: "table".into(),
+                        name: n.to_string(),
+                    })
+                    .collect(),
+            ),
+        });
+        let target = sqlite(vec![
+            tbl("t1", "integer"),
+            tbl("t2", "integer"),
+            tbl("t9", "integer"),
+        ]);
+        let p = sync_plan(&source, &target, &CompareOptions::default(), true, &[]);
+        assert!(ops(&p).is_empty(), "{:?}", ops(&p));
+        assert_eq!((p.only_target, p.differences), (0, 0));
+    }
+
+    /// A snapshot's or folder's target has no connection: its driver writes.
+    #[test]
+    fn sync_script_for_a_snapshot_driver() {
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let mut t = tbl("Pedidos", "integer");
+        t.schema = Some("public".into());
+        let source = DbModel {
+            driver: "postgres".into(),
+            tables: vec![t],
+            ..Default::default()
+        };
+        let target = DbModel {
+            driver: "postgres".into(),
+            ..Default::default()
+        };
+        let p = sync_plan(&source, &target, &CompareOptions::default(), false, &[]);
+        let script = sync_script_for(pg.as_ref(), &p).unwrap();
+        let all = script.statements.join("\n");
+        assert!(
+            all.contains("CREATE TABLE") && all.contains("\"Pedidos\""),
+            "{all}"
+        );
+    }
+
+    #[test]
+    fn script_file_text_uses_the_separator() {
+        let script = SyncScript {
+            statements: vec!["CREATE TABLE a (x int)".into(), "DROP TABLE b;".into()],
+            warnings: vec!["cuidado".into()],
+        };
+        let mssql = dbine_drivers::find("sqlserver").unwrap();
+        let text = script_file_text(mssql.as_ref(), &script, 0, false);
+        assert!(text.contains("CREATE TABLE a (x int)\nGO\n"), "{text}");
+        assert!(text.contains("DROP TABLE b;\nGO\n"), "{text}");
+        assert!(text.starts_with("-- cuidado\n"), "{text}");
+        let pg = dbine_drivers::find("postgres").unwrap();
+        let text = script_file_text(pg.as_ref(), &script, 2, false);
+        assert!(
+            text.contains("CREATE TABLE a (x int);\n") && text.contains("DROP TABLE b;\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("2 objetos están solo en el destino"),
+            "{text}"
+        );
+        assert!(!script_file_text(pg.as_ref(), &script, 2, true).contains("solo en el destino"));
+    }
+
+    #[tokio::test]
+    async fn run_sync_refuses_read_only() {
+        let dir = std::env::temp_dir().join(format!("dbine-runsync-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ro.sqlite");
+        rusqlite::Connection::open(&file)
+            .unwrap()
+            .execute_batch("CREATE TABLE t (a INTEGER);")
+            .unwrap();
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .save_connection(&dbine_core::SavedConnection {
+                id: "ro".into(),
+                name: "solo lectura".into(),
+                color: None,
+                config: dbine_driver::ConnectionConfig {
+                    driver: "sqlite".into(),
+                    host: file.to_string_lossy().into_owned(),
+                    read_only: true,
+                    ..Default::default()
+                },
+                save_password: false,
+                folder_id: None,
+                tags: vec![],
+                mcp_level: None,
+                updated_at: String::new(),
+            })
+            .unwrap();
+        let r = run_sync(
+            &state,
+            "t",
+            "ro",
+            "",
+            &["DROP TABLE t".into()],
+            false,
+            &|_| {},
+        )
+        .await;
+        let _ = std::fs::remove_dir_all(&dir);
+        let e = r.err().expect("refused");
+        assert!(e.to_string().contains("solo lectura"), "{e}");
+        assert!(state.sessions.is_empty(), "no session opened");
     }
 
     #[test]

@@ -3,13 +3,13 @@
 //! records rows or secrets: summaries carry counts, files and messages.
 
 use super::{Ctx, StepDone, Target, SCRIPT_MAX_ROWS};
-use crate::commands::compare::{self, LoadArgs, ObjectChange};
+use crate::commands::compare::{self, LoadArgs};
 use crate::commands::compare_sources::{self, SideSpec, SnapshotSaveArgs, SnapshotSource};
 use crate::error::{CommandError, CommandResult};
 use dbine_core::export::{ExportOptions, Format, SourceStrings};
 use dbine_core::tasks::{expand, kinds, Step};
-use dbine_driver::{BackupAction, ObjectRef, TableChange};
-use dbine_schema::compare::{CompareOptions, Status};
+use dbine_driver::{BackupAction, ObjectRef};
+use dbine_schema::compare::CompareOptions;
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -326,81 +326,14 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
     };
     let left = compare_sources::load_side(ctx.state, &source).await?;
     let right = compare::load_model(ctx.state, load(&c.target)).await?;
-    let result = dbine_schema::compare::compare(&left.model, &right.model, &c.options);
-
-    // The target's schema for what's carried over when pairing ignores it.
-    let target_schema = right
-        .model
-        .tables
-        .iter()
-        .find_map(|t| t.schema.clone())
-        .or_else(|| c.target.schemas.first().cloned());
-    let retarget = |mut t: dbine_driver::TableSchema, like: Option<&dbine_driver::TableSchema>| {
-        if c.options.ignore_schema {
-            t.schema = like.map_or(target_schema.clone(), |l| l.schema.clone());
-        }
-        t
-    };
-    let mut tables = Vec::new();
-    let mut only_target = 0u64;
-    for d in &result.tables {
-        let l = d.left.and_then(|i| left.model.tables.get(i));
-        let r = d.right.and_then(|i| right.model.tables.get(i));
-        match (d.status, l, r) {
-            (Status::Changed, Some(l), Some(r)) => tables.push(TableChange::Alter {
-                old: r.clone(),
-                new: retarget(l.clone(), Some(r)),
-            }),
-            (Status::OnlyLeft, Some(l), _) => tables.push(TableChange::Create {
-                table: retarget(l.clone(), None),
-            }),
-            (Status::OnlyRight, _, Some(r)) => {
-                only_target += 1;
-                if c.include_drops {
-                    tables.push(TableChange::Drop { table: r.clone() });
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut objects = Vec::new();
-    for d in &result.objects {
-        let l = d.left.and_then(|i| left.model.objects.get(i));
-        let r = d.right.and_then(|i| right.model.objects.get(i));
-        let carried = |o: &dbine_schema::compare::CodeObject,
-                       like: Option<&dbine_schema::compare::CodeObject>| {
-            let mut o = o.clone();
-            if c.options.ignore_schema {
-                o.schema = like.map_or(target_schema.clone(), |l| l.schema.clone());
-            }
-            o
-        };
-        match (d.status, l, r) {
-            (Status::Changed, Some(l), Some(r)) => objects.push(ObjectChange::Replace {
-                object: carried(l, Some(r)),
-            }),
-            (Status::OnlyLeft, Some(l), _) => objects.push(ObjectChange::Create {
-                object: carried(l, None),
-            }),
-            (Status::OnlyRight, _, Some(r)) => {
-                only_target += 1;
-                if c.include_drops {
-                    objects.push(ObjectChange::Drop { object: r.clone() });
-                }
-            }
-            _ => {}
-        }
-    }
-    let differences = result
-        .tables
-        .iter()
-        .filter(|t| t.status != Status::Equal)
-        .count()
-        + result
-            .objects
-            .iter()
-            .filter(|o| o.status != Status::Equal)
-            .count();
+    let plan = compare::sync_plan(
+        &left.model,
+        &right.model,
+        &c.options,
+        c.include_drops,
+        &c.target.schemas,
+    );
+    let differences = plan.differences;
     let mut done = StepDone::default();
     done.outputs
         .insert("differences".into(), differences.to_string());
@@ -441,47 +374,10 @@ async fn compare_schemas(ctx: &Ctx<'_>, step: &Step, vars: &Vars) -> CommandResu
         done.summary = "Las bases tienen el mismo esquema.".into();
         return Ok(done);
     }
-    let views = right
-        .model
-        .objects
-        .iter()
-        .filter(|o| o.kind == dbine_driver::kinds::VIEW)
-        .cloned()
-        .collect();
-    let script = compare::sync_script(
-        ctx.state,
-        compare::ScriptArgs {
-            connection_id: c.target.connection_id.clone(),
-            tables,
-            objects,
-            views,
-        },
-    )?;
     let driver = crate::commands::schema::driver_of(ctx.state, &c.target.connection_id)?;
-    let sep = driver.script_separator();
-    let mut body = String::new();
-    for w in &script.warnings {
-        body.push_str(&format!(
-            "-- {}\n",
-            crate::commands::scripts::comment_text(w)
-        ));
-    }
-    if !c.include_drops && only_target > 0 {
-        body.push_str(&format!(
-            "-- {} solo en el destino: no se borran (opción «Incluir borrados»).\n",
-            plural(only_target, "objeto está", "objetos están")
-        ));
-    }
-    body.push('\n');
-    for st in &script.statements {
-        let t = st.trim_end();
-        if sep.is_empty() {
-            body.push_str(t);
-            body.push_str(if t.ends_with(';') { "\n\n" } else { ";\n\n" });
-        } else {
-            body.push_str(&format!("{t}\n{sep}\n\n"));
-        }
-    }
+    let script = compare::sync_script_for(driver.as_ref(), &plan)?;
+    let body =
+        compare::script_file_text(driver.as_ref(), &script, plan.only_target, c.include_drops);
     let path = out_path(&c.folder, &c.file_name, "sql", vars)?;
     std::fs::write(&path, body).map_err(|e| {
         CommandError::Internal(format!("no se pudo escribir {}: {e}", path.display()))
