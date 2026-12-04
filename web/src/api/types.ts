@@ -621,6 +621,9 @@ export interface ColumnInfo {
 
 export type Cell = null | boolean | number | string;
 
+/** A row a foreign key can point to (`lookup_rows`): the key's values in key order and its label. */
+export interface LookupRow { key: Cell[]; label?: string | null }
+
 /** The type of a vector's numbers (`dbine_driver::VectorElement`). */
 export type VectorElement = 'f32' | 'f64' | 'f16' | 'bf16' | 'i8' | 'u8' | 'i32' | 'bit' | 'other';
 
