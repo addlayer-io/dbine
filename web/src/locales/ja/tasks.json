@@ -200,5 +200,8 @@
       "inserting": "行を挿入中"
     },
     "estimated": "/ 推定約 {{total}}"
+  },
+  "schemaSnapshot": {
+    "title": "{{name}} のスキーマスナップショット"
   }
 }

@@ -200,6 +200,18 @@ impl Driver for PhoenixDriver {
         !self.generic
     }
 
+    /// A VARBINARY the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// Phoenix writes a whole `0x…` into a binary column as
+    /// `DECODE('…', 'HEX')`; a generic Avatica server's engine varies, and
+    /// with it the binary literal.
+    fn writes_binary_hex(&self) -> bool {
+        !self.generic
+    }
+
     /// The row key and the secondary indexes, without counters (see
     /// [`index_usage`]); Avatica's protocol has no index metadata.
     fn supports_index_usage(&self) -> bool {
@@ -263,6 +275,55 @@ impl Driver for PhoenixDriver {
             ));
         }
         ddl::update_script(target.schema(), &target.name, changes)
+    }
+
+    /// Phoenix's literals double a backslash (its lexer reads escapes); a
+    /// generic Avatica server takes the standard ones.
+    fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
+        if self.generic {
+            let flavor = dbine_driver::ddl::SqlFlavor::ansi();
+            return Ok(dbine_driver::ddl::delete_script(
+                &flavor,
+                target.schema(),
+                &target.name,
+                keys,
+            ));
+        }
+        Ok(ddl::delete_script(target.schema(), &target.name, keys))
+    }
+
+    /// Phoenix: a whole `0x…` into a BINARY or VARBINARY column as
+    /// `DECODE('…', 'HEX')` ([`ddl::typed_literal`]); a generic Avatica
+    /// server as [`Driver::update_script`].
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        if self.generic {
+            return self.update_script(target, changes);
+        }
+        ddl::update_script_typed(target.schema(), &target.name, changes, types)
+    }
+
+    /// Phoenix: bytes as in [`Driver::update_script_typed`].
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[dbine_driver::ResultColumn],
+        rows: &[Vec<Value>],
+    ) -> Result<String> {
+        if self.generic {
+            let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+            return self.insert_script(target, &names, rows);
+        }
+        Ok(ddl::insert_script_typed(
+            target.schema(),
+            &target.name,
+            columns,
+            rows,
+        ))
     }
 
     fn filtered_browse(
@@ -1414,6 +1475,25 @@ impl Session for PhoenixSession {
             return self.avatica_schema().await;
         }
         Ok(ddl::from_catalog(self.rows(ddl::CATALOG_QUERY).await?))
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed scripts' literals (a generic Avatica server's as the
+    /// standard ones).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        let generic = self.generic;
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(if generic {
+                dbine_driver::ddl::sql_literal(&dbine_driver::ddl::SqlFlavor::ansi(), v)
+            } else {
+                ddl::typed_literal(&req.types, c, v)
+            })
+        })
+        .await
     }
 
     async fn index_usage(

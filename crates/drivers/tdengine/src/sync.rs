@@ -299,7 +299,7 @@ mod tests {
                 "ALTER STABLE `iot`.`medidas` DROP TAG `grp`;",
                 "ALTER STABLE `iot`.`medidas` ADD COLUMN `extra` INT;",
                 "ALTER STABLE `iot`.`medidas` ADD TAG `zona` NCHAR(10);",
-                "ALTER STABLE `iot`.`medidas` COMMENT 'o''k';",
+                "ALTER STABLE `iot`.`medidas` COMMENT 'o\\'k';",
             ]
         );
         assert_eq!(s.warnings.len(), 2, "{:?}", s.warnings);

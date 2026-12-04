@@ -117,7 +117,8 @@
     "openInProjects": "プロジェクトで開く",
     "useThisDatabase": "このデータベースを使用",
     "saveConnection": "接続を保存",
-    "closeFile": "ファイルを閉じる"
+    "closeFile": "ファイルを閉じる",
+    "saveSnapshot": "スキーマのスナップショットを保存…"
   },
   "keySearch": {
     "placeholderPrefix": "プレフィックス(例: /config/)",

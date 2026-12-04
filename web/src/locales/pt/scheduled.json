@@ -72,7 +72,8 @@
     "run_notebook": "Executar notebook",
     "send_mail": "Enviar um e-mail",
     "send_message": "Enviar uma mensagem",
-    "ai_agent": "Agente de IA"
+    "ai_agent": "Agente de IA",
+    "save_snapshot": "Salvar snapshot do esquema"
   },
   "step": {
     "namePlaceholder": "Nome (opcional)",
@@ -103,7 +104,8 @@
     "withData": "Com os dados",
     "folder": "Pasta",
     "pickFolder": "Pasta de destino",
-    "fileName": "Nome do arquivo"
+    "fileName": "Nome do arquivo",
+    "snapshotHint": "Salva o esquema do banco (tabelas, views, rotinas…, nunca dados) em um arquivo .dbine-schema.json, para compará-lo depois com «Comparar esquemas»."
   },
   "mail": {
     "to": "Para",

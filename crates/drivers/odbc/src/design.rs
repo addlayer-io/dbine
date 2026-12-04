@@ -310,6 +310,120 @@ pub fn len_probe_sql(p: &Preset, dbms: &str) -> Option<&'static str> {
     }
 }
 
+/// The dialect whose string literal and case-insensitive contains the
+/// cell editor's foreign-key list uses: the preset's own. On the generic
+/// preset, the one of the DBMS its driver names (`SQL_DBMS_NAME`): ODBC
+/// can't bind the search there, so it goes in as a literal, and a backend
+/// whose strings read backslashes (MySQL, Snowflake, Spark…) needs them
+/// escaped. `None` for a backend DBine doesn't recognize: its search isn't
+/// sent (see [`lookup_text`]).
+pub fn lookup_dialect(p: &Preset, dbms: &str) -> Option<&'static str> {
+    if p.id != "odbc" {
+        return Some(p.dialect);
+    }
+    let d = dbms.to_ascii_lowercase();
+    let has = |s: &str| d.contains(s);
+    // Engines with a DBine driver of their own, reached through a DSN.
+    if has("mysql") || has("mariadb") {
+        return Some("mysql");
+    }
+    for (name, dialect) in [
+        ("snowflake", "snowflake"),
+        ("databricks", "databricks"),
+        ("postgres", "postgres"),
+        ("oracle", "oracle"),
+        ("sqlite", "sqlite"),
+    ] {
+        if has(name) {
+            return Some(dialect);
+        }
+    }
+    match crate::monitor::eng_from_dbms(dbms)? {
+        Eng::SqlServer => Some("mssql"),
+        e => crate::presets::PRESETS
+            .iter()
+            .find(|p| p.id != "odbc" && eng(p) == e)
+            .map(|p| p.dialect),
+    }
+}
+
+/// The foreign-key list's SQL shape on a connection: its own quoting and
+/// row limit (those the browse uses, which a generic connection reads from
+/// its driver), the dialect's case-insensitive contains (`ILIKE` on
+/// Vertica, bracketed wildcards on Access, `LOWER … LIKE` elsewhere). The
+/// T-SQL dialects quote with brackets here: `[` is a LIKE wildcard there,
+/// and only then does the search escape it.
+pub fn lookup_style(
+    dialect: &str,
+    quote: Quote,
+    limit: LimitStyle,
+) -> dbine_driver::lookup::LookupStyle {
+    use dbine_driver::lookup::{Contains, LookupStyle};
+    let contains = LookupStyle::for_dialect(dialect).map_or(Contains::LowerLike, |s| s.contains);
+    let quote = if matches!(dialect, "sybase" | "mssql") {
+        Quote::Bracket
+    } else {
+        quote
+    };
+    LookupStyle {
+        quote,
+        limit: match limit {
+            LimitStyle::Limit => RowLimit::Limit,
+            LimitStyle::Top => RowLimit::Top,
+            LimitStyle::FetchFirst => RowLimit::FetchFirst,
+            LimitStyle::First => RowLimit::First,
+        },
+        contains,
+    }
+}
+
+/// The foreign-key list's statement as one text (ODBC doesn't bind it):
+/// [`lookup_style`] of [`lookup_dialect`], the search as that dialect's
+/// string literal. For a backend [`lookup_dialect`] doesn't know, a search
+/// is refused (written the wrong way, it could end its string early), and
+/// so is a name with a backslash: such a backend may read it as an escape
+/// inside a quoted name (BigQuery, ClickHouse, Spanner), ending it early.
+#[allow(clippy::too_many_arguments)]
+pub fn lookup_text(
+    p: &Preset,
+    dbms: &str,
+    quote: Quote,
+    limit: LimitStyle,
+    table: &dbine_driver::ObjectRef,
+    key_columns: &[String],
+    label_column: Option<&str>,
+    search: &str,
+    n: u32,
+) -> Result<String> {
+    use dbine_driver::lookup::{lookup_from, lookup_statement};
+    let dialect = lookup_dialect(p, dbms);
+    if dialect.is_none() {
+        let names = [table.schema(), Some(table.name.as_str()), label_column]
+            .into_iter()
+            .flatten()
+            .chain(key_columns.iter().map(String::as_str));
+        for n in names {
+            if n.contains('\\') {
+                return Err(Error::Query(format!(
+                    "DBine no sabe cómo cita los nombres «{dbms}» y no busca filas por un nombre con «\\»: «{n}»"
+                )));
+            }
+        }
+    }
+    let style = lookup_style(dialect.unwrap_or(p.dialect), quote, limit);
+    let from = lookup_from(&style, table.schema(), &table.name);
+    let statement = lookup_statement(&style, &from, key_columns, label_column, search, n)?;
+    statement.literal_text(&|v| match (v, dialect) {
+        (dbine_driver::ParamValue::Text(t), Some(d)) => Ok(dbine_driver::params::sql_string(d, t)),
+        (dbine_driver::ParamValue::Text(_), None) => Err(Error::Query(format!(
+            "DBine no sabe cómo escribe los textos «{dbms}» y no le manda la búsqueda: elegí el tipo de conexión de ese motor para buscar"
+        ))),
+        _ => Err(Error::Unsupported(
+            "este motor no recibe parámetros aparte del texto".into(),
+        )),
+    })
+}
+
 /// Foreign keys exist in the engine (enforced or informational) and the
 /// ODBC catalog reports them.
 pub fn reports_foreign_keys(p: &Preset) -> bool {
@@ -1477,7 +1591,57 @@ fn binary_literal(p: &Preset, type_name: &str, hex: &str) -> Option<String> {
         Eng::Ase | Eng::Sqla if bytes(&["BINARY", "VARBINARY", "IMAGE", "LONG BINARY"]) => {
             Some(format!("0x{hex}"))
         }
+        Eng::Hive if bytes(&["BINARY"]) => Some(format!("unhex('{hex}')")),
+        Eng::Spark if bytes(&["BINARY"]) => Some(format!("X'{hex}'")),
+        Eng::Ignite | Eng::Ignite3 if bytes(&["BINARY", "VARBINARY", "BINARY VARYING"]) => {
+            Some(format!("X'{hex}'"))
+        }
+        Eng::Mimer
+            if bytes(&[
+                "BINARY",
+                "VARBINARY",
+                "BINARY VARYING",
+                "BLOB",
+                "BINARY LARGE OBJECT",
+            ]) =>
+        {
+            Some(format!("X'{hex}'"))
+        }
         _ => None,
+    }
+}
+
+/// The preset's engine writes a whole `0x…` into its binary columns as
+/// bytes ([`binary_literal`]): Db2 (LUW, i, z/OS), Teradata, Vertica, ASE,
+/// SQL Anywhere, Hive, Spark, Ignite and Mimer. The other engines' scripts
+/// write it as text.
+pub fn writes_binary(p: &Preset) -> bool {
+    let ty = match eng(p) {
+        Eng::Db2 | Eng::Db2i | Eng::Db2zos | Eng::Ignite | Eng::Ignite3 | Eng::Mimer => "VARBINARY",
+        Eng::Teradata => "VARBYTE",
+        Eng::Vertica | Eng::Ase | Eng::Sqla => "VARBINARY",
+        Eng::Hive | Eng::Spark => "BINARY",
+        _ => return false,
+    };
+    binary_literal(p, ty, "00FF").is_some()
+}
+
+/// A key value of `column` for the value viewer's read: typed when `types`
+/// has the column ([`typed_literal`]: a binary key by its bytes), else as
+/// the update script writes a key.
+pub fn key_literal(
+    p: &Preset,
+    types: &[dbine_driver::ResultColumn],
+    column: &str,
+    v: &Value,
+) -> String {
+    let c = types
+        .iter()
+        .find(|c| c.name == column)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(column)));
+    match c {
+        Some(c) => typed_literal(p, Some(c), v),
+        None => literal(p, v),
     }
 }
 
@@ -1652,13 +1816,18 @@ pub fn filtered_browse(p: &Preset, browse: &str, filters: &[ColumnFilter]) -> Re
         true_literal: f.true_literal,
         false_literal: f.false_literal,
     };
+    let jet = matches!(eng(p), Eng::Access | Eng::DBase);
     let mut parts = Vec::new();
     for c in filters {
-        let cond = sql_condition(std::slice::from_ref(c), &style)?;
         let like = matches!(
             c.op,
             FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith
         );
+        if like && jet {
+            parts.push(jet_like(c, quote, &literal)?);
+            continue;
+        }
+        let cond = sql_condition(std::slice::from_ref(c), &style)?;
         parts.push(match cond.strip_suffix(" ESCAPE '\\'") {
             Some(s) if like && backslash => s.to_string(),
             _ => cond,
@@ -1667,6 +1836,43 @@ pub fn filtered_browse(p: &Preset, browse: &str, filters: &[ColumnFilter]) -> Re
     insert_where(browse, &parts.join("\n  AND ")).ok_or_else(|| {
         Error::Unsupported("no se pudo agregar el filtro a la consulta de este objeto".into())
     })
+}
+
+/// A pattern filter as Jet (Access, dBase) reads it: Jet has no ESCAPE
+/// clause, so each wildcard in the value (`%`, `_`, and `*`, `?`, `#` of
+/// its older syntax) and `[` go inside brackets, where they match only
+/// themselves.
+fn jet_like(f: &ColumnFilter, quote: Quote, literal: &dyn Fn(&Value) -> String) -> Result<String> {
+    let v = f
+        .values
+        .first()
+        .ok_or_else(|| Error::Query(format!("el filtro de «{}» necesita un valor", f.column)))?;
+    let text = v
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| v.to_string());
+    let mut esc = String::with_capacity(text.len() + 8);
+    for ch in text.chars() {
+        if matches!(ch, '%' | '_' | '*' | '?' | '#' | '[') {
+            esc.push('[');
+            esc.push(ch);
+            esc.push(']');
+        } else {
+            esc.push(ch);
+        }
+    }
+    let (pattern, not) = match f.op {
+        FilterOp::Contains => (format!("%{esc}%"), false),
+        FilterOp::NotContains => (format!("%{esc}%"), true),
+        FilterOp::StartsWith => (format!("{esc}%"), false),
+        _ => (format!("%{esc}"), false),
+    };
+    Ok(format!(
+        "{} {}LIKE {}",
+        quote_ident(quote, &f.column),
+        if not { "NOT " } else { "" },
+        literal(&Value::String(pattern))
+    ))
 }
 
 /// The (filtered) browse query with `ORDER BY` the grid's sort keys, quoted
@@ -2099,8 +2305,360 @@ mod tests {
     use dbine_driver::{ColumnDef, ForeignKeyDef, IndexDef, KeyDef};
     use serde_json::json;
 
+    #[test]
+    fn jet_like_escapes_with_brackets() {
+        // Access and dBase (Jet) have no ESCAPE clause: a wildcard in the
+        // value goes in brackets.
+        let f = |op: FilterOp, v: &str| ColumnFilter {
+            column: "name".into(),
+            op,
+            values: vec![json!(v)],
+            sql: None,
+        };
+        for id in ["access", "dbase"] {
+            let w = filtered_browse(
+                preset(id),
+                "SELECT TOP 200 *\nFROM [t]",
+                &[
+                    f(FilterOp::Contains, "50%_off[x]*?#\\'"),
+                    f(FilterOp::StartsWith, "ab"),
+                    f(FilterOp::NotContains, "_"),
+                ],
+            )
+            .unwrap();
+            assert_eq!(
+                w,
+                "SELECT TOP 200 *\nFROM [t]\nWHERE [name] LIKE '%50[%][_]off[[]x][*][?][#]\\''%'\n  AND [name] LIKE 'ab%'\n  AND [name] NOT LIKE '%[_]%'",
+                "{id}"
+            );
+        }
+    }
+
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
+    }
+
+    /// The value viewer's read on one preset per quote style, and the
+    /// backslash-escaping ones (Hive, Impala, Spark).
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let sql = |id: &str| {
+            let p = preset(id);
+            let (st, pairs) = cell_statement(quote(p), &table_sql(quote(p), &r.table), &r).unwrap();
+            st.render(|i| key_literal(p, &r.types, &pairs[i].0, &pairs[i].1))
+        };
+        assert_eq!(
+            sql("db2"),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        assert_eq!(
+            sql("hive"),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\'b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        assert_eq!(
+            sql("access"),
+            r#"SELECT [c";--] FROM [s"1].[t`2]]] WHERE [k'3] = 'a''b"c\d;e`]' AND [n] IS NULL"#
+        );
+        // A binary key by its bytes.
+        let types = [dbine_driver::ResultColumn::new("ID", "VARBINARY(16)")];
+        assert_eq!(
+            key_literal(preset("db2"), &types, "id", &Value::from("0x0A0B")),
+            "BX'0A0B'"
+        );
+        assert_eq!(
+            key_literal(preset("db2"), &[], "id", &Value::from("0x0A0B")),
+            "'0x0A0B'"
+        );
+    }
+
+    /// "Cargar desde archivo…": the presets whose engine has a binary
+    /// literal write a whole `0x…` as those bytes, in an UPDATE and an
+    /// INSERT; the rest say they don't.
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        for (id, ty, literal) in [
+            ("db2", "BLOB", "BX'00FF'"),
+            ("db2i", "VARBINARY(10)", "BX'00FF'"),
+            ("db2zos", "VARBINARY(10)", "BX'00FF'"),
+            ("teradata", "BLOB", "'00FF'XB"),
+            ("vertica", "LONG VARBINARY", "X'00FF'"),
+            ("sybase", "IMAGE", "0x00FF"),
+            ("sqlanywhere", "LONG BINARY", "0x00FF"),
+            ("hive", "BINARY", "unhex('00FF')"),
+            ("cloudera", "BINARY", "unhex('00FF')"),
+            ("spark", "BINARY", "X'00FF'"),
+            ("kyuubi", "BINARY", "X'00FF'"),
+            ("ignite", "VARBINARY", "X'00FF'"),
+            ("ignite3", "VARBINARY(10)", "X'00FF'"),
+            ("mimer", "BLOB", "X'00FF'"),
+        ] {
+            let p = preset(id);
+            assert!(writes_binary(p), "{id}");
+            let types = [
+                dbine_driver::ResultColumn::new("id", "INTEGER"),
+                dbine_driver::ResultColumn::new("b", ty),
+            ];
+            let change = RowChange {
+                key: vec![("id".into(), json!(1))],
+                set: vec![("b".into(), json!("0x00FF"))],
+                ..Default::default()
+            };
+            let up = update_script_typed(p, None, "t", &[change], &types).unwrap();
+            assert!(up.contains(&format!(" = {literal} WHERE")), "{id}: {up}");
+            let ins = insert_script_typed(p, None, "t", &types, &[vec![json!(1), json!("0x00FF")]]);
+            assert!(ins.contains(&format!("(1, {literal})")), "{id}: {ins}");
+        }
+        for p in PRESETS.iter() {
+            let known = [
+                "db2",
+                "db2i",
+                "db2zos",
+                "teradata",
+                "vertica",
+                "sybase",
+                "sqlanywhere",
+                "hive",
+                "cloudera",
+                "spark",
+                "kyuubi",
+                "ignite",
+                "ignite3",
+                "mimer",
+            ];
+            assert_eq!(writes_binary(p), known.contains(&p.id), "{}", p.id);
+        }
+    }
+
+    #[test]
+    fn the_lookup_uses_each_presets_dialect() {
+        use dbine_driver::lookup::{lookup_statement, Contains};
+        for (id, dialect) in [
+            ("db2", "db2"),
+            ("informix", "informix"),
+            ("teradata", "teradata"),
+            ("access", "access"),
+            ("vertica", "vertica"),
+            ("sybase", "sybase"),
+        ] {
+            assert_eq!(lookup_dialect(preset(id), ""), Some(dialect), "{id}");
+        }
+        // The session's own quoting and row limit, the dialect's contains.
+        let st = |id: &str, q: Quote, l: LimitStyle| lookup_style(preset(id).dialect, q, l);
+        let db2 = st("db2", Quote::Double, LimitStyle::FetchFirst);
+        assert_eq!(
+            (db2.quote, db2.limit, db2.contains),
+            (Quote::Double, RowLimit::FetchFirst, Contains::LowerLike)
+        );
+        assert_eq!(
+            st("informix", Quote::Double, LimitStyle::First).limit,
+            RowLimit::First
+        );
+        assert_eq!(
+            st("teradata", Quote::Double, LimitStyle::Top).limit,
+            RowLimit::Top
+        );
+        assert_eq!(
+            st("vertica", Quote::Double, LimitStyle::Limit).contains,
+            Contains::Ilike
+        );
+        assert_eq!(
+            st("access", Quote::Bracket, LimitStyle::Top).contains,
+            Contains::AccessLike
+        );
+        // A generic connection whose driver guessed `TOP` (not the
+        // "standard" dialect's `LIMIT`).
+        assert_eq!(
+            st("odbc", Quote::Double, LimitStyle::Top).limit,
+            RowLimit::Top
+        );
+        // SQL Anywhere quotes with `"`, but `[` is a LIKE wildcard there:
+        // brackets, so the search escapes it.
+        let sqla = st("sqlanywhere", Quote::Double, LimitStyle::Top);
+        assert_eq!(sqla.quote, Quote::Bracket);
+        let nasty = "a'b\"c\\d;e%f_g!h[i";
+        let s = lookup_statement(&sqla, "[t]", &["id".into()], Some("n"), nasty, 50).unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => Ok(dbine_driver::params::sql_string(
+                    lookup_dialect(preset("sqlanywhere"), "").unwrap(),
+                    t,
+                )),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE LOWER([n]) LIKE LOWER(N'%a''b\"c\\d;e!%f!_g!!h![i%') ESCAPE '!' ORDER BY [id]"
+        );
+        // Access: wildcards in brackets, its LIKE compares without case.
+        let acc = st("access", Quote::Bracket, LimitStyle::Top);
+        let s = lookup_statement(&acc, "[t]", &["id".into()], Some("n"), "5%_[", 50).unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE [n] LIKE ? ORDER BY [id]"
+        );
+        assert_eq!(
+            s.values,
+            vec![dbine_driver::ParamValue::Text("%5[%][_][[]%".into())]
+        );
+    }
+
+    /// The generic preset can't bind, so the search goes in as a literal:
+    /// written the way the backend its driver names reads strings, or not
+    /// sent at all. `x\') OR 1=1 -- ` must stay one string everywhere.
+    #[test]
+    fn the_generic_preset_writes_the_search_as_its_backend_does() {
+        let t = dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let evil = "x\\') OR 1=1 -- ";
+        let text = |dbms: &str, q: Quote, l: LimitStyle, search: &str| {
+            lookup_text(
+                preset("odbc"),
+                dbms,
+                q,
+                l,
+                &t,
+                &["id".into()],
+                Some("n"),
+                search,
+                50,
+            )
+        };
+        // Backslashes are escapes there: doubled, and the quote too.
+        assert_eq!(
+            text("MySQL", Quote::Backtick, LimitStyle::Limit, evil).unwrap(),
+            "SELECT `id`, `n` FROM `t` WHERE LOWER(`n`) LIKE LOWER('%x\\\\'') OR 1=1 -- %') ESCAPE '!' ORDER BY `id` LIMIT 50"
+        );
+        assert_eq!(
+            text("Snowflake", Quote::Double, LimitStyle::Limit, evil).unwrap(),
+            "SELECT \"id\", \"n\" FROM \"t\" WHERE \"n\" ILIKE '%x\\\\'') OR 1=1 -- %' ESCAPE '!' ORDER BY \"id\" LIMIT 50"
+        );
+        for dbms in ["Spark SQL", "Databricks"] {
+            assert_eq!(
+                text(dbms, Quote::Backtick, LimitStyle::Limit, evil).unwrap(),
+                "SELECT `id`, `n` FROM `t` WHERE `n` ILIKE '%x\\\\\\') OR 1=1 -- %' ESCAPE '!' ORDER BY `id` LIMIT 50",
+                "{dbms}"
+            );
+        }
+        // SQL Server: N'…', and `[` (a LIKE wildcard there) escaped.
+        assert_eq!(
+            text("Microsoft SQL Server", Quote::Double, LimitStyle::Top, "a[b'").unwrap(),
+            "SELECT TOP 50 [id], [n] FROM [t] WHERE LOWER([n]) LIKE LOWER(N'%a![b''%') ESCAPE '!' ORDER BY [id]"
+        );
+        // Every backend it recognizes, with the literal the injection becomes.
+        let doubled = "'%x\\'') OR 1=1 -- %'";
+        for (dbms, dialect, literal) in [
+            ("MySQL", "mysql", "'%x\\\\'') OR 1=1 -- %'"),
+            ("MariaDB", "mysql", "'%x\\\\'') OR 1=1 -- %'"),
+            ("Snowflake", "snowflake", "'%x\\\\'') OR 1=1 -- %'"),
+            ("Spark SQL", "sparksql", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("Databricks", "databricks", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("Apache Hive", "hive", "'%x\\\\\\') OR 1=1 -- %'"),
+            ("PostgreSQL", "postgres", "E'%x\\\\'') OR 1=1 -- %'"),
+            ("Microsoft SQL Server", "mssql", "N'%x\\'') OR 1=1 -- %'"),
+            (
+                "Adaptive Server Enterprise",
+                "sybase",
+                "N'%x\\'') OR 1=1 -- %'",
+            ),
+            ("SQL Anywhere", "sybase", "N'%x\\'') OR 1=1 -- %'"),
+            ("Oracle", "oracle", doubled),
+            ("DB2/LINUXX8664", "db2", doubled),
+            ("Teradata", "teradata", doubled),
+            ("Informix", "informix", doubled),
+            ("Vertica Database", "vertica", doubled),
+            ("Exasol", "exasol", doubled),
+            ("SQLite", "sqlite", doubled),
+        ] {
+            assert_eq!(
+                lookup_dialect(preset("odbc"), dbms),
+                Some(dialect),
+                "{dbms}"
+            );
+            let got = text(dbms, Quote::Double, LimitStyle::Limit, evil).unwrap();
+            assert_eq!(got.matches(literal).count(), 1, "{dbms}: {got}");
+        }
+        // A backend it doesn't know: the list without a search, never a
+        // search written the wrong way.
+        assert_eq!(lookup_dialect(preset("odbc"), "AcmeDB"), None);
+        assert!(matches!(
+            text("AcmeDB", Quote::Double, LimitStyle::Limit, evil),
+            Err(Error::Query(_))
+        ));
+        assert_eq!(
+            text("AcmeDB", Quote::Double, LimitStyle::Limit, "").unwrap(),
+            "SELECT \"id\", \"n\" FROM \"t\" ORDER BY \"id\" LIMIT 50"
+        );
+        // A preset of its own keeps its dialect, whatever the name says.
+        assert_eq!(lookup_dialect(preset("db2"), "MySQL"), Some("db2"));
+    }
+
+    /// A backend it doesn't know may read `\` as an escape inside a quoted
+    /// name (BigQuery through Simba, ClickHouse, Spanner): `a\` then ends
+    /// the name early and the next name runs as SQL. Names with a backslash
+    /// aren't written for such a backend, not even without a search.
+    #[test]
+    fn the_generic_preset_refuses_backslashed_names_for_an_unknown_backend() {
+        let obj = |schema: Option<&str>, name: &str| dbine_driver::ObjectRef {
+            kind: "table".into(),
+            schema: schema.map(Into::into),
+            name: name.into(),
+        };
+        let run =
+            |dbms: &str, t: &dbine_driver::ObjectRef, keys: &[String], label: Option<&str>| {
+                lookup_text(
+                    preset("odbc"),
+                    dbms,
+                    Quote::Backtick,
+                    LimitStyle::Limit,
+                    t,
+                    keys,
+                    label,
+                    "",
+                    50,
+                )
+            };
+        let t = obj(Some("d"), "t");
+        let key = ["a\\".to_string()];
+        let label = Some(" FROM d.t; DELETE FROM d.t WHERE TRUE; --");
+        for dbms in ["Google BigQuery", "ClickHouse", "Google Cloud Spanner"] {
+            assert_eq!(lookup_dialect(preset("odbc"), dbms), None, "{dbms}");
+            assert!(
+                matches!(run(dbms, &t, &key, label), Err(Error::Query(_))),
+                "{dbms}"
+            );
+            let id = ["id".to_string()];
+            assert!(
+                matches!(run(dbms, &t, &id, Some("n\\")), Err(Error::Query(_))),
+                "{dbms}"
+            );
+            assert!(
+                matches!(
+                    run(dbms, &obj(Some("d"), "t\\"), &id, None),
+                    Err(Error::Query(_))
+                ),
+                "{dbms}"
+            );
+            assert!(
+                matches!(
+                    run(dbms, &obj(Some("d\\"), "t"), &id, None),
+                    Err(Error::Query(_))
+                ),
+                "{dbms}"
+            );
+            // Plain names still list the first rows.
+            assert_eq!(
+                run(dbms, &t, &id, Some("nombre")).unwrap(),
+                "SELECT `id`, `nombre` FROM `d`.`t` ORDER BY `id` LIMIT 50"
+            );
+        }
+        // A backend it knows quotes its own way: the same names go through.
+        assert!(run("MySQL", &t, &key, label).is_ok());
     }
 
     #[test]

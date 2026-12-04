@@ -87,6 +87,7 @@ mod stats;
 mod steps;
 mod sync;
 mod transfer;
+mod value_search;
 mod vector;
 
 use dbine_driver::async_trait;
@@ -500,6 +501,18 @@ impl Driver for MongoDriver {
         profiler::supported(self.flavor)
     }
 
+    /// A BinData field the grid cut at 1 KiB, read whole by the document's
+    /// key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a field the results type `binData` as a
+    /// `BinData` (see [`ddl::bin_data`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// `listIndexes` + `$indexStats` (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -732,7 +745,7 @@ impl Driver for MongoDriver {
         } else {
             vector::typed_binary_fields(columns)
         };
-        ddl::insert_script(target, &names, rows, &binary)
+        ddl::insert_script_bin(target, &names, rows, &binary, &bin_fields(columns))
     }
 
     /// Each document keeps its vector's form; a BinData gets the element
@@ -744,13 +757,19 @@ impl Driver for MongoDriver {
         types: &[ResultColumn],
     ) -> Result<String> {
         if self.flavor == Flavor::DocumentDb {
-            return ddl::update_script(target, changes, false, &Default::default());
+            return ddl::update_script_bin(
+                target,
+                changes,
+                false,
+                &Default::default(),
+                &bin_fields(types),
+            );
         }
         let elements = types
             .iter()
             .filter_map(|c| Some((c.name.clone(), vector::typed_form(c)??)))
             .collect();
-        ddl::update_script(target, changes, true, &elements)
+        ddl::update_script_bin(target, changes, true, &elements, &bin_fields(types))
     }
 
     fn delete_script(
@@ -1142,6 +1161,15 @@ fn check_write_errors(r: &Document) -> Result<()> {
     Ok(())
 }
 
+/// The fields the results type `binData` (bytes, not a vector).
+fn bin_fields(types: &[ResultColumn]) -> std::collections::HashSet<String> {
+    types
+        .iter()
+        .filter(|c| c.vector.is_none() && c.type_name == "binData")
+        .map(|c| c.name.clone())
+        .collect()
+}
+
 fn scalar(out: &mut QueryOutcome, name: &str, v: &Bson) -> Result<()> {
     out.begin_result(vec![ResultColumn {
         name: name.into(),
@@ -1170,6 +1198,7 @@ fn push_docs_with(
         keys.iter()
             .map(|k| match vectors.get(k) {
                 Some(c) => c.clone(),
+                None if all_binary(docs, k) => ResultColumn::new(k.clone(), "binData"),
                 None => ResultColumn::new(k.clone(), ""),
             })
             .collect(),
@@ -1188,6 +1217,22 @@ fn push_docs_with(
             max_rows,
         );
     }
+}
+
+/// Every document that has the field `k` (not null) holds a BinData
+/// there, and one does at least: the column is typed `binData`, so an edit
+/// or a file loaded into it is written back as bytes (see
+/// [`ddl::update_script_bin`]).
+fn all_binary(docs: &[Document], k: &str) -> bool {
+    let mut seen = false;
+    for d in docs {
+        match d.get(k) {
+            None | Some(Bson::Null) => {}
+            Some(Bson::Binary(_)) => seen = true,
+            Some(_) => return false,
+        }
+    }
+    seen
 }
 
 /// `db.<name>.find({}).limit(n)`, or `db.getCollection("…")` for names
@@ -1444,6 +1489,24 @@ impl Session for MongoSession {
         browse_text(&obj.name, limit)
     }
 
+    /// One `find` per collection whose `$or` holds a condition per field
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let Some(text) = value_search::request(table, search) else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
+    }
+
     /// As `mongosh --file`: a script that doesn't parse runs nothing, and
     /// the first failing statement stops it.
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
@@ -1691,6 +1754,18 @@ impl Session for MongoSession {
     /// `connectionStatus` with `showPrivileges` (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         permissions::check(self, database).await
+    }
+
+    /// One field of one document by its key (`_id`, see
+    /// [`ddl::cell_find`]), converted up to the viewer's limit; no document
+    /// (a result without columns: they come from the documents found) is
+    /// not found.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = ddl::cell_find(&req.table.name, &req.key, &req.column)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
     }
 
     async fn index_usage(

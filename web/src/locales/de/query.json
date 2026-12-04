@@ -165,5 +165,18 @@
     }
   },
   "prodChip": "PROD",
-  "prodChipTip": "Produktionsverbindung: DBine bittet vor dem Ausführen einer Änderung um Bestätigung"
+  "prodChipTip": "Produktionsverbindung: DBine bittet vor dem Ausführen einer Änderung um Bestätigung",
+  "checkSyntax": "Syntax prüfen",
+  "checkSyntaxTip": "Bittet den Server, die Auswahl oder alles zu analysieren, ohne es auszuführen (⌘⇧K). Bei den meisten Engines werden CREATE und ALTER von Tabellen und Indizes nicht geprüft.",
+  "syntaxCheck": {
+    "clean": "Der Server hat keine Syntaxfehler gefunden",
+    "found_one": "Der Server hat 1 Syntaxfehler gefunden",
+    "found_other": "Der Server hat {{count}} Syntaxfehler gefunden",
+    "unchecked_one": "1 Anweisung wurde nicht geprüft (CREATE oder ALTER von Tabellen und Indizes, Blöcke und alles, was der Server nicht ohne Ausführung analysiert)",
+    "unchecked_other": "{{count}} Anweisungen wurden nicht geprüft (CREATE oder ALTER von Tabellen und Indizes, Blöcke und alles, was der Server nicht ohne Ausführung analysiert)",
+    "skipped_one": "{{count}} Anweisung wurde nicht geprüft: {{reason}}",
+    "skipped_other": "{{count}} Anweisungen wurden nicht geprüft: {{reason}}",
+    "unavailable": "Die Prüfung auf dem Server ist für {{engine}} nicht verfügbar",
+    "failed": "Die Syntax konnte nicht geprüft werden: {{error}}"
+  }
 }

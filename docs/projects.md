@@ -202,6 +202,10 @@ The project's row shows the branch, the commits to push (↑) and to pull (↓),
 and the number of uncommitted changes. The Projects button in the activity bar
 shows the total changes of all the projects.
 
+A schema snapshot or a scripts folder's model committed in the project, at
+any commit, branch or tag, can be one side of **Compare schemas**
+([schema-compare.md](schema-compare.md)).
+
 ### Conflicts
 
 If a Pull collides with your changes, DBine **leaves the repository halfway

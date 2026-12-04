@@ -73,6 +73,14 @@ pub fn cell(col: &Column, v: Value) -> Json {
 
 /// A result column's header. MySQL 9's `VECTOR` says so on the wire, with
 /// its size (4 bytes a dimension) when the column comes from a table.
+///
+/// The wire's type doesn't tell bytes from text: a TEXT comes as a BLOB, a
+/// BINARY and a VARBINARY as a STRING and a VAR_STRING; the collation does
+/// (63, `binary`). So a text BLOB is named `text` (`tinytext`,
+/// `mediumtext`, `longtext`) and a binary string `binary` / `varbinary`:
+/// the scripts write `X'…'` only into a column that holds bytes
+/// ([`crate::design::is_binary_type`]), and the value viewer loads a file
+/// into it as bytes.
 pub fn result_column(col: &Column) -> ResultColumn {
     let name = col.name_str().into_owned();
     if col.column_type() == ColumnType::MYSQL_TYPE_VECTOR {
@@ -83,7 +91,24 @@ pub fn result_column(col: &Column) -> ResultColumn {
         return ResultColumn::new(name, ty)
             .with_vector(VectorMeta::dense(dims, VectorElement::F32));
     }
-    ResultColumn::new(name, type_name(col.column_type()))
+    ResultColumn::new(name, wire_type_name(col))
+}
+
+/// The type a result's column holds, from its wire type and collation
+/// (see [`result_column`]).
+fn wire_type_name(col: &Column) -> String {
+    use ColumnType::*;
+    let binary = col.character_set() == BINARY_CHARSET;
+    let named = match col.column_type() {
+        MYSQL_TYPE_TINY_BLOB if !binary => "tinytext",
+        MYSQL_TYPE_BLOB if !binary => "text",
+        MYSQL_TYPE_MEDIUM_BLOB if !binary => "mediumtext",
+        MYSQL_TYPE_LONG_BLOB if !binary => "longtext",
+        MYSQL_TYPE_STRING if binary => "binary",
+        MYSQL_TYPE_VAR_STRING | MYSQL_TYPE_VARCHAR if binary => "varbinary",
+        other => return type_name(other),
+    };
+    named.to_string()
 }
 
 /// A cell of a column the catalog says holds vectors: the canonical
@@ -312,6 +337,56 @@ mod tests {
             cell(&col(ColumnType::MYSQL_TYPE_LONGLONG, 0), Value::Int(-3)),
             serde_json::json!(-3)
         );
+    }
+
+    /// The wire's type doesn't tell bytes from text: TEXT and LONGTEXT come
+    /// as `MYSQL_TYPE_BLOB`, BINARY and VARBINARY as `MYSQL_TYPE_STRING` /
+    /// `MYSQL_TYPE_VAR_STRING`. The column's collation (63, `binary`) does,
+    /// and the result's type says which, so a script writes `X'…'` only into
+    /// a column that holds bytes.
+    #[test]
+    fn result_types_tell_bytes_by_the_collation() {
+        use crate::design::is_binary_type;
+        use ColumnType::*;
+        // utf8mb4_0900_ai_ci (MySQL 8's default), utf8mb4_general_ci (MariaDB's).
+        for text in [255u16, 45] {
+            let name = |t| result_column(&Column::new(t).with_character_set(text)).type_name;
+            assert_eq!(name(MYSQL_TYPE_BLOB), "text");
+            assert_eq!(name(MYSQL_TYPE_LONG_BLOB), "longtext");
+            assert_eq!(name(MYSQL_TYPE_VAR_STRING), "var_string");
+            assert_eq!(name(MYSQL_TYPE_STRING), "string");
+            for t in [
+                MYSQL_TYPE_BLOB,
+                MYSQL_TYPE_TINY_BLOB,
+                MYSQL_TYPE_MEDIUM_BLOB,
+                MYSQL_TYPE_LONG_BLOB,
+                MYSQL_TYPE_STRING,
+                MYSQL_TYPE_VAR_STRING,
+                MYSQL_TYPE_VARCHAR,
+            ] {
+                assert!(!is_binary_type(&name(t)), "{t:?} in {text}");
+            }
+        }
+        let name = |t| result_column(&Column::new(t).with_character_set(BINARY_CHARSET)).type_name;
+        assert_eq!(name(MYSQL_TYPE_BLOB), "blob");
+        assert_eq!(name(MYSQL_TYPE_STRING), "binary");
+        assert_eq!(name(MYSQL_TYPE_VAR_STRING), "varbinary");
+        for t in [
+            MYSQL_TYPE_BLOB,
+            MYSQL_TYPE_TINY_BLOB,
+            MYSQL_TYPE_MEDIUM_BLOB,
+            MYSQL_TYPE_LONG_BLOB,
+            MYSQL_TYPE_STRING,
+            MYSQL_TYPE_VAR_STRING,
+            MYSQL_TYPE_VARCHAR,
+            MYSQL_TYPE_BIT,
+            MYSQL_TYPE_GEOMETRY,
+        ] {
+            assert!(is_binary_type(&name(t)), "{t:?}");
+        }
+        // JSON keeps its own type (MySQL 5.7 sends it in the binary charset).
+        assert_eq!(name(MYSQL_TYPE_JSON), "json");
+        assert!(!is_binary_type(&name(MYSQL_TYPE_JSON)));
     }
 
     #[test]

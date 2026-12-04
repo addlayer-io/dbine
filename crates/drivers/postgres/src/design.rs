@@ -834,6 +834,99 @@ pub fn update_script(
     ddl::update_script_with(f.quote, schema, table, changes, &|c| literal(v, &f, c))
 }
 
+/// A whole `0x…` (a file loaded into the cell, or bytes the results gave)
+/// for a column of `type_name` on an engine whose bytes aren't `bytea`
+/// ([`crate::bytea`] covers those): Redshift's VARBYTE through
+/// `FROM_HEX('…')`, H2's binary types as `X'…'`. `None` for any other
+/// variant, column or value (a cut `0x…` included).
+pub(crate) fn bytes_literal(v: Variant, type_name: &str, value: &Value) -> Option<String> {
+    let hex = dbine_driver::json_bytes_hex(value)?;
+    let t = type_name.trim().to_ascii_lowercase();
+    let base = t.split('(').next().unwrap_or("").trim();
+    match v {
+        Variant::Redshift if matches!(base, "varbyte" | "varbinary" | "binary varying") => {
+            Some(format!("FROM_HEX('{}')", hex.to_ascii_lowercase()))
+        }
+        Variant::H2
+            if matches!(
+                base,
+                "bytea"
+                    | "binary"
+                    | "varbinary"
+                    | "binary varying"
+                    | "longvarbinary"
+                    | "raw"
+                    | "long raw"
+                    | "blob"
+                    | "binary large object"
+            ) =>
+        {
+            Some(format!("X'{hex}'"))
+        }
+        _ => None,
+    }
+}
+
+/// [`update_script`] with a value's literal chosen by its column first
+/// (`by_column`, e.g. [`bytes_literal`]), the variant's literal otherwise.
+pub fn update_script_by_column(
+    v: Variant,
+    schema: Option<&str>,
+    table: &str,
+    changes: &[RowChange],
+    by_column: &dyn Fn(&str, &Value) -> Option<String>,
+) -> String {
+    let f = flavor(v);
+    let q = |c: &str| quote_ident(f.quote, c);
+    let lit = |k: &str, x: &Value| by_column(k, x).unwrap_or_else(|| literal(v, &f, x));
+    let name = qualified_name(f.quote, schema.filter(|s| !s.is_empty()), table);
+    changes
+        .iter()
+        .filter(|c| !c.set.is_empty())
+        .map(|c| {
+            let set: Vec<String> = c
+                .set
+                .iter()
+                .map(|(k, x)| format!("{} = {}", q(k), lit(k, x)))
+                .collect();
+            let wh: Vec<String> = c
+                .key
+                .iter()
+                .map(|(k, x)| match x {
+                    Value::Null => format!("{} IS NULL", q(k)),
+                    _ => format!("{} = {}", q(k), lit(k, x)),
+                })
+                .collect();
+            if wh.is_empty() {
+                format!("UPDATE {name} SET {};", set.join(", "))
+            } else {
+                format!(
+                    "UPDATE {name} SET {} WHERE {};",
+                    set.join(", "),
+                    wh.join(" AND ")
+                )
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// [`insert_script`] with a value's literal chosen by its column first
+/// (`by_column`: the column's position and the value).
+pub fn insert_script_by_column(
+    v: Variant,
+    schema: Option<&str>,
+    table: &str,
+    columns: &[String],
+    rows: &[Vec<Value>],
+    by_column: &dyn Fn(usize, &Value) -> Option<String>,
+) -> String {
+    let f = flavor(v);
+    ddl::insert_script_by_column(&f, schema, table, columns, rows, 100, &|i, c| {
+        by_column(i, c).unwrap_or_else(|| literal(v, &f, c))
+    })
+}
+
 /// `DELETE … WHERE <key>` per row key, with the same literals as
 /// [`update_script`].
 pub fn delete_script(

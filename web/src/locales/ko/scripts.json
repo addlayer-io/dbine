@@ -74,6 +74,9 @@
     "pickOption": "옵션을 하나 이상 선택하세요",
     "cancelGeneration": "생성 취소",
     "saveEllipsis": "저장…",
-    "generate": "생성"
+    "generate": "생성",
+    "perObject": "객체당 파일 하나(폴더)",
+    "perObjectHelp": "각 객체를 실행 순서대로 별도 파일(<스키마>/<유형>/<이름>.sql)에 기록하고, 폴더를 「스키마 비교」로 비교할 수 있도록 run-order.txt와 model.dbine-schema.json도 생성합니다. DROP과 데이터는 포함하지 않습니다. 빈 폴더 또는 DBine이 이미 생성한 폴더를 선택하세요.",
+    "savedFiles_other": "파일 {{n}}개를 {{folder}}에 저장했습니다"
   }
 }

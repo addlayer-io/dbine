@@ -50,6 +50,7 @@ mod search;
 mod sync;
 mod transfer;
 mod unsupported;
+mod value_search;
 mod vsearch;
 
 /// A tenant of a collection with multi-tenancy, in the tree.
@@ -960,6 +961,25 @@ impl Session for WeaviateSession {
         }
     }
 
+    /// One `SEARCH` per collection whose filters OR a condition per
+    /// property (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let browse = self.browse_query(table, search.row_limit());
+        let Some(text) = value_search::request(&browse, search)? else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
+    }
+
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         let units = console::parse_located(text).map_err(|e| {
             Error::from(
@@ -1004,6 +1024,37 @@ impl Session for WeaviateSession {
             let _ = self.refresh_classes().await;
         }
         result
+    }
+
+    /// The cell editor's foreign-key list: a reference's target collection,
+    /// by `id`, through the browse ([`browse::lookup_query`]).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{clamp_limit, rows_by_name, LOOKUP_MAX};
+        if key_columns.is_empty() {
+            return Err(Error::Query(
+                "la búsqueda de filas necesita las columnas de la clave".into(),
+            ));
+        }
+        let browse = self.browse_query(table, clamp_limit(limit));
+        let q = browse::lookup_query(&browse, key_columns, label_column, search)?;
+        let mut out = QueryOutcome::default();
+        self.execute(&q, LOOKUP_MAX as usize, &mut out).await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => rows_by_name(r, key_columns, label_column),
+            _ => Ok(Vec::new()),
+        }
     }
 
     /// Every collection with its properties, vectors, indexes and settings

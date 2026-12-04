@@ -1311,9 +1311,28 @@ impl Session for InfluxQlSession {
     }
 }
 
-/// A text as a regular expression that matches it literally, between the
-/// `/…/` of InfluxQL and Flux.
+/// A text as a regular expression that matches it literally, between
+/// InfluxQL's `/…/`. A backslash goes as `\x5c` (the regexp's own escape):
+/// InfluxQL's scanner passes `\\` through one character at a time, so a
+/// value ending in `\` would escape the closing `/`.
 pub(crate) fn regex_literal(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if c == '\\' {
+            out.push_str("\\x5c");
+            continue;
+        }
+        if ".+*?()|[]{}^$/".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// The same between Flux's `/…/`, which reads `\\` as one escaped
+/// backslash.
+pub(crate) fn flux_regex_literal(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         if "\\.+*?()|[]{}^$/".contains(c) {
@@ -1538,6 +1557,24 @@ mod tests {
             ),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn a_backslash_at_the_end_of_a_value_keeps_the_regex_closed() {
+        // `\\` before the closing `/` would read as `\` + `\/`, an escaped
+        // slash: the regex would never end. The backslash goes as `\x5c`.
+        assert_eq!(regex_literal("a\\"), "a\\x5c");
+        assert_eq!(regex_literal("a/b.c"), "a\\/b\\.c");
+        let f = dbine_driver::ColumnFilter {
+            column: "path".into(),
+            op: dbine_driver::FilterOp::Contains,
+            values: vec![json!("C:\\")],
+            sql: None,
+        };
+        assert_eq!(
+            filtered_browse("SELECT * FROM \"m\" LIMIT 5", &[f]).unwrap(),
+            "SELECT * FROM \"m\"\nWHERE \"path\" =~ /C:\\x5c/\nLIMIT 5"
+        );
     }
 
     #[test]

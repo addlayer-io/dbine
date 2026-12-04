@@ -65,6 +65,22 @@ pub fn drivers() -> Vec<Arc<dyn Driver>> {
 const AZURE_DATABRICKS_SCOPE: &str = "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default";
 const ENTRA_LOGIN: &str = "https://login.microsoftonline.com";
 
+/// The cell editor's foreign-key list: backticks, `ILIKE … ESCAPE '!'`,
+/// `LIMIT`.
+fn lookup_style() -> dbine_driver::lookup::LookupStyle {
+    dbine_driver::lookup::LookupStyle {
+        quote: Quote::Backtick,
+        limit: dbine_driver::aggregate::RowLimit::Limit,
+        contains: dbine_driver::lookup::Contains::Ilike,
+    }
+}
+
+/// The search as a Spark SQL string, whose backslash and quote escape with
+/// `\`.
+fn lookup_literal(s: &str) -> String {
+    dbine_driver::params::sql_string("databricks", s)
+}
+
 fn info(azure: bool) -> DriverInfo {
     let mut fields = vec![
         Field::new("host", "Workspace", FieldKind::Text)
@@ -503,6 +519,17 @@ impl Driver for DatabricksDriver {
         ddl::templates()
     }
 
+    /// A BINARY the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BINARY column as `X'…'` (see
+    /// [`ddl::typed_value`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// No indexes, but Unity Catalog's foreign keys for the explorer (see
     /// `index_usage`).
     fn supports_index_usage(&self) -> bool {
@@ -550,6 +577,36 @@ impl Driver for DatabricksDriver {
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
         Ok(ddl::update_script(target.schema(), &target.name, changes))
+    }
+
+    /// A whole `0x…` into a BINARY column as `X'…'` ([`ddl::typed_value`]).
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[RowChange],
+        types: &[ResultColumn],
+    ) -> Result<String> {
+        Ok(ddl::update_script_typed(
+            target.schema(),
+            &target.name,
+            changes,
+            types,
+        ))
+    }
+
+    /// A whole `0x…` into a BINARY column as `X'…'` ([`ddl::typed_value`]).
+    fn insert_script_typed(
+        &self,
+        target: &ObjectRef,
+        columns: &[ResultColumn],
+        rows: &[Vec<Json>],
+    ) -> Result<String> {
+        Ok(ddl::insert_script_typed(
+            target.schema(),
+            &target.name,
+            columns,
+            rows,
+        ))
     }
 
     fn delete_script(
@@ -979,8 +1036,47 @@ impl DatabricksSession {
     }
 }
 
+/// A syntax error: the `PARSE_SYNTAX_ERROR` class or SQLSTATE 42601.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.code
+        .as_deref()
+        .is_some_and(|c| c.starts_with("PARSE_SYNTAX_ERROR"))
+        || e.sqlstate.as_deref() == Some("42601")
+}
+
 #[async_trait]
 impl Session for DatabricksSession {
+    /// "Verificar sintaxis": `EXPLAIN` of each query and DML statement
+    /// through the statements API (analysed, never run; a stopped SQL
+    /// warehouse starts, as for the estimated plan). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        const PREFIX: &str = "EXPLAIN ";
+        let units = script::units(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &script::dialect(), READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let sent = format!("{PREFIX}{}", u.text);
+            // An analysis error comes back as the plan's text: parsed.
+            let issue = match self.run(&sent, 10_000, None).await {
+                Ok(_) => None,
+                Err(Error::Query(m)) => issue_from(
+                    i,
+                    &u.text,
+                    PREFIX.len(),
+                    Error::Statement(Box::new(script::error(&m, &sent))),
+                    is_syntax,
+                )?,
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     /// `SHOW FUNCTIONS` with the documented signatures (see [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         self.function_list().await
@@ -1110,6 +1206,35 @@ impl Session for DatabricksSession {
             .and_then(|r| r.into_iter().next().flatten()))
     }
 
+    /// The cell editor's foreign-key list ([`lookup_style`]), the table
+    /// named in full as the browse does.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let from = self.fq(table)?;
+        let statement = dbine_driver::lookup::lookup_statement(
+            &lookup_style(),
+            &from,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
+        dbine_driver::lookup::run_lookup(
+            self,
+            &statement,
+            &lookup_literal,
+            key_columns,
+            label_column,
+        )
+        .await
+    }
+
     /// The catalog's information_schema: tables, columns, primary and
     /// foreign keys (informational in Unity Catalog), four queries in all.
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
@@ -1221,6 +1346,19 @@ impl Session for DatabricksSession {
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::dependencies::LineageGraph> {
         self.lineage_of(database, scope, scan).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the typed update script's Spark literals (backslash escapes).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Backtick, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Backtick, &table, &|c, v| {
+            Ok(ddl::typed_value(&req.types, c, v))
+        })
+        .await
     }
 
     async fn index_usage(
@@ -1638,6 +1776,47 @@ fn cell(ty: &str, v: &Json) -> Json {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The foreign-key list's query (no emulator: checked here): `ILIKE`
+    /// with backticks, the search one Spark SQL string (backslash and quote
+    /// escaped with `\`).
+    #[test]
+    fn databricks_lookup_sql_escapes_the_search() {
+        use dbine_driver::lookup::lookup_statement;
+        let s = lookup_statement(
+            &lookup_style(),
+            "`main`.`default`.`dbine_lk_parent`",
+            &["id".into()],
+            Some("nom'bre"),
+            "a'b\"c\\d;e%f_g!h[i",
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                dbine_driver::ParamValue::Text(t) => Ok(lookup_literal(t)),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT `id`, `nom'bre` FROM `main`.`default`.`dbine_lk_parent` WHERE `nom'bre` ILIKE '%a\\'b\"c\\\\d;e!%f!_g!!h[i%' ESCAPE '!' ORDER BY `id` LIMIT 50"
+        );
+    }
+
+    #[test]
+    fn databricks_syntax_is_the_parse_error_class() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(
+            &ScriptError::new("x").with_code("PARSE_SYNTAX_ERROR")
+        ));
+        assert!(is_syntax(&ScriptError::new("x").with_sqlstate("42601")));
+        assert!(!is_syntax(
+            &ScriptError::new("x")
+                .with_code("TABLE_OR_VIEW_NOT_FOUND")
+                .with_sqlstate("42P01")
+        ));
+    }
 
     /// Always https: a bare host becomes an https URL.
     #[test]

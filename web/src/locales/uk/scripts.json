@@ -92,6 +92,12 @@
     "pickOption": "Виберіть принаймні один параметр",
     "cancelGeneration": "Скасувати створення",
     "saveEllipsis": "Зберегти…",
-    "generate": "Створити"
+    "generate": "Створити",
+    "perObject": "Один файл на об'єкт (тека)",
+    "perObjectHelp": "Записує кожен об'єкт в окремий файл (<схема>/<тип>/<назва>.sql) у порядку виконання, а також run-order.txt і model.dbine-schema.json, щоб порівнювати теку через «Порівняти схеми». Без DROP і без даних. Виберіть порожню теку або ту, яку вже створила DBine.",
+    "savedFiles_one": "{{n}} файл збережено в {{folder}}",
+    "savedFiles_other": "{{n}} файлу збережено в {{folder}}",
+    "savedFiles_few": "{{n}} файли збережено в {{folder}}",
+    "savedFiles_many": "{{n}} файлів збережено в {{folder}}"
   }
 }

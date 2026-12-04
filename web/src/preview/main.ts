@@ -11,6 +11,7 @@
 // |timeline[&tab=tq|tf|to] (the history sidebar's "Esta pestaña" next to a stand-in editor: preview/timeline-samples.ts)
 // |rename[&prod=0][&name=<nuevo>][&fail=1] ("Renombrar…" over a fake impact and script: preview/rename-samples.ts)
 // |confirmrun[&mode=production|destructive] (the editor's run confirmation: preview/confirm-samples.ts)
+// |valuesearch[&prod=0][&engine=redis][&mode=objects][&slow=1] ("Buscar en la base › Datos" over a fake backend: preview/value-search-samples.ts)
 // |map[&set=points|shapes|latlon|oracle][&theme=light] (the results' map view over the offline base map: preview/map-samples.ts)
 // |pivot[&set=loaded|partial|whole][&cut=1][&scale=1][&theme=light] (the results' pivot table: preview/pivot-samples.ts)
 // |chart[&kind=…]|nbcell[&set=charts|map|latlon] (charts of every kind; a notebook cell's charts and map: preview/chart-samples.ts)
@@ -30,6 +31,9 @@
 // |connection&source=vault-account|bitwarden-account|aws-account|keepass-account|onepassword-account|vault-missing (the account block of each manager)
 // |results&set=vectors[&edit=1] (vector columns: each cell's first numbers and dimensions; &edit=1 the grid editable, with the changes
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
+// |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
+//   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
+// |cellgrid[&nokey=1][&engine=no] (the viewer from an editable grid: cut values read whole by their key, "Cargar desde archivo…")
 // |designer&engine=pgvector|oracle[&new=1][&section=indexes][&alter=1][&vtype=<the vector column's type>] (vector indexes in the
 //   table designer: preview/samples.ts; &alter=1 edits the table in place, &vtype=FLOAT[3]|Array(Float32)|float_vector(3)|… the types
 //   other engines keep vectors in)
@@ -41,6 +45,7 @@
 //   billed engine: preview/explorer-filter-samples.ts)
 // |nbwrite&set=vectors (a write cell's preview with a vector column)|datagen&set=vectors (test data's sample with a vector column)
 // |vecwork[&tab=data|indexes|datacompare][&usage=vector][&vtype=…] (the workbench over a fake pgvector backend: preview/vecwork-samples.ts)
+// |cellpick[&nolookup=1][&billed=1] (the cell editor's list: a foreign key's rows, an enum's and a SET's values: preview/cellpick-samples.ts)
 import './lang';
 import I18NextVue from 'i18next-vue';
 import i18next, { i18nReady } from '../i18n';
@@ -99,6 +104,8 @@ import {
   sampleDesignerInitialPgvector, sampleDesignerOracleVector, sampleDesignerPgvector, sampleVectorDocuments, sampleVectorResult,
 } from './samples';
 import CellViewer from '../components/CellViewer.vue';
+import { cellGridSample, cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
+import type { CellSource } from '../composables/cellSource';
 import { buildChanges, buildInserts } from '../composables/gridEdit';
 import { rowsForScripts } from '../composables/vector';
 import AddDocumentDialog from '../components/AddDocumentDialog.vue';
@@ -120,10 +127,13 @@ import { DAX_SAMPLE, installDaxSample } from './dax-samples';
 import { NAMED_SAMPLE_SQL, installNamedSample } from './named-samples';
 import RenameDialog from '../components/RenameDialog.vue';
 import { installRenamePreview } from './rename-samples';
+import SearchView from '../views/SearchView.vue';
+import { installValueSearchPreview, valueSearchTab } from './value-search-samples';
 import { applyThemeClass } from '../composables/appearance';
 import { mapPreview } from './map-samples';
 import { pivotPreview } from './pivot-samples';
 import { messagesPreview } from './messages-samples';
+import { cellPickPreview } from './cellpick-samples';
 import { chartPreview, installWholeMock, notebookCellPreview } from './chart-samples';
 import { notebookResultsPreview } from './nbx-samples';
 import { notebookWritePreview } from './nbwrite-samples';
@@ -453,6 +463,50 @@ function vecViewerView() {
   return h(CellViewer, { title: columns[c].name, value: rows[1][c], vector: columns[c].vector ?? null, onClose: () => console.log('close') });
 }
 
+// view=cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no]: the value viewer.
+function cellViewerView() {
+  const s = cellViewerSample(params.get('kind') ?? 'png');
+  const read = params.get('read') === '1' && s.whole !== undefined;
+  if (read) installCellValueMock(s.whole ?? null);
+  const load = params.get('load');
+  return h(CellViewer, {
+    title: s.title,
+    value: s.value,
+    column: { name: s.title, type_name: s.type },
+    address: read ? sampleAddress : null,
+    noRead: read ? null : 'la fila no tiene clave primaria ni única en el resultado',
+    load: load === 'bytes' || load === 'text' ? { as: load } : load === 'no' ? { as: null, reason: 'Este motor todavía no escribe binarios en el código de cambios.' } : null,
+    onClose: () => console.log('close'),
+    onLoad: (v: string) => console.log('load', v.slice(0, 80)),
+  });
+}
+
+// view=cellgrid[&nokey=1][&engine=no]: the value viewer opened from an
+// editable grid over a fake backend; the edits show under it.
+const pvCellEdits = reactive<Record<number, Record<number, Cell>>>({});
+function cellGridView() {
+  const { columns, rows, whole } = cellGridSample();
+  installCellValueMock(whole, '0x89504E470D0A1A0A0000000D49484452');
+  const cellSource: CellSource = {
+    connectionId: 'x', database: 'tienda', dialect: 'mysql', engine: 'MySQL',
+    table: { kind: 'table', schema: null, name: 'productos' },
+    columnOf: (n) => n,
+    keyColumns: params.get('nokey') ? null : ['id'],
+    noRead: params.get('engine') === 'no' ? 'MySQL no lee un valor por su clave' : null,
+    binaryEdits: true,
+  };
+  return h('div', { style: 'flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--ide-editor)' }, [
+    h('div', { style: 'flex: 1; min-height: 0; display: flex; flex-direction: column' }, [h(ResultGrid, {
+      columns, rows, editable: true, edits: pvCellEdits, cellSource,
+      onEdit: (r: number, c: number, v: Cell | undefined) => {
+        const set = (pvCellEdits[r] ??= {});
+        if (v === undefined) delete set[c]; else set[c] = v;
+      },
+    })]),
+    h('pre', { id: 'pv-edits', style: 'height: 20vh; margin: 0; padding: 6px 10px; font-size: 11px; border-top: 1px solid var(--nm-border); color: var(--nm-text)' }, JSON.stringify(pvCellEdits)),
+  ]);
+}
+
 // view=filters: the column filter row, filtering the sample locally, and
 // the header sort the way a table's data has it (the parent sorts).
 const pvFilters = ref<Record<string, FilterState>>({});
@@ -553,6 +607,7 @@ const app = createApp({
       view === 'support' ? h(SupportReminder) :
       view === 'feedback' ? h(FeedbackDialog, { modelValue: true }) :
       view === 'multidb' ? multiDbView() :
+      view === 'valuesearch' ? h(SearchView, { tab: valueSearchTab }) :
       view === 'rename' ? h(RenameDialog, {
         ref: renameDialog, onClose: () => console.log('close'),
         target: { connectionId: 'c1', database: 'ventas', target: { what: 'object', object: { kind: 'table', schema: 'dbo', name: 'Clientes' }, parent: null } },
@@ -583,6 +638,7 @@ const app = createApp({
         : view === 'nbparams' ? notebookParamsPreview(params)
         : view === 'filters' ? filtersView()
         : view === 'fkjump' ? fkJumpView()
+        : view === 'cellpick' ? cellPickPreview(params)
         : view === 'docs-edit' ? docsEditView()
         : view === 'adddoc' ? addDocView()
         : view === 'datagen' ? dataGenView()
@@ -592,6 +648,8 @@ const app = createApp({
             outcome: { results: [{ ...sampleDocuments, total_rows: sampleDocuments.rows.length, truncated: false, rows_affected: null }], messages: [], error: null, elapsed_ms: 12, plans: [] },
           })
         : view === 'vecviewer' ? vecViewerView()
+        : view === 'cellviewer' ? cellViewerView()
+        : view === 'cellgrid' ? cellGridView()
         : view === 'results' && params.get('set') === 'vectors' ? vectorsView()
         : view === 'results' && params.get('set') === 'search' ? searchResultsView()
         : view === 'results'
@@ -721,6 +779,8 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
   if (view === 'query' && params.get('sample') === 'editor') installEditorSample();
   // view=query&paste=1: format on paste turned on.
   if (view === 'query' && params.get('paste') === '1') useSettingsStore().values['editor.format.onPaste'] = true;
+  // view=query&lint=off: "Revisar el código mientras escribo" off ("Verificar sintaxis" still marks).
+  if (view === 'query' && params.get('lint') === 'off') useSettingsStore().values['lint.enabled'] = false;
   // view=query&sample=q: a KDB+-like connection, for q's highlighting and completion.
   if (view === 'query' && params.get('sample') === 'q') installQSample();
   // view=query&sample=dax: a Power BI-like connection, for DAX's highlighting and completion.
@@ -788,6 +848,7 @@ function connectionTab() {
   return t && t.kind === 'connection' ? h(ConnectionView, { tab: t }) : null;
 }
 if (view === 'keys') installKeysPreview();
+if (view === 'valuesearch') installValueSearchPreview();
 if (view === 'rename') {
   installRenamePreview();
   setTimeout(() => { if (renameDialog.value) renameDialog.value.name = params.get('name') ?? 'ClientesActivos'; }, 300);

@@ -72,7 +72,8 @@
     "run_notebook": "Exécuter un notebook",
     "send_mail": "Envoyer un e-mail",
     "send_message": "Envoyer un message",
-    "ai_agent": "Agent IA"
+    "ai_agent": "Agent IA",
+    "save_snapshot": "Enregistrer le snapshot du schéma"
   },
   "step": {
     "namePlaceholder": "Nom (facultatif)",
@@ -103,7 +104,8 @@
     "withData": "Avec les données",
     "folder": "Dossier",
     "pickFolder": "Dossier de destination",
-    "fileName": "Nom du fichier"
+    "fileName": "Nom du fichier",
+    "snapshotHint": "Enregistre le schéma de la base (tables, vues, routines…, jamais les données) dans un fichier .dbine-schema.json, pour le comparer ensuite avec « Comparer les schémas »."
   },
   "mail": {
     "to": "À",

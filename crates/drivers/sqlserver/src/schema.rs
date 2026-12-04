@@ -618,7 +618,7 @@ pub fn typed_literal(column: Option<&dbine_driver::ResultColumn>, v: &Value) -> 
         };
     }
     // Binaries, an empty one too (`0x`).
-    if matches!(base.as_str(), "binary" | "varbinary" | "image") {
+    if is_binary_base(&base) {
         if let Some(hex) = dbine_driver::json_bytes_hex(v) {
             return format!("0x{hex}");
         }
@@ -632,6 +632,41 @@ pub fn typed_literal(column: Option<&dbine_driver::ResultColumn>, v: &Value) -> 
         Value::Array(_) | Value::Object(_) if textual => nlit(&v.to_string()),
         other => literal(other),
     }
+}
+
+/// A key value of `column` as the typed update script writes it in its
+/// `WHERE` ([`typed_literal`]); the value viewer reads a cell by it.
+pub(crate) fn key_literal(types: &[dbine_driver::ResultColumn], column: &str, v: &Value) -> String {
+    typed_literal(column_type(types, column), v)
+}
+
+/// The key has a column of a binary type with a whole `0x…` value: bytes,
+/// which don't bind as text, so the cell is read with [`key_literal`].
+pub(crate) fn key_has_bytes(types: &[dbine_driver::ResultColumn], key: &[(String, Value)]) -> bool {
+    key.iter().any(|(c, v)| {
+        dbine_driver::json_bytes_hex(v).is_some()
+            && column_type(types, c).is_some_and(|t| {
+                let base = t
+                    .type_name
+                    .split('(')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                is_binary_base(&base) || matches!(base.as_str(), "timestamp" | "rowversion")
+            })
+    })
+}
+
+/// A binary type's base name (lowercase, without its size): a describe's
+/// `binary`, `varbinary` and `image`, and a result's, as the client names
+/// them: `BigBinary` (`binary(n)`, `rowversion` too), `BigVarBin`
+/// (`varbinary(n)` and `varbinary(max)`) and `Image`.
+fn is_binary_base(base: &str) -> bool {
+    matches!(
+        base,
+        "binary" | "varbinary" | "image" | "bigbinary" | "bigvarbin"
+    )
 }
 
 /// The column named `name` among `types` (the same spelling first, then
@@ -1011,6 +1046,30 @@ mod tests {
 
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        use dbine_driver::ResultColumn;
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Bracket, &table_sql(Quote::Bracket, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT [c";--] FROM [s"1].[t`2]]] WHERE [k'3] = N'a''b"c\d;e`]' AND [n] IS NULL"#
+        );
+        // A binary key is matched by its bytes; a text one that looks like
+        // bytes stays text.
+        let types = [
+            ResultColumn::new("id", "binary(16)"),
+            ResultColumn::new("code", "nvarchar(10)"),
+        ];
+        assert_eq!(key_literal(&types, "id", &json!("0x0A0B")), "0x0A0B");
+        assert_eq!(key_literal(&types, "code", &json!("0x0A0B")), "N'0x0A0B'");
+        assert!(key_has_bytes(&types, &[("ID".into(), json!("0x0A0B"))]));
+        assert!(!key_has_bytes(&types, &[("code".into(), json!("0x0A0B"))]));
+        assert!(!key_has_bytes(&types, &[("id".into(), json!("0x0A…"))]));
+    }
 
     #[test]
     fn update_script_uses_unicode_literals() {

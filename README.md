@@ -149,11 +149,12 @@ and queries are organized inside each database.
   menu. They share connections, queries and settings. Details:
   [`docs/windows.md`](docs/windows.md).
 - **CodeMirror 6 editor**, with each engine's dialect and table and column
-  autocompletion. It expands `*`, writes JOIN conditions from foreign keys,
-  adds table aliases, completes INSERT and UPDATE column lists and shows each
-  function's parameters as you type. It runs the selection or the statement
-  under the cursor, and it can be cancelled with each engine's native
-  mechanism.
+  autocompletion, syntax errors underlined as you type, and a server syntax
+  check that runs nothing. It expands `*`, writes JOIN conditions from foreign
+  keys, adds table aliases, completes INSERT and UPDATE column lists and shows
+  each function's parameters as you type. It runs the selection or the
+  statement under the cursor, and it can be cancelled with each engine's
+  native mechanism.
 - **Script execution** on every engine: the script is split statement by
   statement respecting each engine's terminators, server messages arrive live
   and in order, errors come with their code and line, there are manual
@@ -161,14 +162,18 @@ and queries are organized inside each database.
   session. Details: [`docs/script-execution.md`](docs/script-execution.md).
 - **Cell editing:** when a cell is modified, the update code is generated in
   the engine's language. DBine doesn't run it: it appends it to the query and
-  you decide.
+  you decide. Editing a foreign-key cell lists the referenced rows to pick
+  from, and enum columns offer their values.
+- **Value viewer:** a cell opens as text, a JSON tree, indented XML, hex or an
+  image (PNG, JPEG, GIF, WebP, BMP, SVG); binary and long values the grid
+  shows cut are read whole by the row's key, saved to a file, or replaced
+  from one.
 - **Add rows and documents:** new rows are added to the pending changes
   together with edits and deletions, and the insert code comes out in each
   engine's language (SQL, Redis commands, `insertMany`, Cypher…). Document
   engines add one or several documents from a JSON editor, also in empty
   collections.
-- **Virtualized grid** with several results per run, messages and a cell
-  viewer (with formatted JSON).
+- **Virtualized grid** with several results per run and messages.
 - **Result tabs:** earlier runs keep their results in tabs with their query
   and time; a pinned result isn't replaced by later runs. They're kept,
   encrypted on your computer, when DBine closes or crashes, and each editor
@@ -231,7 +236,8 @@ and queries are organized inside each database.
   CREATE, indexes, foreign keys, views and routines, data and triggers. It
   comes out in the right order for restoring, with each engine's adjustments
   (for example, `IDENTITY_INSERT` in SQL Server or resynchronizing sequences
-  in PostgreSQL).
+  in PostgreSQL). It can also write one file per object into a folder, in run
+  order, that schema compare reads.
 - **Migrate, clone and sync databases:** "Migrate…" in a database's menu moves
   its tables and data to another database, even of another engine. Only the
   modes that work for that pair of engines are enabled:
@@ -263,7 +269,8 @@ and queries are organized inside each database.
   Details: [`docs/migration.md`](docs/migration.md).
 - **Compare schemas:** "Compare schemas…" in a database's menu shows two
   databases side by side, in the style of WinMerge. They can be on different
-  connections, and even on different engines.
+  connections, and even on different engines, or against a schema snapshot, a
+  scripts folder or a git revision, with an HTML or Markdown report.
   - It compares tables, views, procedures, functions and triggers. It
     highlights what differs in columns, indexes, foreign keys and the primary
     key, and the lines of code that differ.
@@ -374,8 +381,8 @@ and queries are organized inside each database.
     reviewed before running it.
 
   Details: [`docs/backups.md`](docs/backups.md).
-- **Scheduled tasks:** scripts, exports, schema comparisons, backups, database
-  documentation, an AI agent that checks your databases and reports, and
+- **Scheduled tasks:** scripts, exports, schema comparisons, schema
+  snapshots, backups, database documentation, an AI agent that checks your databases and reports, and
   emails that run by themselves with DBine closed, with a system
   notification, history and prior approval of anything that changes data. Details: [`docs/scheduled-tasks.md`](docs/scheduled-tasks.md).
 - **Server jobs:** each server's own scheduled work next to DBine's tasks —

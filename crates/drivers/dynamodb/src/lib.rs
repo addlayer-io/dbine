@@ -155,6 +155,14 @@ impl Driver for DynamoDriver {
         true
     }
 
+    /// A binary attribute the grid cut at 1 KiB, read whole by its item's
+    /// key. A loaded file isn't written as bytes (`writes_binary_hex` stays
+    /// false): PartiQL has no binary literal, so the update script writes
+    /// the value as a string.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     /// The key, GSIs and LSIs, without counters (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -943,6 +951,21 @@ impl Session for DynamoSession {
     /// PartiQL's functions (see [`functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         Ok(functions::catalog())
+    }
+
+    /// One attribute by its item's key (see [`dbine_driver::cell`]), as a
+    /// PartiQL `SELECT` with the update script's literals. Items have no
+    /// fixed columns: a read that brings no attribute found no item (or an
+    /// item without it), which `read_cell` takes as not found.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::sql::{quote_ident, Quote};
+        let table = quote_ident(Quote::Double, &req.table.name);
+        let (stmt, pairs) = dbine_driver::cell::cell_statement(Quote::Double, &table, req)?;
+        let text = stmt.render(|i| ddl::literal(&pairs[i].1));
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
     }
 
     async fn index_usage(

@@ -23,7 +23,7 @@ const { t } = useTranslation();
 const store = useScheduledStore();
 const tabs = useTabsStore();
 
-const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'backup', 'document', 'run_notebook', 'ai_agent', 'send_mail', 'send_message'];
+const KINDS: StepKind[] = ['run_script', 'export', 'compare_schemas', 'save_snapshot', 'backup', 'document', 'run_notebook', 'ai_agent', 'send_mail', 'send_message'];
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 
 const task = ref<ScheduledTask>(newTask());

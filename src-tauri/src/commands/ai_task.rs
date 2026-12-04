@@ -280,6 +280,7 @@ mod live {
                 ],
             )],
             objects: Vec::new(),
+            scope: None,
         };
         let right = DbModel {
             driver: "sqlserver".into(),
@@ -293,6 +294,7 @@ mod live {
                 ],
             )],
             objects: Vec::new(),
+            scope: None,
         };
         let result = compare(&left, &right, &CompareOptions::default());
         let q =

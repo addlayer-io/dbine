@@ -49,6 +49,7 @@ mod server;
 mod sync;
 mod transfer;
 mod unsupported;
+mod value_search;
 mod vsearch;
 
 pub use collection::Info;
@@ -863,6 +864,26 @@ impl Session for ChromaSession {
             "POST /collections/{}/get\n{{\n  \"limit\": {limit},\n  \"include\": [\"documents\", \"metadatas\", \"embeddings\", \"uris\"]\n}}",
             paths::seg(&obj.name)
         )
+    }
+
+    /// The browse's `get`, by document and (exact) by metadata, merged
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let mut report = dbine_driver::value_search::ValueSearchReport::default();
+        for (text, columns) in value_search::requests(table, search) {
+            let mut out = QueryOutcome::default();
+            self.execute(&text, search.row_limit() as usize, &mut out)
+                .await?;
+            let r = value_search::report(search, &columns, &out);
+            value_search::merge(&mut report, r, search.row_limit() as usize);
+        }
+        Ok(Some(report))
     }
 
     /// Every collection with its index, metadata keys and settings (see

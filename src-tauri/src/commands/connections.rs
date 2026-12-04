@@ -24,6 +24,12 @@ pub struct DriverDescriptor {
     supports_profiler: bool,
     /// A table's indexes with their usage (`Session::index_usage`).
     supports_index_usage: bool,
+    /// The value viewer reads a cut value whole by its row's key
+    /// (`Session::cell_value`).
+    supports_cell_value: bool,
+    /// Change scripts write a whole `0x…` into a binary column as bytes
+    /// (`Driver::writes_binary_hex`): "Cargar desde archivo…" on binary.
+    writes_binary_hex: bool,
     /// Queries read other databases as `db.table` (`Driver::cross_database`).
     cross_database: bool,
     /// "Ver dependencias…" (`Session::dependents`).
@@ -78,6 +84,8 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
             schema_sync_kinds: dbine_driver::schema_sync_kinds(d.as_ref()),
             supports_profiler: d.supports_profiler(),
             supports_index_usage: d.supports_index_usage(),
+            supports_cell_value: d.supports_cell_value(),
+            writes_binary_hex: d.writes_binary_hex(),
             cross_database: d.cross_database(),
             supports_dependencies: d.supports_dependencies(),
             supports_index_toggle: d.supports_index_toggle(),

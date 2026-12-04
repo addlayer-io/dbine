@@ -1358,6 +1358,151 @@ row, and the child filtered by a parent's key gives the rows that reference
 it. `crates/dbine-drivers/tests/fk_jump_support.rs` checks that every
 engine without foreign keys is listed here.
 
+## Foreign-key lookup and enum values
+
+Editing a cell of a foreign-key column lists rows of the referenced table to
+pick from, and a column with a fixed set of values offers them
+([query-editor.md](query-editor.md#picking-a-value-while-editing-a-cell)).
+The foreign keys and the values come from `Session::database_schema` (the ER
+diagram's, read once per database and kept for five minutes; the values are
+`ColumnDef::enum_values`). The rows come from `Session::lookup_rows`: the key
+columns and a label column of the referenced table, at most 50 rows ordered
+by the key, only those whose label contains the search. The search reaches
+the server as a bound parameter where the driver binds one, and otherwise as
+the engine's own string literal; a `%`, `_` or `!` in it matches itself. The
+table and column names are quoted the engine's way (GoogleSQL's backticks
+escape with `\` on BigQuery and Spanner), since they can come from any
+client, through a DBine Enterprise gateway too. A label that is one of the
+key's columns (a text key with no other text column) is selected once.
+
+The list is offered on every engine with the
+[jump by foreign key](#jump-by-foreign-key) whose grid edits cells:
+PostgreSQL and its variants with foreign keys, MySQL, MariaDB and their
+variants with foreign keys, SQL Server, Azure SQL Database, Babelfish,
+Fabric Data Warehouse, Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA,
+BigQuery, Spanner, Snowflake, Databricks, the ODBC presets that report
+foreign keys, Weaviate (a cross-reference's target collection, by `id`),
+HelixDB (an edge label's end, by `$id`), OrientDB (a link's target, by
+`@rid`) and KDB+ (a linked column's keyed table).
+
+### Search per engine
+
+| Engine | Search |
+|---|---|
+| PostgreSQL and its variants, Snowflake, DuckDB, Databricks, Vertica (ODBC) | `label ILIKE '%…%' ESCAPE '!'` |
+| MySQL, MariaDB and their variants, SQL Server, Azure SQL Database, Babelfish, Fabric Data Warehouse, Oracle, SAP HANA, SQLite, libSQL, the other ODBC presets | `LOWER(label) LIKE LOWER('%…%') ESCAPE '!'`; on SQL Server, Babelfish, Sybase and SQL Anywhere `[` is escaped too. SQLite and libSQL fold only ASCII letters |
+| Firebird | `label CONTAINING …`: the engine's own case-insensitive contains, with no wildcards |
+| BigQuery, Spanner | GoogleSQL `LOWER(label) LIKE LOWER('%…%')`, its wildcards escaped with `\` |
+| Microsoft Access (ODBC) | `LIKE`, the wildcards in brackets, case-insensitive by the engine; not checked live |
+| Weaviate | `Like` on the label property, as its tokenization allows (see below) |
+| OrientDB | the label lowercased, `indexOf` the search lowercased |
+| KDB+ | `(lower label) like "*…*"`, ASCII letters lowercased, the wildcards in brackets |
+| HelixDB | `contains`, which is case-sensitive |
+
+The rows are limited the dialect's way: `TOP` (SQL Server, Sybase, SQL
+Anywhere, Teradata, Microsoft Access), `FETCH FIRST` (Oracle, Db2), `FIRST`
+(Firebird, Informix) or `LIMIT` (the rest). A generic ODBC connection takes
+the style its browse uses, from the DBMS name the driver reports.
+
+- **Generic ODBC connections** can't bind the search, so it goes in as a
+  string literal written the way the backend the driver names reads strings:
+  backslashes escaped on MySQL, MariaDB, Snowflake and Spark/Databricks,
+  `N'…'` and `[` escaped on SQL Server and Sybase, as the matching preset
+  does elsewhere. For a backend DBine doesn't recognize, the list shows the
+  first rows but doesn't search: choose that engine's own connection type to
+  search.
+- **BigQuery** bills each query, so the list reads a table's first 50 rows
+  once and keeps them for five minutes (opening the editor again on that
+  table reads nothing), and typing filters those rows in DBine. The server
+  is searched only when you choose **Search "…" on the server**, the list's
+  last item.
+- **OrientDB** names a record attribute (`@rid`, `@class`…) bare and quotes
+  every other name; a name with a backslash isn't searched, since OrientDB
+  would read it as an escape in a quoted name.
+- **Weaviate** searches a text property as its tokenization splits it:
+  - `word` (the default): word by word, ignoring case. The search has to be
+    letters and digits only: one word or a piece of one.
+  - `lowercase` and `whitespace`: word by word, a search without spaces;
+    `lowercase` ignores case, `whitespace` doesn't.
+  - `field`: the whole value as one piece, case included.
+
+  A search those rules don't allow (spaces, punctuation on a `word` text),
+  or one holding `*` or `?` (`Like`'s own wildcards), can't run on the
+  server: the list shows that as its error instead of rows.
+- **HelixDB** finds only the label's exact case.
+
+### Engines without the lookup
+
+- The [engines without the jump](#engines-without-the-jump) have no list
+  either: without foreign keys there is no referenced table to read.
+- **Power BI** reports its relationships, but its grid is read-only (it
+  generates no update code), so there is no cell editor to show the list in.
+- A driver host published before the list, or a DBine Enterprise gateway
+  that doesn't forward it yet, answers that it has none: the cell edits with
+  a plain input, as before.
+
+### Enum values
+
+| Engine | Source |
+|---|---|
+| PostgreSQL, CockroachDB, YugabyteDB, the Greenplum family, TimescaleDB, EDB and the other variants with `pg_enum` | `pg_enum`, in the type's order |
+| H2 | `INFORMATION_SCHEMA.ENUM_VALUES` |
+| MySQL and its variants that read `information_schema` (MariaDB, TiDB, OceanBase, SingleStore…) | the column's `COLUMN_TYPE`: `ENUM(…)`, and `SET(…)` for several values at once |
+| ClickHouse | the column's type, `Enum8(…)` and `Enum16(…)`, also inside `Nullable(…)` and `LowCardinality(…)` |
+| DuckDB | the column's `ENUM(…)` type, and a named enum type's values from `enum_range` |
+| MongoDB (and FerretDB, Amazon DocumentDB) | a `$jsonSchema` validator's `enum` on a top-level field, when all its members are strings; the cell editor reads only the edited collection's definition, not the database's structure (which samples every collection) |
+| ODBC presets | the catalog's type text, when it spells `ENUM('…', …)` or `SET('…', …)`, as CUBRID's does; not checked live |
+
+The values keep their declared order. A value can hold commas, quotes,
+backslashes or semicolons: the type text is read as the engine quotes it
+(`''` or `\'`), and ClickHouse's `= n` is not part of the value.
+
+### Engines without enum values
+
+- **No enum type:** SQL Server, SQLite, Firebird, SAP HANA, Db2, Snowflake,
+  BigQuery, Databricks, the Trino family, Cassandra and the other engines
+  whose columns can't list their values.
+- **Oracle 23ai enumeration domains:** each name stands for a value of its
+  own, which a list of values to store doesn't cover.
+- **Spanner `ENUM`:** its values live in a proto bundle, not in the column's
+  type.
+- **`CHECK (x IN (…))`** is never read as an enum: a check can say more
+  than a list, and it constrains the value without making the column an
+  enumerated type.
+- **Arrays of an enum and domains over an enum:** they offer no values.
+
+### Tested against real servers
+
+`tests/lookup.rs` in each driver crate builds a parent table whose label
+column is `nom'bre` (`nombre` where a name can't hold a quote: BigQuery,
+Spanner, KDB+; `name` and `code` on Weaviate and HelixDB), with a row
+holding `a'b"c\d;e%f_g!h[i`, a child with a foreign key to it where the
+engine has them, and a parent with a composite key `(region, num)` where the
+engine has composite keys. Searching `ARG` finds `Argentina` (and nothing on
+HelixDB, whose `contains` tells capitals apart); the quotes, backslash,
+semicolon, `%`, `_`, `!` and `[` of a search match themselves; an empty
+search gives every row in key order; without a label the search is ignored;
+the limit holds; and the composite key gives both columns. Each test drops
+what it creates, also when a step fails. The enum tests create a type or
+column whose values hold a quote, a comma, a backslash, a semicolon and a
+double quote, and read them back from `database_schema`. On SQL Server and
+Oracle, `currency(code char(3) PRIMARY KEY, rate decimal)` checks a key
+that is its own label: selected once, searched and returned as the label.
+
+- **Checked live:** PostgreSQL, CockroachDB, YugabyteDB, H2, MySQL,
+  MariaDB, TiDB, SQL Server, Babelfish, Oracle, SQLite, DuckDB, libSQL,
+  Firebird, BigQuery and Spanner (their emulators), Db2 through ODBC,
+  ClickHouse and MongoDB (enum values), OrientDB, KDB+, Weaviate and
+  HelixDB.
+- **Not checked live** (unit tests only): SAP HANA, Snowflake, Databricks,
+  OceanBase (its test container doesn't start); the ODBC presets other than
+  Db2, among them Microsoft Access, SQL Anywhere, Informix, Teradata and
+  Vertica, whose search or row limit differs from Db2's; and CUBRID's
+  `ENUM`.
+
+`crates/dbine-drivers/tests/fk_lookup_support.rs` checks that every engine
+that reports foreign keys but edits no cells is listed here.
+
 ## Sort by column
 
 A click on a column header of a table's data sorts by that column
@@ -1617,6 +1762,167 @@ the last view chosen, table or tree.
   (for example, `customer` with its new `contact.email`), so each engine's
   update code applies it the same way. In document engines it goes as an
   object, also when the field is edited from the table.
+
+## Value viewer
+
+The value viewer ([query-editor.md](query-editor.md#value-viewer)) shows a
+cell as text, a JSON tree, indented XML, hex or an image on every engine.
+Two things depend on the engine:
+
+- **Whole values** (`Session::cell_value`): a value the grid shows cut (a
+  binary past 1 KiB, a long text some engines cut) is read again whole by
+  its row's primary or unique key, once, on a read-only session of its own,
+  up to the viewer's limit (64 MiB by default, 1–128 MiB). A key that
+  matches more than one row is an error, never another row's value; no row
+  with that key is "not found", and the viewer shows the grid's value.
+- **Loading a file into a binary column** (`Driver::writes_binary_hex`):
+  **Load from file…** puts a file's bytes in a binary cell as a whole `0x…`,
+  and the change code writes it as those bytes. Text columns take a file's
+  UTF-8 text on every engine that edits cells.
+
+`crates/dbine-drivers/tests/value_viewer_support.rs` checks that every
+engine is in the lists below.
+
+### Whole values
+
+Each SQL and CQL engine runs `SELECT <column> FROM <table> WHERE <key>`
+(`dbine_driver::cell`), with the key's values bound where the driver binds
+and written with its update code's own literals elsewhere; the others read
+by key in their own language. Cells are converted whole up to the limit,
+and a value past it comes back cut there and says so.
+
+| Engine | How it's read | Checked live |
+|---|---|---|
+| SQLite | Bound. | Yes (a temporary database, in the unit tests) |
+| libSQL / Turso | The update script's literals. | Yes |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend, GreptimeDB, Manticore Search | Bound where the variant binds, the update script's literals elsewhere; a key that holds bytes as `X'…'` (bytes don't bind as text). | MySQL, MariaDB |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | Bound; a key that holds bytes (a `binary(16)` id) as its `0x…` literal. | SQL Server |
+| Oracle, Oracle Autonomous Database | Bound; a key part whose type takes no conversion from text (a `RAW` id, a `DATE`) as its typed literal. The 64 Ki CLOB cap and the BLOB's 1 KiB cut lift up to the viewer's limit. | Oracle |
+| Amazon Aurora DSQL | The update script's literals; a `bytea` key by its bytes. | Yes |
+| DuckDB | The update script's literals. Not Archivos CSV / Parquet / JSON (see below). | Yes |
+| Firebird | The bare table name (no schemas, as its update script) and its literals; the BLOB is converted under the limit on the connection's thread. | Yes |
+| SAP HANA | The update script's literals; a LOB is read one byte past the limit, not whole. | Unit tests |
+| The ODBC presets: IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, Teradata, Vertica, SAP ASE (Sybase), SAP SQL Anywhere, Apache Hive, Cloudera CDP (Hive por HTTP), Spark Thrift Server, Apache Kyuubi, Apache Impala, Apache Ignite 2, Apache Ignite 3, Mimer SQL, IBM Netezza, Actian Ingres, SAP MaxDB, CUBRID, NuoDB, Altibase, Dameng (DM), OpenLink Virtuoso, InterSystems IRIS, InterSystems Caché, Progress OpenEdge, Actian Zen (Pervasive PSQL), Ocient, Machbase, MonetDB, IBM Informix, GBase 8s, Exasol, SQream DB, HeavyDB (OmniSciDB), Archivos dBase (DBF), Microsoft Access, Oracle NetSuite (SuiteAnalytics Connect) and ODBC (genérico) | Quoted as the preset quotes, the key as its typed literals (a binary key by its bytes); a binary or text value is read one chunk past the limit, not whole. | Unit tests |
+| Snowflake | The update script's literals, backslashes escaped. | Unit tests |
+| Databricks SQL, Azure Databricks | The update script's literals, backslashes escaped. | Unit tests |
+| Google Cloud Spanner | The update script's literals. | The emulator |
+| Arrow Flight SQL | The update script's literals. | GizmoSQL |
+| Apache Phoenix, Apache Calcite Avatica | The update script's literals (Phoenix's double a backslash: its lexer reads escapes). | Phoenix |
+| TDengine | By the row's timestamp, with the update script's literals. | Yes |
+| LanceDB | The update script's typed literals. | Yes |
+| Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
+| Apache Cassandra, ScyllaDB, Amazon Keyspaces | By the primary key, with the typed update script's `fromJson(…)` literals (a `uuid` or `blob` key by its type); a key part that is null reads nothing, since CQL has no `IS NULL` on a key. | Cassandra, ScyllaDB |
+| MongoDB, Amazon DocumentDB, FerretDB | `find(<key filter>, { <field>: 1 }).limit(2)`, with the filter edits and deletes use; a field whose name has `.` or starts with `$` isn't read alone, and a key with such a name at any depth (an operator, `$where`) is refused, while a compound `_id` without one matches as that value. Only first-level fields: a value inside another field shows as the grid has it. | MongoDB |
+| Redis, Valkey, Dragonfly | `HGET` for a hash's field and `XRANGE <id> <id>` for a stream's entry. A string's, list's, set's, sorted set's or vector set's rows have no key of their own, and a search index's results are read by opening the document's key: those show the grid's value. | Redis |
+| etcd | `get <key>`. | Yes |
+| Ahnlich, Ahnlich AI | `GETKEY`, with the key as `DELKEY` writes it (DB and AI stores). | Ahnlich |
+| KDB+ | `select <column> from <table> where <key>`. | Unit tests |
+
+Every driver also has a test that its statement quotes hostile table,
+column and key names and escapes the key's values.
+
+### Engines without whole-value reads
+
+- **Values arrive whole:** the grid doesn't cut them, so there's nothing to
+  read again.
+  - The PostgreSQL family, whose `bytea` comes whole as `\x…`: PostgreSQL,
+    AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para
+    PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced
+    Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, H2
+    (servidor PostgreSQL), KingbaseES, Materialize, openGauss, Amazon
+    Redshift, RisingWave, TimescaleDB, YugabyteDB, CrateDB, Denodo and
+    Yellowbrick.
+  - ClickHouse and Timeplus Proton; Apache IoTDB and TimechoDB; ksqlDB;
+    OrientDB; Couchbase; Azure Cosmos DB; Elasticsearch, OpenSearch and
+    Open Distro for Elasticsearch; Apache Solr; CouchDB; Qdrant; Chroma;
+    Pinecone; Milvus; Weaviate; Faiss; HelixDB; InfluxDB 1 (InfluxQL),
+    InfluxDB 2 (Flux) and InfluxDB 3 (SQL).
+- **Rows have no key DBine reads:** Amazon Athena, Google BigQuery, Apache
+  Drill, Dremio, Trino, Presto and Starburst (their tables declare no
+  primary or unique key DBine can rely on); Neo4j, Memgraph and Amazon
+  Neptune (a result's values come from a Cypher query, not from a table's
+  row); Power BI (a semantic model's query results have no row key); and
+  Archivos CSV / Parquet / JSON (each file is a view, without a key). A
+  binary value these grids cut at 1 KiB shows as the grid has it, and the
+  viewer says why.
+- **Redis kinds without a row key:** a string's, list's, set's, sorted
+  set's or vector set's rows (Redis reads a hash's fields and a stream's
+  entries whole, above).
+
+### Loading a file into a binary column
+
+| Engine | How the bytes are written |
+|---|---|
+| SQLite, libSQL / Turso | `X'…'` into a column whose type says bytes (BLOB, BINARY), and into an untyped or NUMERIC one only in the grid's form for bytes (`0x` and uppercase hex pairs), so hex-looking text such as an Ethereum address stays text; never into a text column (TEXT affinity). In the `SET`, the INSERT and the key. |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL), Apache Doris, VeloDB, StarRocks, Databend | `X'…'`, in the `SET` and in the `WHERE`. |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL's `0x…` (an empty file too, `0x`), into a `binary`, `varbinary` or `image` column, which a result types `BigBinary`, `BigVarBin` and `Image`; a binary key the same way. |
+| Oracle, Oracle Autonomous Database | `TO_BLOB(HEXTORAW('…'))` into a BLOB and `HEXTORAW('…')` into a `RAW` (a result types a BLOB `LONG RAW`, as the client fetches it); past a SQL literal's 2,000 bytes, a PL/SQL block that builds a temporary LOB 16,000 bytes at a time, as the INSERT does. |
+| PostgreSQL, AlloyDB para PostgreSQL, Amazon Aurora PostgreSQL, Cloud SQL para PostgreSQL, Apache Cloudberry, CockroachDB, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, Greengage DB, Greenplum, KingbaseES, Materialize, openGauss, RisingWave, TimescaleDB, YugabyteDB | `bytea`'s hex input, `'\x…'`, through each variant's own string literal (CockroachDB's `bytes` too). |
+| Amazon Redshift | `FROM_HEX('…')` into a `VARBYTE`. |
+| H2 (servidor PostgreSQL) | `X'…'` into its binary types. |
+| Amazon Aurora DSQL | `'\x…'` into a `bytea`. |
+| DuckDB | `from_hex('…')` into a BLOB. |
+| SAP HANA | `X'…'` into a BLOB or VARBINARY (a binary key too). |
+| IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS | `BX'…'` into a binary type, `X'…'` into text `FOR BIT DATA`. |
+| Teradata | `'…'XB`. |
+| Vertica | `X'…'`. |
+| SAP ASE (Sybase), SAP SQL Anywhere | `0x…`. |
+| Apache Hive, Cloudera CDP (Hive por HTTP) | `unhex('…')`. |
+| Spark Thrift Server, Apache Kyuubi, Apache Ignite 2, Apache Ignite 3, Mimer SQL | `X'…'`. |
+| Snowflake | `TO_BINARY('…', 'HEX')`. |
+| Amazon Athena, Trino, Presto, Starburst | `X'…'` into a `varbinary` (where the connector takes UPDATE and INSERT: Iceberg tables, for instance). |
+| Google BigQuery | `FROM_HEX('…')` into `BYTES`, in the `SET` and in the `WHERE`; a statement past the query limit (about 1 MB: a file of about 500 KB, written as hex) is refused before it's sent. |
+| Dremio | `FROM_HEX('…')` into a `VARBINARY` (Iceberg tables), in the `SET` and in the `WHERE`. |
+| Databricks SQL, Azure Databricks | `X'…'`. |
+| Google Cloud Spanner | `FROM_HEX('…')`; a statement past its 1 MB limit (a file of about 500 KB, written as hex) is refused before it's sent. |
+| Apache Phoenix | `DECODE('…', 'HEX')`. |
+| TDengine | `'\x…'` into a VARBINARY; a statement past its 1 MB limit is refused before it's sent. |
+| LanceDB | `X'…'`. |
+| Apache Cassandra, ScyllaDB, Amazon Keyspaces | A blob's `0x…`, through the typed update's `fromJson(…)`; on Apache Cassandra a statement past the native protocol's 16 MiB frame (a file of about 8 MiB) is refused before it's sent. |
+| MongoDB, Amazon DocumentDB, FerretDB | `BinData(0, "…")`, in a field of a `find` whose values are all BinData (the column's type is `binData`). |
+| Ahnlich, Ahnlich AI | An image or audio field's bytes. |
+
+Each driver has a unit test of the statement it writes. Checked live: the
+engines of the table above that were, plus PostgreSQL, CockroachDB, H2,
+Google BigQuery (the emulator) and Dremio; SAP HANA, Snowflake, Databricks,
+Amazon Athena, Trino, Presto, Starburst and the ODBC presets have unit
+tests only.
+
+### Engines that don't load binaries yet
+
+On these, **Load from file…** loads a text column but says, on a binary
+one, that the engine doesn't write binaries yet: its change code would
+write the `0x…` as text.
+
+- **The results carry no column types:** Firebird, so the change code
+  can't tell a binary column from a text one.
+- **The engine behind it varies:** Arrow Flight SQL, Apache Calcite Avatica
+  and ODBC (genérico).
+- **No binary literal:** Amazon DynamoDB (PartiQL has none).
+- **Untyped values:** Redis, Valkey, Dragonfly and etcd, whose values are
+  bytes and text alike.
+- **No binary type:** CrateDB, Manticore Search, Exasol, SQream DB and
+  HeavyDB (OmniSciDB).
+- **No UPDATE:** GreptimeDB (a row is replaced by inserting it again) and
+  Apache Drill; Power BI and Oracle NetSuite (SuiteAnalytics Connect) are
+  read-only.
+- **Binary values that take no literal:** IBM Informix and GBase 8s
+  (`BYTE` and `BLOB`), Archivos dBase (DBF) and Microsoft Access through
+  their ODBC drivers.
+- **Not checked against a server yet** (explicit pending items: each needs
+  its binary literal verified before the driver says it writes bytes):
+  KDB+, Denodo and Yellowbrick, and the ODBC presets Apache Impala, IBM
+  Netezza, Actian Ingres, SAP MaxDB, CUBRID, NuoDB, Altibase, Dameng (DM),
+  OpenLink Virtuoso, InterSystems IRIS, InterSystems Caché, Progress
+  OpenEdge, Actian Zen (Pervasive PSQL), Ocient, Machbase and MonetDB.
+- **Values are text or JSON:** ClickHouse, Timeplus Proton, Apache IoTDB,
+  TimechoDB, ksqlDB, OrientDB, Couchbase, Azure Cosmos DB, Elasticsearch,
+  OpenSearch, Open Distro for Elasticsearch, Apache Solr, CouchDB, Qdrant,
+  Chroma, Pinecone, Milvus, Weaviate, Faiss, HelixDB, InfluxDB 1 (InfluxQL),
+  InfluxDB 2 (Flux), InfluxDB 3 (SQL), Neo4j, Memgraph and Amazon Neptune:
+  the grid shows no bytes to replace, and their change code writes every
+  value as text or JSON.
+- **Files are views:** Archivos CSV / Parquet / JSON (no edits).
 
 ## Named fields in structured values
 
@@ -6113,7 +6419,7 @@ These are not engine limits:
 
 ## Code quality
 
-Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
+Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor of **all engines** except InfluxDB 2, which uses Flux. It is text analysis: it neither queries the server nor adds anything to the driver. The one exception is **Check syntax**, on demand: the server parses the text without running it ([Syntax check](#syntax-check)). Each engine receives the lexical analyzer and the rules of its family, which come from `DriverInfo` (`language`, `dialect`, `id`) in `src-tauri/src/lint/mod.rs`:
 
 | Rule family | Engines |
 |---|---|
@@ -6154,6 +6460,99 @@ Code quality ([`code-quality.md`](code-quality.md)) flags problems in the editor
 | Milvus, Ahnlich | A delete whose filter matches everything only because of the data (Milvus `id >= 0`, Ahnlich `(a != x)` when no entry has `x`) | The analysis doesn't read the data: it flags only the filters that match everything whatever the data. |
 | Weaviate | `model-call` in GraphQL sent as a string (`POST /v1/graphql`) | The query is a JSON string there: the rule reads GraphQL written as such, gRPC searches and the REST search API. |
 | Power BI (DAX) | `unqualified-column` and `qualified-measure` for names the script doesn't show | The analysis doesn't read the model: `qualified-measure` knows only the measures the script defines (`DEFINE MEASURE`), each with its table, and flags one only when it's written with that table; `unqualified-column` only the columns it writes with their table where only a column fits, in one table. The model's own measures and columns need the explorer's names in the editor, as `unknown-table` and `unknown-column` do for SQL. **Explicit pending item.** |
+
+## Syntax check
+
+Syntax errors come from two places ([`code-quality.md`](code-quality.md#syntax-errors)). The local parser underlines a statement while you type, with each engine's grammar, without asking the server. **Check syntax** (⌘⇧K) asks the server to parse the selection or the whole text without running any of it. Both report syntax errors only.
+
+`CREATE` and `ALTER` of tables and indexes are not checked locally on any engine, and on the server only where the check is a pure parse: SQL Server (`SET PARSEONLY`), ClickHouse and Timeplus Proton (`EXPLAIN AST`) and Google BigQuery (a dry run). Elsewhere DDL is never sent, and never run to check it, not even inside a rolled-back transaction: a `CREATE INDEX` would really build on a large production table. The server reports their errors when the statement runs.
+
+### Underlined while typing
+
+The parser is sqlparser-rs 0.62, with the grammar below. It reads queries, DML, `DROP TABLE`/`VIEW`/`INDEX` and plain `CREATE VIEW … AS` queries, only where DBine is sure it reads them as the engine does (the full list is in [`code-quality.md`](code-quality.md#underlined-while-typing)). An error at or after a construct the parser doesn't follow, although it's valid SQL of the engine, is never underlined: time travel (`AS OF`, `FOR SYSTEM_TIME`), `FOR NO KEY UPDATE`, `WITH ROLLUP`, `INTO OUTFILE`, `NEXT VALUE FOR`, T-SQL's `TOP` in DML and join hints, ClickHouse's `GLOBAL`, `ASOF` joins, sampling, PostgreSQL's XML functions, Oracle's `(+)` and the others in `src-tauri/src/lint/syntax.rs` (`UNSURE`).
+
+| Engine | Parser grammar |
+|---|---|
+| PostgreSQL, Greenplum, YugabyteDB, TimescaleDB, AlloyDB para PostgreSQL, Cloud SQL para PostgreSQL, Amazon Aurora PostgreSQL, Fujitsu Enterprise Postgres, Apache Cloudberry, Greengage DB, Yellowbrick, Amazon Aurora DSQL | PostgreSQL |
+| Amazon Redshift | Redshift |
+| MySQL, Amazon Aurora MySQL, Cloud SQL para MySQL | MySQL |
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse, Babelfish for PostgreSQL | T-SQL (statements without `;` too) |
+| SQLite, libSQL / Turso | SQLite |
+| Snowflake | Snowflake |
+| Google BigQuery | BigQuery |
+| ClickHouse | ClickHouse |
+| DuckDB, Archivos CSV / Parquet / JSON | DuckDB |
+| Apache Hive, Apache Impala, Cloudera CDP (Hive por HTTP) | Hive |
+| Databricks SQL, Azure Databricks | Databricks |
+| Spark Thrift Server, Apache Kyuubi | Spark SQL |
+| Oracle, Oracle Autonomous Database | Oracle |
+| Teradata | Teradata |
+
+**Tested:** for each grammar, the project's own SQL for its engines gives no syntax error: the statements of the drivers' tests, the create templates, the built-in snippets of their dialect and the sample databases' scripts (`src-tauri/src/lint/syntax_corpus_tests.rs`). Positions, placeholders and what is left alone are in `src-tauri/src/lint/tests.rs` and `src-tauri/src/lint/syntax.rs`. The corpus also holds valid SQL the parser doesn't follow (the constructs above, per grammar), which must not be underlined either. The corpus found the parser short on every engine's table and index DDL (column types, table, index and partition options), so that DDL is left alone on all of them; the forks with a grammar of their own left the list (below).
+
+### Not underlined while typing
+
+| Engine | Reason |
+|---|---|
+| CockroachDB, RisingWave, Materialize, EDB Postgres Advanced Server, KingbaseES, openGauss | Their own grammar on top of PostgreSQL's (time travel, streaming, Oracle compatibility): their extensions would read as errors. |
+| MariaDB, TiDB, OceanBase (MySQL), SingleStore, StarRocks, Apache Doris, VeloDB | Their own grammar on top of MySQL's (system versioning, `AS OF TIMESTAMP`, load labels…): their extensions would read as errors. |
+| Denodo, CrateDB, H2 (servidor PostgreSQL) | Their own SQL behind PostgreSQL's protocol. |
+| Databend, GreptimeDB, Manticore Search | Their own SQL behind MySQL's protocol. |
+| SAP ASE (Sybase), SAP SQL Anywhere | T-SQL variants the parser doesn't follow. |
+| Timeplus Proton | Streaming SQL. |
+| Actian Ingres, Actian Zen (Pervasive PSQL), Altibase, Amazon Athena, Amazon DynamoDB, Apache Calcite Avatica, Apache Drill, Apache Ignite 2, Apache Ignite 3, Apache IoTDB, Apache Phoenix, Archivos dBase (DBF), Arrow Flight SQL, Azure Cosmos DB, Couchbase, CUBRID, Dameng (DM), Dremio, Exasol, Firebird, GBase 8s, Google Cloud Spanner, HeavyDB (OmniSciDB), IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, IBM Informix, IBM Netezza, InfluxDB 1 (InfluxQL), InfluxDB 3 (SQL), InterSystems Caché, InterSystems IRIS, ksqlDB, LanceDB, Machbase, Microsoft Access, Mimer SQL, MonetDB, NuoDB, Ocient, ODBC (genérico), OpenLink Virtuoso, Oracle NetSuite (SuiteAnalytics Connect), OrientDB, Presto, Progress OpenEdge, SAP HANA, SAP MaxDB, SQream DB, Starburst, TDengine, TimechoDB, Trino, Vertica | The parser has no grammar for their SQL. |
+
+### Check syntax on the server
+
+The check runs on a read-only session of its own, closed afterwards, on at most 1,000 statements. It sends statements for 30 seconds at most, one round trip each: the ones left come back as not verified (time), with what was checked so far; a server that doesn't answer within 60 seconds fails the check. Nothing runs, so production connections ask nothing. A statement left out on purpose (below) comes back as not verified, with why: a mark on it and the message say so. The result counts as verified only the statements the server says it parsed.
+
+| Engine | How | Statements sent |
+|---|---|---|
+| SQL Server, Azure SQL Database, Microsoft Fabric Data Warehouse | `SET PARSEONLY ON`, each batch alone, then `SET PARSEONLY OFF`. A probe first checks the server honours it; a server that doesn't gets no check. | Every batch, DDL included, except one that could switch PARSEONLY off and run the rest: it names a parse-mode word (`PARSEONLY`, `NOEXEC`, `FMTONLY`, `SHOWPLAN`) anywhere, a string or a comment too, in any letter case and with any invisible character between its letters (the server skips some inside a keyword), or holds a carriage return without a line feed or a space-like Unicode character (where the server could end a comment or a word elsewhere than DBine). It's left out, with why. |
+| PostgreSQL, CockroachDB, Amazon Redshift, Greenplum, YugabyteDB, TimescaleDB, KingbaseES, AlloyDB para PostgreSQL, Cloud SQL para PostgreSQL, Amazon Aurora PostgreSQL, EDB Postgres Advanced Server, Fujitsu Enterprise Postgres, openGauss, Apache Cloudberry, Greengage DB, Yellowbrick | A protocol prepare (a Parse message: one statement, never run), closed afterwards. A connection that uses only the simple query protocol gets no check. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`. |
+| Amazon Aurora DSQL | A protocol prepare, as on PostgreSQL. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `VALUES`, `TABLE`. |
+| MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL para MySQL, TiDB, SingleStore, OceanBase (MySQL) | A server prepare (`COM_STMT_PREPARE`: one statement, never run), closed at once. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`. |
+| Oracle, Oracle Autonomous Database | `EXPLAIN PLAN` under DBine's own statement id; its `PLAN_TABLE` rows are removed afterwards. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. DDL, PL/SQL and SQL*Plus commands are never sent: on Oracle, parsing DDL runs it. |
+| SQLite | A prepare, never stepped. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `VALUES`. Never a `PRAGMA`: some act while they're prepared. |
+| libSQL / Turso | The server's `describe`: prepared, never stepped. | The same as SQLite; never a `PRAGMA`. |
+| DuckDB, Archivos CSV / Parquet / JSON | A guarded prepare of one statement: a text DuckDB reads as several is left unchecked and none of it runs (DuckDB's own prepare runs every statement but the last). | `SELECT`, `WITH`, `FROM`, `VALUES`, `PIVOT`, `UNPIVOT`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| ClickHouse, Timeplus Proton | `EXPLAIN AST`: a pure parse, nothing looked up or run. | Every statement, DDL included. |
+| Trino, Presto, Starburst | `EXPLAIN (TYPE VALIDATE)`: analysed, never run. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Google BigQuery | A dry run: validated, never run nor billed. | Every statement, DDL and DML included. |
+| Snowflake | `EXPLAIN USING JSON`: compiled, never run. Sent as one statement and only one (`MULTI_STATEMENT_COUNT=1`), whatever the account's default. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Databricks SQL, Azure Databricks | `EXPLAIN` through the statements API: analysed, never run. A stopped SQL warehouse starts, as for the estimated plan. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+| Google Cloud Spanner | `queryMode: PLAN` in a single-use read-only transaction: planned, never run. | `SELECT`, `WITH`. DML and DDL aren't sent. |
+| Firebird | A prepare, freed afterwards, never executed. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. DDL and PSQL blocks aren't sent. |
+| SAP HANA | A prepare, dropped afterwards, never executed. | `SELECT`, `WITH`, `INSERT`, `UPDATE`, `DELETE`, `MERGE`. |
+
+Each driver sends the user's statement as it is; the only text DBine adds is the fixed `EXPLAIN …` prefix and, on Oracle, its own statement id (`DBINE_` and digits). The one exception is an Oracle statement with bind-like names (`:x`): its `EXPLAIN PLAN` goes through an anonymous block that builds the text from quoted chunks, with every `'` doubled, and runs it with `EXECUTE IMMEDIATE`, as DBine already runs such statements in the editor. Each driver has a test with a statement holding `'`, `"`, `\` and `;`.
+
+### Without the server check
+
+| Engine | Reason |
+|---|---|
+| Babelfish for PostgreSQL | Its `PARSEONLY` depends on its escape-hatch settings. |
+| Denodo, RisingWave, Materialize, CrateDB, H2 (servidor PostgreSQL) | They parse SQL of their own behind PostgreSQL's protocol: not verified that their Parse reports a syntax error as PostgreSQL's does, without running anything. |
+| StarRocks, Apache Doris, VeloDB, Databend, GreptimeDB, Manticore Search | Not verified that their prepare parses the whole statement. |
+| Amazon Athena | Athena runs its `EXPLAIN` as a query execution of its own. |
+| The ODBC engines: ODBC (genérico), IBM Db2 (LUW), IBM Db2 for i (AS/400), IBM Db2 for z/OS, SAP ASE (Sybase), SAP SQL Anywhere, Apache Hive, Apache Impala, IBM Informix, Teradata, Vertica, Exasol, IBM Netezza, Altibase, CUBRID, Dameng (DM), GBase 8s, Ocient, Spark Thrift Server, Apache Kyuubi, Cloudera CDP (Hive por HTTP), MonetDB, OpenLink Virtuoso, Actian Ingres, Mimer SQL, InterSystems IRIS, InterSystems Caché, Progress OpenEdge, Actian Zen (Pervasive PSQL), SQream DB, SAP MaxDB, Microsoft Access, Archivos dBase (DBF), NuoDB, HeavyDB (OmniSciDB), Machbase, Apache Ignite 2, Apache Ignite 3, Oracle NetSuite (SuiteAnalytics Connect) | The ODBC bridge has no prepare-only call yet, and Db2's `EXPLAIN` leaves rows in its explain tables. **Explicit pending item.** |
+| Dremio, Apache Drill, Apache Phoenix, Apache Calcite Avatica, Arrow Flight SQL, ksqlDB, TDengine, InfluxDB 1 (InfluxQL), InfluxDB 3 (SQL), Azure Cosmos DB, Couchbase, OrientDB, Amazon DynamoDB, Apache IoTDB, TimechoDB, LanceDB | **Explicit pending item:** no parse-only call is wired yet. |
+| A SQL Server that ignores `SET PARSEONLY` | Detected on each check, which then says it isn't available. |
+
+The editor says the check isn't available on these engines, and on an older driver host or Bastion that doesn't know the call.
+
+### Tested against real servers
+
+Each driver's live test (`tests/syntax.rs`, `#[ignore]`) checks that a text mixing a valid query, a syntax error, writes and DDL gives exactly the expected issue, that nothing ran (the rows its writes touch stay as they were and the table its DDL creates doesn't appear), and that a statement naming a missing table isn't a syntax error. It ran against:
+
+- SQL Server 2022, which also checks that the server honours `SET PARSEONLY`, and that batches hiding `SET PARSEONLY OFF` behind a lone carriage return, NBSPs or a plain line, sent on a read-write session, are left out: the table they would drop is still there;
+- PostgreSQL 16.15 and CockroachDB; the Aurora DSQL driver against a PostgreSQL 16 server (Aurora DSQL has no local server);
+- MySQL 8.4.11, MariaDB 11.8.9 and TiDB;
+- Oracle Database 26ai Free;
+- libSQL server, ClickHouse 26.9, Trino and Firebird;
+- the Google BigQuery and Cloud Spanner emulators. The BigQuery emulator's dry run accepts anything and the Spanner emulator can't return a syntax error (it answers "failed to marshal error message"), so there the tests check only that nothing ran and what was sent: every statement went to a BigQuery dry run, and only the queries were planned on Spanner (its DML and DDL aren't sent). The syntax error itself wasn't checked against either service.
+
+SQLite and DuckDB are tested against the library DBine ships, in the crates' regular tests. **Not checked live:** Snowflake, Databricks SQL and Azure Databricks, SAP HANA, YugabyteDB, Amazon Redshift, Presto and Timeplus Proton (no account or server was available; their tests skip without one). The other engines of each family run the same code as the one tested and weren't checked one by one.
 
 ## Document the database
 
@@ -6250,6 +6649,78 @@ Fast path through the catalog, according to each `search.rs`:
 Without definitions to read, only names and columns are searched: engines whose object types have no code (key-value, time series, most document ones).
 
 **Tested:** the code of the catalog paths asserts, in each `search.rs`, that it gives the same results as reading object by object; I have no record of tests of search against real servers.
+
+## Find a value in the data
+
+**Search in database… › Data** ([`search.md`](search.md#find-a-value-in-the-data)) looks for a value in the data of every table in scope, one table at a time, on a read-only session of its own. The contract is `Session::search_values` (plugin call 65): a driver with its own search overrides it, and where it doesn't, the app takes the generic SQL statement (`value_search::sql`) on the engines it serves and the grid's server-side filters (`value_search::by_filter`) on the others. On every path the value is data, never query text: a bound parameter, the engine's own escaped literal, or a JSON value. Binary columns are never candidates. The limits hold in the contract too (`ValueSearch::row_limit`, 1 to 1,000 rows; `ValueSearch::time_limit`, up to 600 s), whatever a caller sends.
+
+**Column types.** Each engine's own type names map to text, numbers, dates, UUID and JSON: DynamoDB's `S` and `N`, Solr's default schema types (`string`, `text_*`, `pint`, `plong`, `pfloat`, `pdouble`, `pdate`…), InfluxDB's tags and its unsigned fields, Arrow's `Utf8` and dictionary-encoded tags, kdb+'s `symbol` and `guid`, HelixDB's `date_time`, Manticore's `uint`, Access's `LONGCHAR`, `CURRENCY` and `GUID`, dBase's `MEMO`, and TDengine's `BINARY(n)` (a VARCHAR there). Lists, maps, booleans, binary and geometry aren't searched. InfluxDB 2 reports no type for its fields, so only its tags are searched.
+
+**Generic SQL: one statement per table.** One `SELECT` ORs a predicate per candidate column and adds a `CASE WHEN … THEN 1 ELSE 0 END` flag per column, so DBine knows which column matched; the row limit takes the dialect's form (`LIMIT`, `TOP`, `FETCH FIRST`, Firebird's `FIRST`). The pattern is one bound parameter, reused by every text predicate; a number and each date bound are parameters of their own. An engine that can't bind (PostgreSQL's driver, among others) gets the same statement with its own escaped literals (`Driver::param_literal`). The read-only session the search runs on passes bound values through, after checking the statement as a read, except on dialects with dollar-quoted strings (PostgreSQL, DuckDB and their kind), where its check can't see the `$N` placeholder the server sees: those get literals.
+
+- **Case:** case-insensitive is `ILIKE` on PostgreSQL and its family, ClickHouse and Snowflake, with the value as typed (ILIKE folds both sides), and `LOWER(x) LIKE` elsewhere, with the value lowercased character by character as `LOWER` folds the column (a Greek word's final `Σ` becomes `σ`, never `ς`). **Match case** is a plain `LIKE`, and DBine checks the text hits again, since a case-insensitive collation (MySQL, SQL Server) ignores case in `LIKE`.
+- **Text columns:** `LIKE`. For **Exact**, blank-padded `char` columns are compared trimmed (`RTRIM`). SQL Server's `text` and `ntext` are cast to `nvarchar(max)`. Sybase's `text` and `unitext` go without `LOWER`, which Sybase refuses there, so their case follows the column's collation.
+- **Numbers:** `=` for **Exact**; for the other modes, the number's text with `LIKE`. PostgreSQL's `money` compares as `numeric` (it has no `=` with a number).
+- **Dates:** a range, `c >= start AND c < end`, of the day, minute or second written.
+- **UUID** and **JSON** columns: their text with `LIKE` (JSON always as contains).
+- **Left out:** SQL Server's and Sybase's `timestamp` (a row version) and Oracle's `LONG`, which can't be compared.
+
+| `LIKE` escaping | Dialects | Escaped in the value | Clause |
+|---|---|---|---|
+| `!` | every other dialect | `!`, `%`, `_`; also `[` on SQL Server and Sybase | `ESCAPE '!'` |
+| `\` | ClickHouse, BigQuery, Spanner, Hive, Spark SQL, Phoenix | `\`, `%`, `_` | none (`\` is the engine's escape) |
+
+| Dialect | A number or UUID as text | JSON as text |
+|---|---|---|
+| PostgreSQL | `CAST(c AS text)` | `CAST(c AS text)` |
+| MySQL | `CAST(c AS CHAR)` | `CAST(c AS CHAR)` |
+| SQL Server | `CAST(c AS nvarchar(max))` | the same |
+| Sybase | `CAST(c AS varchar(255))` | — |
+| Oracle | `TO_CHAR(c)` | `JSON_SERIALIZE(c)` |
+| ClickHouse | `toString(c)` | `toString(c)` |
+| BigQuery, Spanner | `CAST(c AS STRING)` | `TO_JSON_STRING(c)` |
+| Snowflake | `CAST(c AS VARCHAR)` | `TO_JSON(c)` |
+| Trino | `CAST(c AS varchar)` | `json_format(c)` |
+| Databricks, Spark SQL, Hive | `CAST(c AS STRING)` | `to_json(c)` |
+| SQLite | `CAST(c AS TEXT)` | the same |
+| Informix | `CAST(c AS LVARCHAR)` | the same |
+| Any other | `CAST(c AS VARCHAR(4000))` | the same |
+
+It serves PostgreSQL and its family; MySQL and MariaDB and their family (Manticore apart); SQL Server and its family, Sybase, Oracle; SQLite, libSQL, DuckDB, Firebird, SAP HANA, ClickHouse; BigQuery, Spanner, Snowflake, Databricks, Athena, Trino, Dremio, Drill; Flight SQL, Phoenix, InfluxDB 3, LanceDB, Aurora DSQL; and the ODBC presets but Microsoft Access and Archivos dBase (DBF), whose SQL has no `CASE` expression and no `ESCAPE` clause.
+
+**Through each engine's own grid filter, one query per candidate column.** The filters are the ones the grid applies on the server (`Driver::filtered_browse`, see [Per-column filters on table data](#per-column-filters-on-table-data)), with that engine's case: text by equality, contains or starts with; numbers only for **Exact**; dates as a range. A column whose filter the engine refuses, or whose query fails, is skipped and the other columns go on; a table where every column fails is listed as skipped (error), with the engine's reason. Every text and UUID hit is checked again in DBine, since a server's filter may match more than the value. Unlike the grid, the search never filters loaded rows in DBine.
+
+- Apache Cassandra, ScyllaDB, Amazon Keyspaces: text only by its exact value. CQL's `LIKE` needs a SASI or SAI index on the column, and the grid's filter doesn't use one, so contains and starts with are refused and those columns skipped.
+- Amazon DynamoDB, CouchDB, Apache Solr, OrientDB, InfluxDB 1 (InfluxQL), InfluxDB 2 (Flux), Apache IoTDB, TimechoDB, TDengine, KDB+, Power BI, HelixDB, Manticore Search (`REGEX()` for text instead of `LIKE`), Microsoft Access, Archivos dBase (DBF).
+- Neo4j, Memgraph, Amazon Neptune: the node is one column; the hit shows the property found inside it.
+- Power BI: a value that looks like a date (`2024-01-05`) is compared as a date, so on a text column it finds nothing. Explicit pending item: the grid's filter gets no column type, and a DAX form that works on both types hasn't been checked against a tenant.
+- Ahnlich and Ahnlich AI: exact only (their `WHERE` has no contains or starts with).
+
+**Own search** (`search_values` in each driver's `value_search.rs`). The rows or documents each engine returns are checked again in DBine, which drops what isn't the value (an analyzer match, an over-matching pattern) and keeps **Match case** honest; a case-insensitive search can only find what the server returned.
+
+| Engine | Request | Text | Numbers | Dates | Notes |
+|---|---|---|---|---|---|
+| Elasticsearch, OpenSearch, Open Distro for Elasticsearch | One `_search` per index; `bool.should` with a clause per field | Analyzed fields (`text`, `match_only_text`, `search_as_you_type`): one `multi_match`, `phrase` (exact, contains) or `phrase_prefix` (starts with). `keyword`, `wildcard`, `constant_keyword` and UUID fields: `term`, `wildcard` or `prefix`, with `case_insensitive` (Elasticsearch 7.10+ and OpenSearch; before 7.10 they compare with case) | Exact only (`term`) | `range`; DBine checks a date in ISO text, and a date in any other form (epoch milliseconds or seconds, `basic_date`, a custom `format`) is taken as the server's range found it, since the hit doesn't carry the field's format | In analyzed text it searches words and phrases, not substrings: `cme` doesn't find `Acme`. Objects and `flattened` fields aren't searched; their leaves are fields of their own. An index name with a character the server would read as syntax (`,`, `*`, `/`, `:` for another cluster…), `.`, `..`, or a leading `_`, `-` or `+` is refused |
+| MongoDB, FerretDB, Amazon DocumentDB (and Cosmos DB for MongoDB) | One `find` per collection with an `$or` of the fields | `$regex` with the value escaped (`^v$`, `v`, `^v`), `$options: "i"` unless **Match case** | Exact only | `$gte` / `$lt` on dates | Objects aren't searched. Fields whose name starts with `$` are skipped (in a filter they'd read as operators) |
+| Couchbase | One `SELECT` per collection, the value an N1QL string literal | `LOWER(d.f) LIKE` (`\` escapes; plain `LIKE` with **Match case**) | `=` for **Exact**; `TOSTRING` with `LIKE` otherwise | A range over ISO text | JSON as contains in `ENCODE_JSON` |
+| Azure Cosmos DB | One query per container | `STRINGEQUALS`, `CONTAINS`, `STARTSWITH`, with their ignore-case argument | `=` for **Exact**; `ToString` otherwise | A range over ISO text | JSON as contains in `ToString` |
+| Redis, Valkey, Dragonfly | The whole keyspace, the keys **Key pattern** finds: `SCAN` (with `TYPE` on Redis 6+), strings by `MGET`, hashes by `HSCAN` | Every mode and case, checked in DBine | As text | As text | Strings and hashes only; other types' values aren't read, and binary values are never hits. At most 100,000 keys (every key `SCAN` returns counts, whatever its type), 10,000 fields of one hash, and the time limit: past them, what was found is shown and the status line says the search stopped early |
+| etcd | The keys under **Key pattern** (a prefix inside the connection's), 1,000 a page with their values | Every mode and case, checked in DBine | As text | As text | Binary values are never hits. At most 100,000 keys and the time limit, as Redis |
+| Qdrant | One `scroll` per collection; `filter.should` with a condition per payload key | `match.text` in every mode: without a full-text index on the key, a case-sensitive substring; with one, by words | Exact only (`match.value`; a `range` for decimals) | `range` | Objects aren't searched |
+| Milvus | One `entities/query` per collection; `filter` joins the fields with `or` | `==` or `like` (`%`, `_`, `\` escaped), case-sensitive | Exact only | — (Milvus has no date type) | JSON fields aren't searched |
+| Weaviate | One `SEARCH` per collection; the properties' filters joined with `Or` | `Equal`, `Like` with `*v*` / `v*`, matched as the property is tokenized (`word` lowercases); several words or punctuation go as `Equal` on all the words | Exact only (`Equal`) | `GreaterThanEqual` and `LessThan` | "Starts with" a partial word over word-tokenized text may find nothing |
+| Chroma | The `get`, at most twice per collection | The document by `$contains` in every mode, case-sensitive; metadata by `$eq`, exact only | Metadata by `$eq`, exact only | — | Chroma finds text inside documents only, never inside metadata values |
+| Pinecone | One metadata read per index (`fetch_by_metadata`, or the fixed-vector query where the server lacks it), an `$eq` per key | Exact only | Exact only | — | Pinecone compares whole values only: contains and starts with stop with an error that says to choose **Exact** |
+
+**Engines without it** (each table is listed as skipped, with the reason):
+- Faiss: it reads by id and searches by vector, and has no filter by values.
+- ksqlDB: its queries wait for new rows instead of reading stored ones.
+
+**Tested against real servers** (each driver's `tests/value_search.rs`, ignored by default; each test deletes what it made):
+- The generic SQL statement (`finds_values_literally`: case both ways, `%`, `_`, quotes and `\` in the value, a hostile column name, numbers, dates, binary columns left out): PostgreSQL, MySQL, MariaDB, SQL Server, Oracle, ClickHouse, SQLite and DuckDB. On PostgreSQL, MySQL and SQL Server an interrupted search leaves the session usable for the next table. PostgreSQL also finds `money` by its number and a Greek word ending in `Σ` without case; MySQL and MariaDB find a value with `\` on a session with `NO_BACKSLASH_ESCAPES`.
+- The grid-filter path: PostgreSQL (forced through it) and Cassandra 5.
+- Own searches: Elasticsearch 8.15.3, OpenSearch 2.17.1 and Open Distro 1.13.3 (dates in ISO, epoch milliseconds and a custom format); MongoDB 7; Couchbase Server Community; the Cosmos DB emulator (vnext-preview); Redis 7, Valkey and Dragonfly; etcd 3.5.17; Qdrant, Milvus 2.6.27, Weaviate, Chroma and Pinecone Local.
+- **Pending verification with a server:** the Pinecone service. FerretDB, DocumentDB and Cosmos DB for MongoDB run MongoDB's request, and the grid-filter engines other than Cassandra their tested grid filters, but their value search hasn't been run against them. The other SQL dialects are covered by the statement's unit tests per dialect.
 
 ## Health check
 

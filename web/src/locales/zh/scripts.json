@@ -74,6 +74,9 @@
     "pickOption": "请至少选择一个选项",
     "cancelGeneration": "取消生成",
     "saveEllipsis": "保存…",
-    "generate": "生成"
+    "generate": "生成",
+    "perObject": "每个对象一个文件（文件夹）",
+    "perObjectHelp": "将每个对象按执行顺序写入各自的文件（<架构>/<类型>/<名称>.sql），并生成 run-order.txt 和 model.dbine-schema.json，以便用“比较架构”比较该文件夹。不含 DROP 和数据。请选择空文件夹或 DBine 已生成过的文件夹。",
+    "savedFiles_other": "已将 {{n}} 个文件保存到 {{folder}}"
   }
 }

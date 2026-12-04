@@ -233,5 +233,8 @@
       "inserting": "Вставлення рядків"
     },
     "estimated": "із ~{{total}} орієнтовно"
+  },
+  "schemaSnapshot": {
+    "title": "Знімок схеми {{name}}"
   }
 }

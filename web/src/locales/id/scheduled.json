@@ -69,7 +69,8 @@
     "run_notebook": "Jalankan notebook",
     "send_mail": "Kirim surel",
     "send_message": "Kirim pesan",
-    "ai_agent": "Agen AI"
+    "ai_agent": "Agen AI",
+    "save_snapshot": "Simpan snapshot skema"
   },
   "step": {
     "namePlaceholder": "Nama (opsional)",
@@ -100,7 +101,8 @@
     "withData": "Dengan data",
     "folder": "Folder",
     "pickFolder": "Folder tujuan",
-    "fileName": "Nama berkas"
+    "fileName": "Nama berkas",
+    "snapshotHint": "Menyimpan skema basis data (tabel, view, rutin…, tidak pernah data) ke file .dbine-schema.json, untuk dibandingkan nanti dengan «Bandingkan skema»."
   },
   "mail": {
     "to": "Kepada",

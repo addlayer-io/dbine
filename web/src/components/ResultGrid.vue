@@ -7,10 +7,15 @@ import { CaretBottom, CaretTop, Filter, MoreFilled } from '@element-plus/icons-v
 import { coerce, coerceNew, sameValue, type Edits } from '../composables/gridEdit';
 import { isMac, isSaveShortcut } from '../composables/shortcuts';
 import type { FkLink, GridLinks } from '../composables/fkJump';
-import type { Cell, ResultColumn, SortKey, VectorMeta } from '../api/types';
+import type { Cell, LookupRow, ResultColumn, SortKey, VectorMeta } from '../api/types';
+import CellPicker from './CellPicker.vue';
+import { createLookupSearch, filterOptions, lookupFills, pickerKey, setSelected, setToggle, type CellHint, type LookupHint, type LookupSearch, type LookupState } from '../composables/cellPicker';
 import { nextSort } from '../composables/gridSort';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import CellViewer from './CellViewer.vue';
+import type { CellAddress } from '../api/cells';
+import { addressFor, isAddress, noAddressText, type CellSource } from '../composables/cellSource';
+import { editsInline, isBinaryType, isCut, looksBinary, type LoadMode } from '../composables/cellValue';
 import { ELEMENT_NAMES, checkVector, isDense, sameVector, shownVectorMeta, vectorMeta, vectorPreview, type VectorPreview } from '../composables/vector';
 import { vectorProblemText } from '../composables/vectorLabels';
 import { columnKind, describe, menuFor, parseFilter, type ColumnFilter, type FilterMenuEntry, type FilterState } from '../composables/gridFilter';
@@ -70,6 +75,10 @@ const props = defineProps<{
    *  not offered). */
   similarColumns?: number[];
   links?: GridLinks | null;
+  /** What the cell editor offers per column (composables/cellPicker). */
+  cellHints?: Record<number, CellHint> | null;
+  /** Reads a foreign key's rows; null: no lookup on this engine. */
+  lookup?: ((hint: LookupHint, search: string) => Promise<LookupRow[] | null>) | null;
   // -- the pane's search (useGridSearch) --
   /** The number each row shows (0-based), when the rows are some of the
    *  result's ("Solo filas con coincidencias"): its place in the result. */
@@ -88,6 +97,8 @@ const props = defineProps<{
   marks?: ArrayLike<number> | null;
   /** How the grid looked before its tab was paused: it starts that way. */
   initialState?: GridState | null;
+  /** Where the value viewer reads a cut value whole (composables/cellSource.ts). */
+  cellSource?: CellSource | null;
 }>();
 const emit = defineEmits<{
   /** A cell's new value; `undefined` reverts it. */
@@ -105,6 +116,8 @@ const emit = defineEmits<{
   /** "Buscar similares" with row `row`'s vector in column `col`; `panel`:
    *  "Búsqueda vectorial…", the search panel with that vector. */
   similar: [row: number, col: number, panel: boolean];
+  /** A cell editor opened (the pane builds `cellHints` on the first one). */
+  editStart: [column: number];
 }>();
 
 /** Row height for the grid font size (Configuración › General): 22px at 12px. */
@@ -596,9 +609,9 @@ function onKey(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey;
   const sel = selection.value;
   if (sel && !mod && !e.altKey) {
-    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(sel.r, sel.c); return; }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); if (viewsFirst(sel.r, sel.c)) openViewer(sel.r, sel.c); else startEdit(sel.r, sel.c); return; }
     if (canEditCell(sel.r, sel.c) && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); startEdit(sel.r, sel.c, ''); return; }
-    if (canEditCell(sel.r, sel.c) && e.key.length === 1) { e.preventDefault(); startEdit(sel.r, sel.c, e.key); return; }
+    if (canEditCell(sel.r, sel.c) && e.key.length === 1) { e.preventDefault(); if (inlineOk(sel.r, sel.c)) startEdit(sel.r, sel.c, e.key); else cutNoEdit(sel.r, sel.c); return; }
   }
   if (rowSel.value && !mod && !e.altKey && (e.key === 'Backspace' || e.key === 'Delete')) { e.preventDefault(); toggleDelete(selectedRows()); return; }
   if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); copyAs(copyFormat.value); return; }
@@ -648,11 +661,15 @@ function startEdit(r: number, c: number, text?: string) {
   const readOnly = props.readOnlyColumns?.[c];
   if (readOnly) { ElMessage.info({ message: t('results:grid.cantEdit', { reason: readOnly }), duration: 3500 }); return; }
   if (isDeleted(r)) { ElMessage.info({ message: t('results:grid.rowDeleted'), duration: 3500 }); return; }
+  // The editor would start with only part of a cut value, and write that part back.
+  if (text === undefined && !inlineOk(r, c)) { cutNoEdit(r, c); return; }
   const v = valueAt(r, c);
   selection.value = { r, c };
   anchor.value = null;
   cellExtra.value = [];
   editing.value = { r, c, text: text ?? (v === null || isUnset(r, c) ? '' : String(v)) };
+  pickTyped.value = text !== undefined;
+  emit('editStart', c);
   nextTick(() => {
     editInput.value?.focus();
     if (text === undefined) editInput.value?.select();
@@ -721,6 +738,7 @@ function cancelEdit() {
   scroller.value?.focus();
 }
 function onEditKey(ev: KeyboardEvent) {
+  if (pickCount.value > 0 && PICK_KEYS.has(ev.key) && !ev.isComposing) { onPickKey(ev); return; }
   if (ev.key === 'Enter') { ev.preventDefault(); commitEdit([1, 0], true); }
   else if (ev.key === 'Tab') { ev.preventDefault(); commitEdit([0, ev.shiftKey ? -1 : 1], true); }
   else if (ev.key === 'Escape') { ev.preventDefault(); cancelEdit(); }
@@ -734,6 +752,159 @@ function setNull(r: number, c: number) {
   emit('edit', r, c, props.rows[r]?.[c] === null ? undefined : null);
 }
 watch(() => props.rows, () => { editing.value = null; });
+
+// -- the editor's list (composables/cellPicker) -------------------------------------
+// A foreign key's rows or an enum's values under the input. The input keeps
+// the focus and free typing: only ↓ enters the list, and Enter with nothing
+// highlighted commits the typed text, as without the list.
+const PICK_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Escape']);
+const pickHint = computed<CellHint | null>(() => {
+  const e = editing.value;
+  const hint = e ? props.cellHints?.[e.c] ?? null : null;
+  // A key with a column that can't be edited can't be set whole.
+  if (hint?.kind === 'lookup' && hint.link.cols.some((c) => props.readOnlyColumns?.[c])) return null;
+  return hint;
+});
+const lookupState = ref<LookupState | null>(null);
+const pickHighlight = ref<number | null>(null);
+/** The text was typed (not the value the editor opened with): the list filters by it. */
+const pickTyped = ref(false);
+let lookupSearch: LookupSearch | null = null;
+function closeLookup() {
+  lookupSearch?.dispose();
+  lookupSearch = null;
+  lookupState.value = null;
+}
+// A new editor, or its column's hint arriving: one search per editor, its
+// first rows at once (the typed text where it was typed before the hint came).
+watch([editing, pickHint], ([e, hint], [oldE, oldHint]) => {
+  if (e === oldE && hint === oldHint) return;
+  closeLookup();
+  pickHighlight.value = null;
+  if (!e || hint?.kind !== 'lookup' || !props.lookup) return;
+  const h = hint;
+  lookupSearch = createLookupSearch(
+    (s) => (props.lookup ? props.lookup(h, s) : Promise.resolve(null)),
+    (s) => {
+      if (s.rows !== lookupState.value?.rows) pickHighlight.value = null;
+      lookupState.value = s;
+    },
+    { billed: h.billed },
+  );
+  lookupSearch.now(pickTyped.value && h.label && !h.billed ? e.text : '');
+});
+onBeforeUnmount(closeLookup);
+function onEditInput(ev: Event) {
+  pickTyped.value = true;
+  pickHighlight.value = null;
+  const h = pickHint.value;
+  // Without a label the server ignores the search: nothing to ask.
+  if (h?.kind === 'lookup' && h.label) lookupSearch?.type((ev.target as HTMLInputElement).value);
+}
+
+interface PickItem { text: string; detail: string | null; checked?: boolean; value?: string; row?: LookupRow }
+const keyText = (v: Cell) => (v === null ? 'NULL' : String(v));
+const pickItems = computed<PickItem[]>(() => {
+  const e = editing.value;
+  const h = pickHint.value;
+  if (!e || !h) return [];
+  if (h.kind === 'enum') {
+    if (h.multi) {
+      const on = new Set(setSelected(e.text, h.values));
+      return h.values.map((v) => ({ text: v, detail: null, checked: on.has(v), value: v }));
+    }
+    return filterOptions(h.values, pickTyped.value ? e.text : '', (v) => v).map((v) => ({ text: v, detail: null, value: v }));
+  }
+  const items = (lookupState.value?.rows ?? []).map((row) => {
+    const text = row.key.map(keyText).join(' · ');
+    return { text, detail: row.label != null && row.label !== text ? row.label : null, row };
+  });
+  // A billed engine's rows load once and are filtered here.
+  return h.billed && pickTyped.value ? filterOptions(items, e.text, (i) => (i.detail ? `${i.text} · ${i.detail}` : i.text)) : items;
+});
+/** A billed engine's server search, offered as the last item. */
+const pickServer = computed(() => {
+  const e = editing.value;
+  const h = pickHint.value;
+  if (!e || h?.kind !== 'lookup' || !h.billed || !h.label || !pickTyped.value || !e.text.trim()) return null;
+  return lookupState.value?.search === e.text ? null : t('results:picker.serverSearch', { text: e.text });
+});
+const pickOpen = computed(() => {
+  const h = pickHint.value;
+  if (!editing.value || !h) return false;
+  if (h.kind === 'enum') return pickItems.value.length > 0;
+  return !!props.lookup && !!lookupState.value && !lookupState.value.unsupported;
+});
+/** What the arrows move through: the items and the server search. */
+const pickCount = computed(() => (pickOpen.value ? pickItems.value.length + (pickServer.value ? 1 : 0) : 0));
+const pickMulti = computed(() => pickHint.value?.kind === 'enum' && pickHint.value.multi);
+const pickHeader = computed(() => {
+  const h = pickHint.value;
+  if (!h) return null;
+  if (h.kind === 'enum') return h.multi ? t('results:picker.setHelp') : null;
+  const st = lookupState.value;
+  if (!st) return null;
+  const table = h.link.table.name;
+  if (st.loading) return t('results:picker.loading');
+  if (st.error) return t('results:picker.error', { table, error: st.error });
+  if (!pickItems.value.length) return t('results:picker.none');
+  return t(h.label ? 'results:picker.first' : 'results:picker.noSearch', { count: pickItems.value.length, table });
+});
+/** Under the input, at least 260 px wide; above it when fewer than 8 rows fit below and more fit above. */
+const pickPlace = computed(() => {
+  const e = editing.value;
+  if (!e) return {};
+  const below = head.value.top + (e.r + 1) * rowH.value;
+  const room = scrollTop.value + viewH.value - below;
+  const roomAbove = e.r * rowH.value - scrollTop.value;
+  const up = room < 8 * rowH.value && roomAbove > room;
+  return {
+    top: (up ? below - rowH.value : below) + 'px',
+    left: editLeft.value + 'px',
+    minWidth: Math.max(widths.value[e.c] ?? 0, 260) + 'px',
+    maxHeight: Math.max(Math.min((up ? roomAbove : room) - 4, 360), 3 * rowH.value) + 'px',
+    transform: up ? 'translateY(-100%)' : undefined,
+  };
+});
+function onPickKey(ev: KeyboardEvent) {
+  ev.preventDefault();
+  ev.stopPropagation();
+  const res = pickerKey({ highlight: pickHighlight.value, count: pickCount.value, multi: pickMulti.value }, ev.key);
+  pickHighlight.value = res.highlight;
+  if ((res.action === 'pick' || res.action === 'toggle') && res.highlight !== null) choosePick(res.highlight);
+  else if (res.action === 'commit') commitEdit([1, 0], true);
+  else if (res.action === 'cancel') cancelEdit();
+}
+function choosePick(i: number) {
+  const e = editing.value;
+  const h = pickHint.value;
+  if (!e || !h) return;
+  if (i === pickItems.value.length && pickServer.value) {
+    pickHighlight.value = null;
+    lookupSearch?.now(e.text);
+    return;
+  }
+  const item = pickItems.value[i];
+  if (h.kind === 'lookup' && item?.row) commitPicked(e, lookupFills(h.link, item.row.key));
+  else if (h.kind === 'enum' && item?.value !== undefined) {
+    // A SET stays open: Enter marks or unmarks, Tab (or leaving) commits.
+    if (h.multi) { e.text = setToggle(e.text, item.value, h.values); return; }
+    e.text = item.value;
+    commitEdit([1, 0], true);
+  }
+}
+/** A picked row: each of the key's cells takes its part (one equal to the
+ *  original reverts), and the selection moves down, as Enter does. */
+function commitPicked(e: { r: number; c: number }, fills: [number, Cell][]) {
+  editing.value = null;
+  for (const [c, v] of fills) {
+    if (isAdded(e.r)) { emit('edit', e.r, c, typeof v === 'string' ? coerceNew(props.columns[c]?.type_name ?? '', v) : v); continue; }
+    const original = props.rows[e.r]?.[c] ?? null;
+    const value = typeof v === 'string' ? coerce(original, v) : v;
+    emit('edit', e.r, c, sameValue(value, original) ? undefined : value);
+  }
+  afterCommit(e, [1, 0]);
+}
 
 /** Scrolls to a (new) row and starts editing its first shown cell. */
 function editRow(r: number) {
@@ -1053,9 +1224,50 @@ function linkItems(r: number, c: number): MenuItem[] {
 }
 
 // -- viewer / menu ---------------------------------------------------------------
-const viewer = ref<{ title: string; value: Cell; vector: VectorMeta | null } | null>(null);
+// The value viewer (CellViewer.vue) shows the value as the grid does (with
+// its pending edit), reads a cut one whole by the row's key where the
+// source gives an address, and "Cargar desde archivo…" sets an editable cell.
+const viewer = ref<{
+  r: number; c: number; title: string; value: Cell; vector: VectorMeta | null;
+  column: ResultColumn | null; address: CellAddress | null; noRead: string | null; load: LoadMode | null;
+} | null>(null);
+const typeAt = (c: number) => props.columns[c]?.type_name ?? '';
+/** Binary values open in the viewer (hex, picture), not in the inline editor. */
+const viewsFirst = (r: number, c: number) => looksBinary(valueAt(r, c), typeAt(c)) || !inlineOk(r, c);
+/** A cut value isn't edited in place: it would be written back as only its part. */
+const inlineOk = (r: number, c: number) => editsInline(valueAt(r, c), typeAt(c));
+/** Why a cell isn't edited in place: it's cut, or a value inside its document is. */
+function cutReason(r: number, c: number): string {
+  return isCut(valueAt(r, c), typeAt(c)) ? t('results:viewer.cutNoEdit') : t('results:tree.cutInside', { name: props.columns[c]?.name ?? '' });
+}
+function cutNoEdit(r: number, c: number) {
+  ElMessage.info({ message: cutReason(r, c), duration: 5000 });
+}
 function openViewer(r: number, c: number) {
-  viewer.value = { title: props.columns[c]?.name ?? '', value: props.rows[r]?.[c] ?? null, vector: vecShowMetas.value[c] ?? null };
+  const value = valueAt(r, c);
+  const at = addressFor(props.cellSource, props.columns, props.rows[r] ?? [], c, { added: isAdded(r), edited: isEdited(r, c) });
+  viewer.value = {
+    r, c, title: props.columns[c]?.name ?? '', value, vector: vecShowMetas.value[c] ?? null, column: props.columns[c] ?? null,
+    address: isAddress(at) ? at : null,
+    noRead: isAddress(at) ? null : noAddressText(at, props.cellSource),
+    load: loadMode(r, c, value),
+  };
+}
+/** How "Cargar desde archivo…" sets the cell: bytes into a binary column
+ *  (where the driver writes them), text into any other; null: not editable. */
+function loadMode(r: number, c: number, value: Cell): LoadMode | null {
+  if (!canEditCell(r, c) || isDeleted(r)) return null;
+  if (!isBinaryType(typeAt(c)) && !looksBinary(value, typeAt(c))) return { as: 'text' };
+  return props.cellSource?.binaryEdits ? { as: 'bytes' } : { as: null, reason: t('results:viewer.loadBinaryNo', { engine: props.cellSource?.engine ?? '' }) };
+}
+function onViewerLoad(value: string) {
+  const v = viewer.value;
+  if (!v) return;
+  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value); return; }
+  if (isAdded(v.r)) { emit('edit', v.r, v.c, coerceNew(typeAt(v.c), value)); return; }
+  const original = props.rows[v.r]?.[v.c] ?? null;
+  const next = coerce(original, value);
+  emit('edit', v.r, v.c, sameValue(next, original) ? undefined : next);
 }
 
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
@@ -1092,7 +1304,7 @@ function onContext(e: MouseEvent, r: number, c: number | null) {
   if (c !== null) items.push(...linkItems(r, c));
   items.push(...similarItems(r, c));
   if (c !== null) {
-    items.push({ label: t('results:grid.editCell'), shortcut: 'F2', divided: true, disabled: !canEditCell(r, c), action: () => startEdit(r, c) });
+    items.push({ label: t('results:grid.editCell'), shortcut: 'F2', divided: true, disabled: !canEditCell(r, c) || !inlineOk(r, c), hint: canEditCell(r, c) && !inlineOk(r, c) ? cutReason(r, c) : undefined, action: () => startEdit(r, c) });
     items.push({ label: t('results:grid.setNull'), disabled: !canEditCell(r, c) || isDeleted(r), action: () => setNull(r, c) });
     items.push(delItem, addItem);
     if (isEdited(r, c)) items.push({ label: t('results:grid.undoChange'), action: () => emit('edit', r, c, undefined) });
@@ -1251,7 +1463,7 @@ function columnsMenu(e: MouseEvent) {
           @mousedown="onCellDown($event, i, c)"
           @mouseenter="onCellEnter(i, c); hoverStart($event, i, c)"
           @mouseleave="hideSoon()"
-          @dblclick="canEditCell(i, c) ? startEdit(i, c) : openViewer(i, c)"
+          @dblclick="canEditCell(i, c) && !viewsFirst(i, c) ? startEdit(i, c) : openViewer(i, c)"
           @contextmenu="onContext($event, i, c)"
         ><span v-if="vecAt(i, c)" class="rg-vec"><span class="rg-vtext">{{ vecAt(i, c)!.text }}</span><span
           v-if="vecAt(i, c)!.dims != null" class="rg-vdims" :class="{ sparse: vecAt(i, c)!.sparse }" :title="vecTitle(c, vecAt(i, c)!)"
@@ -1265,11 +1477,37 @@ function columnsMenu(e: MouseEvent) {
       class="rg-editor"
       :style="{ top: head.top + editing.r * rowH + 'px', left: editLeft + 'px', width: Math.max(widths[editing.c], 120) + 'px' }"
       spellcheck="false"
+      :aria-expanded="pickOpen"
       @keydown="onEditKey"
+      @input="onEditInput"
       @blur="commitEdit()"
     />
+    <CellPicker
+      v-if="editing && pickOpen"
+      :style="pickPlace"
+      :items="pickItems"
+      :highlight="pickHighlight"
+      :header="pickHeader"
+      :loading="!!lookupState?.loading"
+      :error="lookupState?.error ?? null"
+      :multi="pickMulti"
+      :server-search="pickServer"
+      @choose="choosePick"
+      @server="choosePick(pickItems.length)"
+    />
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
-    <CellViewer v-if="viewer" :title="viewer.title" :value="viewer.value" :vector="viewer.vector" @close="viewer = null" />
+    <CellViewer
+      v-if="viewer"
+      :title="viewer.title"
+      :value="viewer.value"
+      :vector="viewer.vector"
+      :column="viewer.column"
+      :address="viewer.address"
+      :no-read="viewer.noRead"
+      :load="viewer.load"
+      @load="onViewerLoad"
+      @close="viewer = null"
+    />
     <Teleport to="body">
       <div
         v-if="peek"

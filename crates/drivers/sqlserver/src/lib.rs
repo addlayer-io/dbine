@@ -30,6 +30,7 @@ mod search;
 mod security;
 mod stats;
 mod structure;
+mod syntax;
 mod transfer;
 mod variant;
 mod vector;
@@ -148,6 +149,18 @@ impl Driver for SqlServerDriver {
     }
 
     fn supports_explain(&self) -> bool {
+        true
+    }
+
+    /// A `varbinary(max)` the grid cut at 1 KiB, read whole by its row's
+    /// key (`Session::cell_value`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` is T-SQL's own binary literal (see
+    /// [`schema::typed_literal`]).
+    fn writes_binary_hex(&self) -> bool {
         true
     }
 
@@ -1734,6 +1747,12 @@ impl Session for SqlServerSession {
         }
     }
 
+    /// "Verificar sintaxis": `SET PARSEONLY ON`, each batch parsed and
+    /// neither compiled nor run (see `syntax`).
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        self.parse_only(sql).await
+    }
+
     /// `@@TRANCOUNT` and `XACT_STATE()` (-1: only a rollback ends it).
     async fn transaction_state(&mut self) -> Result<Option<dbine_driver::TxState>> {
         let rows = self
@@ -1772,6 +1791,28 @@ impl Session for SqlServerSession {
 
     async fn rollback(&mut self) -> Result<()> {
         self.batch("IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION").await
+    }
+
+    /// The cell editor's foreign-key list: `TOP n`, the search bound as
+    /// `@P1`, `[` escaped with the other LIKE wildcards.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "mssql",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
     }
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
@@ -2287,6 +2328,26 @@ impl Session for SqlServerSession {
     /// One query: IS_SRVROLEMEMBER and HAS_PERMS_BY_NAME (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         permissions::check(self, database).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key
+    /// bound; a key that holds bytes goes as the update script's `0x…`
+    /// literals instead (bytes don't bind as text).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        let table = table_sql(Quote::Bracket, &req.table);
+        if schema::key_has_bytes(&req.types, &req.key) {
+            let (stmt, pairs) = cell_statement(Quote::Bracket, &table, req)?;
+            let text = stmt.render(|i| schema::key_literal(&req.types, &pairs[i].0, &pairs[i].1));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Bracket, &table, &|c, v| {
+            Ok(schema::key_literal(&req.types, c, v))
+        })
+        .await
     }
 
     /// The catalog plus `sys.dm_db_index_usage_stats` (see `index_usage`).

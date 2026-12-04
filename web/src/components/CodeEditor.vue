@@ -34,7 +34,7 @@ import { daxCompletion, daxInName, daxLanguage, type DaxOther } from '../composa
 import { graphqlCompletion, graphqlLanguage } from '../composables/graphqlLanguage';
 import { editorTheme } from '../composables/editorTheme';
 import { editorFontSize, resolvedTheme } from '../composables/appearance';
-import { linter, lintGutter, type Diagnostic } from '@codemirror/lint';
+import { forEachDiagnostic, forceLinting, linter, lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import type { FunctionInfo, FunctionKind, Language, RoutineSignature } from '../api/types';
 import { useTranslation } from 'i18next-vue';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
@@ -46,7 +46,7 @@ import {
   type NameNode,
 } from '../composables/sqlCompletion';
 import { functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
-import { VIM_SETTING, bindingLabel, commandForEvent, freedDefault, recordingKeys, registerCommand, runCommand } from '../composables/commands';
+import { VIM_SETTING, bindingLabel, commandDef, commandForEvent, defaultBinding, freedDefault, keyOfEvent, recordingKeys, registerCommand, runCommand } from '../composables/commands';
 import { useSettingsStore } from '../stores/settings';
 import type { HoverItem, TableHoverState, TableHoverTarget } from '../composables/tableHover';
 import type { RunLens } from '../composables/resultNames';
@@ -137,10 +137,13 @@ const props = withDefaults(defineProps<{
   /** Routine signatures read so far, by routineKey(schema, name, kind). Absent:
    *  this editor asks for none. */
   routines?: Record<string, RoutineSignature[]>;
+  /** "Verificar sintaxis": ⌘⇧K and the menu item ask the parent
+   *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
+  syntaxCheck?: boolean;
 }>(), {
   language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
-  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined,
+  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
 });
 
 const emit = defineEmits<{
@@ -156,6 +159,9 @@ const emit = defineEmits<{
   save: [];
   /** ⇧⌥F: format the code. */
   format: [];
+  /** ⌘⇧K (with `syntaxCheck`): the selection (or everything) for the
+   *  server's parser; `from`: where it starts in the text. */
+  checkSyntax: [text: string, from: number];
   /** Completion reached a table whose columns aren't loaded: `[schema, table]`
    *  or `[table]`, in `database` when it's another one. The list reopens
    *  when `schema` (or `databases`) brings them. */
@@ -996,6 +1002,12 @@ onBeforeUnmount(() => {
 });
 
 // -- the editor's commands -----------------------------------------------------------------------
+/** ⌘⇧K is CodeMirror's "delete line": "Verificar sintaxis" takes it only in
+ *  editors that have the check, and gives it back when moved to other keys. */
+const CHECK_SYNTAX = 'editor.checkSyntax';
+const runsHere = (id: string) => id !== CHECK_SYNTAX || props.syntaxCheck;
+const checkSyntaxDefault = (e: KeyboardEvent) => keyOfEvent(e) === defaultBinding(commandDef(CHECK_SYNTAX)!);
+
 /** What each `editor` command does in this editor. */
 const editorCommands: Record<string, (v: EditorView) => void> = {
   'editor.run': (v) => { const r = runnable(v); emit('run', r.text, r.from); },
@@ -1003,6 +1015,7 @@ const editorCommands: Record<string, (v: EditorView) => void> = {
   'editor.planEstimated': (v) => { const r = runnable(v); emit('plan', r.text, false, r.from); },
   'editor.planActual': (v) => { const r = runnable(v); emit('plan', r.text, true, r.from); },
   'editor.format': () => emit('format'),
+  [CHECK_SYNTAX]: (v) => { const r = runnable(v); emit('checkSyntax', r.text, r.from); },
   'file.save': () => emit('save'),
   'editor.comment': (v) => { if (!props.readOnly) toggleComment(v); },
   'editor.find': (v) => { openSearchPanel(v); },
@@ -1016,12 +1029,12 @@ const editorCommands: Record<string, (v: EditorView) => void> = {
 function onKeyCapture(e: KeyboardEvent) {
   if (!view || recordingKeys.value) return;
   const id = commandForEvent(e, 'editor');
-  const run = id ? editorCommands[id] : undefined;
+  const run = id && runsHere(id) ? editorCommands[id] : undefined;
   if (run) {
     e.preventDefault();
     e.stopPropagation();
     run(view);
-  } else if (freedDefault(e, 'editor')) {
+  } else if (freedDefault(e, 'editor') && !checkSyntaxDefault(e)) {
     // Its action moved to other keys: CodeMirror's own binding stays quiet.
     e.preventDefault();
     e.stopPropagation();
@@ -1053,7 +1066,7 @@ function releaseCommands() {
 function claimCommands() {
   if (releases.length || !view) return;
   const alive = () => !!view && document.body.contains(view.dom) && view.dom.offsetParent !== null;
-  releases = Object.entries(editorCommands).map(([id, run]) => registerCommand(id, () => { if (view) { run(view); view.focus(); } }, alive));
+  releases = Object.entries(editorCommands).map(([id, run]) => registerCommand(id, () => { if (view) { run(view); view.focus(); } }, () => alive() && runsHere(id)));
   // The newest registration wins: give way when another editor takes the focus.
   lastClaim?.();
   lastClaim = releaseCommands;
@@ -1195,6 +1208,7 @@ function openMenu(e: MouseEvent) {
   if (rw) {
     items.push({ label: t('editor:menu.comment'), shortcut: keyOf('editor.comment'), divided: true, action: act(toggleComment) });
     if (props.runActions) items.push({ label: t('editor:menu.format'), shortcut: keyOf('editor.format'), action: () => emit('format') });
+    if (props.runActions && props.syntaxCheck) items.push({ label: t('editor:menu.checkSyntax'), shortcut: keyOf(CHECK_SYNTAX), action: () => { const r = runnable(view!); emit('checkSyntax', r.text, r.from); } });
     const wrap = empty ? undefined : props.snippets.find((s) => s.wrap);
     if (wrap) items.push({ label: t('editor:menu.noFormat'), action: act((v) => wrapWith(v, wrap)) });
   }
@@ -1203,6 +1217,19 @@ function openMenu(e: MouseEvent) {
   const extra = props.menuItems?.() ?? [];
   if (extra.length) items.push({ ...extra[0], divided: true }, ...extra.slice(1));
   menu.value = { x: e.clientX, y: e.clientY, items };
+}
+
+/** Take away the marks of one rule (`source`), at once: every other one
+ *  stays where it is now. */
+function dropDiagnostics(source: string) {
+  if (!view) return;
+  const keep: Diagnostic[] = [];
+  let dropped = false;
+  forEachDiagnostic(view.state, (d, from, to) => {
+    if (d.source === source) dropped = true;
+    else keep.push({ ...d, from, to });
+  });
+  if (dropped) view.dispatch(setDiagnostics(view.state, keep));
 }
 
 /** Add `text` at the end, on lines of its own, and show it selected. */
@@ -1287,6 +1314,9 @@ defineExpose({
   },
   acceptProposal: () => { if (view) acceptProposal(view); },
   cancelProposal: () => { if (view) cancelProposal(view); },
+  /** Lint now (new marks of "Verificar sintaxis"), not after the delay. */
+  relint: () => { if (view) forceLinting(view); },
+  dropDiagnostics,
 });
 </script>
 

@@ -71,7 +71,9 @@ impl Fake {
                 json!({ "code": "001003", "sqlState": "42000", "message": "SQL compilation error:\nsyntax error line 2 at position 0 unexpected 'fron'." }),
             );
         }
-        if b.pointer("/parameters/MULTI_STATEMENT_COUNT").is_some() {
+        if b.pointer("/parameters/MULTI_STATEMENT_COUNT")
+            .is_some_and(|n| n != "1")
+        {
             let parts: Vec<String> = stmt.split("\n;\n").map(str::to_string).collect();
             let handles: Vec<String> = (0..parts.len()).map(|i| format!("h{i}")).collect();
             *self.parts.lock().unwrap() = parts;
@@ -228,4 +230,40 @@ async fn session_state_carries_between_runs() {
         (Some("001003"), Some("42000"), Some(3))
     );
     assert_eq!(e.offset, Some("-- x\nselect 1\n".len()));
+}
+
+/// "Verificar sintaxis" on a read-write session: each EXPLAIN goes as one
+/// statement and only one, whatever the account's default, so the server
+/// refuses a request it would read as several; what DBine splits out as a
+/// write is never sent.
+#[tokio::test]
+async fn check_syntax_sends_one_statement_whatever_the_account_default() {
+    let fake = Arc::new(Fake::default());
+    let url = serve(fake.clone()).await;
+    let mut cfg = ConnectionConfig {
+        driver: "snowflake".into(),
+        database: "DB1".into(),
+        username: Some("me".into()),
+        ..Default::default()
+    };
+    cfg.options.insert("account".into(), url);
+    cfg.options.insert("token".into(), "t".into());
+    let d = dbine_driver_snowflake::drivers().remove(0);
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    fake.posts.lock().unwrap().clear();
+    let report = s
+        .check_syntax("SELECT $a$; DROP TABLE t; SELECT $a$")
+        .await
+        .unwrap();
+    assert_eq!(report.checked, [0, 2]);
+    let posts = fake.posts.lock().unwrap().clone();
+    assert_eq!(posts.len(), 2, "{posts:?}");
+    for p in &posts {
+        let stmt = p["statement"].as_str().unwrap();
+        assert!(
+            stmt.starts_with("EXPLAIN") && !stmt.contains("DROP"),
+            "{stmt}"
+        );
+        assert_eq!(p["parameters"]["MULTI_STATEMENT_COUNT"], "1", "{p}");
+    }
 }

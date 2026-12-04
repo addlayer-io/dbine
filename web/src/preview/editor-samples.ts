@@ -7,7 +7,10 @@ import { useTabsStore } from '../stores/tabs';
 // parameters dialog, the snippets and the smarter completion (`*` expansion,
 // JOIN conditions from the foreign key pedidos.cliente_id → clientes.id,
 // aliases, column lists, signature help and procedures) without a server.
-// The last SQL "run" is kept in `window.__lastSql`.
+// The last SQL "run" is kept in `window.__lastSql`. "Verificar sintaxis"
+// (⌘⇧K) marks "pedidoz" (…&syntax=unsupported: an engine without the
+// check), and the linter's parser marks the comma of a `select a, from t`
+// typed in.
 
 export const EDITOR_SAMPLE_SQL = `-- ⌘/Ctrl+clic sobre un nombre abre la tabla
 select c.nombre, c.emial, p.total
@@ -89,14 +92,55 @@ function selectStars(sql: string) {
   });
 }
 
+/** `syntax`/`syntax-server` findings, as the backend gives them. */
+function syntaxFinding(rule: string, sql: string, start: number, near: string, detail: string) {
+  const line = sql.slice(0, start).split('\n').length;
+  return { rule, severity: 'error', start, end: start + near.length, line, params: { near, detail } };
+}
+
+/** A statement PostgreSQL's check prepares: a query or DML, past comments. */
+const PREPARED = /^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*\(*\s*(select|with|insert|update|delete|merge|values|table)\b/i;
+
+/** The script cut at each `;` (the driver's own units, `statements: false`). */
+function splitUnits(sql: string) {
+  const out: { text: string; start: number; end: number; line: number; kind: string; repeat: number }[] = [];
+  let at = 0;
+  for (const part of sql.split(';')) {
+    const lead = part.length - part.trimStart().length;
+    const text = part.trim();
+    if (text) out.push({ text, start: at + lead, end: at + lead + text.length, line: sql.slice(0, at + lead).split('\n').length, kind: 'sql', repeat: 1 });
+    at += part.length + 1;
+  }
+  return out;
+}
+
 installEditorSample.invoke = (cmd: string, args?: Record<string, unknown>): unknown => {
   const w = window as unknown as Record<string, unknown>;
-  if (cmd === 'lint_script') return selectStars(String(args?.sql ?? args?.text ?? ''));
+  if (cmd === 'lint_script') {
+    const sql = String(args?.sql ?? args?.text ?? '');
+    // What the real parser says of a `select a, from t`, unless the `syntax` rule is off.
+    const at = sql.indexOf('select a, from t');
+    const syntax = at < 0 || args?.skip_syntax ? [] : [syntaxFinding('syntax', sql, at + 10, 'from', 'Expected: an expression, found: from')];
+    return [...selectStars(sql), ...syntax].sort((x, y) => x.start - y.start);
+  }
   if (cmd === 'function_catalog') return FUNCTIONS;
   if (cmd === 'routine_parameters') {
     const name = (args?.routine as { name: string }).name;
     return name === 'cerrar_mes' ? [{ params: [{ name: 'p_mes', data_type: 'date', mode: 'in', has_default: false }], returns: '' }] : [];
   }
+  if (cmd === 'check_syntax') {
+    if (new URLSearchParams(location.search).get('syntax') === 'unsupported') return { supported: false, findings: [], checked: [], skipped: [] };
+    const sql = String(args?.sql ?? '');
+    const at = sql.indexOf('pedidoz');
+    return {
+      supported: true,
+      findings: at < 0 ? [] : [syntaxFinding('syntax-server', sql, at, 'pedidoz', 'syntax error at or near "pedidoz"')],
+      // PostgreSQL's check prepares queries and DML; DDL isn't sent.
+      checked: splitUnits(sql).filter((u) => PREPARED.test(u.text)).map(({ start, end, line }) => ({ start, end, line })),
+      skipped: [],
+    };
+  }
+  if (cmd === 'split_script' && !args?.statements) return splitUnits(String(args?.sql ?? ''));
   if (cmd === 'connect') return { server_version: 'PostgreSQL 16.4', databases: ['tenant-ventas', 'tenant-compras'], default_database: 'tenant-ventas' };
   if (cmd === 'list_database_objects') return { objects: OBJECTS, schemas: [{ name: 'public', system: false }] };
   if (cmd === 'get_columns') {

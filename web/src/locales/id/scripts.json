@@ -74,6 +74,9 @@
     "pickOption": "Pilih setidaknya satu opsi",
     "cancelGeneration": "Batalkan pembuatan",
     "saveEllipsis": "Simpan…",
-    "generate": "Buat"
+    "generate": "Buat",
+    "perObject": "Satu file per objek (folder)",
+    "perObjectHelp": "Menulis setiap objek ke file masing-masing (<skema>/<jenis>/<nama>.sql) sesuai urutan eksekusi, ditambah run-order.txt dan model.dbine-schema.json untuk membandingkan folder dengan «Bandingkan skema». Tanpa DROP dan tanpa data. Pilih folder kosong atau folder yang sudah dibuat DBine.",
+    "savedFiles_other": "{{n}} file disimpan di {{folder}}"
   }
 }

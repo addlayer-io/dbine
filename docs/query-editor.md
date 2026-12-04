@@ -894,6 +894,18 @@ SELECT id,   name
   press ⌃Space and pick `nofmt`, or right-click › **Exclude from
   formatting**: the selection is wrapped in them, unchanged.
 
+## Syntax check
+
+On the SQL engines with a parser grammar, the editor underlines a statement
+its engine's parser can't read while you type, only where it's sure it reads
+the statement as the engine does. **Check syntax** (⌘⇧K, the toolbar button,
+right-click › **Check syntax** or the command palette) asks the server to
+parse the selection, or the whole text, without running any of it; its marks
+go away on the next edit. In other editors (notebook cells, consoles that
+aren't SQL), ⌘⇧K keeps deleting the line. What each one checks, and on which
+engines:
+[Code quality › Syntax errors](code-quality.md#syntax-errors).
+
 ## Snippets
 
 Type an abbreviation and press **Tab**: it expands and the cursor lands in
@@ -1036,6 +1048,64 @@ WHERE created >= date_trunc('month', now());
 Names are saved with the results when DBine closes
 ([results-store.md](results-store.md)).
 
+## Picking a value while editing a cell
+
+When you edit a cell of a foreign-key column, or of a column with a fixed
+set of values, a list opens under the input with the values it can take.
+The list only helps: the input keeps the focus, and you can still type any
+value, also one the list doesn't have. It works wherever cells can be
+edited (a table's data, and the results of a query on one table), also in
+rows you added.
+
+- **A foreign key.** The list shows rows of the referenced table: each
+  row's key (a composite key's parts joined with ` · `) and a text label.
+  The label is a text column of that table outside the key: the first one
+  that leads an index, else the first one that can't be NULL, else the
+  first one. When the key is itself a single text column and there is no
+  other, the key is its own label; when there is no text column at all,
+  rows show only their key.
+- **Which rows.** The first 50, ordered by the key. A row whose key has a
+  NULL is never offered.
+- **Searching.** Typing searches the label column on the server for rows
+  that contain the text, ignoring case on almost every engine (HelixDB and
+  some Weaviate texts tell capitals apart), 300 ms after you stop typing.
+  Each answer is kept while the editor is open, and an answer that comes
+  back after a newer search is dropped. Without a label column the list
+  shows the first 50 rows and doesn't search.
+- **Keys and mouse.** Only ↓ enters the list, ↑ from its first item goes
+  back to the input, and Enter picks the highlighted row. Enter with
+  nothing highlighted saves what you typed, as without the list; Tab and
+  leaving the cell save what you typed too, without picking the
+  highlighted row, and Esc cancels. A click picks a row.
+- **Composite keys.** The list is offered when every column of the foreign
+  key is in the result, on any of them. Picking a row fills each of those
+  columns with its own part of the key, in whatever order the result has
+  them. A key with a column that can't be edited gets no list.
+- **Enumerated columns.** A column whose type lists its values (an `ENUM`,
+  ClickHouse's `Enum8` and `Enum16`, a MongoDB validator's `enum`) offers
+  them in their declared order. Typing filters them; Enter or a click sets
+  the value.
+- **SET columns** (MySQL, MariaDB and their variants) show the values with
+  checkboxes, the ones the cell holds already checked. Enter on a value
+  checks or unchecks it, the input shows the checked values comma-joined in
+  their declared order, and Tab or leaving the cell saves them.
+- **Engines that bill each query** (BigQuery). A table's first 50 rows are
+  read once and kept for five minutes, so opening the editor again on the
+  same table doesn't read them again; typing filters those rows without
+  asking the server. To search the whole table, choose **Search "…" on the
+  server**, the list's last item.
+- **The structure is read once.** The first cell edit of a result builds
+  its lists from the database's structure (its foreign keys and column
+  types), which is read once per database, as the ER diagram and the jump
+  by foreign key do, and kept for five minutes. On an engine that bills
+  each query and has no foreign keys it isn't read for this, and on MongoDB
+  (and FerretDB and Amazon DocumentDB) only the edited collection's
+  validator is read.
+
+An engine without the list, or an older driver that doesn't offer it, edits
+the cell with a plain input, as before. Per engine:
+[engine-support.md](engine-support.md#foreign-key-lookup-and-enum-values).
+
 ## Search in results
 
 **⌘F** (Ctrl+F on Windows and Linux) with the focus in a result's grid, or
@@ -1077,6 +1147,63 @@ notebook cell's result.
 
 **Esc** in the box, or its ×, closes the search and the grid shows
 everything again.
+
+## Value viewer
+
+**View value…** in a cell's menu, or a double-click, opens the cell in the
+value viewer. A double-click opens it on a binary cell, on a value the grid
+shows cut, and on a cell that can't be edited; on any other cell it edits
+inline, as before. It opens the same way in the editor's results, a
+table's data and a notebook cell's result; in the JSON tree view, a field's
+**View value**, or a double-click on a field that can't be edited, opens
+it.
+
+- **Views.** The viewer offers the ones that fit the value:
+  - **Text**: the first 1 MiB of it; **Copy** copies the whole value.
+  - **JSON**: the tree, for a JSON object or array of up to 16 MiB.
+  - **XML**: indented up to 4 MiB and coloured up to 256 KiB.
+  - **Hex**: offset, bytes and characters, 16 bytes per row and 4 KiB per
+    page, with buttons to go through the pages.
+  - **Image**: PNG, JPEG, GIF, WebP, BMP and SVG, recognized by their bytes
+    (an SVG by its text), never by the column's name or type. A picture is
+    only ever shown as a picture: an SVG's scripts, event handlers and
+    external references never run or load.
+- **PDF.** A PDF has no preview: opening it in the system's viewer would
+  need an unencrypted temporary file, and DBine never writes query results
+  to disk unencrypted. **Save to file…** saves it to open it from there.
+- **Whole values.** The grid shows binary values cut at 1 KiB, and some
+  engines cut long texts (Oracle's and SAP HANA's at 64 Ki characters).
+  When the viewer opens on such a value and the row has a primary or unique
+  key in the result, it reads the value again whole by that key, on a
+  read-only session of its own, once; closing the viewer cancels the read.
+  It reads up to **Settings › General › Value viewer limit**, 64 MiB by
+  default (from 1 to 128 MiB), and says so when a value is longer. When it
+  can't read the value whole it shows the grid's value and says why: the
+  result doesn't come from one table, the column is an expression, the row
+  has no key in the result (or a NULL in it), the cell has an unsaved change,
+  the row is new, or the engine doesn't read a value by its key (the list is
+  in [engine-support.md](engine-support.md#value-viewer)). If no row has the
+  key any more, it says so and shows the grid's value.
+- **Save to file…** writes a binary value to a file, PDFs and pictures
+  included. It's offered only for a whole value (a part of a file would not
+  be the file), and it's an export you start: the viewer never writes a file
+  on its own.
+- **Load from file…** replaces an editable cell with a file's contents: a
+  text column takes the file's UTF-8 text, and a binary column its bytes, on
+  the engines whose change code writes bytes (see
+  [engine-support.md](engine-support.md#loading-a-file-into-a-binary-column)).
+  Files up to 16 MiB. It's a pending change like any other edit, applied
+  when the changes are saved.
+- **Cut values aren't edited inline.** Editing a value the grid shows cut
+  would write back only a part of it, so those cells open in the viewer;
+  **Load from file…** replaces them whole. The same goes for a document's
+  field with a cut value anywhere inside (a BinData past 1 KiB in a
+  subdocument, say): editing any part of it, in the grid or the JSON tree,
+  would rewrite the whole field, so it's refused with the reason.
+- **Big loads and the engine's limits.** A loaded file goes into the change
+  script as hex, twice its size. Where the engine caps a statement (Cloud
+  Spanner, BigQuery and TDengine at about 1 MB, Apache Cassandra's 16 MiB
+  frame), a bigger load is refused before it's sent, naming the limit.
 
 ## Editor tabs
 

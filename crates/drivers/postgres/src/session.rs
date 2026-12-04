@@ -13,6 +13,7 @@ use crate::references::trusts_catalog;
 use crate::rustls_connect::MakeRustlsConnect;
 use crate::script;
 use crate::{err, Variant};
+use dbine_driver::lookup;
 use dbine_driver::sql::{qualified_name, select_top, Limit, Quote, ScriptStatement};
 use dbine_driver::{
     async_trait, kinds, ColumnDef, ColumnInfo, DbObject, Error, KeyDef, ObjectPage, ObjectQuery,
@@ -1213,6 +1214,46 @@ fn text_objects(rows: &[SimpleQueryRow], with_schema: bool) -> Vec<DbObject> {
 
 #[async_trait]
 impl Session for PgSession {
+    /// "Verificar sintaxis": each query and DML statement goes to a protocol
+    /// Parse (`prepare`: one statement, never run; the statement is closed
+    /// when dropped). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        if !self.variant.checks_syntax() {
+            return Err(Error::Unsupported(
+                "este motor no verifica la sintaxis en el servidor".into(),
+            ));
+        }
+        if self.simple {
+            return Err(Error::Unsupported(
+                "esta conexión usa solo el protocolo simple: no se verifica la sintaxis en el servidor"
+                    .into(),
+            ));
+        }
+        // The user's own statements resolve names with the session's path.
+        let _ = self.unshield().await;
+        let units = script::split(sql);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &script::DIALECT, script::CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let issue = match self.client.prepare(&u.text).await {
+                Ok(_) => None,
+                Err(e) => issue_from(
+                    i,
+                    &u.text,
+                    0,
+                    script::statement_error(e, &u.text),
+                    script::is_syntax,
+                )?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         match self.client.simple_query("SELECT version()").await {
             Ok(msgs) => Ok(crate::cloud_auth::with_identity(
@@ -1502,6 +1543,36 @@ impl Session for PgSession {
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result = crate::functions::routines(self, routine).await;
+        self.leave_read(entered).await;
+        result
+    }
+
+    /// The cell editor's foreign-key list: `ILIKE` on every variant, the
+    /// search as the variant's own string literal (the simple protocol has
+    /// no bound values), on the protected path like the catalog reads, so
+    /// an operator or function of another user never runs in its place.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<lookup::LookupRow>> {
+        let style = lookup::LookupStyle {
+            quote: Quote::Double,
+            limit: dbine_driver::aggregate::RowLimit::Limit,
+            contains: lookup::Contains::Ilike,
+        };
+        let from = qualified_name(Quote::Double, table.schema(), &table.name);
+        let statement =
+            lookup::lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        let variant = self.variant;
+        let literal = move |s: &str| lit(variant, s);
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result =
+            lookup::run_lookup(self, &statement, &literal, key_columns, label_column).await;
         self.leave_read(entered).await;
         result
     }

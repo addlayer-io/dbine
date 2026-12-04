@@ -121,7 +121,8 @@
     "openInProjects": "Ouvrir dans Projets",
     "useThisDatabase": "Utiliser cette base",
     "saveConnection": "Enregistrer la connexion",
-    "closeFile": "Fermer le fichier"
+    "closeFile": "Fermer le fichier",
+    "saveSnapshot": "Enregistrer le snapshot du schéma…"
   },
   "keySearch": {
     "placeholderPrefix": "Préfixe, par exemple /config/",

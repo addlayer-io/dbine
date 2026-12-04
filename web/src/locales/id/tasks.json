@@ -200,5 +200,8 @@
       "inserting": "Menyisipkan baris"
     },
     "estimated": "dari ~{{total}} perkiraan"
+  },
+  "schemaSnapshot": {
+    "title": "Snapshot skema {{name}}"
   }
 }

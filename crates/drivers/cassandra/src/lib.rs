@@ -75,6 +75,28 @@ pub fn drivers() -> Vec<Arc<dyn Driver>> {
     ]
 }
 
+/// Cassandra 4's native protocol takes a frame of 16 MiB
+/// (`native_transport_max_frame_size`): a change script whose statement is
+/// longer (a big file loaded into a cell), with room for the frame's own
+/// fields, is refused before it's sent
+/// ([`dbine_driver::cell::fits_statement_limit`]). ScyllaDB's frames are
+/// bigger, and Keyspaces' limits are its own.
+const CASSANDRA_STATEMENT_MAX: usize = (16 << 20) - (64 << 10);
+
+impl CassandraDriver {
+    fn fits(&self, script: String) -> Result<String> {
+        if self.flavor != Flavor::Cassandra {
+            return Ok(script);
+        }
+        dbine_driver::cell::fits_statement_limit(
+            script,
+            CASSANDRA_STATEMENT_MAX,
+            "Apache Cassandra",
+            "16 MiB",
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flavor {
     Cassandra,
@@ -208,6 +230,17 @@ impl Driver for CassandraDriver {
     }
 
     fn supports_explain(&self) -> bool {
+        true
+    }
+
+    /// A blob the grid cut at 1 KiB, read whole by its row's primary key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a blob column through `fromJson('"0x…"')`,
+    /// which reads it as those bytes (see [`ddl::update_script_typed`]).
+    fn writes_binary_hex(&self) -> bool {
         true
     }
 
@@ -350,7 +383,7 @@ impl Driver for CassandraDriver {
         columns: &[String],
         rows: &[Vec<serde_json::Value>],
     ) -> Result<String> {
-        ddl::insert_script(target, columns, rows)
+        self.fits(ddl::insert_script(target, columns, rows)?)
     }
 
     fn update_script(
@@ -358,7 +391,7 @@ impl Driver for CassandraDriver {
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
     ) -> Result<String> {
-        ddl::update_script(target, changes)
+        self.fits(ddl::update_script(target, changes)?)
     }
 
     fn delete_script(
@@ -380,7 +413,7 @@ impl Driver for CassandraDriver {
     ) -> Result<String> {
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let types: Vec<ddl::CellType> = columns.iter().map(ddl::CellType::of).collect();
-        ddl::insert_script_typed(target, &names, &types, rows)
+        self.fits(ddl::insert_script_typed(target, &names, &types, rows)?)
     }
 
     fn update_script_typed(
@@ -389,7 +422,7 @@ impl Driver for CassandraDriver {
         changes: &[dbine_driver::RowChange],
         types: &[ResultColumn],
     ) -> Result<String> {
-        ddl::update_script_typed(target, changes, types)
+        self.fits(ddl::update_script_typed(target, changes, types)?)
     }
 
     fn delete_script_typed(
@@ -2189,6 +2222,29 @@ impl DbSession for CassandraSession {
             )
             .await?;
         Ok(rows.iter().map(functions::cql_signature).collect())
+    }
+
+    /// One cell by its row's primary key (see [`dbine_driver::cell`]), the
+    /// key as the typed update script's `fromJson(…)` literals. CQL has no
+    /// `IS NULL` on a key: a null key part reads nothing.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        if req.key.iter().any(|(_, v)| v.is_null()) {
+            return Err(Error::Unsupported(
+                "la clave de la fila tiene un valor nulo: Cassandra no busca por él".into(),
+            ));
+        }
+        let table = crate::cql::qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Double,
+            &table,
+            &|c, v| ddl::key_literal(&req.types, c, v),
+        )
+        .await
     }
 
     async fn index_usage(

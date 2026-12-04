@@ -597,6 +597,19 @@ impl Driver for OracleDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, or a CLOB at 64 Ki characters, read
+    /// whole by its row's key (`Session::cell_value`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB as `TO_BLOB(HEXTORAW('…'))`, built
+    /// in PL/SQL past a literal's 4000 bytes, and into a RAW as
+    /// `HEXTORAW('…')` (see [`conversion_literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// ALL_INDEXES plus DBA_INDEX_USAGE / V$SEGSTAT (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         true
@@ -841,20 +854,52 @@ impl Driver for OracleDriver {
             .join("\n"))
     }
 
+    /// Each new value written for its column's type ([`typed_literal`]);
+    /// a BLOB past what one SQL literal holds (a file loaded into it) goes
+    /// through PL/SQL, as in [`Driver::insert_script_typed`].
     fn update_script_typed(
         &self,
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
         types: &[ResultColumn],
     ) -> Result<String> {
-        Ok(update_rows(target, changes, &|k, v| match types
-            .iter()
-            .find(|c| c.name == k)
-            .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(k)))
-        {
+        let lit = |k: &str, v: &Value| match column_type(types, k) {
             Some(c) => typed_literal(target, c, v),
             None => column_literal(target, k, v),
-        }))
+        };
+        Ok(changes
+            .iter()
+            .filter(|c| !c.set.is_empty())
+            .map(|c| {
+                let long: Vec<usize> = (0..c.set.len())
+                    .filter(|&i| {
+                        let (k, v) = &c.set[i];
+                        column_type(types, k).is_some_and(|t| is_blob(&t.type_name))
+                            && dbine_driver::json_bytes_hex(v)
+                                .is_some_and(|h| h.len() > SQL_HEX_MAX)
+                    })
+                    .collect();
+                if long.is_empty() {
+                    return update_rows(target, std::slice::from_ref(c), &lit);
+                }
+                let blobs: Vec<(usize, &str)> = long
+                    .iter()
+                    .map(|&i| {
+                        let hex = dbine_driver::json_bytes_hex(&c.set[i].1);
+                        (i, hex.unwrap_or_default())
+                    })
+                    .collect();
+                let set_lit = |k: &str, v: &Value| match c.set.iter().position(|(n, _)| n == k) {
+                    Some(i) if long.contains(&i) => format!("b{i}"),
+                    _ => lit(k, v),
+                };
+                lob_block(
+                    &blobs,
+                    &update_rows(target, std::slice::from_ref(c), &set_lit),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 
     /// `DELETE … WHERE <key>` per row key, with the INSERTs' literals.
@@ -998,9 +1043,9 @@ impl OracleSession {
         let config = self.config.clone();
         let schema = self.schema.clone();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         let (value, reconnected) = tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let mut conn = shared.conn.lock().map_err(|_| poisoned())?;
             let mut reconnected = false;
             if shared.killed.swap(false, Ordering::SeqCst) {
@@ -1182,6 +1227,47 @@ BEGIN DBMS_OUTPUT.GET_LINES(l, n); OPEN :1 FOR SELECT column_value FROM TABLE(l)
 
 #[async_trait]
 impl Session for OracleSession {
+    /// "Verificar sintaxis": `EXPLAIN PLAN` of each query and DML statement
+    /// (parsed and planned, never run), its PLAN_TABLE rows removed. PL/SQL,
+    /// SQL*Plus commands and DDL are never sent: on Oracle, parsing DDL
+    /// runs it.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let units = script_units(sql);
+        let todo: Vec<(usize, String)> =
+            units_to_check(&units, &ScriptDialect::oracle(), READS_AND_DML)
+                .into_iter()
+                .map(|(i, u)| (i, u.text.clone()))
+                .collect();
+        if todo.is_empty() {
+            return Ok(dbine_driver::SyntaxReport::default());
+        }
+        let autocommit = self.autocommit;
+        self.run(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let id = statement_id();
+                let sent = explain_into_plan_table(c, &id, text);
+                forget_plan(c, &id, autocommit)?;
+                let issue = match sent {
+                    Ok(()) => None,
+                    Err(e) => {
+                        let wrapped = script::has_bind_like(text);
+                        let prefix = plan_prefix(&id).len();
+                        issue_from(*i, text, prefix, explain_error(&e, wrapped), is_syntax)?
+                    }
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         self.run(|c| {
             let banner = c
@@ -1394,6 +1480,28 @@ impl Session for OracleSession {
         .await
     }
 
+    /// The cell editor's foreign-key list: `FETCH FIRST n ROWS ONLY`, the
+    /// search bound as `:1`.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "oracle",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         let owner = self.schema.clone();
         let shared = self.shared.clone();
@@ -1558,7 +1666,7 @@ impl Session for OracleSession {
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
-        let text = bound.numbered(":");
+        let (text, values) = numbered_each(bound);
         let statements = script::split(&text);
         let ddl = |s: &script::Statement| {
             matches!(
@@ -1585,7 +1693,6 @@ impl Session for OracleSession {
         let autocommit = self.autocommit;
         let last_compiled = self.last_compiled.clone();
         let shared = self.shared.clone();
-        let values = bound.values.clone();
         let fork = out.fork();
         let (local, result, last_compiled) = self
             .run(move |c| {
@@ -2010,6 +2117,27 @@ impl Session for OracleSession {
     }
 
     /// The dictionary plus DBA_INDEX_USAGE (see `index_usage`).
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key
+    /// bound; a key part whose type takes no conversion from text (a RAW,
+    /// a DATE) goes as its typed literal instead. The CLOB and BLOB caps
+    /// lift on the connection's thread (`ValueScope`).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        let table = table_sql(Quote::Double, &req.table);
+        if key_needs_conversion(&req.types, &req.key) {
+            let (stmt, pairs) = cell_statement(Quote::Double, &table, req)?;
+            let text = stmt.render(|i| key_literal(&req.types, &pairs[i].0, &pairs[i].1));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(key_literal(&req.types, c, v))
+        })
+        .await
+    }
+
     async fn index_usage(
         &mut self,
         table: &ObjectRef,
@@ -2234,8 +2362,23 @@ struct Ctx<'a> {
     /// The interrupter killed the session: the script stops there.
     killed: &'a AtomicBool,
     last_compiled: Option<script::Object>,
-    /// `execute_bound`: the values of the statement's `:1`, `:2`…
+    /// `execute_bound`: the values of the statement's `:1`, `:2`… (one per
+    /// occurrence, see [`numbered_each`]).
     binds: &'a [ParamValue],
+}
+
+/// The statement with `:1`, `:2`… one per occurrence, and the values in
+/// that order: Oracle binds a SQL statement's placeholders by position, so
+/// a value used twice is bound twice.
+fn numbered_each(bound: &BoundStatement) -> (String, Vec<ParamValue>) {
+    let mut values = Vec::new();
+    let text = bound.render(|i| {
+        if let Some(v) = bound.values.get(i) {
+            values.push(v.clone());
+        }
+        format!(":{}", values.len())
+    });
+    (text, values)
 }
 
 const SERVEROUTPUT_ON: &str = "BEGIN DBMS_OUTPUT.ENABLE(NULL); END;";
@@ -3070,14 +3213,77 @@ fn xplan(c: &Connection, sql: &str, params: &[&dyn oracledb::ToDbValue]) -> Stri
     }
 }
 
+/// What `EXPLAIN PLAN` of a statement under `id` sends before it.
+pub(crate) fn plan_prefix(id: &str) -> String {
+    format!("EXPLAIN PLAN SET STATEMENT_ID = '{id}' FOR ")
+}
+
+/// `EXPLAIN PLAN` of `stmt` into PLAN_TABLE under `id`: parsed and
+/// planned, never run. A statement with bind-like names (`:x`) goes
+/// through an anonymous block ([`execute_immediate`]).
+fn explain_into_plan_table(
+    c: &Connection,
+    id: &str,
+    stmt: &str,
+) -> std::result::Result<(), oracledb::Error> {
+    let sql = format!("{}{stmt}", plan_prefix(id));
+    if script::has_bind_like(stmt) {
+        c.execute(&execute_immediate(&sql), &[]).map(|_| ())
+    } else {
+        c.execute(&sql, &[]).map(|_| ())
+    }
+}
+
+/// PLAN_TABLE's rows of `id` removed (a failure is only logged), committed
+/// in autocommit mode.
+fn forget_plan(c: &Connection, id: &str, autocommit: bool) -> Result<()> {
+    if let Err(e) = c.execute("DELETE FROM plan_table WHERE statement_id = :1", &[&id]) {
+        tracing::debug!("oracle: could not clean PLAN_TABLE: {e}");
+    }
+    if autocommit {
+        c.commit().map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Oracle's parser errors ("Verificar sintaxis"): missing or invalid
+/// keywords, expressions, parentheses, quotes, identifiers and the like.
+pub(crate) const SYNTAX_CODES: &[usize] = &[
+    900, 905, 906, 907, 908, 909, 911, 917, 920, 921, 923, 924, 925, 926, 927, 928, 933, 936, 969,
+    971, 1740, 1756,
+];
+
+/// A syntax error: an `ORA-` code of [`SYNTAX_CODES`].
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    e.code
+        .as_deref()
+        .and_then(|c| c.strip_prefix("ORA-"))
+        .and_then(|n| n.parse::<usize>().ok())
+        .is_some_and(|n| SYNTAX_CODES.contains(&n))
+}
+
+/// A failed `EXPLAIN PLAN` as a statement error: Oracle's code and, unless
+/// the anonymous block sent it, its parse offset in the sent text. A lost
+/// session or a client error fails the whole check.
+fn explain_error(e: &oracledb::Error, wrapped: bool) -> Error {
+    match e.kind() {
+        oracledb::ErrorKind::DbError(d)
+            if !matches!(d.code(), 28 | 1012 | 1089 | 1092 | 3113 | 3114 | 3135) =>
+        {
+            let mut se =
+                ScriptError::new(d.message().trim_end()).with_code(format!("ORA-{:05}", d.code()));
+            if !wrapped && d.offset() > 0 {
+                se = se.at_offset(d.offset());
+            }
+            Error::Statement(Box::new(se))
+        }
+        _ => Error::Connect(e.to_string()),
+    }
+}
+
 fn estimated_plan(c: &Connection, stmt: &str, autocommit: bool) -> Result<dbine_driver::Plan> {
     let id = statement_id();
-    let sql = format!("EXPLAIN PLAN SET STATEMENT_ID = '{id}' FOR {stmt}");
-    if script::has_bind_like(stmt) {
-        c.execute(&execute_immediate(&sql), &[]).map_err(err)?;
-    } else {
-        c.execute(&sql, &[]).map_err(err)?;
-    }
+    explain_into_plan_table(c, &id, stmt).map_err(err)?;
     let result = plan_rows(
         c,
         &format!(
@@ -3094,12 +3300,7 @@ fn estimated_plan(c: &Connection, stmt: &str, autocommit: bool) -> Result<dbine_
         );
         plan::tree(stmt, &rows, false, &raw)
     });
-    if let Err(e) = c.execute("DELETE FROM plan_table WHERE statement_id = :1", &[&id]) {
-        tracing::debug!("oracle: could not clean PLAN_TABLE: {e}");
-    }
-    if autocommit {
-        c.commit().map_err(err)?;
-    }
+    forget_plan(c, &id, autocommit)?;
     result
 }
 
@@ -3541,6 +3742,34 @@ fn typed_literal(target: &ObjectRef, c: &ResultColumn, v: &Value) -> String {
     }
 }
 
+/// The column named `name` among `types` (the same spelling first, then
+/// any case).
+fn column_type<'a>(types: &'a [ResultColumn], name: &str) -> Option<&'a ResultColumn> {
+    types
+        .iter()
+        .find(|c| c.name == name)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(name)))
+}
+
+/// A key value of `column` for the value viewer's read where it isn't
+/// bound: through its type's conversion when it has one (a RAW key's
+/// bytes, a DATE's format: [`conversion_literal`]), else as the update
+/// script's `WHERE` writes it.
+fn key_literal(types: &[ResultColumn], column: &str, v: &Value) -> String {
+    column_type(types, column)
+        .and_then(|c| conversion_literal(&c.type_name, v))
+        .unwrap_or_else(|| literal(v))
+}
+
+/// A key part whose type takes no implicit conversion from the text the
+/// grid has (RAW, dates, intervals): bound as text it wouldn't match, so
+/// the cell is read with [`key_literal`].
+fn key_needs_conversion(types: &[ResultColumn], key: &[(String, Value)]) -> bool {
+    key.iter().any(|(c, v)| {
+        column_type(types, c).is_some_and(|t| conversion_literal(&t.type_name, v).is_some())
+    })
+}
+
 /// A value of a column whose type takes no implicit conversion from the
 /// text the results give (issue #240): bytes (`0x…`) through `HEXTORAW`,
 /// dates and timestamps through `TO_DATE` / `TO_TIMESTAMP[_TZ]` with their
@@ -3607,9 +3836,15 @@ fn conversion_literal(type_name: &str, v: &Value) -> Option<String> {
 /// 4000 bytes).
 const SQL_HEX_MAX: usize = 4000;
 
+/// A BLOB column: a describe's `BLOB`, or a result's `LONG RAW`, which is
+/// how the thin client types a BLOB it fetches as bytes (its define turns
+/// it into one; `vendor/oracledb/src/metadata.rs`, `define_metadata`).
+/// A real LONG RAW column (deprecated since 8i) takes a value up to a
+/// literal's 2,000 bytes the same way; past that, the PL/SQL block's BLOB
+/// is refused by the server (ORA-00932) and nothing is written.
 fn is_blob(type_name: &str) -> bool {
     let t = type_name.trim().to_ascii_uppercase();
-    t == "BLOB" || t.ends_with(".BLOB")
+    t == "BLOB" || t.ends_with(".BLOB") || t == "LONG RAW"
 }
 
 /// One row whose BLOBs at `long` are bigger than a SQL literal holds, as a
@@ -3622,19 +3857,31 @@ fn blob_block(
     long: &[usize],
     lit: &dyn Fn(usize, &Value) -> String,
 ) -> String {
-    let name = dbine_driver::sql::qualified_name(Quote::Double, target.schema(), &target.name);
-    let cols: Vec<String> = columns
+    let blobs: Vec<(usize, &str)> = long
         .iter()
-        .map(|c| dbine_driver::sql::quote_ident(Quote::Double, c))
+        .map(|&i| (i, dbine_driver::json_bytes_hex(&row[i]).unwrap_or_default()))
         .collect();
+    let insert = insert_rows(target, columns, &[row.to_vec()], &|i, v| {
+        if long.contains(&i) {
+            format!("b{i}")
+        } else {
+            lit(i, v)
+        }
+    });
+    lob_block(&blobs, &insert)
+}
+
+/// A PL/SQL block that builds each BLOB of `blobs` (its number and hex
+/// digits) in a temporary LOB `b<number>`, 16,000 bytes per PL/SQL
+/// literal, runs `dml` (which names them), and frees them.
+fn lob_block(blobs: &[(usize, &str)], dml: &str) -> String {
     let mut s = String::from("DECLARE\n");
-    for i in long {
+    for (i, _) in blobs {
         s.push_str(&format!("  b{i} BLOB;\n"));
     }
     s.push_str("BEGIN\n");
-    for &i in long {
+    for (i, hex) in blobs {
         s.push_str(&format!("  DBMS_LOB.CREATETEMPORARY(b{i}, TRUE);\n"));
-        let hex = dbine_driver::json_bytes_hex(&row[i]).unwrap_or_default();
         for chunk in hex.as_bytes().chunks(32_000) {
             let chunk = std::str::from_utf8(chunk).unwrap_or_default();
             s.push_str(&format!(
@@ -3643,23 +3890,8 @@ fn blob_block(
             ));
         }
     }
-    let values: Vec<String> = row
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            if long.contains(&i) {
-                format!("b{i}")
-            } else {
-                lit(i, v)
-            }
-        })
-        .collect();
-    s.push_str(&format!(
-        "  INSERT INTO {name} ({}) VALUES ({});\n",
-        cols.join(", "),
-        values.join(", ")
-    ));
-    for i in long {
+    s.push_str(&format!("  {dml}\n"));
+    for (i, _) in blobs {
         s.push_str(&format!("  DBMS_LOB.FREETEMPORARY(b{i});\n"));
     }
     s.push_str("END;\n/");
@@ -3758,6 +3990,36 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_value_used_twice_is_bound_twice() {
+        use dbine_driver::params::BoundPart;
+        let b = BoundStatement {
+            parts: vec![
+                BoundPart::Text("SELECT 1 FROM dual WHERE a LIKE ".into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" OR b LIKE ".into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" OR c = ".into()),
+                BoundPart::Param(1),
+            ],
+            values: vec![
+                ParamValue::Text("%x%".into()),
+                ParamValue::Number("42".into()),
+            ],
+        };
+        assert_eq!(
+            numbered_each(&b),
+            (
+                "SELECT 1 FROM dual WHERE a LIKE :1 OR b LIKE :2 OR c = :3".to_string(),
+                vec![
+                    ParamValue::Text("%x%".into()),
+                    ParamValue::Text("%x%".into()),
+                    ParamValue::Number("42".into())
+                ]
+            )
+        );
+    }
     /// Both flavors gather the plan's tables with DBMS_STATS.
     #[test]
     fn statistics_refresh_on_both_flavors() {
@@ -3813,6 +4075,177 @@ mod tests {
         assert!(s.ends_with("END;\n/"));
     }
 
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Double, &table_sql(Quote::Double, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        // A RAW key by its bytes, a DATE by its format; text stays text.
+        let types = [
+            ResultColumn::new("ID", "RAW(16)"),
+            ResultColumn::new("D", "DATE"),
+            ResultColumn::new("C", "VARCHAR2(10)"),
+        ];
+        assert_eq!(
+            key_literal(&types, "id", &Value::from("0x0A0B")),
+            "HEXTORAW('0A0B')"
+        );
+        assert_eq!(
+            key_literal(&types, "D", &Value::from("2024-01-02 03:04:05")),
+            "TO_DATE('2024-01-02 03:04:05', 'SYYYY-MM-DD HH24:MI:SS')"
+        );
+        assert_eq!(key_literal(&types, "C", &Value::from("0x0A0B")), "'0x0A0B'");
+        assert!(key_needs_conversion(
+            &types,
+            &[("ID".into(), Value::from("0x0A0B"))]
+        ));
+        assert!(!key_needs_conversion(
+            &types,
+            &[("C".into(), Value::from("x"))]
+        ));
+        assert!(!key_needs_conversion(
+            &[],
+            &[("ID".into(), Value::from("0x0A0B"))]
+        ));
+    }
+
+    /// Review of #310: a result types a BLOB as the client fetches it,
+    /// `LONG RAW` (a CLOB as `LONG`), and the scripts only knew a describe's
+    /// `BLOB`: a file past a literal's 2,000 bytes went as one
+    /// `HEXTORAW('…')` (ORA-01704). It goes through the PL/SQL block.
+    #[test]
+    fn a_results_long_raw_is_a_blob() {
+        let d = &drivers()[0];
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "T".into(),
+        };
+        let cols = [
+            ResultColumn::new("ID", "NUMBER"),
+            ResultColumn::new("B", "LONG RAW"),
+        ];
+        let big = format!("0x{}", "AB".repeat(40_000));
+        let up = d
+            .update_script_typed(
+                &target,
+                &[dbine_driver::RowChange {
+                    key: vec![("ID".into(), Value::from(1))],
+                    set: vec![("B".into(), Value::from(big.clone()))],
+                    ..Default::default()
+                }],
+                &cols,
+            )
+            .unwrap();
+        assert!(
+            up.starts_with("DECLARE\n  b0 BLOB;\nBEGIN\n"),
+            "{}",
+            &up[..200]
+        );
+        assert!(up.contains("UPDATE \"T\" SET \"B\" = b0 WHERE \"ID\" = 1;"));
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 16000, HEXTORAW('")
+                .count(),
+            2
+        );
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 8000, HEXTORAW('")
+                .count(),
+            1
+        );
+        let ins = d
+            .insert_script_typed(&target, &cols, &[vec![Value::from(1), Value::from(big)]])
+            .unwrap();
+        assert!(
+            ins.starts_with("DECLARE\n  b1 BLOB;\nBEGIN\n"),
+            "{}",
+            &ins[..200]
+        );
+        // A small one stays a literal.
+        let ins = d
+            .insert_script_typed(
+                &target,
+                &cols,
+                &[vec![Value::from(1), Value::from("0x00FF")]],
+            )
+            .unwrap();
+        assert!(ins.contains("(1, HEXTORAW('00FF'))"), "{ins}");
+    }
+
+    #[test]
+    fn whole_hex_writes_a_binary_column() {
+        let d = &drivers()[0];
+        assert!(d.supports_cell_value() && d.writes_binary_hex());
+        let target = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "T".into(),
+        };
+        let cols = [
+            ResultColumn::new("ID", "NUMBER"),
+            ResultColumn::new("B", "BLOB"),
+            ResultColumn::new("R", "RAW(16)"),
+        ];
+        let change = |b: &str| dbine_driver::RowChange {
+            key: vec![("ID".into(), Value::from(1))],
+            set: vec![
+                ("B".into(), Value::from(b)),
+                ("R".into(), Value::from("0x00FF")),
+            ],
+            ..Default::default()
+        };
+        let up = d
+            .update_script_typed(&target, &[change("0x00FF")], &cols)
+            .unwrap();
+        assert_eq!(
+            up,
+            "UPDATE \"T\" SET \"B\" = TO_BLOB(HEXTORAW('00FF')), \"R\" = HEXTORAW('00FF') WHERE \"ID\" = 1;"
+        );
+        let ins = d
+            .insert_script_typed(
+                &target,
+                &cols,
+                &[vec![
+                    Value::from(1),
+                    Value::from("0x00FF"),
+                    Value::from("0x00FF"),
+                ]],
+            )
+            .unwrap();
+        assert!(
+            ins.contains("TO_BLOB(HEXTORAW('00FF'))") && !ins.contains("'0x00FF'"),
+            "{ins}"
+        );
+        // A file past what a literal holds goes through PL/SQL.
+        let big = format!("0x{}", "AB".repeat(20_000));
+        let up = d
+            .update_script_typed(&target, &[change(&big)], &cols)
+            .unwrap();
+        assert!(
+            up.starts_with("DECLARE\n  b0 BLOB;\nBEGIN\n"),
+            "{}",
+            &up[..80]
+        );
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 16000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert_eq!(
+            up.matches("DBMS_LOB.WRITEAPPEND(b0, 4000, HEXTORAW('")
+                .count(),
+            1
+        );
+        assert!(up.contains(
+            "  UPDATE \"T\" SET \"B\" = b0, \"R\" = HEXTORAW('00FF') WHERE \"ID\" = 1;\n  DBMS_LOB.FREETEMPORARY(b0);\nEND;\n/"
+        ), "{up}");
+    }
+
     /// Issue #240: values whose type Oracle doesn't take from text went to
     /// a data script as quoted text.
     #[test]
@@ -3861,6 +4294,22 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn oracle_syntax_codes() {
+        assert!(
+            is_syntax(&ScriptError::new("x").with_code("ORA-00936"))
+                && is_syntax(&ScriptError::new("x").with_code("ORA-01756"))
+        );
+        assert!(
+            !is_syntax(&ScriptError::new("x").with_code("ORA-00942"))
+                && !is_syntax(&ScriptError::new("x").with_code("ORA-00904"))
+        );
+        assert_eq!(
+            plan_prefix("DBINE_1_2"),
+            "EXPLAIN PLAN SET STATEMENT_ID = 'DBINE_1_2' FOR "
+        );
+    }
 
     #[test]
     fn the_explorer_leaves_out_vector_index_internals() {

@@ -3,7 +3,8 @@
 //! knows its strings, comments and quoted names (so nothing inside them is
 //! ever reported) and the rules that make sense for it. The UI owns the
 //! texts (i18n `lint:rules.<id>`): a finding carries its rule, its byte
-//! range and the values its message shows.
+//! range and the values its message shows. The `syntax` rule also reads
+//! each statement with its engine's grammar (`syntax.rs`).
 
 mod ahnlich;
 mod console;
@@ -15,7 +16,13 @@ mod lex;
 mod mongo;
 mod shell;
 mod sql;
+pub(crate) mod syntax;
+#[cfg(test)]
+#[path = "syntax_corpus_tests.rs"]
+mod syntax_corpus;
 mod vector;
+
+pub use syntax::Grammar;
 
 use dbine_driver::sql::ScriptDialect;
 use dbine_driver::{DriverInfo, Language};
@@ -83,6 +90,7 @@ const fn rule(id: &'static str, severity: Severity, groups: &'static [Group]) ->
 
 /// Every rule, in the order Settings lists them.
 pub const RULES: &[Rule] = &[
+    rule("syntax", E, &[G::Sql]),
     rule("select-star", I, &[G::Sql, G::Cql]),
     rule("dml-without-where", E, &[G::Sql, G::Cql]),
     rule("not-in-subquery", W, &[G::Sql]),
@@ -291,8 +299,17 @@ impl Profile {
     }
 }
 
-/// Every problem in `script`, in text order.
+/// Every problem in `script`, in text order, without the `syntax` rule (the
+/// rules' tests).
+#[cfg(test)]
 pub fn lint(script: &str, profile: Profile) -> Vec<Finding> {
+    lint_with(script, profile, None)
+}
+
+/// Every problem in `script`, in text order: the rules' findings, plus the
+/// `syntax` rule's when the engine has a parser grammar (SQL engines only;
+/// see [`syntax`]).
+pub fn lint_with(script: &str, profile: Profile, grammar: Option<Grammar>) -> Vec<Finding> {
     let mut out = Vec::new();
     match profile {
         Profile::Sql(d, flavor) => sql::lint(script, &d, flavor, &mut out),
@@ -312,6 +329,9 @@ pub fn lint(script: &str, profile: Profile) -> Vec<Finding> {
         Profile::Ahnlich => ahnlich::lint(script, &mut out),
         Profile::Helixdb => helixdb::lint(script, &mut out),
         Profile::None => {}
+    }
+    if let (Profile::Sql(d, _), Some(g)) = (profile, grammar) {
+        syntax::check(script, &d, g, &mut out);
     }
     out.sort_by_key(|f| (f.start, f.end));
     out.dedup_by(|a, b| a.rule == b.rule && a.start == b.start);

@@ -69,7 +69,8 @@
     "run_notebook": "ノートブックを実行",
     "send_mail": "メールを送信",
     "send_message": "メッセージを送信",
-    "ai_agent": "AI エージェント"
+    "ai_agent": "AI エージェント",
+    "save_snapshot": "スキーマのスナップショットを保存"
   },
   "step": {
     "namePlaceholder": "名前(任意)",
@@ -100,7 +101,8 @@
     "withData": "データを含める",
     "folder": "フォルダー",
     "pickFolder": "保存先フォルダー",
-    "fileName": "ファイル名"
+    "fileName": "ファイル名",
+    "snapshotHint": "データベースのスキーマ(テーブル、ビュー、ルーチンなど。データは含みません)を .dbine-schema.json ファイルに保存します。あとで「スキーマを比較」で比較できます。"
   },
   "mail": {
     "to": "宛先",

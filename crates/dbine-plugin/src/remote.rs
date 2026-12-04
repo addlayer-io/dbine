@@ -1100,6 +1100,12 @@ impl Driver for RemoteDriver {
     fn supports_index_usage(&self) -> bool {
         self.meta.supports_index_usage
     }
+    fn supports_cell_value(&self) -> bool {
+        self.meta.supports_cell_value
+    }
+    fn writes_binary_hex(&self) -> bool {
+        self.meta.writes_binary_hex
+    }
     fn cross_database(&self) -> bool {
         self.meta.cross_database
     }
@@ -2363,6 +2369,49 @@ impl Session for RemoteSession {
             _ => Err(unexpected()),
         }
     }
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        match self
+            .host
+            .call(Call::LookupRows {
+                session: self.id,
+                table: table.clone(),
+                key_columns: key_columns.to_vec(),
+                label_column: label_column.map(str::to_string),
+                search: search.to_string(),
+                limit,
+            })
+            .await?
+        {
+            Reply::LookupRows(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
+
+    /// A host built before the call answers `Unsupported` (its manifest
+    /// doesn't say `supports_cell_value`, so the app doesn't ask it).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        match self
+            .host
+            .call(Call::CellValue {
+                session: self.id,
+                request: req.clone(),
+            })
+            .await?
+        {
+            Reply::CellValue(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
     async fn job_script(&mut self, id: &str) -> Result<String> {
         match self
             .host
@@ -2467,6 +2516,22 @@ impl Session for RemoteSession {
             Ok(Reply::StatementProgress(v)) => Ok(v),
             // A host built before the call: nothing reported.
             Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    /// A host built before the call answers `Unsupported`, passed on: the
+    /// app reads it as "not available".
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        match self
+            .host
+            .call(Call::CheckSyntax {
+                session: self.id,
+                sql: sql.to_string(),
+            })
+            .await
+        {
+            Ok(Reply::SyntaxIssues(v)) => Ok(v),
             Err(e) => Err(e),
             Ok(_) => Err(unexpected()),
         }
@@ -2795,6 +2860,25 @@ impl Session for RemoteSession {
         {
             Ok(Reply::Changes(c)) => Ok(c),
             // A host built before the call: the app's language default.
+            Err(Error::Unsupported(_)) => Ok(None),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        match self
+            .host
+            .call(Call::SearchValues {
+                session: self.id,
+                search: search.clone(),
+            })
+            .await
+        {
+            Ok(Reply::ValueSearch(r)) => Ok(r),
+            // A host built before the call: the app takes its generic path.
             Err(Error::Unsupported(_)) => Ok(None),
             Err(e) => Err(e),
             Ok(_) => Err(unexpected()),
@@ -3181,6 +3265,65 @@ mod tests {
             .unwrap();
         assert_eq!(r.unwrap(), None);
         // The channel is still up.
+        assert_eq!(s.server_version().await.unwrap(), "1");
+    }
+
+    /// A host published before `SearchValues` answers `Unsupported`: the
+    /// app takes its generic path (`None`), and the channel stays up.
+    #[tokio::test]
+    async fn an_old_host_leaves_value_search_to_the_app() {
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldCall {
+            ServerVersion { session: u64 },
+        }
+        #[derive(serde::Deserialize)]
+        #[allow(dead_code)]
+        enum OldToHost {
+            Call { id: u64, call: OldCall },
+        }
+        let mut child = Command::new("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = BufWriter::new(child.stdin.take().unwrap());
+        let mut calls = BufReader::new(child.stdout.take().unwrap());
+        let (theirs, ours) = UnixStream::pair().unwrap();
+        let out: Out = Arc::new(Mutex::new(ours));
+        std::thread::spawn(move || {
+            while let Ok(Some(body)) = crate::proto::read_raw(&mut calls) {
+                match rmp_serde::from_slice::<OldToHost>(&body) {
+                    Ok(OldToHost::Call {
+                        id,
+                        call: OldCall::ServerVersion { .. },
+                    }) => reply(&out, id, Ok(Reply::Text("1".into()))),
+                    Err(_) => {
+                        if let Some((id, name)) = crate::proto::unknown_call(&body) {
+                            let e = Error::Unsupported(format!(
+                                "esta versión del driver no tiene «{name}»"
+                            ));
+                            reply(&out, id, Err(WireError::from(&e)));
+                        }
+                    }
+                }
+            }
+        });
+        let host = Host::attach("viejo", "", stdin, BufReader::new(theirs), Some(child));
+        let mut s = RemoteSession {
+            host,
+            id: 1,
+            interruptible: false,
+            tls_pin_seen: None,
+        };
+        let search = dbine_driver::ValueSearch {
+            value: "x".into(),
+            ..Default::default()
+        };
+        let r = tokio::time::timeout(Duration::from_secs(5), s.search_values(&search))
+            .await
+            .unwrap();
+        assert!(matches!(r, Ok(None)), "{r:?}");
         assert_eq!(s.server_version().await.unwrap(), "1");
     }
 

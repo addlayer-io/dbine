@@ -6,7 +6,7 @@
 use dbine_driver::sql::{quote_ident, Quote};
 use dbine_driver::{
     kinds, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Field, FieldKind,
-    ForeignKeyDef, KeyDef, RowChange, TableSchema,
+    ForeignKeyDef, KeyDef, ResultColumn, RowChange, TableSchema,
 };
 use dbine_driver::{Error, Result};
 use serde_json::Value as Json;
@@ -319,6 +319,94 @@ pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -
     dbine_driver::ddl::update_script_with(Quote::Backtick, schema, table, changes, &value)
 }
 
+/// A value of `col` as the typed scripts write it: a whole `0x…` (a file
+/// loaded into the cell, or the bytes the results gave) into a BINARY
+/// column as Spark's binary literal, `X'…'`; the rest as [`value`]. The
+/// value viewer reads a cell by it.
+pub fn typed_value(types: &[ResultColumn], col: &str, v: &Json) -> String {
+    let binary = types
+        .iter()
+        .find(|c| c.name == col)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(col)))
+        .is_some_and(|c| c.type_name.trim().eq_ignore_ascii_case("BINARY"));
+    match dbine_driver::json_bytes_hex(v) {
+        Some(hex) if binary => format!("X'{hex}'"),
+        _ => value(v),
+    }
+}
+
+/// A literal already written, kept as a string for the shared builders
+/// (a NULL stays a null: `IS NULL` in a key).
+fn written(literal: String, v: &Json) -> Json {
+    if v.is_null() {
+        Json::Null
+    } else {
+        Json::String(literal)
+    }
+}
+
+/// [`update_script`] with each value written for its column's type
+/// ([`typed_value`]).
+pub fn update_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    changes: &[RowChange],
+    types: &[ResultColumn],
+) -> String {
+    let typed = |l: &[(String, Json)]| -> Vec<(String, Json)> {
+        l.iter()
+            .map(|(k, v)| (k.clone(), written(typed_value(types, k, v), v)))
+            .collect()
+    };
+    let changes: Vec<RowChange> = changes
+        .iter()
+        .map(|c| RowChange {
+            key: typed(&c.key),
+            set: typed(&c.set),
+            row: Vec::new(),
+        })
+        .collect();
+    dbine_driver::ddl::update_script_with(Quote::Backtick, schema, table, &changes, &|v| {
+        v.as_str().map_or_else(|| "NULL".into(), str::to_string)
+    })
+}
+
+/// [`insert_script`] with each value written for its column's type
+/// ([`typed_value`]); `columns` in the rows' order.
+pub fn insert_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[ResultColumn],
+    rows: &[Vec<Json>],
+) -> String {
+    let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
+    let head = format!(
+        "INSERT INTO {} ({}) VALUES",
+        table_name(schema, table),
+        cols(&names)
+    );
+    rows.chunks(100)
+        .map(|chunk| {
+            let tuples: Vec<String> = chunk
+                .iter()
+                .map(|r| {
+                    let values: Vec<String> = r
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| match columns.get(i) {
+                            Some(c) => typed_value(std::slice::from_ref(c), &c.name, v),
+                            None => value(v),
+                        })
+                        .collect();
+                    format!("({})", values.join(", "))
+                })
+                .collect();
+            format!("{head}\n  {};", tuples.join(",\n  "))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// `DELETE … WHERE <key>` per row key, with the same literals as
 /// [`update_script`] (Delta tables take DELETE).
 pub fn delete_script(schema: Option<&str>, table: &str, keys: &[Vec<(String, Json)>]) -> String {
@@ -498,6 +586,23 @@ pub fn assemble(tables: &[Row], columns: &[Row], pks: &[Row], fks: &[Row]) -> Ve
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Backtick, &table_sql(Quote::Backtick, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| super::typed_value(&r.types, &pairs[i].0, &pairs[i].1)),
+            r#"SELECT `c";--` FROM `s"1`.`t``2]` WHERE `k'3` = 'a\'b"c\\d;e`]' AND `n` IS NULL"#
+        );
+        let types = [super::ResultColumn::new("id", "BINARY")];
+        assert_eq!(
+            super::typed_value(&types, "ID", &serde_json::json!("0x0A0B")),
+            "X'0A0B'"
+        );
+    }
+
     use super::*;
     use serde_json::json;
 

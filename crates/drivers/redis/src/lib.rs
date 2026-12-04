@@ -23,10 +23,11 @@ mod shape;
 mod stats;
 mod steps;
 mod transfer;
+mod value_search;
 mod vector_search;
 mod vectors;
 
-use dbine_driver::keys::{glob_escape, has_wildcards};
+use dbine_driver::keys::has_wildcards;
 use dbine_driver::{
     async_trait, kinds, Capabilities, ColumnInfo, ConnectionConfig, CreateTemplate, DbObject,
     DdlParts, DesignerSpec, Driver, DriverInfo, Error, Family, Field, FieldKind, KeyEntry, KeyPage,
@@ -226,6 +227,12 @@ fn db_index(name: &str) -> Result<i64> {
 
 #[async_trait]
 impl Driver for RedisDriver {
+    /// A hash field's or stream entry's binary value the grid cut at 1
+    /// KiB, read whole by its row's key (see [`ddl::cell_command`]).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> &DriverInfo {
         &self.info
     }
@@ -893,6 +900,29 @@ impl Session for RedisSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.pinned.as_ref()?.seen()
     }
+    /// One row's value by its key (a hash field, a stream entry; see
+    /// [`ddl::cell_command`]), converted up to the viewer's limit. A hash
+    /// answers nil for a field no longer there: not found. Another type's
+    /// rows have no key of their own: the error names the key's type as
+    /// `TYPE` gives it, and a key that's gone is not found.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let Some(text) = ddl::cell_command(&req.table, &req.key)? else {
+            return match self.key_type(&req.table.name).await?.as_str() {
+                "none" => Ok(dbine_driver::CellValue::default()),
+                kind => Err(ddl::no_row_key(kind)),
+            };
+        };
+        let v = dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await?;
+        Ok(if v.value.is_null() {
+            dbine_driver::CellValue::default()
+        } else {
+            v
+        })
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let text = shape::text_of(&self.run(&[b"INFO", b"server"]).await?);
         let field = |k: &str| {
@@ -1002,15 +1032,23 @@ impl Session for RedisSession {
         Ok(out)
     }
 
+    /// The values of the strings and hashes the key pattern finds (see
+    /// [`value_search`]); `None` for one table: keys are the whole search.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        if search.table.is_some() {
+            return Ok(None);
+        }
+        value_search::scan_values(self, search).await.map(Some)
+    }
+
     async fn scan_keys(&mut self, scan: &KeyScan) -> Result<KeyPage> {
         let text = scan.pattern.trim();
         let literal = !text.is_empty() && !has_wildcards(text);
         // Plain text finds the keys that contain it; wildcards go as typed.
-        let pattern = match text {
-            "" => "*".to_string(),
-            t if literal => format!("*{}*", glob_escape(t)),
-            t => t.to_string(),
-        };
+        let pattern = value_search::scan_pattern(text);
         let want = scan.count.clamp(1, 5000) as usize;
         let wanted_type = scan
             .key_type

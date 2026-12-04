@@ -211,5 +211,8 @@
       "inserting": "Inserting rows"
     },
     "estimated": "of ~{{total}} estimated"
+  },
+  "schemaSnapshot": {
+    "title": "Schema snapshot of {{name}}"
   }
 }

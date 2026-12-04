@@ -23,7 +23,8 @@
     "detectParams": "Pedir os parâmetros ao executar",
     "editParams": "Editar parâmetros…",
     "click": "clique",
-    "noFormat": "Excluir da formatação"
+    "noFormat": "Excluir da formatação",
+    "checkSyntax": "Verificar sintaxe"
   },
   "nav": {
     "notFound": "Não há tabela, view ou rotina com esse nome no banco da aba.",

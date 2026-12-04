@@ -23,7 +23,8 @@
     "detectParams": "运行时询问参数",
     "editParams": "编辑参数…",
     "click": "点击",
-    "noFormat": "从格式化中排除"
+    "noFormat": "从格式化中排除",
+    "checkSyntax": "检查语法"
   },
   "nav": {
     "notFound": "该标签页的数据库中没有此名称的表、视图或例程。",

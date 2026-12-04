@@ -37,6 +37,9 @@ import { inFocusedEditor } from '../stores/editorGroups';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
 import { useConnectionsStore } from '../stores/connections';
 import { findTable, jumpFilters, linksFor, openFiltered, relationsSchema, type FkLink, type GridLinks } from '../composables/fkJump';
+import { billedFirstRows, cellHints, LOOKUP_LIMIT, lookupCacheKey, validatorEnums, VALIDATOR_DRIVERS, type CellHint, type LookupHint } from '../composables/cellPicker';
+import { lookupRows } from '../api/lookup';
+import { uniqueKey, type CellSource } from '../composables/cellSource';
 import { cellQuery, indexMetric, searchableColumns, similarRequest, tableHints } from '../composables/vectorSearch';
 import type { TableSchema } from '../api/schema-types';
 import { vectorSearchQuery } from '../api/vectorSearch';
@@ -400,18 +403,12 @@ watch(
     const r = current.value;
     if (!src || !r || typeof active.value !== 'number') return;
     if (!conns.driverOf(src.connectionId)?.capabilities.foreign_keys) return;
-    let target = src.target ?? null;
-    let source: ((name: string) => string | null) | null = (n) => n;
-    if (!target) {
-      const { script, pos } = scriptOf(src.script);
-      target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
-      source = inferColumnSources(script, pos, props.dialect ?? '');
-    }
-    if (!target || !source) return;
+    const from = resultTable();
+    if (!from) return;
     try {
       const tables = await relationsSchema(src.connectionId, src.database);
       if (seq !== linksSeq) return;
-      const found = linksFor(tables, target, r.columns.map((c) => c.name), source);
+      const found = linksFor(tables, from.target, r.columns.map((c) => c.name), from.source);
       links.value = found.parents.length || found.children.length ? found : null;
     } catch {
       // No relations to offer: the grid works as before.
@@ -419,6 +416,112 @@ watch(
   },
   { immediate: true },
 );
+/** The table the result's rows come from and which of its columns each
+ *  result column is: a table's data as is, a query's as inferred. */
+function resultTable(): { target: ObjectRef; source: (name: string) => string | null } | null {
+  const src = props.editSource;
+  if (!src) return null;
+  if (src.target) return { target: src.target, source: (n) => n };
+  const { script, pos } = scriptOf(src.script);
+  const target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
+  const source = inferColumnSources(script, pos, props.dialect ?? '');
+  return target && source ? { target, source } : null;
+}
+// The cell editor's list (composables/cellPicker): a foreign key's rows and
+// an enum's values per column, built on the result's first edit from the
+// cached schema (never read for it on a billed engine without foreign keys;
+// MongoDB's family reads only the edited collection's validator).
+const hints = shallowRef<Record<number, CellHint> | null>(null);
+let hintsSeq = 0;
+let hintsAsked = false;
+watch(() => [editKey.value, active.value, props.outcome] as const, () => {
+  hintsSeq++;
+  hintsAsked = false;
+  hints.value = null;
+});
+async function ensureHints() {
+  if (hintsAsked) return;
+  hintsAsked = true;
+  const seq = hintsSeq;
+  const src = props.editSource;
+  const r = current.value;
+  const s = setup.value;
+  const info = src ? conns.driverOf(src.connectionId) : undefined;
+  const caps = info?.capabilities;
+  const from = resultTable();
+  if (!src || !r || !s || typeof s === 'string' || !info || !caps || !from) return;
+  if (caps.billed_metadata && !caps.foreign_keys) return;
+  try {
+    // Without foreign keys only the edited collection's enums count: its definition, not the
+    // database's structure, which samples every collection.
+    const validator = !caps.foreign_keys && VALIDATOR_DRIVERS.has(info.id);
+    const tables = validator ? [] : await relationsSchema(src.connectionId, src.database);
+    const table = validator
+      ? validatorEnums(await api.getDefinition(src.connectionId, src.database, s.target), s.target) ?? undefined
+      : findTable(tables, s.target);
+    if (seq !== hintsSeq) return;
+    const found = cellHints({
+      table, columns: r.columns.map((c) => c.name), source: from.source, links: links.value,
+      parentOf: (l) => findTable(tables, l.table), dialect: props.dialect ?? '', billed: !!caps.billed_metadata,
+    });
+    hints.value = Object.keys(found).length ? found : null;
+  } catch {
+    // No list: the editor stays a plain input.
+  }
+}
+function lookupFor(hint: LookupHint, search: string) {
+  const src = props.editSource;
+  if (!src) return Promise.resolve(null);
+  const read = () => lookupRows(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label, search, LOOKUP_LIMIT);
+  // A billed engine's first rows: one read per table and label while fresh, not one per editor.
+  if (!hint.billed || search) return read();
+  return billedFirstRows.get(lookupCacheKey(src.connectionId, src.database, hint.link.table, hint.keyColumns, hint.label), read);
+}
+// -- the value viewer's whole reads (composables/cellSource) ---------------------------------
+// Where a cut cell is read whole: the result's table (as editing found it),
+// its columns' place in the table, and the key that finds one row: the
+// primary key, else a unique key from the relations the links already read
+// (no read of its own). Engines without `cell_value` say so.
+const cellSource = ref<CellSource | null>(null);
+let cellSeq = 0;
+watch(
+  () => [editKey.value, active.value, props.outcome, setup.value] as const,
+  async () => {
+    const seq = ++cellSeq;
+    cellSource.value = null;
+    const src = props.editSource;
+    const r = current.value;
+    const st = setup.value;
+    if (!src || !r || typeof active.value !== 'number' || st === null) return;
+    const driver = conns.driverOf(src.connectionId);
+    const engine = driver?.name ?? '';
+    const engineNo = driver?.supports_cell_value ? null : t('results:viewer.reasons.engine', { engine });
+    const base = { connectionId: src.connectionId, database: src.database, dialect: props.dialect ?? '', engine, binaryEdits: !!driver?.writes_binary_hex };
+    if (typeof st === 'string') {
+      cellSource.value = { ...base, table: null, columnOf: (n) => n, keyColumns: null, noRead: engineNo ?? st };
+      return;
+    }
+    let columnOf: (name: string) => string | null = (n) => n;
+    if (!src.target) {
+      const { script, pos } = scriptOf(src.script);
+      columnOf = inferColumnSources(script, pos, props.dialect ?? '') ?? columnOf;
+    }
+    let keyColumns: string[] | null = st.all ? null : st.keyColumns;
+    if (!keyColumns && !engineNo && driver?.capabilities.foreign_keys && !driver.capabilities.billed_metadata) {
+      try {
+        const tables = await relationsSchema(src.connectionId, src.database);
+        if (seq !== cellSeq) return;
+        const names = r.columns.map((c) => columnOf(c.name)).filter((n): n is string => n !== null);
+        keyColumns = uniqueKey(findTable(tables, st.target), names);
+      } catch {
+        // No unique key known: cut values say why they aren't read.
+      }
+    }
+    if (seq === cellSeq) cellSource.value = { ...base, table: st.target, columnOf, keyColumns, noRead: engineNo };
+  },
+  { immediate: true },
+);
+
 function follow(link: FkLink, row: number) {
   const src = props.editSource;
   const values = link.cols.map((c) => current.value?.rows[row]?.[c] ?? null);
@@ -1349,6 +1452,7 @@ defineExpose({ busy, capture });
         :insertable="canInsert"
         :deletable="canDelete && !applying"
         :no-delete-reason="noDeleteReason"
+        :cell-source="cellSource"
         @edit="onEdit"
         @delete="onDelete"
         @filter="(c, st) => emit('filter', c, st)"
@@ -1375,6 +1479,8 @@ defineExpose({ busy, capture });
         :sort="gridSort"
         :loaded-of="current.truncated ? current.total_rows : null"
         :links="links"
+        :cell-hints="hints"
+        :lookup="lookupFor"
         :row-numbers="searchView"
         :filtered="!!searchView"
         :highlight="finder.re"
@@ -1383,8 +1489,10 @@ defineExpose({ busy, capture });
         :only-columns="finder.columnsShown"
         :marks="searchMarks"
         :similar-columns="similarColumns"
+        :cell-source="cellSource"
         @follow="(l, r) => follow(l, toFull(r))"
         @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
+        @edit-start="ensureHints"
         @edit="(r, c, v) => onEdit(toFull(r), c, v)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"

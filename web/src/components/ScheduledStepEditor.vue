@@ -15,6 +15,8 @@ import ScheduledDocStep from './ScheduledDocStep.vue';
 import ScheduledNotebookStep from './ScheduledNotebookStep.vue';
 import ScheduledMessageStep from './ScheduledMessageStep.vue';
 import ScheduledAgentStep from './ScheduledAgentStep.vue';
+import SideSourcePicker from './SideSourcePicker.vue';
+import { sourceOfStep, stepSource, type SideSource } from '../composables/compareSides';
 
 // One step of a scheduled task (docs/scheduled-tasks.md): its database,
 // its script or query, and where its file goes. Edits `step.config` in place.
@@ -51,6 +53,18 @@ async function browse() {
 }
 
 const label = computed(() => t(`scheduled:kinds.${props.step.kind}`));
+
+// "Comparar esquemas": the expected side can also be a snapshot, a scripts
+// folder or either at a git revision; a live one keeps its old shape.
+const source = computed<SideSource>({
+  get: () => sourceOfStep(c.value.source),
+  set: (src: SideSource) => {
+    const old = c.value.source ?? {};
+    const live = { connection_id: old.connection_id ?? '', database: old.database ?? '', schemas: old.schemas ?? [] };
+    c.value.source = stepSource(src, live);
+    emit('change');
+  },
+});
 </script>
 
 <template>
@@ -110,7 +124,10 @@ const label = computed(() => t(`scheduled:kinds.${props.step.kind}`));
 
       <template v-if="step.kind === 'compare_schemas'">
         <el-form-item :label="$t('scheduled:step.source')">
-          <ProjectTargetPicker :model-value="targetOf(c.source)" class="se-target" @update:model-value="(v) => setTarget(c.source, v)" />
+          <div class="se-source">
+            <SideSourcePicker v-model="source" />
+            <ProjectTargetPicker v-if="source.type === 'live'" :model-value="targetOf(c.source)" class="se-target" @update:model-value="(v) => setTarget(c.source, v)" />
+          </div>
         </el-form-item>
         <el-form-item :label="$t('scheduled:step.target')">
           <ProjectTargetPicker :model-value="targetOf(c.target)" class="se-target" @update:model-value="(v) => setTarget(c.target, v)" />
@@ -151,7 +168,8 @@ const label = computed(() => t(`scheduled:kinds.${props.step.kind}`));
       <ScheduledAgentStep v-if="step.kind === 'ai_agent'" :step="step" @change="emit('change')" />
 
       <!-- Where the file goes. -->
-      <div v-if="step.kind === 'export' || step.kind === 'compare_schemas' || step.kind === 'document' || step.kind === 'ai_agent' || (step.kind === 'backup' && c.mode === 'copy')" class="se-row">
+      <p v-if="step.kind === 'save_snapshot'" class="se-hint">{{ $t('scheduled:step.snapshotHint') }}</p>
+      <div v-if="step.kind === 'export' || step.kind === 'compare_schemas' || step.kind === 'save_snapshot' || step.kind === 'document' || step.kind === 'ai_agent' || (step.kind === 'backup' && c.mode === 'copy')" class="se-row">
         <el-form-item :label="$t('scheduled:step.folder')" class="se-grow">
           <el-input v-model="c.folder" @input="emit('change')">
             <template #append><el-button :aria-label="$t('importConnections:chooseFolder')" @click="browse"><el-icon><ei-folder-opened /></el-icon></el-button></template>
@@ -187,4 +205,5 @@ const label = computed(() => t(`scheduled:kinds.${props.step.kind}`));
 .se-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 12px; }
 .se-grid :deep(.wide) { grid-column: 1 / -1; }
 .se-hint { margin: 0 0 10px; font-size: 11.5px; color: var(--nm-text-dim); }
+.se-source { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 </style>

@@ -233,5 +233,8 @@
       "inserting": "Вставка строк"
     },
     "estimated": "из ~{{total}} по оценке"
+  },
+  "schemaSnapshot": {
+    "title": "Снимок схемы {{name}}"
   }
 }

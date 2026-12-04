@@ -31,6 +31,19 @@ driver (`crates/drivers/duckdb`). Every changed site is marked
      struct `TIME_NS` through the driver's query path and its transfer
      read) and `tests::every_type_reads_without_panicking` (a value of every
      type `duckdb_types()` lists, alone, in a list and in a struct).
+2. **Preparing without running** — `src/lib.rs`
+   (`Connection::prepare_single`) and `src/inner_connection.rs`
+   (`InnerConnection::prepare_single`). `prepare` extracts the statements
+   of its text and *runs* every one but the last, then prepares that one,
+   so preparing a text DuckDB's parser reads as several statements runs
+   them. DBine's "Verificar sintaxis" prepares one statement to learn
+   whether it parses, and must never run anything: `prepare_single`
+   extracts the same way but prepares only a text that is exactly one
+   statement, and answers `Ok(None)`, running nothing, for several. A
+   parse error still comes back as the extraction's error. duckdb-rs
+   1.20001.0 still runs the intermediate statements.
+   - Test, in DBine's driver:
+     `tests::prepare_single_runs_no_statement_before_the_last`.
 
 ## Updating
 

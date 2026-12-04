@@ -56,11 +56,13 @@ RUST = (
     "crates/", "src-tauri/", "vendor/", "fuzz/", "mobile/src-tauri/",
     # The TLS test certificates (tests/tls).
     "tests/",
-    # The backend's messages, the lint rules' and the database docs' texts, the docs' logo, the
-    # driver texts (and the ones kept as they are), and the docs pages tests check the code against.
+    # The backend's messages, the lint rules', the database docs' and the compare report's texts,
+    # the docs' logo, the driver texts (and the ones kept as they are), and the docs pages tests
+    # check the code against.
     # test_changes.py finds every such file and fails on one missing here.
     "web/src/locales/*/backend.json", "web/src/locales/es/lint.json",
-    "web/src/locales/es/dbDocs.json", "web/src/locales/driver.msgids.json",
+    "web/src/locales/es/dbDocs.json", "web/src/locales/es/compare.json",
+    "web/src/locales/driver.msgids.json",
     "web/public/brand/dbine-logo-horizontal.svg", "scripts/i18n/driver_texts_as_is.txt",
     "docs/engine-support.md", "docs/connection-strings.md",
 )

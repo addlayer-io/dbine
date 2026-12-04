@@ -372,19 +372,22 @@ fn dax_first_word(unit: &str) -> &str {
 /// statements while the guard reads it as part of a word (NBSP, the
 /// Unicode spaces, line and paragraph separators, BOM): refused.
 fn ambiguous_space(sql: &str) -> Option<char> {
-    sql.chars().find(|&c| {
-        matches!(
-            c,
-            '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-                ..='\u{200b}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202f}'
-                    | '\u{205f}'
-                    | '\u{3000}'
-                    | '\u{feff}'
-        )
-    })
+    sql.chars().find(|&c| is_ambiguous_space(c))
+}
+
+/// One of the characters [`first_write_in`] refuses as an ambiguous space.
+pub(crate) fn is_ambiguous_space(c: char) -> bool {
+    matches!(
+        c,
+        '\u{85}' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200b}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+    )
 }
 
 /// A carriage return not followed by a line feed. PostgreSQL ends a `--`
@@ -574,11 +577,8 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
             return kw.map(|k| k.to_uppercase());
         }
         let toks = name_tokens(stmt, dialect);
-        if let Some(t) = toks.iter().find(|t| {
-            t.kind == TokenKind::Name
-                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
-        }) {
-            return Some(t.text.to_uppercase());
+        if let Some(w) = plan_word(&toks) {
+            return Some(w);
         }
         if toks.iter().enumerate().any(|(i, t)| {
             t.kind == TokenKind::Name
@@ -592,6 +592,67 @@ fn unsafe_to_plan(sql: &str, dialect: &ScriptDialect) -> Option<String> {
         return stmts.iter().find_map(|s| statement_write(s, dialect));
     }
     None
+}
+
+/// The first parse-mode word (`PLAN_MODE_WORDS`: SHOWPLAN_*, NOEXEC,
+/// FMTONLY, PARSEONLY) of `sql` outside strings and comments (versioned
+/// comments read as code), uppercase. A check that parses without running
+/// (`Session::check_syntax`) must never send one: it would switch the
+/// session back to running statements.
+pub fn plan_mode_word(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    plan_word(&name_tokens(&expose_versioned(sql, dialect), dialect))
+}
+
+/// The words that switch SQL Server's parse mode, as a server that folds
+/// case reads them (`SHOWPLAN` covers every `SHOWPLAN_*`).
+const PARSE_MODE_WORDS: &[&str] = &["PARSEONLY", "NOEXEC", "FMTONLY", "SHOWPLAN"];
+
+/// Why `sql` must not reach a check that parses under a session mode (SQL
+/// Server's `SET PARSEONLY`), as "no se verificó" says it; `None`: it may.
+/// The server must never be able to switch the mode off and run what
+/// follows, and it would if it read the text differently from DBine. So the
+/// text is left out when:
+/// - a parse-mode word appears anywhere in it, strings and comments
+///   included, in any letter case, Unicode case folding too (`ſ` is an `S`
+///   to a server that ignores case), with any character but printable
+///   ASCII between its letters (the server skips some invisible ones);
+/// - a carriage return without a line feed, or a space-like Unicode
+///   character, could make the server end a comment or a word where DBine
+///   doesn't.
+pub fn parse_mode_switch(sql: &str, dialect: &ScriptDialect) -> Option<String> {
+    if has_lone_cr(sql) {
+        return Some("tiene un retorno de carro sin salto de línea".into());
+    }
+    if let Some(c) = ambiguous_space(sql) {
+        let code = format!("U+{:04X}", c as u32);
+        return Some(format!("tiene un espacio Unicode ambiguo ({code})"));
+    }
+    let word = plan_mode_word(sql, dialect).or_else(|| {
+        // Uppercased, then without anything but printable ASCII: SQL Server
+        // skips some invisible characters inside a keyword (U+034F, U+200D,
+        // U+2060, U+FE0F…), so `PARSE<any of them>ONLY` must match too.
+        let folded: String = sql
+            .chars()
+            .flat_map(char::to_uppercase)
+            .filter(|c| c.is_ascii_graphic() || *c == ' ')
+            .collect();
+        PARSE_MODE_WORDS
+            .iter()
+            .find(|w| folded.contains(*w))
+            .map(|w| w.to_string())
+    })?;
+    Some(format!(
+        "menciona {word}, que cambiaría el modo de análisis del servidor"
+    ))
+}
+
+fn plan_word(toks: &[crate::sql::NameToken]) -> Option<String> {
+    toks.iter()
+        .find(|t| {
+            t.kind == TokenKind::Name
+                && PLAN_MODE_WORDS.contains(&t.text.to_ascii_lowercase().as_str())
+        })
+        .map(|t| t.text.to_uppercase())
 }
 
 fn first_keyword(stmt: &str, dialect: &ScriptDialect) -> Option<String> {
@@ -672,6 +733,51 @@ impl Session for ReadOnlySession {
             Err(e) => return Err(e),
         }
         let ran = self.inner.execute(sql, max_rows, out).await;
+        let undone = self.inner.rollback().await;
+        let restored = self.inner.set_autocommit(true).await;
+        ran?;
+        undone?;
+        restored
+    }
+    /// The values travel bound, never as text, so the statement is checked
+    /// with each one as `NULL`; it runs as [`Self::execute`] runs a text
+    /// (T-SQL: in a transaction that is always rolled back).
+    ///
+    /// The check reads `NULL` where the driver writes its own placeholder.
+    /// That is the same for `?`, `?N`, `@PN` and `:N`, but not where `$`
+    /// opens and closes dollar-quoted strings (PostgreSQL, DuckDB and the
+    /// like, whose placeholders are `$N`): `$a$ … $a` followed by `$1`
+    /// closes the quote on the server (`$a$1`) and not for the check, so
+    /// what follows would hide inside it. Those dialects are refused here
+    /// (`Unsupported`), and the caller sends the values as literals, which
+    /// the check reads whole.
+    async fn execute_bound(
+        &mut self,
+        statement: &crate::params::BoundStatement,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        if self.dialect.dollar_quotes {
+            return Err(Error::Unsupported(
+                "en solo lectura este motor recibe los valores como literales".into(),
+            ));
+        }
+        if let Some(kw) = self.first_write(&statement.render(|_| "NULL".into())) {
+            return Err(Error::Query(format!(
+                "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, WITH, SHOW, EXPLAIN…)."
+            )));
+        }
+        if !self.roll_back {
+            return self.inner.execute_bound(statement, max_rows, out).await;
+        }
+        match self.inner.set_autocommit(false).await {
+            Ok(()) => {}
+            Err(Error::Unsupported(_)) => {
+                return self.inner.execute_bound(statement, max_rows, out).await
+            }
+            Err(e) => return Err(e),
+        }
+        let ran = self.inner.execute_bound(statement, max_rows, out).await;
         let undone = self.inner.rollback().await;
         let restored = self.inner.set_autocommit(true).await;
         ran?;
@@ -833,6 +939,19 @@ impl Session for ReadOnlySession {
         routine: &ObjectRef,
     ) -> Result<Vec<crate::RoutineSignature>> {
         self.inner.routine_parameters(routine).await
+    }
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<crate::LookupRow>> {
+        // A read: the inner driver builds the SELECT.
+        self.inner
+            .lookup_rows(table, key_columns, label_column, search, limit)
+            .await
     }
     async fn scheduler_info(&mut self) -> Result<crate::SchedulerInfo> {
         self.inner.scheduler_info().await
@@ -1025,8 +1144,31 @@ impl Session for ReadOnlySession {
     ) -> Result<Option<crate::search::CodeSearchReport>> {
         self.inner.search_code(query).await
     }
+    async fn search_values(
+        &mut self,
+        search: &crate::value_search::ValueSearch,
+    ) -> Result<Option<crate::value_search::ValueSearchReport>> {
+        self.inner.search_values(search).await
+    }
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<crate::IndexUsageReport>> {
         self.inner.index_usage(table).await
+    }
+    /// A read of one cell by its key (a `SELECT`, or the engine's own key
+    /// read): nothing to guard.
+    async fn cell_value(
+        &mut self,
+        req: &crate::cell::CellRequest,
+    ) -> Result<crate::cell::CellValue> {
+        self.inner.cell_value(req).await
+    }
+    /// The check only parses: prepare- and plan-based engines have no mode
+    /// to switch back, and the one that parses under a session mode (SQL
+    /// Server's `SET PARSEONLY`) leaves out, with its reason, every batch
+    /// that trips [`parse_mode_switch`], with its own split of the text
+    /// (which only the driver knows), and checks the rest. So the whole
+    /// text goes through, rather than refusing it for one statement.
+    async fn check_syntax(&mut self, sql: &str) -> Result<crate::syntax::SyntaxReport> {
+        self.inner.check_syntax(sql).await
     }
     async fn dependents(
         &mut self,
@@ -1459,6 +1601,16 @@ mod tests {
             self.0.lock().unwrap().push(format!("execute {sql}"));
             Ok(())
         }
+        async fn execute_bound(
+            &mut self,
+            statement: &crate::params::BoundStatement,
+            _: usize,
+            _: &mut crate::model::QueryOutcome,
+        ) -> crate::error::Result<()> {
+            let text = statement.render(|i| format!("${}", i + 1));
+            self.0.lock().unwrap().push(format!("bound {text}"));
+            Ok(())
+        }
         async fn set_autocommit(&mut self, on: bool) -> crate::error::Result<()> {
             self.0.lock().unwrap().push(format!("autocommit {on}"));
             Ok(())
@@ -1501,6 +1653,61 @@ mod tests {
                 .push(format!("routine {}", routine.name));
             Ok(vec![crate::RoutineSignature::default()])
         }
+        async fn lookup_rows(
+            &mut self,
+            table: &crate::model::ObjectRef,
+            _: &[String],
+            _: Option<&str>,
+            _: &str,
+            _: u32,
+        ) -> crate::error::Result<Vec<crate::LookupRow>> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("lookup {}", table.name));
+            Ok(vec![crate::LookupRow {
+                key: vec![serde_json::json!(1)],
+                label: None,
+            }])
+        }
+
+        async fn cell_value(
+            &mut self,
+            req: &crate::cell::CellRequest,
+        ) -> crate::error::Result<crate::cell::CellValue> {
+            self.0.lock().unwrap().push(format!("cell {}", req.column));
+            Ok(crate::cell::CellValue {
+                found: true,
+                ..Default::default()
+            })
+        }
+
+        async fn check_syntax(
+            &mut self,
+            sql: &str,
+        ) -> crate::error::Result<crate::syntax::SyntaxReport> {
+            self.0.lock().unwrap().push(format!("syntax {sql}"));
+            Ok(crate::syntax::SyntaxReport {
+                issues: vec![crate::syntax::SyntaxIssue {
+                    statement_index: 0,
+                    offset: None,
+                    message: "m".into(),
+                }],
+                checked: vec![0],
+                skipped: vec![],
+            })
+        }
+
+        async fn search_values(
+            &mut self,
+            _: &crate::value_search::ValueSearch,
+        ) -> crate::error::Result<Option<crate::value_search::ValueSearchReport>> {
+            self.0.lock().unwrap().push("search_values".into());
+            Ok(Some(crate::value_search::ValueSearchReport {
+                scanned: 1,
+                ..Default::default()
+            }))
+        }
     }
 
     #[test]
@@ -1522,6 +1729,143 @@ mod tests {
             vec![crate::RoutineSignature::default()]
         );
         assert_eq!(*log.lock().unwrap(), ["routine f"]);
+    }
+
+    /// The value viewer's read reaches the driver on a read-only session:
+    /// it only reads.
+    #[test]
+    fn cell_value_passes_through_read_only() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let req = crate::cell::hostile_request();
+        assert!(ready(ro.cell_value(&req)).unwrap().found);
+        assert_eq!(*log.lock().unwrap(), [format!("cell {}", req.column)]);
+    }
+
+    #[test]
+    fn lookup_rows_pass_through_read_only() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let t = crate::model::ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "paises".into(),
+        };
+        assert_eq!(
+            ready(ro.lookup_rows(&t, &["id".into()], None, "", 50))
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(*log.lock().unwrap(), ["lookup paises"]);
+    }
+
+    fn syntax_recorder() -> (
+        super::ReadOnlySession,
+        std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+    ) {
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            crate::sql::ScriptDialect::tsql(),
+        );
+        (ro, log)
+    }
+
+    #[test]
+    fn check_syntax_passes_through_read_only() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        let r = ready(ro.check_syntax("SELECT 1")).unwrap();
+        assert_eq!((r.issues.len(), r.checked), (1, vec![0]));
+        assert_eq!(*log.lock().unwrap(), ["syntax SELECT 1"]);
+    }
+
+    /// The wrapper doesn't refuse a whole text for one statement: the
+    /// driver whose check runs under a session mode (SQL Server) leaves out,
+    /// with its reason, each batch that trips [`super::parse_mode_switch`],
+    /// and checks the rest. Prepare- and plan-based checks have no mode.
+    #[test]
+    fn check_syntax_leaves_parse_mode_switches_to_the_driver() {
+        use crate::Session;
+        let (mut ro, log) = syntax_recorder();
+        let text = "SELECT 1\nGO\nSET NOEXEC ON\nGO\nSELECT\u{a0}2 -- x\rSELECT 3";
+        assert!(ready(ro.check_syntax(text)).is_ok());
+        assert_eq!(*log.lock().unwrap(), [format!("syntax {text}")]);
+    }
+
+    /// What could make a server checking under `SET PARSEONLY` switch it
+    /// off and run the rest: a parse-mode word anywhere (strings, comments
+    /// and any letter case included), or a character that could make the
+    /// server end a comment or a word where DBine doesn't.
+    #[test]
+    fn parse_mode_switch_finds_what_could_switch_the_server_back() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        for s in [
+            "SELECT 1 --x\rSET PARSEONLY OFF\rDROP TABLE dbo.t",
+            "SELECT 1\nSET PARSEONLY OFF\nDROP TABLE dbo.t",
+            "SET\u{a0}PARSEONLY\u{a0}OFF\nDROP TABLE dbo.t",
+            "SELECT 'x' AS [set parseonly off]",
+            "-- fmtonly\nSELECT 1",
+            "SET PAR\u{17f}EONLY OFF",
+            "set showplan_text on",
+            "SET NOEXEC OFF",
+        ] {
+            assert!(super::parse_mode_switch(s, &t).is_some(), "{s:?}");
+        }
+        // Invisible characters SQL Server skips inside a keyword: under
+        // PARSEONLY, `SET PARSE<c>ONLY OFF` switches it off for each.
+        for c in [
+            '\u{34f}', '\u{180e}', '\u{200d}', '\u{200e}', '\u{200f}', '\u{202a}', '\u{202c}',
+            '\u{2060}', '\u{2061}', '\u{2063}', '\u{fe0f}', '\u{0}', '\u{7}',
+        ] {
+            let s = format!("SELECT 1\nSET PARSE{c}ONLY OFF\nDROP TABLE dbo.t");
+            assert!(
+                super::parse_mode_switch(&s, &t).is_some(),
+                "U+{:04X}",
+                c as u32
+            );
+        }
+        assert_eq!(
+            super::parse_mode_switch("SELECT 1\r\nFROM t\nWHERE a = 'b'", &t),
+            None
+        );
+        assert!(super::parse_mode_switch("SET PARSEONLY OFF", &t)
+            .unwrap()
+            .contains("PARSEONLY"));
+    }
+
+    #[test]
+    fn plan_mode_word_reads_code_only() {
+        use crate::sql::ScriptDialect;
+        let t = ScriptDialect::tsql();
+        assert_eq!(
+            super::plan_mode_word("SET NOEXEC OFF\nSELECT 1", &t).as_deref(),
+            Some("NOEXEC")
+        );
+        assert_eq!(
+            super::plan_mode_word("SELECT 'parseonly' -- fmtonly\n", &t),
+            None
+        );
+        // A versioned comment is code.
+        assert_eq!(
+            super::plan_mode_word("SELECT 1 /*!50000 parseonly */", &ScriptDialect::mysql())
+                .as_deref(),
+            Some("PARSEONLY")
+        );
+    }
+
+    #[test]
+    fn value_search_reaches_the_driver() {
+        use crate::Session;
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::new(Box::new(Recorder(log.clone())));
+        let r = ready(ro.search_values(&Default::default())).unwrap();
+        assert_eq!(r.map(|r| r.scanned), Some(1));
+        assert_eq!(*log.lock().unwrap(), ["search_values"]);
     }
 
     #[test]
@@ -1579,6 +1923,81 @@ mod tests {
         );
         ready(ro.execute("SELECT 1", 10, &mut Default::default())).unwrap();
         assert_eq!(*log.lock().unwrap(), ["execute SELECT 1"]);
+    }
+
+    #[test]
+    fn bound_reads_pass_and_bound_writes_are_refused() {
+        use crate::params::{BoundPart, BoundStatement, ParamValue};
+        use crate::sql::ScriptDialect;
+        use crate::Session;
+        let bound = |sql: &str| BoundStatement {
+            parts: vec![
+                BoundPart::Text(sql.into()),
+                BoundPart::Param(0),
+                BoundPart::Text(" ESCAPE '!'".into()),
+            ],
+            values: vec![ParamValue::Text("%a'; DROP TABLE t; --%".into())],
+        };
+        // A read: the values go bound, as the engine takes them.
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::mysql(),
+        );
+        let read = bound("SELECT a FROM t WHERE a LIKE ");
+        ready(ro.execute_bound(&read, 10, &mut Default::default())).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["bound SELECT a FROM t WHERE a LIKE $1 ESCAPE '!'"]
+        );
+        // A write is refused before anything runs.
+        let write = bound("DELETE FROM t WHERE a LIKE ");
+        let e = ready(ro.execute_bound(&write, 10, &mut Default::default())).unwrap_err();
+        assert!(e.to_string().contains("DELETE"), "{e}");
+        assert_eq!(log.lock().unwrap().len(), 1);
+        // T-SQL: in the transaction that is always rolled back.
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::tsql(),
+        );
+        ready(ro.execute_bound(&read, 10, &mut Default::default())).unwrap();
+        assert_eq!(
+            *log.lock().unwrap(),
+            [
+                "autocommit false",
+                "bound SELECT a FROM t WHERE a LIKE $1 ESCAPE '!'",
+                "rollback",
+                "autocommit true"
+            ]
+        );
+    }
+
+    #[test]
+    fn dollar_quote_dialects_never_bind_through_the_guard() {
+        // `$a$ … $a` then a `$1` placeholder closes the dollar quote on the
+        // server (`$a$1`) but not for the guard, which sees each value as
+        // `NULL`: the DELETE after it would hide inside the quote.
+        use crate::params::{BoundPart, BoundStatement, ParamValue};
+        use crate::sql::ScriptDialect;
+        use crate::Session;
+        let payload = BoundStatement {
+            parts: vec![
+                BoundPart::Text("SELECT $a$ x $a".into()),
+                BoundPart::Param(0),
+                BoundPart::Text("; DELETE FROM t; SELECT $a$ y $a$".into()),
+            ],
+            values: vec![ParamValue::Text("1".into())],
+        };
+        let log = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut ro = super::ReadOnlySession::with_dialect(
+            Box::new(Recorder(log.clone())),
+            ScriptDialect::postgres(),
+        );
+        // Unsupported: the caller sends literals, which the guard reads whole.
+        let e = ready(ro.execute_bound(&payload, 10, &mut Default::default())).unwrap_err();
+        assert!(matches!(e, crate::error::Error::Unsupported(_)), "{e:?}");
+        assert!(log.lock().unwrap().is_empty());
     }
 
     /// Every bypass the security scans found, round after round: none may

@@ -546,7 +546,10 @@ pub fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> 
             }
             Ok(Value::Array(f.values.clone()))
         };
-        let on = |cond: Value| json!({ c: cond });
+        // Mango reads an unescaped `.` as a nested path: a field whose name
+        // has one goes with it escaped.
+        let field = c.replace('.', "\\.");
+        let on = |cond: Value| json!({ field.as_str(): cond });
         let null = json!({ "$or": [on(json!({ "$exists": false })), on(json!({ "$eq": null }))] });
         conds.push(match f.op {
             FilterOp::Eq => on(json!({ "$eq": first()? })),
@@ -656,6 +659,16 @@ mod tests {
             ] } })
         );
         assert!(parse_script(&got).is_ok());
+        // A field whose name has a dot is that field, not a nested path.
+        let got = filtered_browse(
+            "{\n  \"selector\": {},\n  \"limit\": 200\n}",
+            &[f("a.b", FilterOp::Eq, vec![json!("x")])],
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&got).unwrap()["selector"],
+            json!({ "a\\.b": { "$eq": "x" } })
+        );
         let view = "GET /db/_design/d/_view/v?limit=5";
         assert!(matches!(
             filtered_browse(view, &[f("a", FilterOp::IsNull, vec![])]),

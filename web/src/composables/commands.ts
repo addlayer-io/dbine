@@ -59,6 +59,8 @@ export const COMMANDS: CommandDef[] = reactive([
   { id: 'editor.planEstimated', label: 'shortcuts:cmd.editor.planEstimated', group: 'editor', scope: 'editor', key: 'Mod-l' },
   { id: 'editor.planActual', label: 'shortcuts:cmd.editor.planActual', group: 'editor', scope: 'editor', key: 'Mod-Shift-l' },
   { id: 'editor.format', label: 'shortcuts:cmd.editor.format', group: 'editor', scope: 'editor', key: 'Alt-Shift-f' },
+  // Only editors with the check take ⌘⇧K (CodeEditor `syntaxCheck`); the rest keep CodeMirror's "delete line".
+  { id: 'editor.checkSyntax', label: 'shortcuts:cmd.editor.checkSyntax', group: 'editor', scope: 'editor', key: 'Mod-Shift-k' },
   { id: 'editor.pastePlain', label: 'shortcuts:cmd.editor.pastePlain', group: 'editor', scope: 'editor', key: 'Mod-Shift-v' },
   { id: 'editor.comment', label: 'shortcuts:cmd.editor.comment', group: 'editor', scope: 'editor', key: 'Mod-/' },
   { id: 'editor.find', label: 'shortcuts:cmd.editor.find', group: 'editor', scope: 'editor', key: 'Mod-f' },

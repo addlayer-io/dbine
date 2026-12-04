@@ -17,6 +17,7 @@
 
 mod backup;
 mod blocking;
+mod bytea;
 mod catalog;
 mod clone;
 pub(crate) mod cloud_auth;
@@ -269,6 +270,32 @@ impl Variant {
                 | Variant::CloudSql
                 | Variant::Aurora
                 | Variant::Fujitsu
+                | Variant::Cloudberry
+                | Variant::Greengage
+                | Variant::Yellowbrick
+        )
+    }
+
+    /// "Verificar sintaxis" (`Session::check_syntax`): a protocol Parse
+    /// reports a syntax error with SQLSTATE 42601 and runs nothing
+    /// (PostgreSQL itself and the forks that keep its parser). Denodo,
+    /// RisingWave, Materialize, CrateDB and H2 parse SQL of their own.
+    pub(crate) fn checks_syntax(self) -> bool {
+        matches!(
+            self,
+            Variant::Postgres
+                | Variant::Cockroach
+                | Variant::Redshift
+                | Variant::Greenplum
+                | Variant::Yugabyte
+                | Variant::Timescale
+                | Variant::Kingbase
+                | Variant::AlloyDb
+                | Variant::CloudSql
+                | Variant::Aurora
+                | Variant::Edb
+                | Variant::Fujitsu
+                | Variant::OpenGauss
                 | Variant::Cloudberry
                 | Variant::Greengage
                 | Variant::Yellowbrick
@@ -696,6 +723,17 @@ impl Driver for PgDriver {
         profiler::supported(self.variant)
     }
 
+    /// A whole `0x…` goes into a binary column as its bytes: bytea's `\x…`
+    /// ([`bytea`]), Redshift's `FROM_HEX('…')` and H2's `X'…'`
+    /// ([`design::bytes_literal`]). CrateDB has no binary type; Denodo's
+    /// and Yellowbrick's binary columns take no literal DBine writes.
+    fn writes_binary_hex(&self) -> bool {
+        !matches!(
+            self.variant,
+            Variant::CrateDb | Variant::Denodo | Variant::Yellowbrick
+        )
+    }
+
     /// Every variant but Denodo (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
         index_usage::supported(self.variant)
@@ -941,9 +979,26 @@ impl Driver for PgDriver {
             };
         let names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
         let rows = vectors::typed_rows(self.variant, &columns, &rows);
+        // Bytes (`0x…`) as the variant writes them: bytea's `\x…`, or
+        // Redshift's and H2's own literals.
+        if matches!(self.variant, Variant::Redshift | Variant::H2) {
+            let v = self.variant;
+            return Ok(design::insert_script_by_column(
+                v,
+                target.schema(),
+                &target.name,
+                &names,
+                &rows,
+                &|i, x| design::bytes_literal(v, &columns.get(i)?.type_name, x),
+            ));
+        }
+        let rows = bytea::bytea_rows(&columns, &rows);
         self.insert_script(target, &names, &rows)
     }
 
+    /// As [`Driver::insert_script_typed`]'s values: a vector by its
+    /// column's kind, bytes (`0x…`, a file loaded into the cell) as the
+    /// variant writes bytes.
     fn update_script_typed(
         &self,
         target: &ObjectRef,
@@ -954,6 +1009,26 @@ impl Driver for PgDriver {
         for c in &mut changes {
             vectors::typed_pairs(self.variant, types, &mut c.set);
             vectors::typed_pairs(self.variant, types, &mut c.key);
+        }
+        if matches!(self.variant, Variant::Redshift | Variant::H2) {
+            let v = self.variant;
+            let type_of = |k: &str| {
+                types
+                    .iter()
+                    .find(|c| c.name == k)
+                    .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(k)))
+            };
+            return Ok(design::update_script_by_column(
+                v,
+                target.schema(),
+                &target.name,
+                &changes,
+                &|k, x| design::bytes_literal(v, &type_of(k)?.type_name, x),
+            ));
+        }
+        for c in &mut changes {
+            bytea::bytea_pairs(types, &mut c.set);
+            bytea::bytea_pairs(types, &mut c.key);
         }
         self.update_script(target, &changes)
     }
@@ -1463,6 +1538,24 @@ mod tests {
 
     fn driver(id: &str) -> Arc<dyn Driver> {
         drivers().into_iter().find(|d| d.info().id == id).unwrap()
+    }
+
+    #[test]
+    fn only_postgres_parsers_check_syntax() {
+        assert!(
+            Variant::Postgres.checks_syntax()
+                && Variant::Redshift.checks_syntax()
+                && Variant::Cockroach.checks_syntax()
+        );
+        for v in [
+            Variant::Denodo,
+            Variant::RisingWave,
+            Variant::Materialize,
+            Variant::CrateDb,
+            Variant::H2,
+        ] {
+            assert!(!v.checks_syntax(), "{v:?}");
+        }
     }
 
     /// The typed scripts write each value as its column's type takes it;

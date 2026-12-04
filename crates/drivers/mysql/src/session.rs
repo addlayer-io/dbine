@@ -355,7 +355,7 @@ impl MySqlSession {
     /// A catalog query of the lookups, on their own connection (see
     /// `lookups`); on the user's only when a second one can't be opened.
     /// Empty when the engine can't answer it.
-    async fn lookup_rows(&mut self, sql: &str) -> Vec<Row> {
+    async fn catalog_lookup_rows(&mut self, sql: &str) -> Vec<Row> {
         if self.lookups.as_ref().is_none_or(Conn::is_disconnected) {
             self.lookups = None;
             if let Ok(opts) = fresh_opts(&self.opts, self.relogin.as_deref()).await {
@@ -387,7 +387,7 @@ impl MySqlSession {
     pub(crate) async fn look_up_vectors(&mut self, schema: &str) {
         let mut cols = crate::vectors::SchemaColumns::new();
         let rows = self
-            .lookup_rows(&crate::vectors::columns_query(&lit(schema)))
+            .catalog_lookup_rows(&crate::vectors::columns_query(&lit(schema)))
             .await;
         for r in rows {
             if let (Some(t), Some(c), Some(ty)) = (at(&r, 0), at(&r, 1), at(&r, 2)) {
@@ -407,7 +407,7 @@ impl MySqlSession {
             for (schema, table) in tables {
                 let sql = format!("DESCRIBE {}", quote_ident(Quote::Backtick, table));
                 let cols = self
-                    .lookup_rows(&sql)
+                    .catalog_lookup_rows(&sql)
                     .await
                     .iter()
                     .filter_map(|r| {
@@ -428,7 +428,7 @@ impl MySqlSession {
         for (schema, names) in by_schema {
             let literals: Vec<String> = names.iter().map(|t| lit(&t.to_lowercase())).collect();
             let rows = self
-                .lookup_rows(&crate::vectors::table_columns_query(
+                .catalog_lookup_rows(&crate::vectors::table_columns_query(
                     &lit(schema),
                     &literals,
                 ))
@@ -1344,6 +1344,8 @@ impl MySqlSession {
                 .filter(|t| !t.is_empty())
                 .or_else(|| named(&r, &["DATA_TYPE"]))
                 .unwrap_or_default();
+            // `enum('a','b')` / `set('r','w')`, before a suffix is added.
+            let enum_values = dbine_driver::enum_values_of_type(&ty);
             if v == Variant::MySql && !maria {
                 // A spatial column's SRID (MySQL 8), which its spatial index needs.
                 if let Some(srid) = named(&r, &["SRS_ID"]).filter(|s| !s.is_empty()) {
@@ -1383,6 +1385,7 @@ impl MySqlSession {
                 default_value,
                 auto_increment: extra_l.contains("auto_increment"),
                 comment: named(&r, &["COLUMN_COMMENT"]).filter(|c| !c.is_empty()),
+                enum_values,
                 ..Default::default()
             };
             cols.push((table, ord, def, key));
@@ -2205,6 +2208,40 @@ fn warnings_note(n: u16) -> Option<String> {
 
 #[async_trait]
 impl Session for MySqlSession {
+    /// "Verificar sintaxis": each query and DML statement goes to a server
+    /// prepare (COM_STMT_PREPARE: one statement, never run), closed at once
+    /// (and out of mysql_async's statement cache). DDL isn't sent. Engines
+    /// whose prepare isn't known to parse the whole statement (StarRocks,
+    /// Doris, VeloDB, Databend, GreptimeDB, Manticore) answer unsupported.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        if !self.variant.binds() {
+            return Err(Error::Unsupported(
+                "este motor no verifica la sintaxis en el servidor".into(),
+            ));
+        }
+        let d = crate::script_dialect(self.variant);
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &d, crate::CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let issue = match self.conn.prep(u.text.as_str()).await {
+                Ok(stmt) => {
+                    if let Err(e) = self.conn.close(stmt).await {
+                        tracing::debug!("mysql: closing a prepared statement: {e}");
+                    }
+                    None
+                }
+                Err(e) => issue_from(i, &u.text, 0, stmt_err(&u.text, e), crate::is_syntax)?,
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self.rows("SELECT VERSION()").await?;
         let version = rows.first().and_then(|r| at(r, 0)).unwrap_or_default();
@@ -2851,6 +2888,29 @@ impl Session for MySqlSession {
         crate::backup::history(self, database).await
     }
 
+    /// The cell editor's foreign-key list: `LOWER(…) LIKE LOWER(?)`, the
+    /// search bound (a string literal with its backslashes escaped where the
+    /// engine doesn't bind).
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "mysql",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         if self.variant == Variant::Manticore {
             self.describe_schema().await
@@ -3018,6 +3078,36 @@ impl Session for MySqlSession {
                 }
             });
         }))
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]): bound where
+    /// the variant binds, else (and for a key with bytes, which don't bind
+    /// as text) as the update script's literals, backslashes doubled.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        use dbine_driver::cell::{cell_statement, read_cell, sql_cell_value, table_sql};
+        let v = self.variant;
+        // Manticore's tables have no database part (as its UPDATE).
+        let table = if v == Variant::Manticore {
+            quote_ident(Quote::Backtick, &req.table.name)
+        } else {
+            table_sql(Quote::Backtick, &req.table)
+        };
+        let binary = |c: &str| crate::design::binary_column(&req.types, c);
+        let lit = |c: &str, x: &serde_json::Value| Ok(crate::design::key_literal(v, x, binary(c)));
+        if req
+            .key
+            .iter()
+            .any(|(c, x)| binary(c) && dbine_driver::json_bytes_hex(x).is_some())
+        {
+            let (stmt, pairs) = cell_statement(Quote::Backtick, &table, req)?;
+            let text =
+                stmt.render(|i| crate::design::key_literal(v, &pairs[i].1, binary(&pairs[i].0)));
+            return read_cell(self, &text, &req.column, req.max_bytes).await;
+        }
+        sql_cell_value(self, req, Quote::Backtick, &table, &lit).await
     }
 
     /// `SHOW INDEX` plus the engine's usage counters (see `index_usage`).

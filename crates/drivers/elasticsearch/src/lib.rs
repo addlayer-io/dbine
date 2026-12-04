@@ -31,6 +31,7 @@ pub mod steps;
 mod sync;
 pub mod tls;
 mod transfer;
+mod value_search;
 mod vector_search;
 pub mod vectors;
 
@@ -874,6 +875,14 @@ impl EsSession {
             && dbine_driver::functions::version_at_least(&self.version, "9.2")
     }
 
+    /// `term`, `wildcard` and `prefix` take `case_insensitive`: Elasticsearch
+    /// 7.10+ (Open Distro reports its Elasticsearch version) and OpenSearch.
+    fn case_insensitive_queries(&self) -> bool {
+        self.flavor() == Flavor::OpenSearch
+            || !self.version.chars().any(|c| c.is_ascii_digit())
+            || dbine_driver::functions::version_at_least(&self.version, "7.10")
+    }
+
     /// Elasticsearch 7, whose `dense_vector` has no `index` parameter.
     fn before_8(&self) -> bool {
         self.flavor() == Flavor::Elastic
@@ -1701,6 +1710,25 @@ impl Session for EsSession {
             "GET /{}/_search\n{{\n  \"size\": {limit},{source}\n  \"query\": {{ \"match_all\": {{}} }}\n}}",
             o.name
         )
+    }
+
+    /// One `_search` per index (see [`value_search`]); `None` for the
+    /// whole database, which isn't a key-value search here.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let case_param = self.case_insensitive_queries();
+        let Some(text) = value_search::request_with(&table.name, search, case_param)? else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     /// Requests and SQL statements one after another, as the Dev Tools

@@ -26,6 +26,8 @@ pub mod kinds {
     pub const SEND_MESSAGE: &str = "send_message";
     /// An AI model works on chosen connections through DBine's tools.
     pub const AI_AGENT: &str = "ai_agent";
+    /// A database's schema saved as a `*.dbine-schema.json` snapshot.
+    pub const SAVE_SNAPSHOT: &str = "save_snapshot";
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

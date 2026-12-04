@@ -357,7 +357,8 @@
     "editJsonTitle": "Edit {{path}}",
     "removeField": "Remove this field",
     "edited": "Modified: saved with “Save”",
-    "apply": "Apply"
+    "apply": "Apply",
+    "cutInside": "“{{name}}” has a cut-off value inside: editing it would write only a part. Open that value in the viewer to see it whole."
   },
   "search": {
     "open": "Search in result ({{key}})",
@@ -382,5 +383,58 @@
     "queryName": "Similar in {{table}}",
     "failed": "Couldn't find similar rows: {{error}}",
     "noFilters": "This engine doesn't combine the grid filters with the vector search: it searches the whole table."
+  },
+  "picker": {
+    "loading": "Searching…",
+    "none": "No rows match",
+    "serverSearch": "Search \"{{text}}\" on the server",
+    "error": "Couldn't read the rows of {{table}}: {{error}}",
+    "setHelp": "Enter checks or unchecks; Tab saves",
+    "first_one": "1 row of {{table}}: type to search",
+    "noSearch_one": "1 row of {{table}} (it has no text column to search)",
+    "first_other": "First {{count}} rows of {{table}}: type to search",
+    "noSearch_other": "First {{count}} rows of {{table}} (it has no text column to search)"
+  },
+  "viewer": {
+    "views": {
+      "text": "Text",
+      "json": "JSON",
+      "xml": "XML",
+      "hex": "Hex",
+      "image": "Image"
+    },
+    "reading": "Reading the full value…",
+    "cutWhy": "The grid brought this value cut off and it can't be read in full: {{reason}}.",
+    "limit": "Showing the first {{size}}: that's the viewer limit (Settings › General).",
+    "gone": "No row has that key anymore: showing what the grid brought.",
+    "readFailed": "Couldn't read the full value: {{error}}",
+    "textShown": "Showing the first MiB of the text; Copy copies the whole value.",
+    "pdf": "This is a PDF: it has no preview, because opening it would need an unencrypted temporary file. Save it to a file to open it.",
+    "imageFailed": "Couldn't show the image: showing it as hex.",
+    "dims": "{{width}} × {{height}} px",
+    "hexRange": "Bytes {{from}}–{{to}} of {{total}}",
+    "firstPage": "First page",
+    "prevPage": "Previous page",
+    "nextPage": "Next page",
+    "lastPage": "Last page",
+    "save": "Save to file…",
+    "saveCut": "The value is cut off: a file with only part of it wouldn't be the original.",
+    "binaryFilter": "Binary",
+    "load": "Load from file…",
+    "loaded": "Value loaded ({{size}}): it's applied when you save the changes.",
+    "reasons": {
+      "noTable": "the result doesn't come from a table that DBine can identify",
+      "engine": "{{engine}} doesn't read a value by its key",
+      "expression": "the column is an expression of the query",
+      "noKey": "the row has no primary or unique key in the result",
+      "keyMissing": "the key column {{column}} isn't in the result",
+      "keyNull": "the key has NULL in {{column}}",
+      "keyNotComparable": "the key {{column}} isn't compared by equality",
+      "edited": "the cell has an unsaved change",
+      "newRow": "the row isn't in the table yet",
+      "nested": "the value is inside another field: the viewer reads in full only top-level fields"
+    },
+    "loadBinaryNo": "{{engine}} doesn't write binaries in the change script yet: load the file with your own script.",
+    "cutNoEdit": "The value is cut off: editing it would write only a part. Use Load from file… in the viewer."
   }
 }

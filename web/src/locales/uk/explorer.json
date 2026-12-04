@@ -123,7 +123,8 @@
     "openInProjects": "Відкрити в Проєктах",
     "useThisDatabase": "Використовувати цю базу даних",
     "saveConnection": "Зберегти підключення",
-    "closeFile": "Закрити файл"
+    "closeFile": "Закрити файл",
+    "saveSnapshot": "Зберегти знімок схеми…"
   },
   "keySearch": {
     "placeholderPrefix": "Префікс, наприклад /config/",

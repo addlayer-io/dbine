@@ -22,6 +22,7 @@ use dbine_driver::{
 };
 use dbine_driver_sqlite::properties::{self, Flavor};
 use dbine_driver_sqlite::schema::Rows;
+use dbine_driver_sqlite::syntax::{is_syntax, CHECKED};
 use dbine_driver_sqlite::{
     functions as sqlite_functions, index_usage, monitor as sqlite_monitor, objects_page, plan,
     schema, stats, vector,
@@ -273,6 +274,16 @@ impl Driver for LibsqlDriver {
     /// SQLite's catalog read (indexes, keys, `dbstat` sizes where the
     /// server has it); no usage counters (see `dbine_driver_sqlite::index_usage`).
     fn supports_index_usage(&self) -> bool {
+        true
+    }
+
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a BLOB column as `X'…'`, as on SQLite.
+    fn writes_binary_hex(&self) -> bool {
         true
     }
 
@@ -567,6 +578,32 @@ const NO_PROCESSES: &str = "libSQL / Turso no expone las conexiones ni las consu
 
 #[async_trait]
 impl Session for LibsqlSession {
+    /// "Verificar sintaxis": each query and DML statement goes to the
+    /// server's `describe` (prepared, never stepped). DDL and PRAGMAs
+    /// aren't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = ScriptDialect {
+            bracket_idents: true,
+            ..ScriptDialect::generic()
+        };
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &d, CHECKED) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let issue = match self.client.describe(&u.text).await? {
+                Some(Ok(_)) => None,
+                Some(Err(e)) => issue_from(i, &u.text, 0, step_error(e, true), is_syntax)?,
+                None => return Err(Error::Query("el servidor no respondió".into())),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let sqlite = self.client.execute("SELECT sqlite_version()").await?;
         let sqlite = sqlite
@@ -857,10 +894,51 @@ impl Session for LibsqlSession {
         Ok(())
     }
 
+    /// The cell editor's foreign-key list, as SQLite's: `LOWER(…) LIKE
+    /// LOWER(…)`, the search one string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        dbine_driver::lookup::sql_lookup(
+            self,
+            "sqlite",
+            table,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         self.replay(|q| schema::read_schema_with(q))
             .await?
             .map_err(Error::Query)
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]). Hrana
+    /// statements here take no bound values: the key goes as SQLite's
+    /// literals, as the typed update script writes it (bytes as `X'…'`).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(vector::scripts::typed_key_literal(
+                vector::Engine::Libsql,
+                &req.types,
+                c,
+                v,
+            ))
+        })
+        .await
     }
 
     async fn index_usage(
@@ -1012,6 +1090,24 @@ fn static_catalog(version: &str) -> Vec<dbine_driver::FunctionInfo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sqlite_syntax_messages() {
+        assert!(
+            is_syntax(&ScriptError::new("near \"from\": syntax error"))
+                && is_syntax(&ScriptError::new("incomplete input"))
+                && is_syntax(&ScriptError::new("unrecognized token: \"'abc\""))
+        );
+        assert!(!is_syntax(&ScriptError::new("no such table: x")));
+    }
+
+    /// A PRAGMA can act while it's prepared, and DDL is never sent.
+    #[test]
+    fn only_queries_and_dml_are_described() {
+        for w in ["pragma", "create", "alter", "attach", "vacuum", "drop"] {
+            assert!(!CHECKED.contains(&w), "{w}");
+        }
+    }
 
     /// A sync refuses a vector index libSQL can't make only when it makes
     /// or changes it: one the table already has stays as the server has it.

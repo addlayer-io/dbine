@@ -3616,6 +3616,7 @@ dependencies = [
  "smallvec",
  "snow",
  "spin 0.10.1",
+ "sqlparser",
  "stable_deref_trait",
  "syn 1.0.109",
  "syn 2.0.119",
@@ -3715,7 +3716,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ahnlich"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -3730,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-athena"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3776,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-chroma"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -3805,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cosmosdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3835,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3928,7 +3929,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dynamodb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3943,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-elasticsearch"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3957,7 +3958,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-etcd"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3997,7 +3998,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-flightsql"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-cast 58.4.2",
@@ -4029,7 +4030,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-helixdb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4045,7 +4046,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4099,7 +4100,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-lancedb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -4118,7 +4119,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-libsql"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4134,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-milvus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4149,7 +4150,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mongodb"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4221,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-orientdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4235,7 +4236,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-phoenix"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4252,7 +4253,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-pinecone"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4310,7 +4311,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-qdrant"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4327,7 +4328,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-redis"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4357,7 +4358,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -4382,7 +4383,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "dbine-driver",
  "rusqlite",
@@ -4423,7 +4424,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-tdengine"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4436,7 +4437,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-trino"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4451,7 +4452,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-weaviate"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "chrono",

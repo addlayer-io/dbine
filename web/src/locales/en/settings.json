@@ -69,7 +69,9 @@
     "longQueryNotice": "Notify when a long query finishes",
     "longQueryNoticeHelp": "A system notification when an editor query takes at least this many seconds and its window isn't in front. It says which connection it finished or failed on and how long it took; never the query text or any data. Linked phones use the same time.",
     "autoAlias": "Add aliases automatically",
-    "autoAliasHelp": "When you complete a table after FROM or JOIN, the editor adds an alias made of the initials of its words (order_items → oi), different from the others in the statement."
+    "autoAliasHelp": "When you complete a table after FROM or JOIN, the editor adds an alias made of the initials of its words (order_items → oi), different from the others in the statement.",
+    "viewerLimit": "Viewer value limit (MiB)",
+    "viewerLimitHelp": "The most the cell viewer reads when it fetches a full value (from 1 to 128 MiB)."
   },
   "sync": {
     "folderDialogTitle": "Folder for the DBine backup",

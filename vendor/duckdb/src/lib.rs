@@ -562,6 +562,15 @@ impl Connection {
         self.db.borrow_mut().prepare(self, sql)
     }
 
+    // PATCH(dbine): prepare one statement and run none.
+    /// Like [`Connection::prepare`] for a text DuckDB reads as exactly one
+    /// statement. With several it answers `Ok(None)` and runs none of them,
+    /// where `prepare` runs every statement but the last.
+    #[inline]
+    pub fn prepare_single(&self, sql: &str) -> Result<Option<Statement<'_>>> {
+        self.db.borrow_mut().prepare_single(self, sql)
+    }
+
     /// Create an Appender for fast import data
     /// default to use `DatabaseName::Main`
     ///

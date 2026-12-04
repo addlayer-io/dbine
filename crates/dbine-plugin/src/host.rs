@@ -413,11 +413,13 @@ impl Call {
             | OwnProcessId { session }
             | StatementProgress { session, .. }
             | StatementStats { session, .. }
+            | CheckSyntax { session, .. }
             | CreateDatabaseChoices { session }
             | CreateDatabaseWith { session, .. }
             | DatabaseProperties { session, .. }
             | AlterDatabase { session, .. }
             | SearchCode { session, .. }
+            | SearchValues { session, .. }
             | HealthChecks { session, .. }
             | RowEstimates { session }
             | ObjectComments { session }
@@ -445,7 +447,9 @@ impl Call {
             | SchedulerLogs { session }
             | FunctionCatalog { session }
             | RoutineParameters { session, .. }
+            | CellValue { session, .. }
             | ListObjectsPage { session, .. }
+            | LookupRows { session, .. }
             | ExecuteBound { session, .. } => Some(*session),
             CloneScript { from, .. } => Some(*from),
             // Closing the source stops the copy (the target's close waits for it).
@@ -1335,6 +1339,14 @@ impl State {
                     .statement_stats(&sql)
                     .await?,
             ),
+            Call::CheckSyntax { session, sql } => Reply::SyntaxIssues(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .check_syntax(&sql)
+                    .await?,
+            ),
             Call::CreateDatabaseChoices { session } => Reply::Choices(
                 self.slot(session)?
                     .session
@@ -1373,6 +1385,14 @@ impl State {
                     .lock()
                     .await
                     .search_code(&query)
+                    .await?,
+            ),
+            Call::SearchValues { session, search } => Reply::ValueSearch(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .search_values(&search)
                     .await?,
             ),
             Call::DatabaseProperties { session, database } => Reply::DatabaseProperties(
@@ -1627,6 +1647,22 @@ impl State {
                     .routine_parameters(&routine)
                     .await?,
             ),
+            // The limit comes from the client: held under the frame here
+            // too, for a driver that reads outside `dbine_driver::cell`.
+            Call::CellValue {
+                session,
+                mut request,
+            } => {
+                request.max_bytes = dbine_driver::cell::clamp_limit(request.max_bytes);
+                Reply::CellValue(
+                    self.slot(session)?
+                        .session
+                        .lock()
+                        .await
+                        .cell_value(&request)
+                        .await?,
+                )
+            }
             Call::VectorSearch {
                 driver,
                 target,
@@ -1638,6 +1674,27 @@ impl State {
                     .lock()
                     .await
                     .list_objects_page(&query)
+                    .await?,
+            ),
+            Call::LookupRows {
+                session,
+                table,
+                key_columns,
+                label_column,
+                search,
+                limit,
+            } => Reply::LookupRows(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .lookup_rows(
+                        &table,
+                        &key_columns,
+                        label_column.as_deref(),
+                        &search,
+                        limit,
+                    )
                     .await?,
             ),
         })
@@ -2316,12 +2373,14 @@ mod tests {
             json!({"RowEstimates": {"session": s}}),
             json!({"ObjectComments": {"session": s}}),
             json!({"SearchCode": {"session": s, "query": {"text": "x"}}}),
+            json!({"SearchValues": {"session": s, "search": {"value": "x"}}}),
             json!({"IndexUsage": {"session": s, "table": obj()}}),
             json!({"KeyRange": {"session": s, "table": obj(), "column": "id"}}),
             json!({"TransactionState": {"session": s}}),
             json!({"ScriptChanges": {"session": s, "text": "x"}}),
             json!({"ListSchemas": {"session": s}}),
             json!({"ListObjectsPage": {"session": s, "query": {"kind": "table"}}}),
+            json!({"LookupRows": {"session": s, "table": obj(), "key_columns": ["id"], "limit": 50}}),
             json!({"DatabaseSchema": {"session": s}}),
         ] {
             // Some have a default answer (an empty list, `None`); none fails

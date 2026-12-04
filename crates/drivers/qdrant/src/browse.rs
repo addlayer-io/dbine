@@ -43,7 +43,7 @@ fn join(head: &str, body: Obj) -> String {
 /// The payload key a column is: `payload.<key>` is the key a browse renamed.
 /// A top-level key with a dot or brackets is quoted, so Qdrant doesn't read
 /// it as a nested path.
-fn key_of(column: &str) -> Result<String> {
+pub(crate) fn key_of(column: &str) -> Result<String> {
     let key = column.strip_prefix("payload.").unwrap_or(column);
     if key.contains('"') {
         return Err(Error::Unsupported(format!(

@@ -231,15 +231,61 @@ impl Driver for DuckDbDriver {
             &names,
             rows,
             100,
-            &|i, v| {
-                columns
-                    .get(i)
-                    .and_then(|c| {
-                        nested_literal(&c.type_name, v).or_else(|| utc_literal(&c.type_name, v))
-                    })
-                    .unwrap_or_else(|| script_literal(v))
+            &|i, v| match columns.get(i) {
+                Some(c) => typed_literal(&c.type_name, v),
+                None => script_literal(v),
             },
         ))
+    }
+
+    /// [`Driver::update_script`], with each value written for its column's
+    /// type as the INSERTs write it (bytes loaded from a file as
+    /// `from_hex('…')`, a MAP or STRUCT as its own literal…).
+    fn update_script_typed(
+        &self,
+        target: &ObjectRef,
+        changes: &[dbine_driver::RowChange],
+        types: &[dbine_driver::ResultColumn],
+    ) -> Result<String> {
+        let lit = |k: &str, v: &serde_json::Value| match column_type(types, k) {
+            Some(c) => typed_literal(&c.type_name, v),
+            None => script_literal(v),
+        };
+        let q = |c: &str| dbine_driver::sql::quote_ident(Quote::Double, c);
+        let name = dbine_driver::sql::qualified_name(
+            Quote::Double,
+            target.schema().filter(|s| !s.is_empty()),
+            &target.name,
+        );
+        Ok(changes
+            .iter()
+            .filter(|c| !c.set.is_empty())
+            .map(|c| {
+                let set: Vec<String> = c
+                    .set
+                    .iter()
+                    .map(|(k, v)| format!("{} = {}", q(k), lit(k, v)))
+                    .collect();
+                let wh: Vec<String> = c
+                    .key
+                    .iter()
+                    .map(|(k, v)| match v {
+                        serde_json::Value::Null => format!("{} IS NULL", q(k)),
+                        _ => format!("{} = {}", q(k), lit(k, v)),
+                    })
+                    .collect();
+                if wh.is_empty() {
+                    format!("UPDATE {name} SET {};", set.join(", "))
+                } else {
+                    format!(
+                        "UPDATE {name} SET {} WHERE {};",
+                        set.join(", "),
+                        wh.join(" AND ")
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
     }
 
     fn update_script(
@@ -297,6 +343,18 @@ impl Driver for DuckDbDriver {
 
     fn supports_schema_sync(&self) -> bool {
         true
+    }
+
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key; the
+    /// files preset's views have no key.
+    fn supports_cell_value(&self) -> bool {
+        !self.files
+    }
+
+    /// A whole `0x…` goes into a BLOB as `from_hex('…')` (see
+    /// [`blob_literal`]); the files preset writes nothing.
+    fn writes_binary_hex(&self) -> bool {
+        !self.files
     }
 
     /// The ART indexes and keys, without counters (see [`index_usage`]);
@@ -491,6 +549,38 @@ impl Driver for DuckDbDriver {
 /// as the contract's defaults write it.
 fn script_literal(v: &serde_json::Value) -> String {
     vector::literal(v).unwrap_or_else(|| dbine_driver::ddl::sql_literal(&schema::SCRIPTS, v))
+}
+
+/// A value for a column of `type_name`, as the typed scripts write it: a
+/// MAP or STRUCT as DuckDB's own literal, a TIMESTAMPTZ as UTC, bytes as
+/// [`blob_literal`], the rest as [`script_literal`].
+fn typed_literal(type_name: &str, v: &serde_json::Value) -> String {
+    nested_literal(type_name, v)
+        .or_else(|| utc_literal(type_name, v))
+        .or_else(|| blob_literal(type_name, v))
+        .unwrap_or_else(|| script_literal(v))
+}
+
+/// The column named `name` among `types` (the same spelling first, then
+/// any case: DuckDB's names don't tell case apart).
+fn column_type<'a>(
+    types: &'a [dbine_driver::ResultColumn],
+    name: &str,
+) -> Option<&'a dbine_driver::ResultColumn> {
+    types
+        .iter()
+        .find(|c| c.name == name)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(name)))
+}
+
+/// A whole `0x…` (a file loaded into the cell, or the bytes the results
+/// gave) for a BLOB column (or one of its aliases) as `from_hex('…')`;
+/// `None` for any other column or value (a value cut at 1 KiB included).
+fn blob_literal(type_name: &str, v: &serde_json::Value) -> Option<String> {
+    let hex = dbine_driver::json_bytes_hex(v)?;
+    let t = type_name.trim().to_ascii_uppercase();
+    matches!(t.as_str(), "BLOB" | "BYTEA" | "BINARY" | "VARBINARY")
+        .then(|| format!("from_hex('{hex}')"))
 }
 
 /// A TIMESTAMPTZ value as a literal that says it's UTC: results give it
@@ -772,9 +862,9 @@ where
     F: FnOnce() -> Result<T> + Send + 'static,
 {
     // A sink's run converts its cells whole on that thread too.
-    let whole = dbine_driver::values_whole();
+    let scope = dbine_driver::ValueScope::current();
     tokio::task::spawn_blocking(move || {
-        let _whole = dbine_driver::WholeValues::set(whole);
+        let _scope = scope.enter();
         f()
     })
     .await
@@ -898,8 +988,102 @@ impl DuckDbSession {
 /// error and the docs).
 const NO_PROCESSES: &str = "DuckDB es una base embebida: no hay un servidor con sesiones de otros clientes que listar ni consultas ajenas que cancelar";
 
+/// The catalog's `ENUM` types: schema and name.
+const ENUM_TYPES: &str = "SELECT schema_name, type_name FROM duckdb_types()
+     WHERE logical_type = 'ENUM' AND database_name = ?1 ORDER BY 1, 2";
+
+impl DuckDbSession {
+    /// Each enumerated column's values: an inline `ENUM('a', 'b')` spells
+    /// them in its type; a column of a `CREATE TYPE … AS ENUM` names its
+    /// type, whose values `enum_range` gives (read once per type in use).
+    /// A failed read leaves the column without values.
+    async fn attach_enum_values(&self, tables: &mut [TableSchema]) {
+        let mut user_types: Vec<(String, String)> = Vec::new();
+        let mut needs_types = false;
+        for c in tables.iter_mut().flat_map(|t| t.columns.iter_mut()) {
+            c.enum_values = dbine_driver::enum_values_of_type(&c.data_type);
+            needs_types |= c.enum_values.is_none() && !c.data_type.contains(['(', '[']);
+        }
+        if needs_types {
+            match self
+                .strings(ENUM_TYPES, vec![self.catalog.clone()], 2)
+                .await
+            {
+                Ok(rows) => {
+                    user_types = rows
+                        .into_iter()
+                        .filter_map(|r| Some((r.first()?.clone()?, r.get(1)?.clone()?)))
+                        .collect();
+                }
+                Err(e) => tracing::debug!("duckdb: enum types not read: {e}"),
+            }
+        }
+        let mut values: std::collections::HashMap<(String, String), Option<Vec<String>>> =
+            std::collections::HashMap::new();
+        for t in tables.iter_mut() {
+            for c in t.columns.iter_mut().filter(|c| c.enum_values.is_none()) {
+                let named = |(s, n): &&(String, String)| {
+                    c.data_type == *n || c.data_type == format!("{s}.{n}")
+                };
+                let Some(ty) = user_types.iter().find(named).cloned() else {
+                    continue;
+                };
+                if !values.contains_key(&ty) {
+                    let sql = format!(
+                        "SELECT unnest(enum_range(NULL::{}.{}))::VARCHAR",
+                        quote_ident(Quote::Double, &ty.0),
+                        quote_ident(Quote::Double, &ty.1)
+                    );
+                    let read = match self.strings(sql, Vec::new(), 1).await {
+                        Ok(rows) => rows
+                            .into_iter()
+                            .map(|r| r.into_iter().next().flatten())
+                            .collect::<Option<Vec<String>>>(),
+                        Err(e) => {
+                            tracing::debug!("duckdb: values of {}.{} not read: {e}", ty.0, ty.1);
+                            None
+                        }
+                    };
+                    values.insert(ty.clone(), read);
+                }
+                c.enum_values = values.get(&ty).cloned().flatten();
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Session for DuckDbSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared alone
+    /// (`prepare_single`: a text DuckDB reads as several statements is left
+    /// unchecked, none of it run), never executed. DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check};
+        let d = dialect();
+        let units = split_script(sql, &d);
+        let todo: Vec<(usize, String)> = units_to_check(&units, &d, CHECKED)
+            .into_iter()
+            .map(|(i, u)| (i, u.text.clone()))
+            .collect();
+        self.with(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let issue = match c.prepare_single(text) {
+                    Ok(Some(_)) => None,
+                    Ok(None) => continue,
+                    Err(e) => issue_from(*i, text, 0, statement_error(e, text, 0), is_syntax)?,
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let v = self.with(|c| c.version().map_err(Error::query)).await?;
         Ok(format!("DuckDB {v}"))
@@ -1269,13 +1453,60 @@ impl Session for DuckDbSession {
         } else {
             Vec::new()
         };
-        Ok(schema::assemble(schema::Catalog {
+        let mut tables = schema::assemble(schema::Catalog {
             tables,
             columns,
             constraints,
             indexes,
             hnsw,
-        }))
+        });
+        self.attach_enum_values(&mut tables).await;
+        Ok(tables)
+    }
+
+    /// The cell editor's foreign-key list: `ILIKE … ESCAPE '!'`, the search
+    /// one standard string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        use dbine_driver::lookup::{lookup_statement, run_lookup, Contains, LookupStyle};
+        let style = LookupStyle {
+            quote: dbine_driver::sql::Quote::Double,
+            limit: dbine_driver::aggregate::RowLimit::Limit,
+            contains: Contains::Ilike,
+        };
+        let from = dbine_driver::sql::qualified_name(style.quote, table.schema(), &table.name);
+        let statement = lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        run_lookup(
+            self,
+            &statement,
+            &dbine_driver::params::standard_string,
+            key_columns,
+            label_column,
+        )
+        .await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]), the key as
+    /// the update script's literals; the BLOB is converted on the
+    /// connection's thread under the viewer's limit (`ValueScope`).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::cell::table_sql(Quote::Double, &req.table);
+        dbine_driver::cell::sql_cell_value(self, req, Quote::Double, &table, &|c, v| {
+            Ok(match column_type(&req.types, c) {
+                Some(t) => typed_literal(&t.type_name, v),
+                None => script_literal(v),
+            })
+        })
+        .await
     }
 
     async fn index_usage(
@@ -1529,6 +1760,17 @@ const NO_TRANSACTION: &[&str] = &[
     "prepare",
     "deallocate",
 ];
+
+/// What "Verificar sintaxis" prepares: queries (FROM-first ones too) and
+/// DML. DDL is never sent.
+pub(crate) const CHECKED: &[&str] = &[
+    "select", "with", "from", "values", "pivot", "unpivot", "insert", "update", "delete", "merge",
+];
+
+/// A syntax error: DuckDB's `Parser Error` class.
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("Parser")
+}
 
 /// A failed statement: DuckDB's error class as the code ("Parser",
 /// "Catalog", "Constraint"…) and, from its `LINE n:` excerpt, the line and
@@ -1885,6 +2127,58 @@ fn interval(months: i32, days: i32, nanos: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request, table_sql};
+        let r = hostile_request();
+        let (st, pairs) =
+            cell_statement(Quote::Double, &table_sql(Quote::Double, &r.table), &r).unwrap();
+        assert_eq!(
+            st.render(|i| script_literal(&pairs[i].1)),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        // A BLOB key by its bytes; text that looks like bytes stays text.
+        assert_eq!(
+            typed_literal("BLOB", &serde_json::json!("0x0A0B")),
+            "from_hex('0A0B')"
+        );
+        assert_eq!(
+            typed_literal("VARCHAR", &serde_json::json!("0x0A0B")),
+            "'0x0A0B'"
+        );
+        assert_eq!(
+            typed_literal("BLOB", &serde_json::json!("0x0A…")),
+            "'0x0A…'"
+        );
+    }
+
+    #[test]
+    fn duckdb_syntax_is_the_parser_class() {
+        assert!(is_syntax(&ScriptError::new("x").with_code("Parser")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("Catalog")));
+        // DDL is never prepared for the check.
+        assert!(!CHECKED.contains(&"create") && !CHECKED.contains(&"alter"));
+    }
+
+    /// duckdb-rs' own `prepare` runs every statement but the last of a text
+    /// DuckDB reads as several; the check's prepare leaves such a text alone
+    /// and runs none of it (vendor/duckdb PATCHES.md).
+    #[test]
+    fn prepare_single_runs_no_statement_before_the_last() {
+        let c = memory();
+        c.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        assert!(c
+            .prepare_single("INSERT INTO t VALUES (1); SELECT 1")
+            .unwrap()
+            .is_none());
+        assert!(c.prepare_single("SELECT 1 FROM t").unwrap().is_some());
+        assert!(c.prepare_single("SELECT (1 FROM t").is_err());
+        let n: i64 = c
+            .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 0);
+    }
 
     fn run(c: &Connection, sql: &str, max: usize) -> (QueryOutcome, Result<()>) {
         let mut out = QueryOutcome::default();

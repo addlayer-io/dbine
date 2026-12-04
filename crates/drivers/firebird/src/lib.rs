@@ -49,6 +49,14 @@ const DEFAULT_PORT: u16 = 3050;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const PACKAGE: &str = "package";
 
+/// The cell editor's foreign-key list: `SELECT FIRST n`, and Firebird's own
+/// case-insensitive `CONTAINING`, which has no wildcards to escape.
+const LOOKUP_STYLE: dbine_driver::lookup::LookupStyle = dbine_driver::lookup::LookupStyle {
+    quote: Quote::Double,
+    limit: dbine_driver::aggregate::RowLimit::First,
+    contains: dbine_driver::lookup::Contains::Containing,
+};
+
 type DbHandle = <RustFbClient as FirebirdClientDbOps>::DbHandle;
 type TrHandle = <RustFbClient as FirebirdClientSqlOps>::TrHandle;
 type StmtHandle = <RustFbClient as FirebirdClientSqlOps>::StmtHandle;
@@ -587,6 +595,14 @@ impl Driver for FirebirdDriver {
         true
     }
 
+    /// A BLOB the grid cut at 1 KiB, read whole by its row's key. A
+    /// loaded file isn't written as bytes (`writes_binary_hex` stays
+    /// false): Firebird's results carry no column types, so a script can't
+    /// tell a binary column from a text one.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     /// The indexes and keys, without counters (see [`index_usage`]).
     fn supports_index_usage(&self) -> bool {
         true
@@ -889,8 +905,45 @@ SELECT TRIM(a.RDB$ARGUMENT_NAME), a.RDB$ARGUMENT_POSITION, f.RDB$FIELD_TYPE, f.R
  WHERE a.RDB$FUNCTION_NAME = ? AND a.RDB$PACKAGE_NAME IS NULL
  ORDER BY a.RDB$ARGUMENT_POSITION";
 
+/// A syntax error: SQLCODE -104 ("Token unknown", "Unexpected end of
+/// command").
+fn is_syntax(e: &ScriptError) -> bool {
+    e.code.as_deref() == Some("-104")
+}
+
 #[async_trait]
 impl Session for FirebirdSession {
+    /// "Verificar sintaxis": each query and DML statement is prepared and
+    /// freed, never executed. DDL and PSQL blocks aren't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let d = ScriptDialect::firebird();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let todo: Vec<(usize, String)> = units_to_check(&units, &d, READS_AND_DML)
+            .into_iter()
+            .map(|(i, u)| (i, u.text.clone()))
+            .collect();
+        self.run(move |c| {
+            let mut report = dbine_driver::SyntaxReport::default();
+            let deadline = dbine_driver::syntax::Deadline::start();
+            for (i, text) in &todo {
+                if !report.in_time(deadline, *i) {
+                    continue;
+                }
+                let issue = match c.prepare(text) {
+                    Ok((_, mut stmt)) => {
+                        c.free(&mut stmt);
+                        None
+                    }
+                    Err(e) => issue_from(*i, text, 0, stmt_err(e, text, 0), is_syntax)?,
+                };
+                report.parsed(*i, issue);
+            }
+            Ok(report)
+        })
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self
             .rows(
@@ -1000,9 +1053,9 @@ impl Session for FirebirdSession {
         // and on editor runs goes on after errors and reports each one live.
         let own = out.current_statement.is_none();
         // A sink's run converts its cells whole on this thread too.
-        let whole = dbine_driver::values_whole();
+        let scope = dbine_driver::ValueScope::current();
         let (local, result) = tokio::task::spawn_blocking(move || {
-            let _whole = dbine_driver::WholeValues::set(whole);
+            let _scope = scope.enter();
             let mut local = fork;
             let result = match conn.lock() {
                 Ok(mut c) => script::pieces(&script)
@@ -1173,6 +1226,35 @@ impl Session for FirebirdSession {
         }))
     }
 
+    /// The cell editor's foreign-key list ([`LOOKUP_STYLE`]), the search
+    /// one standard string literal.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let from = dbine_driver::sql::qualified_name(Quote::Double, table.schema(), &table.name);
+        let statement = dbine_driver::lookup::lookup_statement(
+            &LOOKUP_STYLE,
+            &from,
+            key_columns,
+            label_column,
+            search,
+            limit,
+        )?;
+        dbine_driver::lookup::run_lookup(
+            self,
+            &statement,
+            &dbine_driver::params::standard_string,
+            key_columns,
+            label_column,
+        )
+        .await
+    }
+
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         self.run(schema::database_schema).await
     }
@@ -1217,6 +1299,22 @@ impl Session for FirebirdSession {
         query: &dbine_driver::search::CodeSearch,
     ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
         self.search_code_impl(query).await
+    }
+
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the bare
+    /// table name (no schemas, as the update script) and its literals; the
+    /// BLOB is converted on the connection's thread under the viewer's
+    /// limit (`ValueScope`). The client names the columns only with a row,
+    /// so a read that brings neither found no row (`read_cell` takes it as
+    /// not found).
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = dbine_driver::sql::quote_ident(Quote::Double, &req.table.name);
+        let (stmt, pairs) = dbine_driver::cell::cell_statement(Quote::Double, &table, req)?;
+        let text = stmt.render(|i| dbine_driver::ddl::sql_literal(&schema::flavor(), &pairs[i].1));
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
     }
 
     async fn index_usage(
@@ -1934,6 +2032,62 @@ fn sequence_sql(name: &str, r: &[Column]) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn firebird_lookup_uses_containing() {
+        use dbine_driver::lookup::lookup_statement;
+        use dbine_driver::ParamValue;
+        let s = lookup_statement(
+            &super::LOOKUP_STYLE,
+            "\"PAISES\"",
+            &["ID".into()],
+            Some("NOMBRE"),
+            "ar'g",
+            50,
+        )
+        .unwrap();
+        assert_eq!(
+            s.render(|_| "?".into()),
+            "SELECT FIRST 50 \"ID\", \"NOMBRE\" FROM \"PAISES\" WHERE \"NOMBRE\" CONTAINING ? ORDER BY \"ID\""
+        );
+        assert_eq!(s.values, vec![ParamValue::Text("ar'g".into())]);
+        // The search goes in as one standard string: no wildcards to escape.
+        let nasty = "a'b\"c\\d;e%f_g!h[i";
+        let s = lookup_statement(
+            &super::LOOKUP_STYLE,
+            "\"T\"",
+            &["ID".into()],
+            Some("N"),
+            nasty,
+            50,
+        )
+        .unwrap();
+        let text = s
+            .literal_text(&|v| match v {
+                ParamValue::Text(t) => Ok(dbine_driver::params::standard_string(t)),
+                _ => unreachable!(),
+            })
+            .unwrap();
+        assert_eq!(
+            text,
+            "SELECT FIRST 50 \"ID\", \"N\" FROM \"T\" WHERE \"N\" CONTAINING 'a''b\"c\\d;e%f_g!h[i' ORDER BY \"ID\""
+        );
+    }
+
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        use dbine_driver::sql::{quote_ident, Quote};
+        let r = hostile_request();
+        let table = quote_ident(Quote::Double, &r.table.name);
+        let (st, pairs) = cell_statement(Quote::Double, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| dbine_driver::ddl::sql_literal(&super::schema::flavor(), &pairs[i].1)),
+            r#"SELECT "c"";--" FROM "t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+        );
+        let d = super::drivers().remove(0);
+        assert!(d.supports_cell_value() && !d.writes_binary_hex());
+    }
+
+    #[test]
     fn errors_without_sqlerr_get_isqls_codes() {
         let pk = FbError::Sql {
             code: -1,
@@ -1965,6 +2119,12 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn firebird_syntax_is_sqlcode_104() {
+        assert!(is_syntax(&ScriptError::new("x").with_code("-104")));
+        assert!(!is_syntax(&ScriptError::new("x").with_code("-204")));
+    }
 
     #[test]
     fn update_script_by_key() {

@@ -117,7 +117,8 @@
     "openInProjects": "在项目中打开",
     "useThisDatabase": "使用此数据库",
     "saveConnection": "保存连接",
-    "closeFile": "关闭文件"
+    "closeFile": "关闭文件",
+    "saveSnapshot": "保存架构快照…"
   },
   "keySearch": {
     "placeholderPrefix": "前缀，例如 /config/",

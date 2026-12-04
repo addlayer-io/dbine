@@ -86,6 +86,11 @@
     "generate": "Generar",
     "savedObjects_many": "{{n}} objetos",
     "savedWithRows_many": "Script guardado: {{objects}}, {{n}} filas",
-    "subtitle_many": "Base {database} · {{n}} objetos"
+    "subtitle_many": "Base {database} · {{n}} objetos",
+    "perObject": "Un archivo por objeto (carpeta)",
+    "perObjectHelp": "Escribe cada objeto en su archivo (<esquema>/<tipo>/<nombre>.sql), en el orden en que se ejecutan, más run-order.txt y model.dbine-schema.json para comparar la carpeta con «Comparar esquemas». Sin DROP ni datos. Elegí una carpeta vacía o una que ya generó DBine.",
+    "savedFiles_one": "{{n}} archivo guardado en {{folder}}",
+    "savedFiles_other": "{{n}} archivos guardados en {{folder}}",
+    "savedFiles_many": "{{n}} archivos guardados en {{folder}}"
   }
 }

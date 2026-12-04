@@ -869,6 +869,18 @@ fn from_json_typed(v: &Value, ty: Option<CellType>, column: &str) -> Result<Stri
     })
 }
 
+/// A key value of `column` as the typed update script writes it in its
+/// `WHERE` (`fromJson(…)` for its type: a blob from its `0x…`, a uuid, a
+/// timestamp…); the value viewer reads a cell by it.
+pub fn key_literal(
+    types: &[dbine_driver::ResultColumn],
+    column: &str,
+    v: &Value,
+) -> Result<String> {
+    let types = types_by_name(types);
+    from_json_typed(v, types.get(column).copied(), column)
+}
+
 /// One `UPDATE t SET c = … WHERE <primary key> = …;` per edited row.
 pub fn update_script(target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
     update_script_typed(target, changes, &[])
@@ -1047,6 +1059,22 @@ pub fn keyspace_name(name: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cell_sql_is_quoted_and_escaped() {
+        use dbine_driver::cell::{cell_statement, hostile_request};
+        use dbine_driver::sql::Quote;
+        let mut r = hostile_request();
+        // CQL has no IS NULL on a key (see `cell_value`): the key without
+        // its null part.
+        r.key.retain(|(_, v)| !v.is_null());
+        let table = qualified(r.table.schema(), &r.table.name);
+        let (st, pairs) = cell_statement(Quote::Double, &table, &r).unwrap();
+        assert_eq!(
+            st.render(|i| key_literal(&r.types, &pairs[i].0, &pairs[i].1).unwrap()),
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = fromJson('"a''b\"c\\d;e`]"')"#
+        );
+    }
+
     use super::*;
     use crate::cql::split;
     use dbine_driver::KeyDef;

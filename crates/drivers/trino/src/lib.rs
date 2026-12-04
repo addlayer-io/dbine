@@ -246,6 +246,12 @@ impl Driver for TrinoDriver {
         rename::script(self.flavor, req)
     }
 
+    /// A whole `0x…` goes into a `varbinary` as `X'…'` ([`literal::literal`]),
+    /// in the update and insert scripts alike.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn insert_script(
         &self,
         target: &ObjectRef,
@@ -501,6 +507,15 @@ struct Warning {
 struct WarningCode {
     #[serde(default)]
     name: String,
+}
+
+/// What "Verificar sintaxis" sends before each query and DML statement:
+/// analysed, never run.
+const VALIDATE: &str = "EXPLAIN (TYPE VALIDATE) ";
+
+/// A syntax error: `SYNTAX_ERROR`.
+fn is_syntax(e: &dbine_driver::ScriptError) -> bool {
+    e.code.as_deref() == Some("SYNTAX_ERROR")
 }
 
 /// A failed statement with the server's details: its error name as the
@@ -925,6 +940,42 @@ fn cell(v: Value, ty: &structured::Ty) -> Value {
 
 #[async_trait]
 impl Session for TrinoSession {
+    /// "Verificar sintaxis": `EXPLAIN (TYPE VALIDATE)` of each query and
+    /// DML statement (analysed, never run). DDL isn't sent.
+    async fn check_syntax(&mut self, sql: &str) -> Result<dbine_driver::SyntaxReport> {
+        use dbine_driver::syntax::{issue_from, units_to_check, READS_AND_DML};
+        let d = script_dialect();
+        let units = dbine_driver::sql::split_script(sql, &d);
+        let mut report = dbine_driver::SyntaxReport::default();
+        let deadline = dbine_driver::syntax::Deadline::start();
+        for (i, u) in units_to_check(&units, &d, READS_AND_DML) {
+            if !report.in_time(deadline, i) {
+                continue;
+            }
+            let sent = format!("{VALIDATE}{}", u.text);
+            self.last_error = None;
+            let issue = match self.run(&sent, 1, &mut QueryOutcome::default()).await {
+                Ok(()) => None,
+                Err(Error::Query(m)) => {
+                    let e = match self.last_error.take() {
+                        Some(qe) => statement_error(&qe, &sent),
+                        None => dbine_driver::ScriptError::new(m),
+                    };
+                    issue_from(
+                        i,
+                        &u.text,
+                        VALIDATE.len(),
+                        Error::Statement(Box::new(e)),
+                        is_syntax,
+                    )?
+                }
+                Err(e) => return Err(e),
+            };
+            report.parsed(i, issue);
+        }
+        Ok(report)
+    }
+
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
@@ -1365,6 +1416,16 @@ fn info_name(f: Flavor) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trino_syntax_is_syntax_error() {
+        use dbine_driver::ScriptError;
+        assert!(is_syntax(&ScriptError::new("x").with_code("SYNTAX_ERROR")));
+        assert!(!is_syntax(
+            &ScriptError::new("x").with_code("TABLE_NOT_FOUND")
+        ));
+        assert_eq!(VALIDATE, "EXPLAIN (TYPE VALIDATE) ");
+    }
 
     #[test]
     fn statistics_refresh_on_trino_and_starburst() {

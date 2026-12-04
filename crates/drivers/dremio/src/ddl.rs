@@ -4,7 +4,8 @@
 //! `PARTITION BY` and `LOCALSORT BY`.
 
 use dbine_driver::{
-    kinds, CreateTemplate, DdlParts, DesignerSpec, Field, FieldKind, RowChange, TableSchema,
+    kinds, CreateTemplate, DdlParts, DesignerSpec, Field, FieldKind, ResultColumn, RowChange,
+    TableSchema,
 };
 use serde_json::Value;
 
@@ -165,6 +166,29 @@ pub fn literal(v: &Value) -> String {
     }
 }
 
+/// A whole `0x…` (the grid's form for bytes, or a file loaded into the
+/// cell) as `FROM_HEX('…')`, the function Dremio decodes hex with (the bulk
+/// load writes binaries with it too, see `transfer.rs`), when `column` is
+/// binary in `types`; `None` for any other column or value, a value cut at
+/// 1 KiB (`0x……`) included.
+fn bytes_literal(types: &[ResultColumn], column: &str, v: &Value) -> Option<String> {
+    let hex = dbine_driver::json_bytes_hex(v)?;
+    let c = types
+        .iter()
+        .find(|c| c.name == column)
+        .or_else(|| types.iter().find(|c| c.name.eq_ignore_ascii_case(column)))?;
+    let base = c.type_name.split('(').next().unwrap_or("").trim();
+    ["VARBINARY", "BINARY", "BINARY VARYING"]
+        .iter()
+        .any(|t| base.eq_ignore_ascii_case(t))
+        .then(|| format!("FROM_HEX('{hex}')"))
+}
+
+/// `column`'s value as a literal: [`bytes_literal`] for bytes, else [`literal`].
+fn typed_literal(types: &[ResultColumn], column: &str, v: &Value) -> String {
+    bytes_literal(types, column, v).unwrap_or_else(|| literal(v))
+}
+
 /// Multi-row `INSERT … VALUES`, 100 rows per statement.
 pub fn insert_script(
     schema: Option<&str>,
@@ -172,13 +196,38 @@ pub fn insert_script(
     columns: &[String],
     rows: &[Vec<Value>],
 ) -> String {
+    let columns: Vec<ResultColumn> = columns
+        .iter()
+        .map(|c| ResultColumn::new(c.as_str(), ""))
+        .collect();
+    insert_script_typed(schema, table, &columns, rows)
+}
+
+/// [`insert_script`] knowing the columns' types: bytes go into a binary
+/// column as `FROM_HEX('…')` ([`bytes_literal`]).
+pub fn insert_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    columns: &[ResultColumn],
+    rows: &[Vec<Value>],
+) -> String {
     let name = path(schema, table);
-    let cols: Vec<String> = columns.iter().map(|c| q(c)).collect();
+    let cols: Vec<String> = columns.iter().map(|c| q(&c.name)).collect();
     rows.chunks(100)
         .map(|chunk| {
             let values: Vec<String> = chunk
                 .iter()
-                .map(|r| format!("({})", r.iter().map(literal).collect::<Vec<_>>().join(", ")))
+                .map(|r| {
+                    let vals: Vec<String> = r
+                        .iter()
+                        .enumerate()
+                        .map(|(i, v)| match columns.get(i) {
+                            Some(c) => typed_literal(columns, &c.name, v),
+                            None => literal(v),
+                        })
+                        .collect();
+                    format!("({})", vals.join(", "))
+                })
                 .collect();
             format!(
                 "INSERT INTO {name} ({}) VALUES\n  {};",
@@ -193,6 +242,17 @@ pub fn insert_script(
 /// `UPDATE … SET … WHERE …;` per edited row (Iceberg tables); a null key
 /// value becomes `IS NULL`.
 pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -> String {
+    update_script_typed(schema, table, changes, &[])
+}
+
+/// [`update_script`] knowing the columns' types: bytes go into (and find a
+/// key in) a binary column as `FROM_HEX('…')` ([`bytes_literal`]).
+pub fn update_script_typed(
+    schema: Option<&str>,
+    table: &str,
+    changes: &[RowChange],
+    types: &[ResultColumn],
+) -> String {
     let name = path(schema, table);
     changes
         .iter()
@@ -201,7 +261,7 @@ pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -
             let set: Vec<String> = c
                 .set
                 .iter()
-                .map(|(k, v)| format!("{} = {}", q(k), literal(v)))
+                .map(|(k, v)| format!("{} = {}", q(k), typed_literal(types, k, v)))
                 .collect();
             let wh: Vec<String> = c
                 .key
@@ -210,7 +270,7 @@ pub fn update_script(schema: Option<&str>, table: &str, changes: &[RowChange]) -
                     if v.is_null() {
                         format!("{} IS NULL", q(k))
                     } else {
-                        format!("{} = {}", q(k), literal(v))
+                        format!("{} = {}", q(k), typed_literal(types, k, v))
                     }
                 })
                 .collect();

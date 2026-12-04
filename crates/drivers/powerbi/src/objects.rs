@@ -527,6 +527,7 @@ pub(crate) fn schema_of(meta: &ModelMeta) -> Vec<TableSchema> {
                         auto_increment: false,
                         comment: c.description.clone(),
                         options: Default::default(),
+                        enum_values: None,
                     })
                     .collect(),
                 primary_key: (!keys.is_empty()).then_some(KeyDef {

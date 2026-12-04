@@ -200,5 +200,8 @@
       "inserting": "행을 삽입하는 중"
     },
     "estimated": "/ 예상 ~{{total}}"
+  },
+  "schemaSnapshot": {
+    "title": "{{name}}의 스키마 스냅샷"
   }
 }

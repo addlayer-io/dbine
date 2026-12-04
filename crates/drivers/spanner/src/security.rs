@@ -330,7 +330,7 @@ pub async fn grants(s: &mut SpannerSession, principal: &str) -> Result<Vec<Grant
 // -- scripts ---------------------------------------------------------------
 
 /// A GoogleSQL quoted identifier: backslash escapes, not doubled backticks.
-fn bq(name: &str) -> String {
+pub(crate) fn bq(name: &str) -> String {
     format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"))
 }
 

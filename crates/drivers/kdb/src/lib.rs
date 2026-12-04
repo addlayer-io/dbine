@@ -191,6 +191,11 @@ pub struct KdbDriver {
 
 #[async_trait]
 impl Driver for KdbDriver {
+    /// A byte vector the grid cut at 1 KiB, read whole by its row's key.
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> &DriverInfo {
         &self.info
     }
@@ -853,6 +858,16 @@ impl Session for KdbSession {
         self.tls_pin.clone()
     }
 
+    /// One cell by its row's key ([`edit::cell_select`]), converted up
+    /// to the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = edit::cell_select(&req.table.name, &req.key, &req.column)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let k = self.q("(.z.K;.z.k)").await?;
         let (v, d) = (k.item(0), k.item(1));
@@ -973,6 +988,36 @@ impl Session for KdbSession {
                 })
             })
             .collect())
+    }
+
+    /// The cell editor's foreign-key list ([`edit::lookup_query`]), run as
+    /// the grid's queries are: inside `reval` on a read-only connection
+    /// whose server has it.
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<dbine_driver::LookupRow>> {
+        let r = names::resolved(table)?;
+        let q = edit::lookup_query(&r.name, key_columns, label_column, search, limit)?;
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        let mut out = QueryOutcome::default();
+        self.run(&q, dbine_driver::lookup::LOOKUP_MAX as usize, &mut out)
+            .await?;
+        if let Some(e) = out.error {
+            return Err(Error::Query(e));
+        }
+        // An answer without rows may not name every column (it can't
+        // know them): nothing to read.
+        match out.results.iter().find(|r| !r.columns.is_empty()) {
+            Some(r) if !r.rows.is_empty() => {
+                dbine_driver::lookup::rows_by_name(r, key_columns, label_column)
+            }
+            _ => Ok(Vec::new()),
+        }
     }
 
     /// Every table with its columns, key and foreign keys, in one round

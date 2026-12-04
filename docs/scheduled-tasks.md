@@ -107,6 +107,13 @@ Compares a **Reference database** with a **Database to compare**, with the
 options **Ignore case**, **Match without the schema**, **Ignore comments** and
 **Include drops** (the ones in [`schema-compare.md`](schema-compare.md)).
 
+The reference can also be a schema snapshot, a scripts folder DBine
+generated, or either of them at a commit, branch or tag of a project: a
+nightly check of a database against what's committed. A snapshot's or
+folder's path takes the [variables](#variables) (`{date}`…). The scripts of a
+folder that were edited by hand or are missing are listed in the step's
+messages, and what lies outside the snapshot's scope is never dropped.
+
 - If they are equal, the step finishes fine and writes nothing.
 - If they differ, it **saves in a `.sql` file the sync script** that would
   leave the database to compare like the reference one, and raises a warning
@@ -115,7 +122,18 @@ options **Ignore case**, **Match without the schema**, **Ignore comments** and
   decision.
 - Without **Include drops**, the objects that exist only in the database to
   compare are not dropped: the script mentions them in a comment.
-- Produces `differences` and, if there were differences, `file`.
+- Produces `differences` and, if there were differences, `file`. With a git
+  reference, also `source_commit`: the full hash it was compared at.
+
+### Save a schema snapshot
+
+Saves a database's schema (tables, views, routines…, never data) as a
+`.dbine-schema.json` snapshot in the folder, with the file name's
+[variables](#variables): what a later **Compare schemas** step, or the
+**Compare schemas** view, checks against.
+
+- Produces `file`, `tables` and `objects`. What couldn't be read goes to the
+  step's messages.
 
 ### Backup
 

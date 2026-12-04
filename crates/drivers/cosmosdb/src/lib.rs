@@ -57,6 +57,7 @@ mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
 mod transfer;
+mod value_search;
 pub mod vector;
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -1930,6 +1931,24 @@ impl Session for CosmosSession {
             "-- container: {}\nSELECT TOP {limit} * FROM c",
             comment_text(&obj.name)
         )
+    }
+
+    /// One query per container whose `WHERE` ORs a predicate per field
+    /// (see [`value_search`]); `None` for the whole database.
+    async fn search_values(
+        &mut self,
+        search: &dbine_driver::value_search::ValueSearch,
+    ) -> Result<Option<dbine_driver::value_search::ValueSearchReport>> {
+        let Some(table) = &search.table else {
+            return Ok(None);
+        };
+        let Some(text) = value_search::request(table, search) else {
+            return Ok(Some(Default::default()));
+        };
+        let mut out = QueryOutcome::default();
+        self.execute(&text, search.row_limit() as usize, &mut out)
+            .await?;
+        Ok(Some(value_search::report(search, &out)))
     }
 
     /// Statements one by one; the first failing one stops the script (the

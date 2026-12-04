@@ -50,7 +50,8 @@
       "gotoLine": "줄로 이동…",
       "autocomplete": "자동 완성 제안",
       "toggleVim": "Vim 모드 켜기 또는 끄기",
-      "pastePlain": "서식 없이 붙여넣기"
+      "pastePlain": "서식 없이 붙여넣기",
+      "checkSyntax": "구문 검사"
     },
     "results": {
       "export": "결과 내보내기…"

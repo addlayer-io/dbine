@@ -200,6 +200,10 @@ export interface DriverInfo {
   supports_manual_transactions?: boolean;
   /** A table's indexes with their usage (`Session::index_usage`). */
   supports_index_usage?: boolean;
+  /** Its sessions read one cell whole by the row's key (`Session::cell_value`). */
+  supports_cell_value?: boolean;
+  /** Its change scripts write a whole `0x…` value into a binary column as bytes (`Driver::writes_binary_hex`). */
+  writes_binary_hex?: boolean;
   /** Queries read other databases as `db.table` (`Driver::cross_database`):
    *  the editor completes their tables and columns. */
   cross_database?: boolean;
@@ -610,6 +614,57 @@ export interface ObjectRef {
   name: string;
 }
 
+/** "Buscar en la base › Datos" (`search_values`, `dbine_driver::value_search`). */
+export type ValueKind = 'text' | 'number' | 'date' | 'uuid' | 'json';
+export type ValueMatch = 'exact' | 'contains' | 'starts_with';
+export interface KeyPart { column: string; value: Cell }
+export interface ValueHit {
+  table: ObjectRef;
+  /** The column, field or hash field; '' for a key's whole value. */
+  column: string;
+  kind: ValueKind | string;
+  /** As shown: cut to 200 characters around the match. */
+  value: string;
+  /** `value` is the whole cell. */
+  whole: boolean;
+  /** The row's primary key. */
+  key: KeyPart[];
+}
+export interface SkippedTable { table: ObjectRef; reason: 'time' | 'error'; message: string }
+export interface ValueSearchArgs {
+  connection_id: string;
+  database: string;
+  search_id: string;
+  value: string;
+  mode: ValueMatch;
+  case_sensitive: boolean;
+  /** Empty: every schema. */
+  schemas: string[];
+  /** Text the table's name contains, ignoring case. */
+  table_filter: string;
+  /** Empty: all five. */
+  kinds: ValueKind[];
+  max_per_table: number;
+  table_time_limit_s: number;
+  /** Engines with key search. */
+  key_pattern: string;
+}
+export interface ValueSearchResult {
+  hits: ValueHit[];
+  /** Tables in scope. */
+  tables: number;
+  /** Tables searched to the end. */
+  searched: number;
+  skipped: SkippedTable[];
+  /** Tables that reached the per-table maximum. */
+  capped: ObjectRef[];
+  /** The 10,000-hit cap stopped the search. */
+  truncated: boolean;
+  cancelled: boolean;
+}
+/** The `value-search-progress` event: one table done. */
+export interface ValueSearchProgress { search_id: string; done: number; total: number; hits: ValueHit[]; skipped: SkippedTable | null; capped: ObjectRef | null }
+
 export interface ColumnInfo {
   name: string;
   data_type: string;
@@ -620,6 +675,9 @@ export interface ColumnInfo {
 }
 
 export type Cell = null | boolean | number | string;
+
+/** A row a foreign key can point to (`lookup_rows`): the key's values in key order and its label. */
+export interface LookupRow { key: Cell[]; label?: string | null }
 
 /** The type of a vector's numbers (`dbine_driver::VectorElement`). */
 export type VectorElement = 'f32' | 'f64' | 'f16' | 'bf16' | 'i8' | 'u8' | 'i32' | 'bit' | 'other';

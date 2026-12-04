@@ -320,6 +320,19 @@
       "title": "Usuwanie indeksu",
       "message": "Usuwa indeks {{kind}} dla {{property}}: dane zostają, ale wyszukiwania, które go używają, kończą się błędem lub przeglądają całą etykietę",
       "why": "Węzły i krawędzie zostają, ale w HelixDB wyszukiwanie wektorowe i tekstowe działa tylko z własnym indeksem: bez niego vector_search_… i text_search_… odpowiadają index_not_found. Bez indeksu równości lub zakresu filtry i sortowania po tej właściwości przeglądają wszystkie elementy etykiety, a indeks unikalny przestaje zapobiegać powtarzającym się wartościom. Ponowne utworzenie przebudowuje go na wszystkich elementach, w tle. Upewnij się, że połączono z właściwym serwerem i że to właśnie ten indeks."
+    },
+    "syntax": {
+      "title": "Błędy składni",
+      "message": "Błąd składni w pobliżu «{{near}}»",
+      "why": "Parser silnika nie mógł odczytać instrukcji. Oznaczane są tylko zapytania, DML, DROP i proste CREATE VIEW, i to tylko wtedy, gdy DBine potrafi je bezpiecznie odczytać: CREATE i ALTER tabel i indeksów, procedury, bloki oraz wszystko, czego parser nie zna, pozostają bez oznaczenia. „Sprawdź składnię” (⌘⇧K) pyta serwer."
+    },
+    "syntax-server": {
+      "message": "Serwer znalazł błąd składni w pobliżu «{{near}}»",
+      "why": "Serwer przeanalizował instrukcję bez jej wykonywania i ją odrzucił. Oznaczenie znika po edycji tekstu."
+    },
+    "syntax-skipped": {
+      "message": "Nie sprawdzono na serwerze: {{reason}}",
+      "why": "Sprawdzanie nie wysłało tej instrukcji do serwera, więc nie wiadomo, czy zawiera błędy składni. Oznaczenie znika po edycji tekstu."
     }
   }
 }

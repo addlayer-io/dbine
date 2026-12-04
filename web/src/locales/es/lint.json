@@ -50,6 +50,19 @@
   },
   "ruleId": "Regla: {{id}}",
   "rules": {
+    "syntax": {
+      "title": "Errores de sintaxis",
+      "message": "Error de sintaxis cerca de «{{near}}»",
+      "why": "El analizador del motor no pudo leer la sentencia. Solo se marcan las consultas, el DML, DROP y los CREATE VIEW simples, y solo cuando DBine sabe leerlos con seguridad: CREATE y ALTER de tablas e índices, las rutinas, los bloques y lo que el analizador no conoce quedan sin marcar. «Verificar sintaxis» (⌘⇧K) se lo pregunta al servidor."
+    },
+    "syntax-server": {
+      "message": "El servidor encontró un error de sintaxis cerca de «{{near}}»",
+      "why": "El servidor analizó la sentencia sin ejecutarla y la rechazó. La marca se va cuando editás el texto."
+    },
+    "syntax-skipped": {
+      "message": "No se verificó en el servidor: {{reason}}",
+      "why": "La verificación no le mandó esta sentencia al servidor, así que no se sabe si tiene errores de sintaxis. La marca se va cuando editás el texto."
+    },
     "select-star": {
       "title": "SELECT *",
       "message": "SELECT * trae todas las columnas",

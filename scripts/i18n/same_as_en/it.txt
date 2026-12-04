@@ -435,3 +435,16 @@ backend:SET (([0.1, 0.2, 0.3], {autor: ana, tema: rust})) IN <almacén>
 plan.json:export.statement
 format.json:indent.standard
 search.json:files.inFiles_one
+compare.json:report.kind.live
+compare.json:report.kind.snapshot
+compare.json:report.kind.git
+compare.json:report.database
+compare.json:report.path
+compare.json:report.commit
+compare.json:source.live
+compare.json:source.snapshot
+compare.json:source.git
+results.json:viewer.views.hex
+results.json:viewer.dims
+search.json:kindUuid
+search.json:kindJson

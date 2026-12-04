@@ -109,6 +109,15 @@ pub struct TdDriver {
     info: DriverInfo,
 }
 
+/// TDengine's limit on a statement (1 MB): a change script whose statement
+/// is longer (a big file loaded into a cell) is refused before it's sent
+/// ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "TDengine", "1 MB")
+}
+
 #[async_trait]
 impl Driver for TdDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
@@ -124,6 +133,18 @@ impl Driver for TdDriver {
     /// in the session (sent as the database of the next ones).
     fn script_mode(&self) -> dbine_driver::ScriptMode {
         dbine_driver::ScriptMode::PerStatement
+    }
+
+    /// A VARBINARY the grid cut at 1 KiB, read whole by its row's key (the
+    /// timestamp, as the update script).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into a VARBINARY as `'\x…'`, which the update
+    /// script already writes for any `0x…` ([`ddl::literal`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
     }
 
     fn supports_explain(&self) -> bool {
@@ -221,7 +242,7 @@ impl Driver for TdDriver {
         columns: &[String],
         rows: &[Vec<Value>],
     ) -> Result<String> {
-        Ok(ddl::insert_script(
+        fits(ddl::insert_script(
             target.schema(),
             &target.name,
             columns,
@@ -230,7 +251,10 @@ impl Driver for TdDriver {
     }
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-        ddl::update_script(target.schema(), &target.name, changes).map_err(Error::Unsupported)
+        fits(
+            ddl::update_script(target.schema(), &target.name, changes)
+                .map_err(Error::Unsupported)?,
+        )
     }
 
     fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
@@ -762,6 +786,23 @@ impl Session for TdSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
+    /// One cell by its row's key (see [`dbine_driver::cell`]): the table
+    /// named as the update script names it, the key as its literals.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let table = ddl::qualified(req.table.schema(), &req.table.name);
+        dbine_driver::cell::sql_cell_value(
+            self,
+            req,
+            dbine_driver::sql::Quote::Backtick,
+            &table,
+            &|_, v| Ok(ddl::literal(v)),
+        )
+        .await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let rows = self.strings("SELECT SERVER_VERSION()").await?;
         Ok(format!(
@@ -1858,16 +1899,37 @@ fn filtered_browse(browse: &str, filters: &[dbine_driver::ColumnFilter]) -> Resu
     if filters.is_empty() {
         return Ok(browse.to_string());
     }
+    // A grid value is text: `0x1F2E` isn't turned into bytes here…
+    let text = |v: &Value| match v {
+        Value::String(s) => ddl::lit(s),
+        other => ddl::literal(other),
+    };
     let style = SqlFilterStyle {
         quote: Quote::Backtick,
-        literal: &ddl::literal,
+        literal: &text,
         like: "LIKE",
         true_literal: "true",
         false_literal: "false",
     };
+    // …but a VARBINARY cell shows as `0x…`, so equality also tries the bytes.
+    let bytes = SqlFilterStyle {
+        literal: &ddl::literal,
+        ..style
+    };
+    let hex = |v: &Value| v.as_str().is_some_and(|s| ddl::literal(v) != ddl::lit(s));
     let mut parts = Vec::new();
     for f in filters {
         let c = sql_condition(std::slice::from_ref(f), &style)?;
+        let join = match f.op {
+            FilterOp::Eq | FilterOp::In => Some(" OR "),
+            FilterOp::Ne | FilterOp::NotIn => Some(" AND "),
+            _ => None,
+        };
+        if let Some(join) = join.filter(|_| f.values.iter().any(hex)) {
+            let b = sql_condition(std::slice::from_ref(f), &bytes)?;
+            parts.push(format!("({c}{join}{b})"));
+            continue;
+        }
         let like = matches!(
             f.op,
             FilterOp::Contains | FilterOp::NotContains | FilterOp::StartsWith | FilterOp::EndsWith
@@ -1992,7 +2054,7 @@ mod tests {
             .unwrap();
         assert_eq!(
             d.sorted_browse(&f, &[k("loc", false), k("we`ird", true)]).unwrap(),
-            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O''Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
+            "SELECT *\nFROM `db`.`st`\nWHERE `s` = 'O\\'Brien \\\\ LIMIT 1'\nORDER BY `loc` ASC, `we``ird` DESC\nLIMIT 200"
         );
     }
 
@@ -2017,7 +2079,33 @@ mod tests {
                 ]
             )
             .unwrap(),
-            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O''Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
+            "SELECT *\nFROM `iot`.`d1`\nWHERE `loc` = 'O\\'Brien\\\\x'\n  AND `loc` LIKE '%a\\\\_b%'\n  AND `v` >= 1.5\n  AND `v` IS NOT NULL\n  AND `gid` IN (1, 2)\nLIMIT 200"
+        );
+    }
+
+    #[test]
+    fn a_hex_looking_value_matches_text_and_binary() {
+        // `0x1F2E` may be a VARCHAR's text or a VARBINARY's bytes as the
+        // grid shows them: equality tries both, other filters the text.
+        use dbine_driver::{ColumnFilter, FilterOp};
+        let f = |op: FilterOp, values: Vec<Value>| ColumnFilter {
+            column: "code".into(),
+            op,
+            values,
+            sql: None,
+        };
+        assert_eq!(
+            filtered_browse(
+                "SELECT *\nFROM `iot`.`d1`\nLIMIT 200",
+                &[
+                    f(FilterOp::Eq, vec![json!("0x1F2E")]),
+                    f(FilterOp::Ne, vec![json!("0xCAFE")]),
+                    f(FilterOp::Ge, vec![json!("0x10")]),
+                    f(FilterOp::Contains, vec![json!("0x1F")]),
+                ]
+            )
+            .unwrap(),
+            "SELECT *\nFROM `iot`.`d1`\nWHERE (`code` = '0x1F2E' OR `code` = '\\x1F2E')\n  AND (`code` <> '0xCAFE' AND `code` <> '\\xCAFE')\n  AND `code` >= '0x10'\n  AND `code` LIKE '%0x1F%'\nLIMIT 200"
         );
     }
 

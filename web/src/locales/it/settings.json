@@ -69,7 +69,9 @@
     "longQueryNotice": "Avvisa quando una query lunga termina",
     "longQueryNoticeHelp": "Una notifica di sistema quando una query dell'editor dura almeno questi secondi e la sua finestra non è in primo piano. Indica su quale connessione è terminata o non è riuscita e quanto ha impiegato; mai il testo della query né dati. I telefoni collegati usano lo stesso tempo.",
     "autoAlias": "Aggiungi alias automaticamente",
-    "autoAliasHelp": "Quando completi una tabella dopo FROM o JOIN, l’editor aggiunge un alias con le iniziali delle sue parole (order_items → oi), diverso dagli altri dell’istruzione."
+    "autoAliasHelp": "Quando completi una tabella dopo FROM o JOIN, l’editor aggiunge un alias con le iniziali delle sue parole (order_items → oi), diverso dagli altri dell’istruzione.",
+    "viewerLimit": "Limite del visualizzatore di valori (MiB)",
+    "viewerLimitHelp": "Quanto legge al massimo il visualizzatore di una cella quando recupera un valore completo (da 1 a 128 MiB)."
   },
   "sync": {
     "folderDialogTitle": "Cartella per il backup di DBine",

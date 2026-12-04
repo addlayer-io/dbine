@@ -69,7 +69,9 @@
     "longQueryNotice": "Prévenir à la fin d'une requête longue",
     "longQueryNoticeHelp": "Une notification système lorsqu'une requête de l'éditeur dure au moins ce nombre de secondes et que sa fenêtre n'est pas au premier plan. Elle indique sur quelle connexion la requête s'est terminée ou a échoué, et sa durée ; jamais le texte de la requête ni des données. Les téléphones associés utilisent la même durée.",
     "autoAlias": "Ajouter les alias automatiquement",
-    "autoAliasHelp": "Lorsque vous complétez une table après FROM ou JOIN, l’éditeur lui ajoute un alias formé des initiales de ses mots (order_items → oi), différent de ceux de l’instruction."
+    "autoAliasHelp": "Lorsque vous complétez une table après FROM ou JOIN, l’éditeur lui ajoute un alias formé des initiales de ses mots (order_items → oi), différent de ceux de l’instruction.",
+    "viewerLimit": "Limite de la visionneuse de valeurs (Mio)",
+    "viewerLimitHelp": "Ce que la visionneuse de cellule lit au maximum lorsqu'elle récupère une valeur complète (de 1 à 128 Mio)."
   },
   "sync": {
     "folderDialogTitle": "Dossier pour la sauvegarde de DBine",

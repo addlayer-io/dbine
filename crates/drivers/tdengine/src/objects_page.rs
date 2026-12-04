@@ -308,10 +308,13 @@ mod tests {
             ..Default::default()
         };
         let sql = ascii_page(&q, "d'b", &sources(&q, "d'b", &[]), 0, 5).unwrap();
-        assert!(sql.contains("WHERE db_name = 'd''b'"), "{sql}");
-        assert!(sql.contains("LOWER(table_name) = 'x'' or 1=1 --'"), "{sql}");
+        assert!(sql.contains("WHERE db_name = 'd\\'b'"), "{sql}");
         assert!(
-            sql.contains(r"LOWER(table_name) LIKE '%a\\_1\\%\\\\''%'"),
+            sql.contains("LOWER(table_name) = 'x\\' or 1=1 --'"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(r"LOWER(table_name) LIKE '%a\\_1\\%\\\\\'%'"),
             "{sql}"
         );
         // Text outside ASCII: only the names read whole can match.

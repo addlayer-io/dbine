@@ -478,6 +478,12 @@ export function installSettingsMock(state: string) {
         case 'sync_status': return status;
         case 'list_secret_accounts': return SAMPLE_ACCOUNTS;
         case 'list_settings': return { 'grid.copyFormat': 'csv', 'query.maxRows': 5000 };
+        // …&section=lint: the first rules of the backend's catalog (src-tauri/src/lint RULES).
+        case 'lint_rules': return [
+          { id: 'syntax', severity: 'error', groups: ['sql'] },
+          { id: 'select-star', severity: 'info', groups: ['sql', 'cql'] },
+          { id: 'dml-without-where', severity: 'error', groups: ['sql', 'cql'] },
+        ];
         case 'sync_local_backups': return state === 'active' ? [
           { path: '/x/a.json', updated_at: '2026-09-20T14:02:00Z', device: 'MacBook Pro de Martín', size: 48_120 },
           { path: '/x/b.json', updated_at: '2026-09-12T09:40:00Z', device: 'MacBook Pro de Martín', size: 45_300 },

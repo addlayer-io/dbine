@@ -75,7 +75,8 @@
     "run_notebook": "Uruchom notebook",
     "send_mail": "Wyślij e-mail",
     "send_message": "Wyślij komunikat",
-    "ai_agent": "Agent AI"
+    "ai_agent": "Agent AI",
+    "save_snapshot": "Zapisz snapshot schematu"
   },
   "step": {
     "namePlaceholder": "Nazwa (opcjonalnie)",
@@ -106,7 +107,8 @@
     "withData": "Z danymi",
     "folder": "Folder",
     "pickFolder": "Folder docelowy",
-    "fileName": "Nazwa pliku"
+    "fileName": "Nazwa pliku",
+    "snapshotHint": "Zapisuje schemat bazy (tabele, widoki, procedury…, nigdy dane) do pliku .dbine-schema.json, aby później porównać go przez „Porównaj schematy”."
   },
   "mail": {
     "to": "Do",

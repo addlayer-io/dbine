@@ -151,6 +151,14 @@ fn condition(key: &[(String, Value)], types: &[ResultColumn]) -> String {
         .join(" AND ")
 }
 
+/// A key value of `col` as [`update_script`] writes it in its `WHERE`
+/// (typed by `types`: a binary key as `X'…'`); the value viewer reads a
+/// cell by it.
+pub fn key_literal(types: &[ResultColumn], col: &str, v: &Value) -> String {
+    let t = type_of(types.iter().find(|t| t.name == col));
+    literal(v, t.as_ref())
+}
+
 /// `UPDATE … SET … WHERE <key>` per changed row.
 pub fn update_script(target: &ObjectRef, changes: &[RowChange], types: &[ResultColumn]) -> String {
     let name = q(&target.name);

@@ -614,6 +614,17 @@ fn failed(v: Variant, prev: TxState) -> TxState {
     }
 }
 
+/// What "Verificar sintaxis" prepares: queries and DML. DDL is left to
+/// the local parser and never sent.
+pub(crate) const CHECKED: &[&str] = &[
+    "select", "with", "insert", "update", "delete", "merge", "values", "table",
+];
+
+/// A syntax error: SQLSTATE 42601.
+pub(crate) fn is_syntax(e: &ScriptError) -> bool {
+    e.sqlstate.as_deref() == Some("42601")
+}
+
 /// A statement's failure with what the server says about it: SQLSTATE,
 /// position (as an offset and line of `text`), PL/pgSQL context. FATAL
 /// errors end the script (the server closes the session).
@@ -690,6 +701,14 @@ mod tests {
 
     fn h(s: &str) -> Vec<String> {
         head(s)
+    }
+
+    #[test]
+    fn syntax_is_42601() {
+        assert!(is_syntax(&ScriptError::new("x").with_sqlstate("42601")));
+        assert!(!is_syntax(&ScriptError::new("x").with_sqlstate("42P01")));
+        // DDL is left to the local parser: never sent.
+        assert!(!CHECKED.contains(&"create") && !CHECKED.contains(&"alter"));
     }
 
     fn tag_of(s: &str, n: u64) -> Option<String> {

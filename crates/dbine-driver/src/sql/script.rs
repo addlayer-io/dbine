@@ -88,6 +88,9 @@ pub struct ScriptDialect {
     /// `$$ … $$` and `$tag$ … $tag$` (PostgreSQL, DuckDB). Also turns on
     /// backslash escapes in `E'…'` strings.
     pub dollar_quotes: bool,
+    /// With `dollar_quotes`, only `$$ … $$`: a `$name` is a variable, never
+    /// a quote's tag (Snowflake).
+    pub plain_dollar_quotes: bool,
     /// `\'` escapes a quote inside '…' and "…" (MySQL, ClickHouse).
     pub backslash_escapes: bool,
     /// `"…"` is an identifier that only escapes by doubling `""`, even when
@@ -149,6 +152,7 @@ impl ScriptDialect {
         Self {
             semicolons: true,
             dollar_quotes: false,
+            plain_dollar_quotes: false,
             backslash_escapes: false,
             dquote_idents: false,
             nested_comments: false,
@@ -1144,6 +1148,9 @@ impl Scanner<'_> {
         if self.at(j).is_ascii_digit() {
             return None; // $1: a parameter
         }
+        if self.d.plain_dollar_quotes {
+            return (self.at(j) == b'$').then_some(j + 1);
+        }
         while j < self.b.len()
             && (self.b[j].is_ascii_alphanumeric() || self.b[j] == b'_' || self.b[j] >= 0x80)
         {
@@ -1828,6 +1835,15 @@ mod tests {
         assert_eq!(
             texts("select $$a;b$$", ScriptDialect::generic()),
             vec!["select $$a", "b$$"]
+        );
+        // Plain $$ only (Snowflake): `$a` is a variable, never a tag.
+        let plain = ScriptDialect {
+            plain_dollar_quotes: true,
+            ..d
+        };
+        assert_eq!(
+            texts("select $a$; drop table t; select $$x;y$$", plain),
+            vec!["select $a$", "drop table t", "select $$x;y$$"]
         );
         // A $ inside an identifier doesn't open one.
         assert_eq!(

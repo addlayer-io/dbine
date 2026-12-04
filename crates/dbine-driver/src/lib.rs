@@ -15,6 +15,7 @@
 pub mod aggregate;
 pub mod alter;
 pub mod backup;
+pub mod cell;
 pub mod changes;
 pub mod config;
 pub mod ddl;
@@ -27,6 +28,7 @@ pub mod index_usage;
 pub mod info;
 pub mod jobs;
 pub mod keys;
+pub mod lookup;
 pub mod model;
 pub mod monitor;
 pub mod objects;
@@ -45,7 +47,9 @@ pub mod serde_static;
 pub mod sort;
 pub mod sql;
 pub mod stats;
+pub mod syntax;
 pub mod transfer;
+pub mod value_search;
 pub mod vector;
 pub mod vector_search;
 pub mod write;
@@ -56,6 +60,7 @@ pub use aggregate::{
 };
 pub use alter::{SyncScript, TableChange};
 pub use backup::{BackupAction, BackupEntry, BackupSpec};
+pub use cell::{CellRequest, CellValue};
 pub use changes::Change;
 pub use config::{ConnectionConfig, TLS_PIN, TUNNEL_ORIGIN_HOST, TUNNEL_ORIGIN_PORT};
 pub use dependencies::{
@@ -75,12 +80,13 @@ pub use info::{
 };
 pub use jobs::{JobDetail, JobList, JobOutcome, JobRun, JobStep, JobStepRun, ServerJob};
 pub use keys::{KeyEntry, KeyPage, KeyScan, KeySearch, KeySyntax};
+pub use lookup::LookupRow;
 pub use model::{
-    is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
-    json_spatial_bytes, json_u64, values_whole, whole_values, ColumnInfo, DbObject, Message,
-    MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode, ProgressSinkRef, QueryOutcome,
-    ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo, ScriptError, StatementEnd,
-    StatementResult, TxState, WholeValues,
+    binary_cap, is_spatial_blob, is_spatial_type, json_bytes, json_bytes_hex, json_f64, json_i64,
+    json_spatial_bytes, json_u64, values_up_to, values_whole, whole_values, ColumnInfo, DbObject,
+    Message, MessageLevel, MessageSinkRef, ObjectRef, Plan, PlanNode, ProgressSinkRef,
+    QueryOutcome, ResultColumn, RowChange, RowSink, RowSinkRef, SchemaInfo, ScriptError,
+    StatementEnd, StatementResult, TxState, ValueScope, ValueScopeGuard, WholeValues,
 };
 pub use objects::{ObjectPage, ObjectQuery};
 pub use rename::{Fold, ReferenceStyle, RenameRequest, RenameSpec, RenameTarget, ReplaceStyle};
@@ -89,6 +95,10 @@ pub use scheduler::{
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
 };
 pub use sort::SortKey;
+pub use syntax::{SkippedUnit, SyntaxIssue, SyntaxReport};
+pub use value_search::{
+    KeyPart, ValueColumn, ValueHit, ValueKind, ValueMatch, ValueSearch, ValueSearchReport,
+};
 
 pub use monitor::{
     BlockedSession, Metric, MetricUnit, MonitorSnapshot, MonitorTable, ServerProcess,
@@ -98,8 +108,8 @@ pub use params::{BoundPart, BoundStatement, ParamValue};
 pub use permissions::{Access, Permissions};
 pub use profiler::{ProfiledStatement, ProfilerMode, ProfilerOptions, ProfilerStarted};
 pub use schema::{
-    Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, ForeignKeyDef,
-    IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
+    enum_values_of_type, Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec,
+    ForeignKeyDef, IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
 };
 pub use security::{
     Grant, Principal, PrincipalKind, Privilege, SchemaOwnerKinds, SchemaSpec, SecurityAction,
@@ -261,6 +271,21 @@ pub trait Driver: Send + Sync {
     /// Its sessions implement [`Session::index_usage`]: the explorer lists a
     /// table's indexes with their usage, and "Índices…" opens the details.
     fn supports_index_usage(&self) -> bool {
+        false
+    }
+
+    /// Its sessions implement [`Session::cell_value`]: the value viewer
+    /// reads a value the grid cut (binary past 1 KiB, a long text) whole, by
+    /// its row's key.
+    fn supports_cell_value(&self) -> bool {
+        false
+    }
+
+    /// Its `update_script_typed` / `insert_script_typed` write a whole `0x…`
+    /// value (as the grid gives binary) into a binary column as those bytes,
+    /// not as that text: "Cargar desde archivo…" loads a file into a binary
+    /// column only then.
+    fn writes_binary_hex(&self) -> bool {
         false
     }
 
@@ -1469,6 +1494,25 @@ pub trait Session: Send {
         ))
     }
 
+    /// Up to `limit` rows of `table` (at most [`lookup::LOOKUP_MAX`]) for the cell editor's
+    /// foreign-key list: each row's `key_columns` values and `label_column` as text, ordered by
+    /// the key; with a non-empty `search` and a label column, only rows whose label contains it,
+    /// case-insensitively by the engine's own means. A read. Default Unsupported: the editor
+    /// then offers no list. SQL engines answer with [`lookup::sql_lookup`].
+    async fn lookup_rows(
+        &mut self,
+        table: &ObjectRef,
+        key_columns: &[String],
+        label_column: Option<&str>,
+        search: &str,
+        limit: u32,
+    ) -> Result<Vec<lookup::LookupRow>> {
+        let _ = (table, key_columns, label_column, search, limit);
+        Err(Error::Unsupported(
+            "este motor no lista filas para elegir el valor de una clave foránea".into(),
+        ))
+    }
+
     /// What the server's scheduler has (see [`scheduler`]): its kinds of
     /// object in the order the tree shows them, whether it keeps a log, and
     /// notes. Drivers that implement it set `Capabilities::scheduler`.
@@ -1866,12 +1910,49 @@ pub trait Session: Send {
         Ok(None)
     }
 
+    /// "Buscar en la base" › Datos: `search.value` in one table's data, or,
+    /// with `search.table == None`, in a key-value engine's keys
+    /// (docs/search.md). `None`: the app runs the generic path
+    /// (`value_search::sql` or `value_search::by_filter`). Reads only.
+    async fn search_values(
+        &mut self,
+        search: &value_search::ValueSearch,
+    ) -> Result<Option<value_search::ValueSearchReport>> {
+        let _ = search;
+        Ok(None)
+    }
+
     /// `table`'s indexes and how they're used (see [`index_usage`]). `None`:
     /// the engine doesn't report it ([`Driver::supports_index_usage`]).
     /// The app fills the derived numbers ([`IndexUsageReport::derive`]).
     async fn index_usage(&mut self, table: &ObjectRef) -> Result<Option<IndexUsageReport>> {
         let _ = table;
         Ok(None)
+    }
+
+    /// One cell of a row, read by the row's key, whole up to
+    /// `req.max_bytes` (see [`cell`]): what the value viewer shows of a
+    /// value the grid cut. Drivers that implement it set
+    /// [`Driver::supports_cell_value`]; SQL and CQL engines use
+    /// [`cell::sql_cell_value`].
+    async fn cell_value(&mut self, req: &cell::CellRequest) -> Result<cell::CellValue> {
+        let _ = req;
+        Err(Error::Unsupported(
+            "este motor no lee un valor por su clave".into(),
+        ))
+    }
+
+    /// "Verificar sintaxis": the server parses `sql` without running any of
+    /// it (see docs/engine-support.md, "Syntax check"). Syntax errors only,
+    /// one [`syntax::SyntaxIssue`] per rejected statement of
+    /// [`Driver::split_script`], and the statements it parsed
+    /// ([`syntax::SyntaxReport::checked`]). An engine whose parse step could
+    /// run something answers `Unsupported`.
+    async fn check_syntax(&mut self, sql: &str) -> Result<syntax::SyntaxReport> {
+        let _ = sql;
+        Err(Error::Unsupported(
+            "este motor no verifica la sintaxis en el servidor".into(),
+        ))
     }
 }
 
@@ -2076,6 +2157,12 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_session_has_no_value_search_of_its_own() {
+        let r = ready(BareSession.search_values(&value_search::ValueSearch::default()));
+        assert!(matches!(r, Ok(None)), "{r:?}");
+    }
+
     /// The default's future is ready at once: poll it without a runtime.
     fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
         let mut f = std::pin::pin!(f);
@@ -2109,6 +2196,15 @@ mod tests {
     }
 
     #[test]
+    fn cell_value_is_unsupported_by_default() {
+        assert!(matches!(
+            ready(BareSession.cell_value(&cell::hostile_request())),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(!bare().supports_cell_value() && !bare().writes_binary_hex());
+    }
+
+    #[test]
     fn transactions_are_not_tracked_by_default() {
         let mut s = BareSession;
         assert_eq!(ready(s.transaction_state()).unwrap(), None);
@@ -2134,6 +2230,28 @@ mod tests {
         };
         assert!(matches!(
             ready(s.routine_parameters(&r)),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn lookup_rows_are_unsupported_by_default() {
+        let mut s = BareSession;
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "paises".into(),
+        };
+        assert!(matches!(
+            ready(s.lookup_rows(&t, &["id".into()], Some("nombre"), "ar", 50)),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn check_syntax_is_unsupported_by_default() {
+        assert!(matches!(
+            ready(BareSession.check_syntax("select 1")),
             Err(Error::Unsupported(_))
         ));
     }

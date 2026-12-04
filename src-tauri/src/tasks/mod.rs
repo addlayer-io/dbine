@@ -1033,6 +1033,136 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn snapshot_step_then_compare_against_it() {
+        let w = world("snap");
+        let out = w.dir.join("out");
+        let folder = out.to_string_lossy().into_owned();
+        let snap = out
+            .join("esperado.dbine-schema.json")
+            .to_string_lossy()
+            .into_owned();
+        let t = task(vec![
+            step(
+                "s",
+                kinds::SAVE_SNAPSHOT,
+                json!({"connection_id": "a", "database": "main", "folder": folder, "file_name": "esperado"}),
+            ),
+            step(
+                "c",
+                kinds::COMPARE_SCHEMAS,
+                json!({"source": {"type": "snapshot", "path": snap}, "target": {"connection_id": "b", "database": "main"}, "folder": folder, "file_name": "deriva"}),
+            ),
+        ]);
+        let run = run_task(&w.state, None, &t, "manual").await;
+        assert_eq!(run.status, RunStatus::Ok, "{run:#?}");
+        assert!(run.steps[0].outputs["file"].ends_with("esperado.dbine-schema.json"));
+        assert_eq!(
+            (
+                run.steps[0].outputs["tables"].as_str(),
+                run.steps[0].outputs["objects"].as_str()
+            ),
+            ("2", "0")
+        );
+        let text = std::fs::read_to_string(&snap).unwrap();
+        assert!(
+            !text.contains("ana") && !text.contains("beto"),
+            "schema only"
+        );
+        assert_eq!(
+            run.steps[1].outputs["differences"], "2",
+            "the same as comparing a with b live"
+        );
+        assert!(!run.steps[1].outputs.contains_key("source_commit"));
+        assert!(
+            run.steps[1]
+                .alert
+                .as_deref()
+                .unwrap_or("")
+                .contains("esperado.dbine-schema.json"),
+            "{:?}",
+            run.steps[1].alert
+        );
+        assert!(std::fs::read_to_string(out.join("deriva.sql"))
+            .unwrap()
+            .contains("extra"));
+        let _ = std::fs::remove_dir_all(&w.dir);
+    }
+
+    /// b's schema as a snapshot whose scope is only these tables.
+    async fn scoped_snapshot_of_b(w: &World, tables: &[&str]) -> String {
+        use crate::commands::compare_sources::{save_snapshot, SnapshotSaveArgs, SnapshotSource};
+        use dbine_schema::scope::{ObjectKey, Pick, Scope};
+        let model = crate::commands::compare::load_model(
+            &w.state,
+            crate::commands::compare::LoadArgs {
+                connection_id: "b".into(),
+                database: "main".into(),
+                schemas: vec![],
+            },
+        )
+        .await
+        .unwrap()
+        .model;
+        let objects = model
+            .tables
+            .iter()
+            .filter(|t| tables.contains(&t.name.as_str()))
+            .map(|t| ObjectKey {
+                schema: t.schema.clone(),
+                kind: t.kind.clone(),
+                name: t.name.clone(),
+            })
+            .collect();
+        let path = w.dir.join("b.dbine-schema.json");
+        save_snapshot(
+            &w.state,
+            SnapshotSaveArgs {
+                path: path.to_string_lossy().into_owned(),
+                source: SnapshotSource::Model {
+                    model,
+                    database: "main".into(),
+                    engine_version: None,
+                    scope: Some(Scope {
+                        schemas: Pick::All,
+                        kinds: Pick::All,
+                        objects: Pick::Only(objects),
+                    }),
+                    managed: false,
+                },
+            },
+        )
+        .await
+        .unwrap()
+        .path
+    }
+
+    #[tokio::test]
+    async fn compare_step_never_drops_outside_the_snapshot_scope() {
+        let w = world("scope");
+        let snap = scoped_snapshot_of_b(&w, &["people"]).await;
+        let folder = w.dir.join("out").to_string_lossy().into_owned();
+        let t = task(vec![step(
+            "c",
+            kinds::COMPARE_SCHEMAS,
+            json!({"source": {"type": "snapshot", "path": snap},
+                "target": {"connection_id": "a", "database": "main"}, "include_drops": true, "folder": folder, "file_name": "s"}),
+        )]);
+        let run = run_task(&w.state, None, &t, "manual").await;
+        assert_eq!(run.status, RunStatus::Ok, "{run:#?}");
+        let script = std::fs::read_to_string(w.dir.join("out").join("s.sql")).unwrap();
+        assert!(
+            !script.contains("extra"),
+            "a's `extra` is outside the snapshot: {script}"
+        );
+        assert!(
+            script.to_lowercase().contains("email"),
+            "people is inside: its extra column goes"
+        );
+        assert_eq!(run.steps[0].outputs["differences"], "1");
+        let _ = std::fs::remove_dir_all(&w.dir);
+    }
+
+    #[tokio::test]
     async fn export_compare_and_copy() {
         let w = world("steps");
         let out = w.dir.join("out");

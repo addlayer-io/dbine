@@ -287,6 +287,24 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
     if meta.is_empty() {
         return Ok(browse.to_string());
     }
+    Ok(with_metadata_filter(b, meta))
+}
+
+/// The browse of the records that pass any of `conditions` (metadata
+/// conditions, as [`condition`] writes them), for "Buscar en la base" ›
+/// Datos: one condition as it is, several joined with `$or`.
+pub(crate) fn any_of_browse(browse: &str, mut conditions: Vec<J>) -> Result<String> {
+    let b = parse(browse, NO_FILTER)?;
+    let filter = match conditions.len() {
+        1 => conditions.remove(0),
+        _ => any_of(conditions),
+    };
+    Ok(with_metadata_filter(b, vec![filter]))
+}
+
+/// `b` as a read by metadata (`fetch_by_metadata` for a list) with `meta`
+/// joined with `$and`, after a filter it already had.
+fn with_metadata_filter(b: Browse, mut meta: Vec<J>) -> String {
     let (path, mut body) = match b {
         Browse::List(p) => {
             let mut body: Obj = Vec::new();
@@ -312,7 +330,7 @@ pub fn filtered_browse(browse: &str, filters: &[ColumnFilter]) -> Result<String>
         .position(|(k, _)| k == "limit")
         .unwrap_or(body.len());
     body.insert(at, ("filter".into(), all_of(meta)));
-    Ok(format!("POST {path}\n{}", J::Obj(body).pretty()))
+    format!("POST {path}\n{}", J::Obj(body).pretty())
 }
 
 /// The browse sorted by the grid's column: as it is for `id` ascending.

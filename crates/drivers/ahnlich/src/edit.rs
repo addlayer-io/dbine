@@ -281,6 +281,29 @@ pub fn update_script(
     Ok(out.join("\n"))
 }
 
+/// The value viewer's read of one entry: `GETKEY` with its vector, written
+/// as [`delete_script`]'s `DELKEY` writes it.
+pub fn cell_command(
+    target: &ObjectRef,
+    key: &[(String, Value)],
+    types: &[ResultColumn],
+) -> Result<String> {
+    let (store, schema) = store_of(target)?;
+    let k = old_key(
+        &RowChange {
+            key: key.to_vec(),
+            set: Vec::new(),
+            row: Vec::new(),
+        },
+        types,
+    )?;
+    Ok(format!(
+        "GETKEY ({}) {}",
+        dsl::vector(&k.key),
+        dsl::in_store(&store, schema.as_deref())
+    ))
+}
+
 /// The entries with these keys, deleted ([`DELETE_BATCH`] per command).
 pub fn delete_script(
     target: &ObjectRef,
@@ -470,6 +493,19 @@ mod tests {
             update_script(&target(None), &[keyless], &[]),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn cell_command_quotes_the_key() {
+        let key = vec![("key".to_string(), json!([1, 0.5]))];
+        assert_eq!(
+            cell_command(&target(None), &key, &[]).unwrap(),
+            "GETKEY ([1, 0.5]) IN docs"
+        );
+        assert!(crate::dsl::parse(&cell_command(&target(None), &key, &[]).unwrap()).is_ok());
+        // Not a vector: no entry has it as its key.
+        assert!(cell_command(&target(None), &[("key".into(), json!("a b\"c\\d;e"))], &[]).is_err());
+        assert!(cell_command(&target(None), &[], &[]).is_err());
     }
 
     #[test]

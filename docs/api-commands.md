@@ -20,6 +20,11 @@ Each driver includes, besides what it already reported:
   its numbers and matched on their exact `float32` values, and data compare
   takes it as the default key. It is `false` for every other engine, where a
   vector in a primary key can't identify the row.
+- `supports_cell_value`: `boolean`. The value viewer reads a value the grid
+  cut whole by its row's key (`cell_value`, below).
+- `writes_binary_hex`: `boolean`. `update_script` / `insert_script` write a
+  whole `0x…` value into a binary column as those bytes ("Cargar desde
+  archivo…" on a binary column).
 
 ## Structure and DDL
 
@@ -28,8 +33,8 @@ Each driver includes, besides what it already reported:
 | `database_schema` | `{ connection_id, database }` | `TableSchema[]` |
 | `table_ddl` | `{ connection_id, table: TableSchema, parts: DdlParts }` | `string` |
 | `insert_script` | `{ connection_id, target: ObjectRef, columns: string[], rows: Cell[][] }` | `string` |
-
 | `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]] }] }` | `string` |
+| `lookup_rows` | `{ connection_id, database, table: ObjectRef, key_columns, label_column?, search?, limit? }` | `LookupRow[] \| null` |
 
 `DdlParts` is `{ drop, if_exists, create, indexes, foreign_keys }`, all booleans.
 
@@ -44,6 +49,17 @@ Each driver includes, besides what it already reported:
 - DBine only generates the code: it appends it to the query or opens it in a
   new one, and the user decides whether to run it.
 - An engine that can't update rows returns `bad_request` with the reason.
+
+`lookup_rows` lists the rows a foreign key can point to, for the cell
+editor's list. Each `LookupRow` is `{ key: Cell[], label?: string }`: the key's
+values in `key_columns` order and the label column's value as text.
+
+- Up to 50 rows, ordered by the key.
+- `search` is a case-insensitive contains on the label column; without a label
+  column it is ignored.
+- `null` where the engine (or its driver host) has no lookup: the editor then
+  shows no list.
+- A read on the metadata session, with a 15 s limit.
 
 ## Charts over the whole result (`chart_aggregate`)
 
@@ -88,6 +104,33 @@ Each driver includes, besides what it already reported:
   `cancel_query` with that `session_id` stops it (`cancelled`); a notebook
   cell's, with `nbx:<tab>`. Which engines group on the server:
   [engine-support.md](engine-support.md#result-pivot-table).
+
+## Value viewer (`cell_value`, `read_value_file`)
+
+| Command | args | Returns |
+|---|---|---|
+| `cell_value` | `{ request_id, connection_id, database, table: ObjectRef, key: [[col, value]], column, types: ResultColumn[], max_bytes }` | `CellValue` |
+| `read_value_file` | `{ path, as_bytes }` | `{ value, size }` |
+
+- `cell_value` reads one cell whole by its row's key (`Session::cell_value`),
+  for drivers whose `supports_cell_value` is set (see `list_drivers`). `key`
+  is the row's primary key, `_id` or a unique key, with the values as the
+  grid has them; `types` (optional) are the result's columns, for typed key
+  literals.
+- The answer: `{ value, found, truncated }`. `value` is as the grid gives it
+  (binary as `0x…`), whole up to `max_bytes`; past it, `truncated` is true
+  and a binary's hex ends in `…`. `found: false`: no row has that key any
+  more. A key that matches more than one row is an `sql` error.
+- `max_bytes` is clamped to 1–128 MiB (the setting's default is 64 MiB); a
+  missing key or column is `bad_request`.
+- It runs on a read-only session of its own, `cell:<request_id>`, closed
+  afterwards; `cancel_query` with that `session_id` stops it (`cancelled`).
+- `read_value_file` reads a file to load into a cell ("Cargar desde
+  archivo…"): `as_bytes` gives `0x` plus uppercase hex (the grid's form for
+  binary, which change scripts write as bytes where the driver's
+  `writes_binary_hex` is set), otherwise its UTF-8 text (`bad_request` when
+  it isn't UTF-8). Files up to 16 MiB; a larger one, or a path that isn't a
+  file, is `bad_request`.
 
 ## Table data with filters (`filtered_browse_query`)
 
@@ -183,15 +226,49 @@ How it works from the UI: `docs/schema-compare.md`.
 
 | Command | args | Returns |
 |---|---|---|
-| `schema_compare_load` | `{ connection_id, database, schemas? }` | `{ driver, tables: TableSchema[], objects: CodeObject[], warnings }` |
+| `schema_compare_load` | `{ connection_id, database, schemas? }` | `{ driver, tables: TableSchema[], objects: CodeObject[], warnings, engine_version? }` |
+| `schema_compare_load_side` | `{ side: { type: "live", connection_id, database, schemas } \| { type: "snapshot", path } \| { type: "folder", path } \| { type: "git", project_id, rev, path } }` | `{ driver, tables, objects, scope?, warnings, origin: { kind, label, driver, database, path?, commit?, taken_at?, app_version?, engine_version?, managed } }` |
+| `schema_snapshot_save` | `{ path, source: { from: "live", connection_id, database, schemas } \| { from: "model", model: DbModel, database, engine_version?, scope?, managed } }` | `{ path, tables, objects, warnings }` |
 | `schema_compare` | `{ left: DbModel, right: DbModel, options: { ignore_case, ignore_schema, ignore_comments } }` | `{ tables: TableDiff[], objects: ObjectDiff[] }` |
-| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id } }` | `RenameHint[]` from the AI (names and types only) |
+| `schema_compare_report` | `{ path, format: "html" \| "markdown", left: DbModel, right: DbModel, left_origin, right_origin, options, warnings, labels }` | `{ path, added, removed, changed }`: the differences as a self-contained HTML page (no external resource, no script, every text escaped) or Markdown, each object with its DDL diff (`-` left, `+` right); `labels` are the UI's `compare:report.*` texts |
+| `schema_compare_ai_renames` | `{ left: DbModel, right: DbModel, options, asker: { provider, model, ui_language, run_id }, connections, company_snapshot?, file_side? }` | `RenameHint[]` from the AI (names and types only) |
 | `schema_compare_convert` | `{ from_driver, to_driver, tables, target_schema }` | `{ tables, warnings }` |
 | `schema_sync_script` | `{ connection_id, tables: TableChange[], objects: ObjectChange[], views: CodeObject[] }` | `{ statements, warnings }` |
 | `schema_sync_run` | `{ connection_id, database, statements, run_id, atomic? }` | `{ done, failed: [index, error] \| null, rolled_back }` |
 
+A side other than a live database is a schema snapshot, a
+`*.dbine-schema.json` file: `{ format: "dbine-schema", version: 1, driver,
+engine_version?, database, schemas, taken_at, app_version, scope, managed?,
+warnings?, files?, model: DbModel }`. It's pretty JSON with a fixed key order
+and sorted lists, so git diffs stay readable, and it holds the schema only,
+never data or credentials. Reading it is capped at 256 MiB, it's validated
+strictly, and a newer `version` is refused. A scripts folder is recognized by
+its `model.dbine-schema.json`, whose `files: [{ path, sha256, order, object? }]`
+are checked: a script whose hash differs (BOM and CRLF don't count) or that's
+missing comes back as a warning. A `git` side reads a snapshot, or a folder's
+`model.dbine-schema.json` and its scripts, at a revision of a project: a
+commit hash, a branch, a tag or `HEAD` (`""` is `HEAD`). The revision's text
+is checked, then `git check-ref-format`, then it's resolved with `git
+rev-parse --verify --end-of-options`; `origin.commit` is the full hash.
+`scope` is `{ schemas, kinds, objects }`, each
+`"all"` or a list (`objects` as `{ schema, kind, name }`): `schema_compare`
+leaves out whatever lies outside either side's scope, so it's neither added
+nor removed. `company_snapshot: true` in `schema_compare_ai_renames` applies
+the company's AI policy to a side taken from a DBine Enterprise connection
+(the snapshot's `managed`, which the generator sets from the saved
+connection). `file_side: true` says a side is a file at all: since a file's
+`managed` can be edited away, while a signed-in Enterprise profile forbids the
+AI every file side is refused too. `ai_chat` and `ai_fix_error` take
+`file_side` and `company_snapshot` in their `context` for the same rule (the
+editor's text is a Compare sync script built from a file side), and a scoped
+model in `schema_compare_ai_renames` counts as a file side whatever
+`file_side` says. A side's listed scripts are hashed as
+they're read and only their digests kept, at most 256 MiB in all per side; a
+link that leads out of the folder counts as missing.
+
 The types:
 
+- `DbModel` is `{ driver, tables, objects, scope? }`.
 - `CodeObject` is `{ kind, schema, name, definition }`: views, materialized
   views, procedures, functions and triggers, with their code.
 - `schema_compare` is pure, with no connection. The UI calls it again on its
@@ -384,10 +461,31 @@ The statements' durations are recorded when each one ends (the
   - `data_tables: ObjectRef[] | null`: with `options.data`, the tables whose
     rows are written (only those also in `objects`); `null` = every table. The
     progress `total` and the returned `rows` count only those tables.
+  - `per_object: boolean` (default `false`): `path` is a folder, and each
+    object goes to its own file (below).
 - **Destination:**
   - with `path`, it writes the file and reports progress as it goes;
-  - without `path`, it returns the text to open in the editor (with a size cap).
-- **Returns:** `{ script: string | null, objects: number, rows: number }`
+  - without `path`, it returns the text to open in the editor (with a size cap);
+  - with `per_object`, one file per object in the folder `path`:
+    `<schema>/<kind>/<name>.<ext>` (no schema level when there's none; the
+    extension follows the script language), in the script's order, with
+    each table's foreign keys in `<schema>/foreign_key/<table>.<ext>`. It
+    also writes `model.dbine-schema.json` (the objects' model, with `files:
+    [{ path, sha256, order, object }]`, the hashes taken with any BOM stripped
+    and CRLF as LF) and `run-order.txt`. It's refused with `drop` or `data`,
+    and in a non-empty folder without a DBine model. Files go to
+    `<file>.dbine-new` and are renamed into place only when the run ends
+    well, and never through a link at that name (a link there is replaced);
+    a file DBine didn't write is never overwritten. Of the previous model's
+    files that weren't written again, only those with the shape of DBine's
+    scripts (`<schema>/<kind>/<name>.<ext>`) and the content it wrote (their
+    hash) are deleted: the rest stay, and `notes` lists them. No header
+    comment and no date go in, so an unchanged database gives the same
+    files.
+- **Returns:** `{ script: string | null, objects: number, rows: number, files?: number, notes?: string[] }`:
+  with `per_object`, `files` is how many were written and `notes` what a
+  single script says in its header comments (definitions that couldn't be
+  read, conversion losses) and the previous run's files it kept.
 - **Script order:**
   1. the DROPs, if requested;
   2. all the tables: CREATE and indexes;
@@ -551,8 +649,9 @@ Events:
 
 | Command | args | Returns |
 |---|---|---|
-| `lint_script` | `{ connection_id, sql }` | `LintFinding[]` |
+| `lint_script` | `{ connection_id, sql, skip_syntax? }` | `LintFinding[]` |
 | `lint_rules` | — | `Rule[]` |
+| `check_syntax` | `{ connection_id, database?, sql }` | `SyntaxCheck` |
 
 - `LintFinding`: `{ rule, severity, start, end, line, params }`. `start` and
   `end` are JS string indexes (UTF-16), `line` is the line of `start` (from 1)
@@ -563,8 +662,27 @@ Events:
   `mongodb`, `couchdb`, `search`, `redis`, `etcd`, `cypher`, `dax`, `qdrant`,
   `chroma`, `milvus`, `pinecone`, `weaviate`, `ahnlich`, `lancedb`,
   `helixdb`).
-- It is text analysis only: it doesn't query the database. Each rule's texts
-  are in the interface.
+- `lint_script` is text analysis only: it doesn't query the database. Each
+  rule's texts are in the interface. On engines with a parser grammar, the
+  `syntax` rule also reads each statement it can be sure of;
+  `skip_syntax: true` (the rule is off in Settings) skips that parse.
+- `check_syntax` ("Verificar sintaxis") asks the server to parse `sql`
+  without running any of it. `SyntaxCheck`: `{ supported, findings, checked,
+  skipped }`, with findings of rule `syntax-server`.
+  - `checked`: `{ start, end, line }[]`, the statements the server really
+    parsed, at UTF-16 offsets of `sql`. The others weren't sent (DDL where
+    parsing could run it, a parse-mode switch, a block). An older driver
+    host or Bastion answers it empty: unknown, none reads as verified.
+  - `skipped`: `{ start, end, line, reason }[]`, the statements the check
+    left out on purpose, with why (`reason`: a backend message, in
+    Spanish): a SQL Server batch that could switch `PARSEONLY` off, the
+    statements left when the drivers' 30 s budget runs out.
+  - It runs on a dedicated read-only session, dropped after the check. The
+    drivers send statements for 30 s at most; a server that doesn't answer
+    within 60 s fails the check.
+  - A text with more than 1000 statements is refused.
+  - `supported: false` when the engine, or an older driver host or Bastion,
+    has no server check.
 
 ## Document the database ([`database-docs.md`](database-docs.md))
 
@@ -688,6 +806,38 @@ Cancel: `optimizer_cancel`, or `cancel_query` with
 
 Event: `code-search-progress`, with `{ search_id, done, total, hits }` (the new
 hits). Cancel: `cancel_query` with `session_id: "search:<search_id>"`.
+
+### Find a value in the data
+
+| Command | args | Returns |
+|---|---|---|
+| `search_values` | `{ connection_id, database, search_id, value, mode?, case_sensitive?, schemas?, table_filter?, kinds?, max_per_table?, table_time_limit_s?, key_pattern? }` | `{ hits, tables, searched, skipped, capped, truncated, cancelled }` |
+
+- `mode`: `exact`, `contains` (the default) or `starts_with`. Case-insensitive
+  unless `case_sensitive`.
+- `schemas`: the schemas to search, exactly; empty, every one.
+  `table_filter`: text the table's name contains, ignoring case.
+- `kinds`: the column kinds to search, of `text`, `number`, `date`, `uuid`
+  and `json`; empty, all five. Numbers are searched only when the value is a
+  number, dates only when it is a date or date-time, UUIDs when it is one or
+  part of one. Binary columns never are.
+- `max_per_table`: hits per table, 100 by default, 1 to 1000.
+  `table_time_limit_s`: 30 by default, 1 to 600; a table that takes longer is
+  interrupted and listed in `skipped`.
+- `key_pattern`: on engines with key search, the keys to look at.
+- A hit is `{ table, column, kind, value, whole, key }`: `value` is cut to 200
+  characters around the match unless `whole`; `key` is the row's primary key
+  as `[{ column, value }]`.
+- `skipped`: `[{ table, reason, message }]`, `reason` `time` or `error` (a
+  table the engine can't search is one too, with the engine's reason).
+  `capped`: the tables that reached `max_per_table`; on engines with key
+  search, the key pattern when the search stopped before reading every key.
+  `truncated`: the search stopped at 10,000 hits.
+
+Event: `value-search-progress`, with `{ search_id, done, total, hits, skipped,
+capped }` after each table (the new hits). Cancel: `cancel_query` with
+`session_id: "search:<search_id>"`, which reaches the search also while it
+connects and after it replaces its session.
 
 ## Find in files ([`find-in-files.md`](find-in-files.md))
 

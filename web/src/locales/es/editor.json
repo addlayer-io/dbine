@@ -14,6 +14,7 @@
     "planActual": "Ejecutar con plan real",
     "comment": "Comentar o descomentar",
     "format": "Formatear",
+    "checkSyntax": "Verificar sintaxis",
     "noFormat": "Excluir del formato",
     "find": "Buscar y reemplazar",
     "gotoLine": "Ir a la línea…",
