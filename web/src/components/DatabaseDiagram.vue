@@ -10,6 +10,8 @@ import { language } from '../i18n';
 import { CJK_FONTS } from '../styles/fonts';
 import { vKeyActivate } from '../composables/keyActivate';
 import { vectorIndexLine } from '../composables/vectorLabels';
+import { keyOf, placeNew, type Pos } from '../composables/diagramLayout';
+import type { DiagramRef, DiagramView } from '../api/savedDiagrams';
 
 // Entity-relationship diagram of a whole database: tables as cards (keys,
 // types, NOT NULL), foreign keys as curves from the FK column to the
@@ -18,12 +20,28 @@ import { vectorIndexLine } from '../composables/vectorLabels';
 // relations are gridded below. Tables can be dragged; "Reordenar" re-runs
 // the layout. Same canvas as the plan view: drag to pan, pinch or ⌘/Ctrl +
 // wheel to zoom, F fits, 0 resets. Double-click opens a table.
+// A saved diagram (docs/er-diagram.md) starts where it was left: its cards'
+// positions and its zoom. Tables that come later are placed under the
+// others, never by laying everything out again.
 
-const props = defineProps<{ schema: TableSchema[]; title?: string }>();
+const props = defineProps<{
+  schema: TableSchema[];
+  title?: string;
+  /** Where cards start (a saved diagram); read when mounted. Tables without one are placed. */
+  initialPositions?: Record<string, Pos> | null;
+  /** The zoom and pan to start with; none: fit. Read when mounted. */
+  initialView?: DiagramView | null;
+  /** Notes per table key (a saved diagram); null: no notes. */
+  notes?: Record<string, string> | null;
+}>();
 const emit = defineEmits<{
   'open-table': [table: { schema: string | null; name: string }];
   'export-svg': [svg: string];
   'export-png': [dataUrl: string];
+  /** Every card's position, after a layout, a placement, a removal or a drag. */
+  layout: [positions: Record<string, Pos>];
+  'view-change': [view: DiagramView];
+  note: [key: string, text: string];
 }>();
 const { t } = useTranslation();
 
@@ -71,7 +89,6 @@ interface Col { c: ColumnDef; pk: boolean; fk: boolean; ref: boolean }
 interface TNode { key: string; t: TableSchema; cols: Col[]; w: number; color: string }
 interface Rel { id: string; from: string; to: string; fk: ForeignKeyDef; self: boolean }
 
-const keyOf = (schema: string | null, name: string) => `${schema ?? ''}\u0001${name}`;
 const qualified = (t: TableSchema) => (t.schema ? `${t.schema}.${t.name}` : t.name);
 
 const schemas = computed(() => [...new Set(props.schema.map((t) => t.schema).filter((s): s is string => !!s))].sort());
@@ -346,18 +363,80 @@ function relayoutAndFit() {
     } finally {
       busy.value = false;
     }
+    emitLayout();
     nextTick(fit);
   }));
 }
+
+/** The positions were given (a saved diagram) or a card was dragged: a
+ *  filter no longer lays the cards out again. */
+let pinned = false;
+/** Where the next new cards go (`placeNext`), once. */
+let nextAt: Pos | null = null;
+
+function emitLayout() {
+  const out: Record<string, Pos> = {};
+  for (const k of Object.keys(pos)) if (model.value.nodes.has(k)) out[k] = { x: pos[k].x, y: pos[k].y };
+  emit('layout', out);
+}
+
+/** Visible cards without a position, under the others (or where
+ *  `placeNext` asked). Whether it placed any. */
+function placeMissing(): boolean {
+  const v = views.value;
+  const missing = visible.value.filter((n) => !pos[n.key]);
+  if (!missing.length) return false;
+  const placed = visible.value.filter((n) => pos[n.key]).map((n) => ({ ...pos[n.key], w: n.w, h: v.get(n.key)!.h }));
+  Object.assign(pos, placeNew(placed, missing.map((n) => ({ key: n.key, w: n.w, h: v.get(n.key)!.h })), nextAt));
+  nextAt = null;
+  return true;
+}
+
+/** Mounted: a saved diagram's positions and zoom, or the automatic layout. */
+function start() {
+  const given = props.initialPositions ?? {};
+  const known = visible.value.filter((n) => given[n.key]);
+  if (!known.length) { relayoutAndFit(); return; }
+  pinned = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    for (const n of known) pos[n.key] = { x: given[n.key].x, y: given[n.key].y };
+    const placed = placeMissing();
+    busy.value = false;
+    nextTick(() => {
+      const iv = props.initialView;
+      if (iv) {
+        Object.assign(view, { k: iv.k, x: iv.x, y: iv.y });
+        pz.markMoved();
+      } else fit();
+      if (placed) emitLayout();
+    });
+  }));
+}
+
+// The tables changed (a reload, a subset, an edit): the cards that stay keep
+// their place, the new ones are placed, the view doesn't move.
 watch(() => props.schema, () => {
-  expanded.clear();
-  selected.value = null;
+  const nodes = model.value.nodes;
+  for (const k of [...expanded]) if (!nodes.has(k)) expanded.delete(k);
+  if (selected.value && !nodes.has(selected.value)) selected.value = null;
   schemaFilter.value = schemaFilter.value.filter((s) => schemas.value.includes(s));
-  for (const k of Object.keys(pos)) delete pos[k];
-  relayoutAndFit();
+  // Relation ids are positional: dagre's routes may not fit them any more.
+  routes.clear();
+  laidAt.clear();
+  if (busy.value) return;
+  let changed = false;
+  for (const k of Object.keys(pos)) {
+    if (!nodes.has(k)) { delete pos[k]; changed = true; }
+  }
+  if (placeMissing()) changed = true;
+  if (changed) emitLayout();
 });
-watch([schemaFilter, keysOnly], relayoutAndFit);
-onMounted(relayoutAndFit);
+watch([schemaFilter, keysOnly], () => {
+  if (!pinned) { relayoutAndFit(); return; }
+  if (placeMissing()) emitLayout();
+});
+onMounted(start);
+watch(() => [view.k, view.x, view.y], () => emit('view-change', { k: view.k, x: view.x, y: view.y }));
 
 function onKey(e: KeyboardEvent) {
   if (pz.onKey(e)) return;
@@ -465,6 +544,10 @@ function onCardDown(e: PointerEvent, key: string) {
     window.removeEventListener('pointerup', up);
     dragging.value = null;
     if (!moved) selected.value = key;
+    else {
+      pinned = true;
+      emitLayout();
+    }
     pz.markMoved();
   };
   window.addEventListener('pointermove', move);
@@ -660,7 +743,39 @@ async function onExport(kind: 'svg' | 'png') {
   }
 }
 
-defineExpose({ exportSvg: buildSvg, exportPng, fit, relayout: relayoutAndFit, focusTable: (schema: string | null, name: string) => focusTable(keyOf(schema, name)) });
+/** A table drawn in the diagram was renamed: its card stays where it is. */
+function rekey(from: DiagramRef, to: DiagramRef) {
+  const a = keyOf(from.schema, from.name);
+  const b = keyOf(to.schema, to.name);
+  if (a === b) return;
+  if (pos[a]) { pos[b] = pos[a]; delete pos[a]; }
+  if (expanded.delete(a)) expanded.add(b);
+  if (selected.value === a) selected.value = b;
+}
+/** The canvas point at the middle of the view. */
+function center(): Pos {
+  return { x: Math.round((pz.size.w / 2 - view.x) / view.k), y: Math.round((pz.size.h / 2 - view.y) / view.k) };
+}
+
+defineExpose({
+  exportSvg: buildSvg, exportPng, fit, relayout: relayoutAndFit,
+  focusTable: (schema: string | null, name: string) => focusTable(keyOf(schema, name)),
+  rekey,
+  /** The next new tables go at `at` (canvas coordinates) instead of under the others. */
+  placeNext: (at: Pos) => { nextAt = at; },
+  center,
+});
+
+// -- notes (a saved diagram) -------------------------------------------------------------------
+function noteOf(key: string): string {
+  const n = props.notes?.[key];
+  return n && n.trim() ? n : '';
+}
+const noteDraft = ref('');
+watch([selected, () => props.notes], () => { noteDraft.value = selected.value ? noteOf(selected.value) : ''; }, { immediate: true });
+function saveNote() {
+  if (selected.value && noteDraft.value !== noteOf(selected.value)) emit('note', selected.value, noteDraft.value);
+}
 
 const fmtRules = (f: ForeignKeyDef) =>
   [f.on_delete ? `ON DELETE ${f.on_delete}` : '', f.on_update ? `ON UPDATE ${f.on_update}` : ''].filter(Boolean).join(' · ');
@@ -720,6 +835,7 @@ const fmtRules = (f: ForeignKeyDef) =>
           </el-dropdown-menu>
         </template>
       </el-dropdown>
+      <slot name="actions" />
     </div>
 
     <div class="dd-body">
@@ -772,7 +888,7 @@ const fmtRules = (f: ForeignKeyDef) =>
           <div
             v-for="n in visible"
             :key="n.key"
-            v-memo="[pos[n.key]?.x, pos[n.key]?.y, views.get(n.key), cardState(n), language]"
+            v-memo="[pos[n.key]?.x, pos[n.key]?.y, views.get(n.key), cardState(n), language, noteOf(n.key)]"
             v-key-activate.open
             class="dd-card"
             :class="{
@@ -788,6 +904,7 @@ const fmtRules = (f: ForeignKeyDef) =>
             <div class="dd-head" :style="n.color ? { boxShadow: `inset 0 3px 0 ${n.color}` } : undefined" :title="`${qualified(n.t)}${n.t.comment ? '\n' + n.t.comment : ''}\n${$t('diagram:card.openHint')}`">
               <span class="dd-name"><span v-if="n.t.schema" class="dd-sch">{{ n.t.schema }}.</span>{{ n.t.name }}</span>
               <span v-if="n.t.kind && n.t.kind !== 'table'" class="dd-kind">{{ n.t.kind }}</span>
+              <span v-if="noteOf(n.key)" class="dd-note-ic" :title="noteOf(n.key)"><el-icon><ei-chat-line-square /></el-icon></span>
             </div>
             <div
               v-for="c in views.get(n.key)!.rows"
@@ -879,6 +996,17 @@ const fmtRules = (f: ForeignKeyDef) =>
         </header>
 
         <section v-if="sel.t.comment" class="dd-sec"><p class="dd-comment">{{ sel.t.comment }}</p></section>
+
+        <section v-if="notes" class="dd-sec">
+          <h4>{{ $t('diagram:saved.notes') }}</h4>
+          <el-input
+            v-model="noteDraft"
+            type="textarea"
+            :autosize="{ minRows: 2, maxRows: 8 }"
+            :placeholder="$t('diagram:saved.notesPlaceholder')"
+            @change="saveNote"
+          />
+        </section>
 
         <section class="dd-sec">
           <h4>{{ $t('diagram:props.columns') }} <em>{{ sel.cols.length }}</em></h4>
@@ -1013,6 +1141,7 @@ const fmtRules = (f: ForeignKeyDef) =>
 .dd-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--nm-card-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dd-sch { font-weight: 400; color: var(--nm-card-dim); }
 .dd-kind { flex-shrink: 0; font-size: 10px; padding: 0 6px; line-height: 16px; border-radius: 8px; background: var(--nm-card-chip); color: var(--nm-text-dim); }
+.dd-note-ic { flex-shrink: 0; display: inline-flex; font-size: 13px; color: var(--nm-text-dim); }
 .dd-row {
   flex-shrink: 0; display: flex; align-items: center; gap: 0; height: 22px; padding: 0 10px; font-size: 12px; color: var(--nm-text);
 }

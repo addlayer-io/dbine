@@ -105,3 +105,43 @@ export function uniqueName(taken: string[], base: string): string {
   while (used.has(`${base} ${n}`.toLowerCase())) n++;
   return `${base} ${n}`;
 }
+
+/** A card already on the canvas: its top-left corner and size. */
+export interface Placed { x: number; y: number; w: number; h: number }
+
+/** Gap between placed cards, and the width a row of new cards may take. */
+const GAP = 32;
+const ROW_WIDTH = 2400;
+
+/** Positions for cards that have none, in input order: from `at` when given, else under everything
+ *  placed (left edge of the placed cards, 90 below their bottom), else at 0,0; 32 apart; a new row
+ *  when a card would end past start.x + 2400 (the row's tallest card + 32 lower). Rounded. */
+export function placeNew(placed: Placed[], boxes: { key: string; w: number; h: number }[], at?: Pos | null): Record<string, Pos> {
+  let start: Pos = { x: 0, y: 0 };
+  if (at) start = { x: at.x, y: at.y };
+  else if (placed.length) {
+    start = { x: Math.min(...placed.map((p) => p.x)), y: Math.max(...placed.map((p) => p.y + p.h)) + 90 };
+  }
+  const out: Record<string, Pos> = {};
+  let x = start.x;
+  let y = start.y;
+  let rowH = 0;
+  for (const b of boxes) {
+    if (x > start.x && x + b.w > start.x + ROW_WIDTH) {
+      x = start.x;
+      y += rowH + GAP;
+      rowH = 0;
+    }
+    out[b.key] = { x: Math.round(x), y: Math.round(y) };
+    x += b.w + GAP;
+    rowH = Math.max(rowH, b.h);
+  }
+  return out;
+}
+
+/** The tables a diagram shows: all with `refs` null, else those named (schema and name exactly), in `tables` order. */
+export function visibleTables<T extends DiagramRef>(tables: T[], refs: DiagramRef[] | null): T[] {
+  if (!refs) return tables;
+  const named = new Set(refs.map((r) => keyOf(r.schema, r.name)));
+  return tables.filter((t) => named.has(keyOf(t.schema, t.name)));
+}

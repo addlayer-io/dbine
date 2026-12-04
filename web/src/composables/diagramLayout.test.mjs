@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  emptyLayout, keyOf, noteList, noteMap, positionList, positionMap, readLayout, refOf, uniqueName,
+  emptyLayout, keyOf, noteList, noteMap, placeNew, positionList, positionMap, readLayout, refOf, uniqueName, visibleTables,
 } from './diagramLayout.ts';
 
 test('a saved layout reads back, and a damaged one reads as the whole database', () => {
@@ -36,4 +36,19 @@ test('a new name never repeats one of the database', () => {
   assert.equal(uniqueName([], 'Diagrama'), 'Diagrama');
   assert.equal(uniqueName(['Diagrama', 'Diagrama 2'], 'Diagrama'), 'Diagrama 3');
   assert.equal(uniqueName(['diagrama'], 'Diagrama'), 'Diagrama 2');
+});
+
+test('new cards go under what is placed, or where asked, and wrap at 2400', () => {
+  const placed = [{ x: 100, y: 0, w: 200, h: 300 }, { x: 400, y: 50, w: 200, h: 450 }];
+  assert.deepEqual(placeNew(placed, [{ key: 'a', w: 200, h: 100 }, { key: 'b', w: 250, h: 80 }]), { a: { x: 100, y: 590 }, b: { x: 332, y: 590 } });
+  assert.deepEqual(placeNew([], [{ key: 'a', w: 200, h: 100 }]), { a: { x: 0, y: 0 } });
+  assert.deepEqual(placeNew(placed, [{ key: 'a', w: 200, h: 100 }], { x: 7.6, y: 8.2 }), { a: { x: 8, y: 8 } });
+  const p = placeNew([], Array.from({ length: 8 }, (_, i) => ({ key: `t${i}`, w: 300, h: 100 + i })));
+  assert.deepEqual([p.t6, p.t7], [{ x: 1992, y: 0 }, { x: 0, y: 138 }]);
+});
+
+test('a diagram shows all its tables or the ones it names', () => {
+  const t = [{ schema: 'public', name: 'a' }, { schema: null, name: 'b' }, { schema: 'public', name: 'c' }];
+  assert.equal(visibleTables(t, null), t);
+  assert.deepEqual(visibleTables(t, [{ schema: 'public', name: 'c' }, { schema: null, name: 'b' }, { schema: 'x', name: 'a' }]), [t[1], t[2]]);
 });

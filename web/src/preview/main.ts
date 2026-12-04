@@ -54,6 +54,7 @@ import { createApp, h, reactive, ref } from 'vue';
 import { createPinia } from 'pinia';
 import SettingsDialog from '../components/SettingsDialog.vue';
 import { installSettingsMock } from './samples';
+import { keyOf } from '../composables/diagramLayout';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { useSyncStore } from '../stores/sync';
@@ -222,6 +223,8 @@ function designer() {
 }
 
 // view=diagram | diagram-big (150 × 20) | diagram-parallel | diagram-nofk | diagram-empty; &select=<table> selects one.
+// &saved=1: a saved diagram (half the cards where it left them, the rest placed under them, and a note); its
+// `layout`, `view-change` and `note` events go to the console.
 // Exports download in the browser (the app saves them with its own dialog).
 function diagram() {
   const schema = view === 'diagram-big' ? bigSchema()
@@ -233,8 +236,16 @@ function diagram() {
   const diagramRef = ref<{ focusTable: (s: string | null, n: string) => void } | null>(null);
   const pick = params.get('select');
   if (pick) setTimeout(() => { const t = schema.find((x) => x.name === pick); if (t) diagramRef.value?.focusTable(t.schema, t.name); }, 300);
+  const saved = params.get('saved') === '1';
+  const initialPositions = saved
+    ? Object.fromEntries(schema.slice(0, Math.ceil(schema.length / 2)).map((t, i) => [keyOf(t.schema, t.name), { x: (i % 3) * 320, y: Math.floor(i / 3) * 300 }]))
+    : null;
+  const notes = saved && schema[0] ? { [keyOf(schema[0].schema, schema[0].name)]: 'Clientes activos: los que compraron en los últimos 12 meses.' } : null;
   return h(DatabaseDiagram, {
-    ref: diagramRef, schema, title: 'ventas',
+    ref: diagramRef, schema, title: 'ventas', initialPositions, notes,
+    onLayout: (p: Record<string, { x: number; y: number }>) => console.log('layout', p),
+    onViewChange: (v: { k: number; x: number; y: number }) => console.log('view-change', v),
+    onNote: (key: string, text: string) => console.log('note', key, text),
     onOpenTable: (t: { schema: string | null; name: string }) => console.log('open-table', t),
     onExportSvg: (svg: string) => download(URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })), 'diagrama.svg'),
     onExportPng: (url: string) => download(url, 'diagrama.png'),

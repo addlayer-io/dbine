@@ -66,6 +66,12 @@
     "delete": "Borrar diagrama",
     "deleteTitle": "Borrar diagrama",
     "deleteConfirm": "¿Borrar el diagrama «{{name}}»? La base de datos no cambia.",
-    "gone": "El diagrama ya no existe"
+    "gone": "El diagrama ya no existe",
+    "save": "Guardar diagrama…",
+    "saved": "Diagrama «{{name}}» guardado",
+    "tables": "Tablas",
+    "allTables": "Todas las tablas",
+    "notes": "Notas",
+    "notesPlaceholder": "Notas de esta tabla en el diagrama"
   }
 }
