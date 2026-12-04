@@ -5,6 +5,7 @@
     "cut": "Recortar",
     "copy": "Copiar",
     "paste": "Colar",
+    "pastePlain": "Colar sem formatação",
     "selectAll": "Selecionar tudo",
     "runSelection": "Executar a seleção",
     "runAll": "Executar tudo",

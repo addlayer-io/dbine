@@ -48,7 +48,8 @@
       "find": "Cari dan ganti",
       "gotoLine": "Ke baris…",
       "autocomplete": "Saran pelengkapan otomatis",
-      "toggleVim": "Aktifkan atau nonaktifkan mode Vim"
+      "toggleVim": "Aktifkan atau nonaktifkan mode Vim",
+      "pastePlain": "Tempel tanpa format"
     },
     "results": {
       "export": "Ekspor hasil…"

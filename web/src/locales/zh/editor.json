@@ -5,6 +5,7 @@
     "cut": "剪切",
     "copy": "复制",
     "paste": "粘贴",
+    "pastePlain": "无格式粘贴",
     "selectAll": "全选",
     "runSelection": "运行所选内容",
     "runAll": "全部运行",

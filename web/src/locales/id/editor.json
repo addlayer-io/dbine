@@ -5,6 +5,7 @@
     "cut": "Potong",
     "copy": "Salin",
     "paste": "Tempel",
+    "pastePlain": "Tempel tanpa format",
     "selectAll": "Pilih semua",
     "runSelection": "Jalankan pilihan",
     "runAll": "Jalankan semua",

@@ -48,7 +48,8 @@
       "find": "Trova e sostituisci",
       "gotoLine": "Vai alla riga…",
       "autocomplete": "Suggerimenti di completamento",
-      "toggleVim": "Attiva o disattiva la modalità Vim"
+      "toggleVim": "Attiva o disattiva la modalità Vim",
+      "pastePlain": "Incolla senza formattazione"
     },
     "results": {
       "export": "Esporta i risultati…"

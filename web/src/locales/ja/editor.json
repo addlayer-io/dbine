@@ -5,6 +5,7 @@
     "cut": "切り取り",
     "copy": "コピー",
     "paste": "貼り付け",
+    "pastePlain": "書式なしで貼り付け",
     "selectAll": "すべて選択",
     "runSelection": "選択範囲を実行",
     "runAll": "すべて実行",

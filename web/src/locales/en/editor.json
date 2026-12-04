@@ -5,6 +5,7 @@
     "cut": "Cut",
     "copy": "Copy",
     "paste": "Paste",
+    "pastePlain": "Paste without formatting",
     "selectAll": "Select all",
     "runSelection": "Run selection",
     "runAll": "Run all",

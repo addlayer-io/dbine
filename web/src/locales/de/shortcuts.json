@@ -48,7 +48,8 @@
       "find": "Suchen und ersetzen",
       "gotoLine": "Gehe zu Zeile…",
       "autocomplete": "Autovervollständigungsvorschläge",
-      "toggleVim": "Vim-Modus ein- oder ausschalten"
+      "toggleVim": "Vim-Modus ein- oder ausschalten",
+      "pastePlain": "Ohne Formatierung einfügen"
     },
     "results": {
       "export": "Ergebnisse exportieren…"

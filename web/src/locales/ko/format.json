@@ -2,7 +2,7 @@
   "nav": "서식",
   "help": "서식을 적용했을 때 SQL의 모양입니다(⇧⌥F). 프로필은 동기화와 함께 전달되며 JSON으로 공유됩니다.",
   "onPaste": "붙여넣을 때 서식 적용",
-  "onPasteHelp": "여러 줄 SQL은 붙여넣을 때 연결의 프로필로 서식이 적용됩니다. ⌘Z로 붙여넣기 전체를 실행 취소할 수 있습니다. 문자열과 주석 안에는 서식을 적용하지 않습니다.",
+  "onPasteHelp": "여러 줄 SQL 문은 붙여넣을 때 연결의 프로필로 서식이 적용됩니다. ⌘Z로 붙여넣기 전체를 실행 취소할 수 있습니다. 문만 서식이 적용되며, 문자열과 주석 안, 문으로 시작하지 않는 부분에는 적용하지 않습니다. ⇧⌘V는 서식 없이 붙여넣습니다.",
   "defaultName": "기본값",
   "newName": "새 프로필",
   "profile": "프로필",
@@ -55,10 +55,17 @@
     "ask_other": "파일 {{count}}개에 서식을 적용하시겠습니까? 변경 사항은 git으로 되돌릴 수 있습니다.",
     "askNoGit_other": "파일 {{count}}개에 서식을 적용하시겠습니까? 이 폴더는 git 저장소가 아니므로 변경 사항을 되돌릴 수 없습니다.",
     "task_other": "파일 {{count}}개 서식 적용",
+    "setApart_other": "파일 {{count}}개를 건너뜁니다. git이 없거나 커밋되지 않은 변경 사항이 있어 서식 적용을 git으로 되돌릴 수 없습니다.",
+    "includeAll": "함께 포함…",
+    "includeWarn_other": "git이 없거나 커밋되지 않은 변경 사항이 있는 파일 {{count}}개에도 서식을 적용하시겠습니까? 이 변경은 git으로 되돌릴 수 없습니다. 되돌아갈 커밋된 버전이 없거나 아직 커밋하지 않은 내용과 섞입니다.",
+    "onlyRisky_other": "파일 {{count}}개 모두 git이 없거나 커밋되지 않은 변경 사항이 있어 서식 적용을 git으로 되돌릴 수 없습니다. 그래도 서식을 적용하시겠습니까?",
+    "formatAnyway": "그래도 서식 적용",
     "summary": "{{changed}}개 적용, {{unchanged}}개 변경 없음, {{skipped}}개 건너뜀",
     "unsaved": "{{path}}: 탭에 저장하지 않은 변경 사항이 있습니다",
     "conflict": "{{path}}: 서식 적용 중 디스크에서 변경되었습니다",
-    "failed": "{{path}}: {{detail}}"
+    "failed": "{{path}}: {{detail}}",
+    "uncommitted": "{{path}}: 건너뜀, git이 없거나 커밋되지 않은 변경 사항 있음",
+    "directives": "{{path}}: 건너뜀, 서식 적용 시 손실되는 클라이언트 명령(DELIMITER, \\set, SQL*Plus의 / 등)이 있음"
   },
   "import": {
     "done": "프로필을 가져왔습니다: 새 항목 {{added}}개, 교체 {{replaced}}개.",

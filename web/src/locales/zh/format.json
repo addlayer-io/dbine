@@ -2,7 +2,7 @@
   "nav": "格式",
   "help": "SQL 格式化后的样子（⇧⌥F）。配置文件会随同步传递，并以 JSON 形式共享。",
   "onPaste": "粘贴时格式化",
-  "onPasteHelp": "多行 SQL 会在粘贴时按连接的配置文件格式化。⌘Z 会撤销整次粘贴。字符串和注释内不会格式化。",
+  "onPasteHelp": "超过一行的 SQL 语句会在粘贴时按连接的配置文件格式化。⌘Z 会撤销整次粘贴。仅格式化语句：字符串和注释内以及不以语句开头的内容不会格式化；⇧⌘V 可无格式粘贴。",
   "defaultName": "默认",
   "newName": "新建配置文件",
   "profile": "配置文件",
@@ -55,10 +55,17 @@
     "ask_other": "格式化 {{count}} 个文件？可以通过 git 撤销更改。",
     "askNoGit_other": "格式化 {{count}} 个文件？此文件夹不是 git 仓库：更改将无法撤销。",
     "task_other": "格式化 {{count}} 个文件",
+    "setApart_other": "已跳过 {{count}} 个文件：未使用 git 或有未提交的更改，其格式化无法用 git 撤销。",
+    "includeAll": "也包含它们…",
+    "includeWarn_other": "也要格式化 {{count}} 个未使用 git 或有未提交更改的文件吗？这些更改无法用 git 撤销：没有可回退的已提交版本，或会与尚未提交的内容混在一起。",
+    "onlyRisky_other": "所有 {{count}} 个文件都未使用 git 或有未提交的更改：其格式化无法用 git 撤销。仍要格式化吗？",
+    "formatAnyway": "仍然格式化",
     "summary": "已格式化 {{changed}} 个，未更改 {{unchanged}} 个，已跳过 {{skipped}} 个",
     "unsaved": "{{path}}：标签页中有未保存的更改",
     "conflict": "{{path}}：格式化期间磁盘上的文件已更改",
-    "failed": "{{path}}：{{detail}}"
+    "failed": "{{path}}：{{detail}}",
+    "uncommitted": "{{path}}：已跳过，未使用 git 或有未提交的更改",
+    "directives": "{{path}}：已跳过，包含客户端命令（DELIMITER、\\set、SQL*Plus 的 /……），格式化会丢失它们"
   },
   "import": {
     "done": "已导入配置文件：新增 {{added}} 个，替换 {{replaced}} 个。",
