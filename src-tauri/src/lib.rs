@@ -517,6 +517,7 @@ pub fn run() {
             commands::projects::project_set_remote,
             commands::projects::project_set_identity,
             commands::projects::project_list_dir,
+            commands::find_in_files::find_in_files,
             commands::projects::project_read_file,
             commands::projects::project_write_file,
             commands::projects::project_stat_files,

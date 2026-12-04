@@ -25,7 +25,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const MANIFEST_FILE: &str = ".dbine.json";
 const MANIFEST_MAX: u64 = 64 * 1024;
-const READ_MAX: u64 = 5 * 1024 * 1024;
+pub(crate) const READ_MAX: u64 = 5 * 1024 * 1024;
 const STAT_MAX: usize = 200;
 
 // -- events -----------------------------------------------------------------------------

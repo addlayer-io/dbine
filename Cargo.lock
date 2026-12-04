@@ -3601,6 +3601,7 @@ dependencies = [
  "qrcode",
  "quick-xml 0.42.0",
  "rcgen",
+ "regex",
  "reqwest 0.13.5",
  "rmp-serde",
  "rsa 0.10.0-rc.18",

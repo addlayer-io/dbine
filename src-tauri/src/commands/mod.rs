@@ -22,6 +22,7 @@ pub mod estimate;
 pub mod explorer;
 pub mod export;
 pub mod feedback;
+pub mod find_in_files;
 pub mod folders;
 pub mod functions;
 pub mod git_cli;
