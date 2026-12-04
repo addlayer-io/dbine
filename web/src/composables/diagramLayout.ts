@@ -1,0 +1,107 @@
+import type { DiagramLayout, DiagramRef, DiagramView } from '../api/savedDiagrams';
+
+// A saved ER diagram's layout document (docs/er-diagram.md): the tables it
+// shows, the cards' positions, the zoom and a note per table. Reading never
+// throws: a damaged or older document gives what can be kept, and the whole
+// database when nothing can. No Vue or Tauri imports, so `node --test` loads
+// it (diagramLayout.test.mjs).
+
+export type Pos = { x: number; y: number };
+
+/** A table's key on the canvas (DatabaseDiagram's): schema and name. */
+export function keyOf(schema: string | null, name: string): string {
+  return `${schema ?? ''}\u0001${name}`;
+}
+
+/** The table a key names (no schema: null). */
+export function refOf(key: string): DiagramRef {
+  const i = key.indexOf('\u0001');
+  const schema = key.slice(0, i);
+  return { schema: schema === '' ? null : schema, name: key.slice(i + 1) };
+}
+
+export function emptyLayout(): DiagramLayout {
+  return { version: 1, tables: null, positions: [], view: null, notes: [] };
+}
+
+/** The zoom range of the diagram's canvas. */
+const MIN_K = 0.05;
+const MAX_K = 2.5;
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** A table reference as stored, or null when it isn't one. */
+function readRef(v: unknown): DiagramRef | null {
+  if (!isObject(v)) return null;
+  const { schema, name } = v;
+  if (typeof name !== 'string' || !name) return null;
+  if (schema !== null && typeof schema !== 'string') return null;
+  return { schema, name };
+}
+
+/** The layout a saved diagram keeps, from whatever was stored. */
+export function readLayout(raw: unknown): DiagramLayout {
+  const out = emptyLayout();
+  if (!isObject(raw)) return out;
+  if (Array.isArray(raw.tables)) {
+    const seen = new Set<string>();
+    const tables: DiagramRef[] = [];
+    for (const r of raw.tables.map(readRef)) {
+      if (!r || seen.has(keyOf(r.schema, r.name))) continue;
+      seen.add(keyOf(r.schema, r.name));
+      tables.push(r);
+    }
+    out.tables = tables;
+  }
+  if (Array.isArray(raw.positions)) {
+    const at = new Map<string, DiagramLayout['positions'][number]>();
+    for (const p of raw.positions) {
+      const r = readRef(p);
+      if (!r || !isObject(p) || !finite(p.x) || !finite(p.y)) continue;
+      at.set(keyOf(r.schema, r.name), { ...r, x: Math.round(p.x), y: Math.round(p.y) });
+    }
+    out.positions = [...at.values()];
+  }
+  const v = raw.view;
+  if (isObject(v) && finite(v.k) && finite(v.x) && finite(v.y)) {
+    out.view = { k: Math.min(MAX_K, Math.max(MIN_K, v.k)), x: v.x, y: v.y } satisfies DiagramView;
+  }
+  if (Array.isArray(raw.notes)) {
+    const notes = new Map<string, DiagramLayout['notes'][number]>();
+    for (const n of raw.notes) {
+      const r = readRef(n);
+      if (!r || !isObject(n) || typeof n.text !== 'string' || !n.text.trim()) continue;
+      notes.set(keyOf(r.schema, r.name), { ...r, text: n.text });
+    }
+    out.notes = [...notes.values()];
+  }
+  return out;
+}
+
+export function positionMap(l: DiagramLayout): Record<string, Pos> {
+  return Object.fromEntries(l.positions.map((p) => [keyOf(p.schema, p.name), { x: p.x, y: p.y }]));
+}
+
+/** Positions as the document keeps them, sorted by table key. */
+export function positionList(m: Record<string, Pos>): DiagramLayout['positions'] {
+  return Object.keys(m).sort().map((k) => ({ ...refOf(k), x: m[k].x, y: m[k].y }));
+}
+
+export function noteMap(l: DiagramLayout): Record<string, string> {
+  return Object.fromEntries(l.notes.map((n) => [keyOf(n.schema, n.name), n.text]));
+}
+
+/** Notes as the document keeps them: blank ones left out, sorted by table key. */
+export function noteList(m: Record<string, string>): DiagramLayout['notes'] {
+  return Object.keys(m).sort().filter((k) => m[k].trim()).map((k) => ({ ...refOf(k), text: m[k] }));
+}
+
+/** `base`, or "base 2", "base 3"…: the first one not in `taken` (case-insensitive). */
+export function uniqueName(taken: string[], base: string): string {
+  const used = new Set(taken.map((n) => n.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  let n = 2;
+  while (used.has(`${base} ${n}`.toLowerCase())) n++;
+  return `${base} ${n}`;
+}

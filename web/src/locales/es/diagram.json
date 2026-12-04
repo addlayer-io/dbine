@@ -58,5 +58,14 @@
     "references": "Referencia a",
     "referencedBy": "Referenciada por",
     "outside": "fuera del diagrama"
+  },
+  "saved": {
+    "defaultName": "Diagrama",
+    "renamePrompt": "Nombre del diagrama",
+    "renameTitle": "Renombrar diagrama",
+    "delete": "Borrar diagrama",
+    "deleteTitle": "Borrar diagrama",
+    "deleteConfirm": "¿Borrar el diagrama «{{name}}»? La base de datos no cambia.",
+    "gone": "El diagrama ya no existe"
   }
 }

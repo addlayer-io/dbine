@@ -1507,7 +1507,7 @@ export interface RunningTask {
 }
 
 export type StateChangeKind =
-  | 'connection' | 'ssh_profile' | 'folder' | 'explorer' | 'query' | 'migration' | 'context'
+  | 'connection' | 'ssh_profile' | 'folder' | 'explorer' | 'query' | 'migration' | 'context' | 'diagram'
   | 'setting' | 'library' | 'history' | 'backup' | 'restore' | 'project';
 
 /** What a write to the local state changed (`dbine_core::StateChange`),

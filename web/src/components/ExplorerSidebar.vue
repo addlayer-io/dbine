@@ -30,6 +30,8 @@ import {
   deleteSavedMigration, duplicateSavedMigration, newMigration, openSavedMigration, renameSavedMigration, savedMigrationState, type SavedMigrationState,
 } from '../composables/savedMigrations';
 import type { SavedMigration } from '../api/savedMigrations';
+import { deleteSavedDiagram, duplicateSavedDiagram, newDiagram, openSavedDiagram, renameSavedDiagram } from '../composables/savedDiagrams';
+import type { SavedDiagram } from '../api/savedDiagrams';
 import type { SavedContext } from '../api/contexts';
 import { deleteContext, newContext, renameContext, toggleContext } from '../composables/contexts';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
@@ -78,6 +80,8 @@ import { saveLiveSnapshot } from '../composables/schemaSnapshot';
 type NodeType = 'group' | 'connection' | 'database' | 'schema' | 'folder' | 'queries' | 'object' | 'column' | 'query' | 'status'
   // "Migraciones" and its saved migrations.
   | 'migrations' | 'migration'
+  // "Diagramas" and its saved ER diagrams.
+  | 'diagrams' | 'diagram'
   // "Contextos": what the AI assistant gets in new chats.
   | 'contexts' | 'context'
   // A key database's search row, namespace folders and "Cargar más".
@@ -104,6 +108,7 @@ interface TNode {
   object?: DbObject;
   query?: SavedQuery;
   migration?: SavedMigration;
+  diagram?: SavedDiagram;
   context?: SavedContext;
   project?: ProjectInfo;
   /** A project's pending changes. */
@@ -191,6 +196,15 @@ function databaseChildren(c: SavedConnection, d: DriverInfo, db: string, parentI
       ? queries.map((q) => ({ id: `q:${q.id}`, label: q.name, type: 'query' as const, connectionId: c.id, database: db, query: q }))
       : [status(qid, 'empty', t('explorer:tree.noQueries'))],
   }];
+  // Saved ER diagrams of this database.
+  const diagrams = conns.diagrams[k]?.items ?? [];
+  const gid = `dgs:${c.id}:${db}`;
+  out.push({
+    id: gid, label: t('explorer:tree.diagrams'), type: 'diagrams', connectionId: c.id, database: db, count: diagrams.length,
+    children: diagrams.length
+      ? diagrams.map((g) => ({ id: `dg:${g.id}`, label: g.name, type: 'diagram' as const, connectionId: c.id, database: db, diagram: g }))
+      : [status(gid, 'empty', t('explorer:tree.noDiagrams'))],
+  });
   // Linked projects (git repos of scripts) whose base is this database.
   const linked = projects.projectsFor(c.id, db);
   const pid = `ps:${c.id}:${db}`;
@@ -820,6 +834,7 @@ function loadDatabase(connectionId: string, database: string, force = false) {
   });
   conns.loadQueries(connectionId, database, force);
   conns.loadMigrations(connectionId, database, force);
+  conns.loadDiagrams(connectionId, database, force);
   conns.loadPermissions(connectionId, database);
 }
 
@@ -834,6 +849,7 @@ function guarded(cid: string, db: string, action: keyof Permissions, item: MenuI
 function open(n: TNode, preview: boolean) {
   if (n.type === 'query' && n.query) tabs.openQuery(n.query, preview);
   if (n.type === 'migration' && n.migration) openSavedMigration(n.migration);
+  if (n.type === 'diagram' && n.diagram) openSavedDiagram(n.diagram);
   if (n.type === 'context' && n.context) tabs.openContext(n.context);
   if (n.type === 'object' && n.object && n.connectionId) {
     const kind = conns.driverOf(n.connectionId)?.object_kinds.find((k) => k.id === n.object!.kind);
@@ -1164,6 +1180,16 @@ async function onContext(e: MouseEvent, n: TNode) {
     case 'migrations':
       items.push({ label: t('explorer:menu.newMigration'), action: () => newMigration(cid!, db) });
       items.push({ label: t('common:refresh'), action: () => conns.loadMigrations(cid!, db, true) });
+      break;
+    case 'diagrams':
+      items.push({ label: t('explorer:menu.newDiagram'), action: () => newDiagram(cid!, db) });
+      items.push({ label: t('common:refresh'), action: () => conns.loadDiagrams(cid!, db, true) });
+      break;
+    case 'diagram':
+      items.push({ label: t('common:open'), action: () => openSavedDiagram(n.diagram!) });
+      items.push({ label: t('explorer:menu.renameEllipsis'), action: () => renameSavedDiagram(n.diagram!) });
+      items.push({ label: t('common:duplicate'), action: () => duplicateSavedDiagram(n.diagram!) });
+      items.push({ label: t('diagram:saved.delete'), danger: true, divided: true, action: () => deleteSavedDiagram(n.diagram!) });
       break;
     case 'migration':
       items.push({ label: t('common:open'), action: () => openSavedMigration(n.migration!) });
@@ -1849,7 +1875,7 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
   anchor = n;
   // Objects and queries open on click (expanding them needs the arrow);
   // everything else toggles.
-  if (n.type !== 'object' && n.type !== 'query' && n.type !== 'migration' && n.type !== 'context') {
+  if (n.type !== 'object' && n.type !== 'query' && n.type !== 'migration' && n.type !== 'diagram' && n.type !== 'context') {
     if (!node.isLeaf) tree.value?.[node.expanded ? 'collapseNode' : 'expandNode'](node);
     return;
   }
@@ -2007,6 +2033,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
             <el-icon v-else-if="n.type === 'folder'" class="ex-ic f"><ei-folder /></el-icon>
             <el-icon v-else-if="n.type === 'query'" class="ex-ic q"><ei-document /></el-icon>
             <el-icon v-else-if="n.type === 'migrations'" class="ex-ic q"><ei-switch /></el-icon>
+            <el-icon v-else-if="n.type === 'diagrams' || n.type === 'diagram'" class="ex-ic q"><ei-share /></el-icon>
             <el-icon v-else-if="n.type === 'contexts'" class="ex-ic q"><ei-memo /></el-icon>
             <el-icon v-else-if="n.type === 'context'" class="ex-ic q"><ei-document /></el-icon>
             <el-icon v-else-if="n.type === 'projects'" class="ex-ic g"><ei-folder-opened /></el-icon>
