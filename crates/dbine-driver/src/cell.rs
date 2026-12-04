@@ -221,6 +221,27 @@ pub fn clamp_limit(max: u64) -> u64 {
     max.clamp(1, MAX_CELL_BYTES)
 }
 
+/// `script` (a change script) when each of its lines fits an engine's
+/// limit on a statement (`max` bytes; `limit` says it, `engine` names the
+/// engine), else an error that says so, before anything is sent. A value
+/// loaded from a file goes whole into one line, as hex (twice its size),
+/// so a load past the limit is refused here; lines never make a statement
+/// longer, so a script of many small statements passes.
+pub fn fits_statement_limit(
+    script: String,
+    max: usize,
+    engine: &str,
+    limit: &str,
+) -> Result<String> {
+    match script.lines().map(str::len).max() {
+        Some(n) if n > max => Err(Error::Unsupported(format!(
+            "{engine} acepta sentencias de hasta {limit} y esta ocupa {:.1} MiB: el valor es demasiado grande para escribirlo así (un archivo se escribe en hex, el doble de su tamaño)",
+            n as f64 / 1_048_576.0
+        ))),
+        _ => Ok(script),
+    }
+}
+
 /// The clamped limit as the value scope's binary cut.
 fn limit(max: u64) -> usize {
     usize::try_from(clamp_limit(max)).unwrap_or(usize::MAX)
@@ -667,6 +688,28 @@ mod tests {
         assert_eq!(fake.caps, vec![Some(128 << 20)]);
         // A text is cut at the clamped limit too.
         assert_eq!(cap_value(json!("ab"), 0), (json!("a"), true));
+    }
+
+    /// Review of #310: a file loaded past an engine's limit on a statement
+    /// was sent and failed there. A line of the script (where a loaded
+    /// value goes whole, as hex) past `max` is refused before, naming the
+    /// limit; many small statements pass.
+    #[test]
+    fn a_statement_past_the_engines_limit_is_refused() {
+        let big = format!("UPDATE t SET b = X'{}' WHERE id = 1;", "AB".repeat(600_000));
+        let e = fits_statement_limit(big, 1_000_000, "Motor", "1 MB").unwrap_err();
+        let Error::Unsupported(m) = e else {
+            panic!("{e:?}")
+        };
+        assert!(
+            m.contains("Motor") && m.contains("1 MB") && m.contains("1.1 MiB"),
+            "{m}"
+        );
+        let many = "UPDATE t SET a = 'x' WHERE id = 1;\n".repeat(50_000);
+        assert_eq!(
+            fits_statement_limit(many.clone(), 1_000_000, "Motor", "1 MB").unwrap(),
+            many
+        );
     }
 
     #[test]

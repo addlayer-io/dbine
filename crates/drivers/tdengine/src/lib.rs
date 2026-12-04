@@ -109,6 +109,15 @@ pub struct TdDriver {
     info: DriverInfo,
 }
 
+/// TDengine's limit on a statement (1 MB): a change script whose statement
+/// is longer (a big file loaded into a cell) is refused before it's sent
+/// ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "TDengine", "1 MB")
+}
+
 #[async_trait]
 impl Driver for TdDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
@@ -233,7 +242,7 @@ impl Driver for TdDriver {
         columns: &[String],
         rows: &[Vec<Value>],
     ) -> Result<String> {
-        Ok(ddl::insert_script(
+        fits(ddl::insert_script(
             target.schema(),
             &target.name,
             columns,
@@ -242,7 +251,10 @@ impl Driver for TdDriver {
     }
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-        ddl::update_script(target.schema(), &target.name, changes).map_err(Error::Unsupported)
+        fits(
+            ddl::update_script(target.schema(), &target.name, changes)
+                .map_err(Error::Unsupported)?,
+        )
     }
 
     fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {

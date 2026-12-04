@@ -232,6 +232,16 @@ pub struct BigQuerySession {
     no_catalog_pages: bool,
 }
 
+/// BigQuery's limit on a query's text (1,024 K characters, about 1 MB): a
+/// change script whose statement is longer (a big file loaded into a
+/// cell) is refused before it's sent
+/// ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "BigQuery", "1 MB")
+}
+
 #[async_trait]
 impl Driver for BigQueryDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
@@ -387,7 +397,7 @@ impl Driver for BigQueryDriver {
         columns: &[String],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(ddl::insert_script(
+        fits(ddl::insert_script(
             target.schema(),
             &target.name,
             columns,
@@ -396,7 +406,7 @@ impl Driver for BigQueryDriver {
     }
 
     fn update_script(&self, target: &ObjectRef, changes: &[RowChange]) -> Result<String> {
-        Ok(ddl::update_script(target.schema(), &target.name, changes))
+        fits(ddl::update_script(target.schema(), &target.name, changes))
     }
 
     /// A whole `0x…` goes into a `BYTES` column as `FROM_HEX('…')`.
@@ -410,7 +420,7 @@ impl Driver for BigQueryDriver {
         columns: &[ResultColumn],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(ddl::insert_script_typed(
+        fits(ddl::insert_script_typed(
             target.schema(),
             &target.name,
             columns,
@@ -424,7 +434,7 @@ impl Driver for BigQueryDriver {
         changes: &[RowChange],
         types: &[ResultColumn],
     ) -> Result<String> {
-        Ok(ddl::update_script_typed(
+        fits(ddl::update_script_typed(
             target.schema(),
             &target.name,
             changes,

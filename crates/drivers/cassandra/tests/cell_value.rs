@@ -207,3 +207,32 @@ async fn cell_value_reads_whole_and_cut_on_cassandra() {
     };
     check("cassandra", &url).await;
 }
+
+/// Review of #310: Cassandra 4's native protocol takes a frame of 16 MiB;
+/// a bigger file loaded into a cell is refused before it's sent, naming
+/// the limit. ScyllaDB's frames are bigger: it isn't refused there.
+#[test]
+fn a_load_past_the_frame_is_refused_on_cassandra() {
+    let hex = "AB".repeat(9 << 20);
+    let d = driver("cassandra");
+    for r in [
+        d.update_script_typed(&table("t"), &[load(1, &hex)], &types()),
+        d.insert_script_typed(
+            &table("t"),
+            &types(),
+            &[vec![json!(1), json!(format!("0x{hex}"))]],
+        ),
+    ] {
+        match r {
+            Err(dbine_driver::Error::Unsupported(m)) => assert!(m.contains("16 MiB"), "{m}"),
+            other => panic!("{:?}", other.map(|s| s.len())),
+        }
+    }
+    let small = "AB".repeat(4 << 20);
+    assert!(d
+        .update_script_typed(&table("t"), &[load(1, &small)], &types())
+        .is_ok());
+    assert!(driver("scylladb")
+        .update_script_typed(&table("t"), &[load(1, &hex)], &types())
+        .is_ok());
+}

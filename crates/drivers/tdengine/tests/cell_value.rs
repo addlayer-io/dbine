@@ -131,3 +131,27 @@ async fn cell_value_reads_whole_and_cut() {
 
     run(&mut s, "DROP DATABASE IF EXISTS dbine_cv").await;
 }
+
+/// Review of #310: TDengine takes a statement of about 1 MB; a bigger file
+/// loaded into a cell is refused before it's sent, naming the limit.
+#[test]
+fn a_load_past_the_statement_limit_is_refused() {
+    let d = dbine_driver_tdengine::drivers().remove(0);
+    let change = |n: usize| RowChange {
+        key: vec![("ts".into(), json!("2024-01-01 00:00:00.000"))],
+        set: vec![("b".into(), json!(format!("0x{}", "AB".repeat(n))))],
+        ..Default::default()
+    };
+    match d.update_script(&table(), &[change(600_000)]) {
+        Err(dbine_driver::Error::Unsupported(m)) => assert!(m.contains("1 MB"), "{m}"),
+        other => panic!("{:?}", other.map(|s| s.len())),
+    }
+    let row = vec![
+        json!("2024-01-01 00:00:00.000"),
+        json!(format!("0x{}", "AB".repeat(600_000))),
+    ];
+    assert!(d
+        .insert_script(&table(), &["ts".into(), "b".into()], &[row])
+        .is_err());
+    assert!(d.update_script(&table(), &[change(400_000)]).is_ok());
+}

@@ -27,7 +27,7 @@ mod transfer;
 mod vector_search;
 
 use base64::Engine;
-use dbine_driver::sql::{qualified_name, quote_ident, select_top, split_statements, Limit, Quote};
+use dbine_driver::sql::{select_top, split_statements, Limit, Quote};
 use dbine_driver::{
     async_trait, json_bytes, json_f64, json_i64, kinds, Capabilities, ColumnDef, ColumnInfo,
     ConnectionConfig, CreateTemplate, DbObject, DdlParts, DesignerSpec, Driver, DriverInfo, Error,
@@ -370,7 +370,7 @@ impl Driver for SpannerDriver {
         columns: &[String],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(insert_script(target, columns, rows))
+        fits(insert_script(target, columns, rows))
     }
 
     /// A FLOAT64 vector column's values as `ARRAY<FLOAT64>[…]`: neither
@@ -381,7 +381,7 @@ impl Driver for SpannerDriver {
         columns: &[ResultColumn],
         rows: &[Vec<Json>],
     ) -> Result<String> {
-        Ok(insert_script_typed(target, columns, rows))
+        fits(insert_script_typed(target, columns, rows))
     }
 
     fn update_script(
@@ -389,7 +389,7 @@ impl Driver for SpannerDriver {
         target: &ObjectRef,
         changes: &[dbine_driver::RowChange],
     ) -> Result<String> {
-        update_script(target, changes)
+        fits(update_script(target, changes)?)
     }
 
     fn update_script_typed(
@@ -398,7 +398,7 @@ impl Driver for SpannerDriver {
         changes: &[dbine_driver::RowChange],
         types: &[ResultColumn],
     ) -> Result<String> {
-        update_script_typed(target, changes, types)
+        fits(update_script_typed(target, changes, types)?)
     }
 
     fn delete_script(
@@ -950,6 +950,15 @@ const OPT_GENERATED: &str = "generated_as";
 const OPT_STORED: &str = "stored";
 /// Columns left out of `SELECT *` (the TOKENLIST ones of search indexes).
 const OPT_HIDDEN: &str = "hidden";
+
+/// Spanner's limit on a statement's text (1 MB): a change script whose
+/// statement is longer (a big file loaded into a cell) is refused before
+/// it's sent ([`dbine_driver::cell::fits_statement_limit`]).
+const STATEMENT_MAX: usize = 1_000_000;
+
+fn fits(script: String) -> Result<String> {
+    dbine_driver::cell::fits_statement_limit(script, STATEMENT_MAX, "Cloud Spanner", "1 MB")
+}
 
 /// A GoogleSQL quoted name: `` `name` `` with a backslash written `\\` and
 /// a backtick `\``, the string escapes (doubling a backtick isn't one).
@@ -2233,6 +2242,41 @@ mod tests {
             key_literal(&types, "id", &Json::from("0x0A0B")),
             "FROM_HEX('0A0B')"
         );
+    }
+
+    /// Review of #310: Spanner takes a statement of about 1 MB; a bigger
+    /// file loaded into a cell is refused before it's sent, naming the
+    /// limit.
+    #[test]
+    fn a_load_past_the_statement_limit_is_refused() {
+        let d = drivers().pop().unwrap();
+        let t = ObjectRef {
+            kind: "table".into(),
+            schema: None,
+            name: "t".into(),
+        };
+        let types = [
+            ResultColumn::new("id", "INT64"),
+            ResultColumn::new("b", "BYTES(MAX)"),
+        ];
+        let change = |n: usize| dbine_driver::RowChange {
+            key: vec![("id".into(), Json::from(1))],
+            set: vec![("b".into(), Json::from(format!("0x{}", "AB".repeat(n))))],
+            ..Default::default()
+        };
+        let big = Json::from(format!("0x{}", "AB".repeat(600_000)));
+        for r in [
+            d.update_script_typed(&t, &[change(600_000)], &types),
+            d.insert_script_typed(&t, &types, &[vec![Json::from(1), big]]),
+        ] {
+            match r {
+                Err(Error::Unsupported(m)) => assert!(m.contains("1 MB"), "{m}"),
+                other => panic!("{:?}", other.map(|s| s.len())),
+            }
+        }
+        assert!(d
+            .update_script_typed(&t, &[change(400_000)], &types)
+            .is_ok());
     }
 
     #[test]

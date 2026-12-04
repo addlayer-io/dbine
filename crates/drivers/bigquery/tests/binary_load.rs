@@ -151,3 +151,24 @@ async fn loaded_bytes_read_back() {
     assert_eq!(out.results[0].rows[0][0], json!("0x00FF10"));
     run(&mut s, drop).await;
 }
+
+/// Review of #310: BigQuery takes a query of about 1 MB; a bigger file
+/// loaded into a cell is refused before it's sent, naming the limit.
+#[test]
+fn a_load_past_the_query_limit_is_refused() {
+    let d = driver();
+    let big = json!(format!("0x{}", "AB".repeat(600_000)));
+    for r in [
+        d.update_script_typed(&table(), &[set(1, "b", big.clone())], &types()),
+        d.insert_script_typed(&table(), &types(), &[vec![json!(1), big, json!("x")]]),
+    ] {
+        match r {
+            Err(dbine_driver::Error::Unsupported(m)) => assert!(m.contains("1 MB"), "{m}"),
+            other => panic!("{:?}", other.map(|s| s.len())),
+        }
+    }
+    let small = json!(format!("0x{}", "AB".repeat(400_000)));
+    assert!(d
+        .update_script_typed(&table(), &[set(1, "b", small)], &types())
+        .is_ok());
+}

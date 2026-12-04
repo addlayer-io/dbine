@@ -1674,14 +1674,14 @@ column and key names and escapes the key's values.
 | Spark Thrift Server, Apache Kyuubi, Apache Ignite 2, Apache Ignite 3, Mimer SQL | `X'…'`. |
 | Snowflake | `TO_BINARY('…', 'HEX')`. |
 | Amazon Athena, Trino, Presto, Starburst | `X'…'` into a `varbinary` (where the connector takes UPDATE and INSERT: Iceberg tables, for instance). |
-| Google BigQuery | `FROM_HEX('…')` into `BYTES`, in the `SET` and in the `WHERE`. |
+| Google BigQuery | `FROM_HEX('…')` into `BYTES`, in the `SET` and in the `WHERE`; a statement past the query limit (about 1 MB: a file of about 500 KB, written as hex) is refused before it's sent. |
 | Dremio | `FROM_HEX('…')` into a `VARBINARY` (Iceberg tables), in the `SET` and in the `WHERE`. |
 | Databricks SQL, Azure Databricks | `X'…'`. |
-| Google Cloud Spanner | `FROM_HEX('…')`. |
+| Google Cloud Spanner | `FROM_HEX('…')`; a statement past its 1 MB limit (a file of about 500 KB, written as hex) is refused before it's sent. |
 | Apache Phoenix | `DECODE('…', 'HEX')`. |
-| TDengine | `'\x…'` into a VARBINARY. |
+| TDengine | `'\x…'` into a VARBINARY; a statement past its 1 MB limit is refused before it's sent. |
 | LanceDB | `X'…'`. |
-| Apache Cassandra, ScyllaDB, Amazon Keyspaces | A blob's `0x…`, through the typed update's `fromJson(…)`. |
+| Apache Cassandra, ScyllaDB, Amazon Keyspaces | A blob's `0x…`, through the typed update's `fromJson(…)`; on Apache Cassandra a statement past the native protocol's 16 MiB frame (a file of about 8 MiB) is refused before it's sent. |
 | MongoDB, Amazon DocumentDB, FerretDB | `BinData(0, "…")`, in a field of a `find` whose values are all BinData (the column's type is `binData`). |
 | Ahnlich, Ahnlich AI | An image or audio field's bytes. |
 
