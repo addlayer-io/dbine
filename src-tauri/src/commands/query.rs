@@ -716,53 +716,41 @@ async fn run_changes(driver: &dyn Driver, session: &mut dyn Session, sql: &str) 
 }
 
 /// The dialog's items: every change, marked `destructive` (with that
-/// statement's keyword) when a destructive statement starts inside it, and
-/// each destructive statement outside every change on its own. Sorted by
-/// where they start; offsets as UTF-16 (`pos`).
+/// statement's keyword) when a destructive statement starts where it starts,
+/// and every other destructive statement as an item of its own, inside a
+/// change or not (a session may answer a whole batch as one change). Sorted
+/// by where they start; offsets as UTF-16 (`pos`).
 fn confirm_items(
     changes: &[Change],
     destructive: &[sql::UnsafeStatement],
     pos: &Utf16,
 ) -> Vec<ConfirmItem> {
-    let mut items: Vec<(usize, usize, ConfirmItem)> = changes
+    let item = |keyword: &str, start: usize, end: usize, line: u32, destructive: bool| {
+        (
+            start,
+            ConfirmItem {
+                keyword: keyword.to_string(),
+                start: pos.at(start),
+                end: pos.at(end),
+                line,
+                destructive,
+            },
+        )
+    };
+    let mut items: Vec<(usize, ConfirmItem)> = changes
         .iter()
-        .map(|c| {
-            let hit = destructive
-                .iter()
-                .find(|d| d.start >= c.start && d.start < c.end);
-            (
-                c.start,
-                c.end,
-                ConfirmItem {
-                    keyword: hit.map_or_else(|| c.keyword.clone(), |d| d.keyword.clone()),
-                    start: pos.at(c.start),
-                    end: pos.at(c.end),
-                    line: c.line,
-                    destructive: hit.is_some(),
-                },
-            )
+        .map(|c| match destructive.iter().find(|d| d.start == c.start) {
+            Some(d) => item(&d.keyword, c.start, c.end, c.line, true),
+            None => item(&c.keyword, c.start, c.end, c.line, false),
         })
         .collect();
     for d in destructive {
-        if !changes
-            .iter()
-            .any(|c| d.start >= c.start && d.start < c.end)
-        {
-            items.push((
-                d.start,
-                d.end,
-                ConfirmItem {
-                    keyword: d.keyword.clone(),
-                    start: pos.at(d.start),
-                    end: pos.at(d.end),
-                    line: d.line,
-                    destructive: true,
-                },
-            ));
+        if !changes.iter().any(|c| c.start == d.start) {
+            items.push(item(&d.keyword, d.start, d.end, d.line, true));
         }
     }
-    items.sort_by_key(|(start, ..)| *start);
-    items.into_iter().map(|(.., item)| item).collect()
+    items.sort_by_key(|(start, _)| *start);
+    items.into_iter().map(|(_, item)| item).collect()
 }
 
 /// SQL*Plus scripts (`/` lines): they have no batches, so the driver's own
@@ -2259,6 +2247,20 @@ select
             ),
             // No session answer: every unit asks.
             ("redis", "GET k\nSET k v", vec![("GET", 1), ("SET", 2)]),
+            // Session options, declarations and transaction control alone
+            // change nothing; a read calling MySQL's TRUNCATE() reads.
+            ("oracle", "SET SERVEROUTPUT ON\nSELECT 1 FROM dual;", vec![]),
+            (
+                "sqlserver",
+                "SET NOCOUNT ON\nDECLARE @d date = GETDATE()\nSELECT * FROM t WHERE d > @d\nCOMMIT",
+                vec![],
+            ),
+            ("mysql", "SELECT TRUNCATE(price, 2) FROM t", vec![]),
+            (
+                "sqlserver",
+                "BEGIN TRAN\nEXEC('DELETE FROM dbo.Orders')",
+                vec![("EXEC", 2)],
+            ),
         ] {
             assert_eq!(
                 kw_lines(&run_changes(d(id), &mut none, script).await),
@@ -2305,6 +2307,43 @@ select
         assert_eq!(
             (only.len(), only[0].keyword.as_str(), only[0].destructive),
             (1, "DROP", true)
+        );
+    }
+
+    /// A T-SQL batch is one unit: each of its statements that changes
+    /// something gets its own row, each destructive one marked.
+    #[tokio::test]
+    async fn a_batch_lists_every_change() {
+        let ms = d("sqlserver");
+        let sql = "UPDATE t SET a=1 WHERE id=1\nDROP TABLE u\nTRUNCATE TABLE v";
+        let pos = Utf16::new(sql);
+        let mut none = Says(|| Ok(None));
+        let changes = run_changes(ms, &mut none, sql).await;
+        let rows = |items: Vec<ConfirmItem>| {
+            items
+                .into_iter()
+                .map(|i| (i.keyword, i.line, i.destructive))
+                .collect::<Vec<_>>()
+        };
+        let want = vec![
+            ("UPDATE".to_string(), 1, false),
+            ("DROP".to_string(), 2, true),
+            ("TRUNCATE".to_string(), 3, true),
+        ];
+        assert_eq!(
+            rows(confirm_items(&changes, &destructive(ms, sql), &pos)),
+            want
+        );
+        // A session that answers the whole batch as one change: the
+        // destructive statements inside it still get their rows.
+        let whole = vec![Change::at(sql, "EXEC", 0, sql.len())];
+        assert_eq!(
+            rows(confirm_items(&whole, &destructive(ms, sql), &pos)),
+            [
+                ("EXEC".to_string(), 1, false),
+                ("DROP".to_string(), 2, true),
+                ("TRUNCATE".to_string(), 3, true)
+            ]
         );
     }
 

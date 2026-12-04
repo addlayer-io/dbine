@@ -1036,7 +1036,9 @@ pub trait Session: Send {
     /// ([`Change`]); an empty list when it only reads. `Ok(None)` (the
     /// default, what SQL drivers keep): the app decides from the language
     /// ([`changes::default_changes`]). Called once per run, before anything
-    /// runs, so it must not run anything on the server.
+    /// runs: it must not change anything on the server. Reading what it
+    /// needs is fine (Redis sends `COMMAND` once per session, never inside an
+    /// open `MULTI`).
     async fn script_changes(&mut self, _text: &str) -> Result<Option<Vec<Change>>> {
         Ok(None)
     }

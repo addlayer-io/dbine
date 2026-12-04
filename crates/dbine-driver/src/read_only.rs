@@ -108,8 +108,9 @@ const WRITE_PAIRS: &[(&str, &[&str])] = &[
 ];
 
 /// Write words that are also read-only functions (`REPLACE(s, a, b)`,
-/// MySQL's `INSERT(s, pos, len, new)`).
-const READ_FUNCTIONS: &[&str] = &["replace", "insert"];
+/// MySQL's `INSERT(s, pos, len, new)` and `TRUNCATE(x, d)`). No engine's
+/// statement takes a `(` right after these words.
+const READ_FUNCTIONS: &[&str] = &["replace", "insert", "truncate"];
 
 /// Functions with side effects, called from a read: session settings,
 /// other sessions, files, sequences, dynamic SQL and other servers.
@@ -418,6 +419,15 @@ fn statement_write(stmt: &str, dialect: &ScriptDialect) -> Option<String> {
         return Some(kw.to_uppercase());
     }
     hidden_write(stmt, &kw, dialect)
+}
+
+/// A word anywhere in `text` that writes, changes the session or runs code
+/// ([`hidden_write`]): for the production check, which reads a statement's
+/// own verb itself (`SET NOCOUNT ON`, `DECLARE @d …`) and asks whether the
+/// rest hides a write.
+pub(crate) fn hidden_write_in(text: &str, dialect: &ScriptDialect) -> Option<String> {
+    let first = first_keyword(text, dialect).unwrap_or_default();
+    hidden_write(text, &first, dialect)
 }
 
 /// A word of `stmt` (not its first) that writes, changes the session or
@@ -1051,6 +1061,27 @@ impl Session for ReadOnlySession {
 #[cfg(test)]
 mod tests {
     use super::first_write;
+
+    /// MySQL's `TRUNCATE(x, d)` rounds a number: a read, like `INSERT(…)` and
+    /// `REPLACE(…)`. The statement still writes.
+    #[test]
+    fn the_truncate_function_reads() {
+        use super::first_write_in;
+        use crate::sql::ScriptDialect;
+        let my = ScriptDialect::for_hint("mysql");
+        assert_eq!(
+            first_write_in("SELECT TRUNCATE(price, 2) FROM t", &my),
+            None
+        );
+        assert_eq!(
+            first_write_in("TRUNCATE TABLE t", &my).as_deref(),
+            Some("TRUNCATE")
+        );
+        assert_eq!(
+            first_write_in("SELECT 1\nTRUNCATE TABLE t", &ScriptDialect::tsql()).as_deref(),
+            Some("TRUNCATE")
+        );
+    }
 
     #[test]
     fn dax_units_are_queries_only_by_their_first_word() {

@@ -4,6 +4,7 @@
 use crate::model::ColumnInfo;
 
 mod script;
+pub(crate) use script::statement_segments;
 pub use script::{
     code_tokens, destructive_statements, expose_versioned, leading_keyword, name_tokens,
     split_script, strip_comments, unsafe_dml, unsafe_statements, BatchLine, NameToken,

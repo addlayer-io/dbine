@@ -395,10 +395,44 @@ pub fn destructive_statements(script: &str, dialect: &ScriptDialect) -> Vec<Unsa
     let mut out = statements_hit(script, dialect, |stmt| {
         let mut hits = unsafe_hits(stmt, dialect);
         hits.extend(drop_hits(stmt, dialect));
+        hits.extend(do_block_hits(stmt, dialect));
         hits
     });
     out.sort_by_key(|u| u.start);
     out
+}
+
+/// PostgreSQL's `DO $$ … $$` runs its body now: its DROP, TRUNCATE and
+/// UPDATE / DELETE without WHERE count, placed in the body. A routine's
+/// body (`CREATE FUNCTION … AS $$ … $$`) runs when it's called, not now.
+fn do_block_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
+    if !dialect.dollar_quotes || !leading_keyword(stmt, dialect).is_some_and(|k| k == "do") {
+        return Vec::new();
+    }
+    let mut hits = Vec::new();
+    for t in name_tokens(stmt, dialect) {
+        if t.kind != TokenKind::String || !t.text.starts_with('$') {
+            continue;
+        }
+        let Some(tag_end) = t.text[1..].find('$') else {
+            continue;
+        };
+        let tag = &t.text[..tag_end + 2];
+        if t.text.len() < 2 * tag.len() || !t.text.ends_with(tag) {
+            continue;
+        }
+        let from = t.start + tag.len();
+        let body = &stmt[from..t.start + t.text.len() - tag.len()];
+        for mut h in unsafe_hits(body, dialect)
+            .into_iter()
+            .chain(drop_hits(body, dialect))
+        {
+            h.start += from;
+            h.end += from;
+            hits.push(h);
+        }
+    }
+    hits
 }
 
 /// `hits` over each SQL statement or batch of `script` (versioned comments
@@ -558,6 +592,9 @@ fn starts_statement(ws: &[Word<'_>], k: usize) -> bool {
     }
     let before = &ws[k - 1];
     match ws[k].prev {
+        // `ON COMMIT DROP` / `ON COMMIT DELETE ROWS`: what a temporary
+        // table does at commit, not a statement.
+        0 if before.is("commit") && k >= 2 && ws[k - 2].is("on") => false,
         0 => !NOT_A_START_AFTER.iter().any(|x| before.is(x)),
         b')' | b';' => true,
         b'(' => before.is("as") || before.is("materialized"),
@@ -677,7 +714,10 @@ fn drop_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
                     && starts_statement(&ws, j)
                     && STATEMENT_KEYWORDS.iter().any(|s| ws[j].is(s))
             });
-        if owner.is_some_and(|j| ws[j].is("alter")) {
+        // A clause of the ALTER (`DROP COLUMN c`, `TRUNCATE PARTITION p`),
+        // unless it names another object (`DROP TABLE u`), which in a T-SQL
+        // batch without `;` starts the next statement.
+        if owner.is_some_and(|j| ws[j].is("alter")) && !names_an_object(&ws, k, keyword, dialect) {
             continue;
         }
         hits.push(Hit {
@@ -687,6 +727,161 @@ fn drop_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
         });
     }
     hits
+}
+
+/// What a DROP of another object names right after it (`DROP TABLE u`): an
+/// ALTER's own DROP clauses name a column, a constraint, an index, a key or
+/// a partition instead.
+const DROPPED_OBJECTS: &[&str] = &[
+    "table",
+    "view",
+    "database",
+    "schema",
+    "procedure",
+    "proc",
+    "function",
+    "trigger",
+    "sequence",
+    "synonym",
+    "user",
+    "login",
+    "role",
+    "materialized",
+    "external",
+    "assembly",
+    "owned",
+    "event",
+    "server",
+    "extension",
+    "domain",
+    "aggregate",
+    "operator",
+    "rule",
+    "policy",
+    "publication",
+    "subscription",
+    "tablespace",
+    "package",
+    "type",
+    "statistics",
+    "certificate",
+    "queue",
+    "service",
+];
+
+/// Whether the DROP or TRUNCATE at `ws[k]`, inside an ALTER, is a statement
+/// of its own: a DROP that names another kind of object (T-SQL's ALTER
+/// TABLE has no DROP INDEX clause, so there that one too), a TRUNCATE of
+/// anything but a partition.
+fn names_an_object(ws: &[Word<'_>], k: usize, keyword: &str, dialect: &ScriptDialect) -> bool {
+    let Some(next) = ws.get(k + 1) else {
+        return false;
+    };
+    if keyword == "TRUNCATE" {
+        return !(next.is("partition") || next.is("subpartition"));
+    }
+    DROPPED_OBJECTS.iter().any(|o| next.is(o)) || (dialect.tsql_blocks && next.is("index"))
+}
+
+/// Words that start the next statement when they open a line or follow a
+/// `;`, besides [`STATEMENT_KEYWORDS`]: T-SQL needs no `;` between them.
+const LINE_STATEMENT_KEYWORDS: &[&str] = &[
+    "set",
+    "use",
+    "shutdown",
+    "kill",
+    "dbcc",
+    "backup",
+    "restore",
+    "waitfor",
+    "checkpoint",
+    "reconfigure",
+    "save",
+];
+
+/// Where each statement of `stmt` (a statement, a T-SQL batch, a block)
+/// starts and ends, at its top level: what a production run lists one by
+/// one. A [`STATEMENT_KEYWORDS`] word that starts a statement or opens a
+/// line, or a [`LINE_STATEMENT_KEYWORDS`] word opening a line, starts the
+/// next one;
+/// `CASE … END` is skipped, and a routine, trigger or view definition runs to
+/// the end (its body runs when it's called). Byte ranges in `stmt`, without
+/// the `;` between statements.
+pub(crate) fn statement_segments(stmt: &str, dialect: &ScriptDialect) -> Vec<(usize, usize)> {
+    let ws = words(stmt, dialect);
+    if ws.is_empty() {
+        return Vec::new();
+    }
+    let opens_line = |w: &Word<'_>| {
+        let before = stmt[..w.start].trim_end_matches([' ', '\t']);
+        before.is_empty() || before.ends_with('\n') || before.ends_with('\r')
+    };
+    let defines_routine = |k: usize| {
+        (ws[k].is("create") || ws[k].is("alter"))
+            && ws[k + 1..].iter().take(5).any(|w| {
+                [
+                    "procedure",
+                    "proc",
+                    "function",
+                    "trigger",
+                    "view",
+                    "package",
+                    "type",
+                    "event",
+                ]
+                .iter()
+                .any(|r| w.is(r))
+            })
+    };
+    let mut starts = vec![0usize];
+    let mut case = 0u32;
+    let mut routine = defines_routine(0);
+    for k in 1..ws.len() {
+        let w = &ws[k];
+        if routine {
+            break;
+        }
+        if w.depth != 0 {
+            continue;
+        }
+        if w.keyword("case") {
+            case += 1;
+            continue;
+        }
+        if case > 0 {
+            if w.keyword("end") {
+                case -= 1;
+            }
+            continue;
+        }
+        // Opening a line, a statement word starts one even after `ON`
+        // (`SET NOCOUNT ON` ⏎ `UPDATE …`): listing a clause on its own line
+        // as a statement only asks about it twice.
+        let starts_here = (STATEMENT_KEYWORDS.iter().any(|s| w.keyword(s))
+            && (starts_statement(&ws, k) || opens_line(w)))
+            || (LINE_STATEMENT_KEYWORDS.iter().any(|s| w.keyword(s))
+                && (opens_line(w) || w.prev == b';'));
+        if starts_here {
+            starts.push(k);
+            routine = defines_routine(k);
+        }
+    }
+    let trimmed = |end: usize| {
+        stmt[..end]
+            .trim_end_matches(|c: char| c.is_whitespace() || c == ';')
+            .len()
+    };
+    starts
+        .iter()
+        .enumerate()
+        .map(|(i, &k)| {
+            let start = if i == 0 { 0 } else { ws[k].start };
+            let end = starts
+                .get(i + 1)
+                .map_or_else(|| trimmed(stmt.len()), |&n| trimmed(ws[n].start));
+            (start, end.max(ws[k].start + ws[k].text.len()))
+        })
+        .collect()
 }
 
 // --- Lexing -----------------------------------------------------------------
@@ -2100,6 +2295,47 @@ mod tests {
         }
     }
 
+    /// A T-SQL batch needs no `;`: a DROP or TRUNCATE of another object
+    /// after an ALTER is a statement of its own, not a clause of the ALTER.
+    /// PostgreSQL's `ON COMMIT DROP` isn't one; a DO block's body is read.
+    #[test]
+    fn destructive_statements_after_alter_on_commit_and_in_do_blocks() {
+        let ms = ScriptDialect::for_hint("mssql");
+        let pg = ScriptDialect::postgres();
+        let kw = |s: &str, d: &ScriptDialect| {
+            destructive_statements(s, d)
+                .iter()
+                .map(|u| (u.keyword.clone(), u.line))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            kw("ALTER TABLE t ADD c INT\nDROP TABLE u", &ms),
+            [("DROP".to_string(), 2)]
+        );
+        assert_eq!(
+            kw("ALTER TABLE t ADD c INT\nTRUNCATE TABLE u", &ms),
+            [("TRUNCATE".to_string(), 2)]
+        );
+        for ok in [
+            "ALTER TABLE t DROP COLUMN c",
+            "ALTER TABLE t DROP CONSTRAINT pk_t",
+            "ALTER TABLE t TRUNCATE PARTITION p",
+        ] {
+            assert!(kw(ok, &ms).is_empty(), "{ok}");
+        }
+        for ok in [
+            "CREATE TEMP TABLE x (a int) ON COMMIT DROP",
+            "CREATE TEMP TABLE x (a int) ON COMMIT DELETE ROWS",
+        ] {
+            assert!(kw(ok, &pg).is_empty(), "{ok}");
+        }
+        assert_eq!(
+            kw("DO $$\nBEGIN\n  TRUNCATE t;\nEND\n$$", &pg),
+            [("TRUNCATE".to_string(), 3)]
+        );
+        assert!(kw("DO $$ BEGIN RAISE NOTICE 'x'; END $$", &pg).is_empty());
+    }
+
     #[test]
     fn destructive_statements_per_dialect() {
         // T-SQL: no `;`, after an IF, and never inside a procedure body.
@@ -2111,11 +2347,15 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("DROP", 1), ("DROP", 2), ("TRUNCATE", 6)]
         );
-        assert!(destructive_statements(
-            "do $$ begin drop table t; end $$",
-            &ScriptDialect::postgres()
-        )
-        .is_empty());
+        // A DO block runs now: what it drops or truncates asks.
+        let s = "do $$ begin drop table t; end $$";
+        let d = destructive_statements(s, &ScriptDialect::postgres());
+        assert_eq!(
+            d.iter()
+                .map(|u| (u.keyword.as_str(), &s[u.start..u.end]))
+                .collect::<Vec<_>>(),
+            [("DROP", "drop table t")]
+        );
         assert_eq!(
             destructive_statements(
                 "/*!50000 DROP TABLE t */",

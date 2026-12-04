@@ -4029,9 +4029,11 @@ How they work: [`script-execution.md`](script-execution.md#confirmations).
 What runs on a production database without asking; everything else asks.
 
 - **SQL engines:** the read-only guard on each statement of the engine's
-  own split. `SET`, `EXEC` / `CALL`, PL/SQL and T-SQL blocks, and SQL*Plus
-  commands other than `SHOW`, `PROMPT` and `REMARK` ask. A function called in
-  a `SELECT` doesn't.
+  own split, and on each statement of a T-SQL batch. `EXEC` / `CALL`,
+  PL/SQL blocks and SQL*Plus commands other than `SHOW`, `PROMPT`, `REMARK`
+  and `SET` ask. A function called in a `SELECT` doesn't, nor does a
+  variable declaration, a session `SET` (not `SET GLOBAL`, `PERSIST`,
+  `PASSWORD` or `DEFAULT ROLE`) or control flow that hides no write.
 - **Apache Cassandra, ScyllaDB, Amazon Keyspaces (CQL):** `SELECT`, `USE`,
   `DESCRIBE` and `LIST`, and the cqlsh commands (`CONSISTENCY`, `PAGING`…).
   `BEGIN BATCH` asks.
@@ -4069,8 +4071,10 @@ What runs on a production database without asking; everything else asks.
   call asks as a whole.
 - **Elasticsearch, OpenSearch, Open Distro for Elasticsearch:** `GET` and
   `HEAD`, `POST` to the read endpoints (`_search`, `_count`, `_msearch`,
-  `_sql`, `_mget`, `_field_caps`, `_validate`, `_explain`, `_async_search`),
-  and SQL.
+  `_mget`, `_field_caps`, `_validate`, `_explain`, `_async_search`), and SQL
+  that reads (`SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN`), in the console or in
+  a `_sql` request. OpenSearch's SQL `DELETE` asks, and a read-only
+  connection refuses it.
 - **Apache Solr:** the search handlers (`select`, `query`, `get`, `terms`,
   `suggest`, `export`, `sql`…), the admin actions that only read (`luke`,
   `ping`, `system`, cores `STATUS`…), and SQL.

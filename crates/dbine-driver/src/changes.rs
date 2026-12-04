@@ -7,7 +7,9 @@
 use serde::{Deserialize, Serialize};
 
 use crate::read_only;
-use crate::sql::{name_tokens, ScriptDialect, ScriptStatement, StatementKind, TokenKind};
+use crate::sql::{
+    name_tokens, statement_segments, ScriptDialect, ScriptStatement, StatementKind, TokenKind,
+};
 use crate::Language;
 
 /// A statement of a run that changes data or structure.
@@ -41,34 +43,77 @@ impl Change {
 }
 
 /// What a run of `units` (the driver's own split) changes when its session
-/// doesn't say: client commands and transaction control
-/// ([`changes_nothing`]) never; then, by language:
-/// - SQL and CQL: the read-only guard on each unit
-///   ([`read_only::first_write_in`]);
+/// doesn't say. Client commands never; then, by language:
+/// - SQL and CQL: the read-only guard ([`read_only::first_write_in`]) on each
+///   statement of each unit that writes ([`statement_segments`]: a T-SQL
+///   batch lists every statement that changes something), except transaction
+///   control alone ([`changes_nothing`]), declarations and session options
+///   ([`quiet_statement`]);
 /// - DAX: any unit but a query (`EVALUATE`, `DEFINE`);
-/// - any other language: every unit, since nothing here can tell a read.
+/// - any other language: every unit but transaction control alone, since
+///   nothing here can tell a read.
 pub fn default_changes(
     language: Language,
     dialect: &ScriptDialect,
     units: &[ScriptStatement],
 ) -> Vec<Change> {
-    units
+    let mut out = Vec::new();
+    for u in units
         .iter()
-        .filter(|u| u.kind != StatementKind::ClientCommand && !changes_nothing(&u.text, dialect))
-        .filter_map(|u| {
-            let keyword = match language {
-                Language::Sql | Language::Cql => read_only::first_write_in(&u.text, dialect)?,
-                Language::Dax => read_only::dax_first_write(std::slice::from_ref(u))?,
-                _ => first_word(&u.text),
-            };
-            Some(Change {
-                keyword,
-                start: u.start,
-                end: u.end,
-                line: u.line,
-            })
-        })
-        .collect()
+        .filter(|u| u.kind != StatementKind::ClientCommand)
+    {
+        let at = |keyword: String, s: usize, e: usize| Change {
+            keyword,
+            start: u.start + s,
+            end: u.start + e,
+            line: u.line
+                + u.text.as_bytes()[..s]
+                    .iter()
+                    .filter(|&&c| c == b'\n')
+                    .count() as u32,
+        };
+        match language {
+            Language::Sql | Language::Cql => {
+                // The write check first, on the whole unit.
+                let Some(unit_write) = read_only::first_write_in(&u.text, dialect) else {
+                    continue;
+                };
+                // Text the server could read another way: the unit asks whole.
+                if unit_write == "CR" || unit_write.starts_with("U+") {
+                    out.push(at(unit_write, 0, u.text.len()));
+                    continue;
+                }
+                let (mut listed, mut explained) = (false, false);
+                for (s, e) in statement_segments(&u.text, dialect) {
+                    let stmt = &u.text[s..e];
+                    let Some(kw) = read_only::first_write_in(stmt, dialect) else {
+                        continue;
+                    };
+                    if changes_nothing(stmt, dialect) || quiet_statement(stmt, dialect) {
+                        explained = true;
+                        continue;
+                    }
+                    listed = true;
+                    out.push(at(kw, s, e));
+                }
+                // A write no statement accounts for: the unit asks whole.
+                if !listed && !explained {
+                    out.push(at(unit_write, 0, u.text.len()));
+                }
+            }
+            Language::Dax => {
+                if let Some(kw) = read_only::dax_first_write(std::slice::from_ref(u)) {
+                    out.push(at(kw, 0, u.text.len()));
+                }
+            }
+            _ => {
+                if !changes_nothing(&u.text, dialect) {
+                    out.push(at(first_word(&u.text), 0, u.text.len()));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The words a transaction-control statement may have after its verb
@@ -101,31 +146,132 @@ const TX_WORDS: &[&str] = &[
     "snapshot",
     "deferrable",
     "not",
+    "distributed",
 ];
 
-/// Whether `stmt` is only transaction control (`COMMIT`, `ROLLBACK [TO
-/// SAVEPOINT a]`, `BEGIN [TRAN]`, `START TRANSACTION`, `SAVEPOINT a`…) or a
-/// client's remark (`PROMPT`, `REM`): it changes nothing by itself, so a
-/// production run doesn't ask for it. A block (`BEGIN … END`, T-SQL's
-/// `BEGIN TRAN` followed by statements, CQL's `BEGIN BATCH`) isn't: its
-/// other words are neither transaction words nor one name.
+/// Words after which a transaction-control statement takes a name
+/// (`COMMIT TRAN t1`, `ROLLBACK TO SAVEPOINT a`, `SAVEPOINT a`, `RELEASE a`).
+const NAMED_AFTER: &[&str] = &["tran", "transaction", "savepoint", "to", "release"];
+
+/// Statement words that never name a transaction or a savepoint: a batch's
+/// next statement (`ROLLBACK\nSHUTDOWN`).
+const NOT_A_NAME: &[&str] = &[
+    "select",
+    "insert",
+    "update",
+    "delete",
+    "merge",
+    "create",
+    "alter",
+    "drop",
+    "truncate",
+    "exec",
+    "execute",
+    "call",
+    "declare",
+    "set",
+    "print",
+    "grant",
+    "revoke",
+    "deny",
+    "begin",
+    "end",
+    "commit",
+    "rollback",
+    "save",
+    "if",
+    "while",
+    "return",
+    "raiserror",
+    "throw",
+    "shutdown",
+    "kill",
+    "dbcc",
+    "backup",
+    "restore",
+    "waitfor",
+    "checkpoint",
+    "reconfigure",
+    "bulk",
+    "use",
+    "go",
+];
+
+/// Whether `stmt` is exactly one transaction-control statement (`COMMIT`,
+/// `ROLLBACK [TO SAVEPOINT a]`, `BEGIN [TRAN]`, `START TRANSACTION`,
+/// `SAVEPOINT a`…) or a SQL*Plus remark line (`PROMPT`, `REM`): it changes
+/// nothing by itself, so a production run doesn't ask for it. Only words,
+/// and at most a final `;`: a string, a call or a second statement (`BEGIN
+/// TRAN\nEXEC('…')`, `COMMIT; DROP TABLE t`, `ROLLBACK\nSHUTDOWN`) isn't,
+/// and neither is a block (`BEGIN … END`, `BEGIN BATCH`).
 pub fn changes_nothing(stmt: &str, dialect: &ScriptDialect) -> bool {
-    let words: Vec<String> = name_tokens(stmt, dialect)
-        .into_iter()
+    let toks = name_tokens(stmt, dialect);
+    let Some(first) = toks.first() else {
+        return false;
+    };
+    let first = first.text.to_lowercase();
+    if matches!(first.as_str(), "prompt" | "rem" | "remark") {
+        return toks[0].kind == TokenKind::Name && !stmt.trim().contains('\n');
+    }
+    let toks = match toks.split_last() {
+        Some((last, rest)) if last.kind == TokenKind::Punct && last.text == ";" => rest,
+        _ => &toks[..],
+    };
+    if toks.iter().any(|t| t.kind != TokenKind::Name) {
+        return false;
+    }
+    let words: Vec<String> = toks.iter().map(|t| t.text.to_lowercase()).collect();
+    let from = match first.as_str() {
+        "start" if words.get(1).map(String::as_str) == Some("transaction") => 2,
+        "commit" | "rollback" | "begin" | "end" | "savepoint" | "release" => 1,
+        _ => return false,
+    };
+    words[from..].iter().enumerate().all(|(i, w)| {
+        let at = from + i;
+        TX_WORDS.contains(&w.as_str())
+            || (at + 1 == words.len()
+                && NAMED_AFTER.contains(&words[at - 1].as_str())
+                && !NOT_A_NAME.contains(&w.as_str()))
+    })
+}
+
+/// Statements that change no data or structure although the read-only
+/// guard refuses them: declaring a variable or a cursor (`DECLARE @d date =
+/// GETDATE()`), setting a session option (`SET NOCOUNT ON`, `SET
+/// SERVEROUTPUT ON`, `SET search_path …`), control flow (`IF …`, `WHILE …`,
+/// `ELSE`, `BEGIN TRY`), `PRINT`. Not when the rest of the statement hides a
+/// write ([`read_only::hidden_write_in`]), nor a setting that outlives the
+/// session (`SET GLOBAL`, `SET PERSIST`, `SET PASSWORD`, `SET DEFAULT
+/// ROLE`), nor an Oracle `DECLARE … BEGIN … END` block.
+fn quiet_statement(stmt: &str, dialect: &ScriptDialect) -> bool {
+    let toks = name_tokens(stmt, dialect);
+    let Some(first) = toks.first().filter(|t| t.kind == TokenKind::Name) else {
+        return false;
+    };
+    let words: Vec<String> = toks
+        .iter()
         .filter(|t| t.kind == TokenKind::Name)
         .map(|t| t.text.to_lowercase())
         .collect();
-    let Some((first, rest)) = words.split_first() else {
-        return false;
-    };
-    match first.as_str() {
-        "prompt" | "rem" | "remark" => true,
-        "start" if rest.first().map(String::as_str) != Some("transaction") => false,
-        "commit" | "rollback" | "begin" | "start" | "end" | "savepoint" | "release" => {
-            rest.iter()
-                .filter(|w| !TX_WORDS.contains(&w.as_str()))
-                .count()
-                <= 1
+    let rest = &stmt[first.end..];
+    let hides_write = || read_only::hidden_write_in(rest, dialect).is_some();
+    match words[0].as_str() {
+        "declare" => !dialect.plsql_blocks && !words.iter().any(|w| w == "begin") && !hides_write(),
+        "set" => {
+            !words.iter().any(|w| {
+                matches!(
+                    w.as_str(),
+                    "global" | "persist" | "persist_only" | "password"
+                )
+            }) && !(words.get(1).is_some_and(|w| w == "default")
+                && words.get(2).is_some_and(|w| w == "role"))
+                && !hides_write()
+        }
+        "if" | "while" | "else" | "print" => !hides_write(),
+        "begin" | "end" => {
+            words.len() == 2
+                && matches!(words[1].as_str(), "try" | "catch")
+                && toks.iter().all(|t| t.kind == TokenKind::Name)
         }
         _ => false,
     }
@@ -209,6 +355,104 @@ mod tests {
                 .map(|x| (x.keyword.as_str(), x.line))
                 .collect::<Vec<_>>(),
             [("UPDATE", 2)]
+        );
+    }
+
+    fn kw(c: Vec<Change>) -> Vec<(String, u32)> {
+        c.iter().map(|x| (x.keyword.clone(), x.line)).collect()
+    }
+
+    fn sql(d: &ScriptDialect, s: &str) -> Vec<(String, u32)> {
+        kw(default_changes(Language::Sql, d, &split_script(s, d)))
+    }
+
+    /// A T-SQL batch is one unit: transaction control skips it only when
+    /// it's alone, never a write next to it.
+    #[test]
+    fn transaction_control_next_to_a_write_still_asks() {
+        let ms = ScriptDialect::for_hint("mssql");
+        for (s, want) in [
+            ("BEGIN TRAN\nEXEC('DELETE FROM dbo.Orders')", "EXEC"),
+            ("COMMIT\nEXEC('DROP TABLE t')", "EXEC"),
+            ("BEGIN TRANSACTION; EXECUTE('UPDATE t SET a=1')", "EXECUTE"),
+            ("ROLLBACK\nSHUTDOWN", "SHUTDOWN"),
+            ("COMMIT TRAN\nSHUTDOWN", "SHUTDOWN"),
+        ] {
+            assert!(!changes_nothing(s, &ms), "{s}");
+            let c = sql(&ms, s);
+            assert!(c.iter().any(|(k, _)| k == want), "{s}: {c:?}");
+        }
+    }
+
+    /// Every statement of a batch that changes something is listed, not
+    /// only the batch's first.
+    #[test]
+    fn every_change_of_a_batch_is_listed() {
+        let ms = ScriptDialect::for_hint("mssql");
+        let s = "UPDATE t SET a=1 WHERE id=1\nDROP TABLE u\nTRUNCATE TABLE v";
+        let c = default_changes(Language::Sql, &ms, &split_script(s, &ms));
+        assert_eq!(
+            kw(c.clone()),
+            [
+                ("UPDATE".to_string(), 1),
+                ("DROP".to_string(), 2),
+                ("TRUNCATE".to_string(), 3)
+            ]
+        );
+        assert_eq!(&s[c[1].start..c[1].end], "DROP TABLE u");
+        assert_eq!(
+            sql(&ms, "IF 1 = 1\nBEGIN\n  DROP TABLE t\nEND"),
+            [("DROP".to_string(), 3)]
+        );
+        assert_eq!(
+            sql(
+                &ms,
+                "BEGIN TRY\n  DELETE FROM t WHERE id = 1\nEND TRY\nBEGIN CATCH\nEND CATCH"
+            ),
+            [("DELETE".to_string(), 2)]
+        );
+    }
+
+    /// Declaring a variable or setting a session option changes no data or
+    /// structure; a setting that outlives the session, or a write hidden in
+    /// one, does.
+    #[test]
+    fn declarations_and_session_options_are_not_changes() {
+        let ms = ScriptDialect::for_hint("mssql");
+        let my = ScriptDialect::for_hint("mysql");
+        let ora = ScriptDialect::oracle();
+        let none: Vec<(String, u32)> = Vec::new();
+        assert_eq!(
+            sql(
+                &ms,
+                "DECLARE @d date = GETDATE()\nSELECT * FROM t WHERE d > @d"
+            ),
+            none
+        );
+        assert_eq!(sql(&ms, "SET NOCOUNT ON\nSELECT * FROM t"), none);
+        assert_eq!(sql(&my, "SELECT TRUNCATE(price, 2) FROM t"), none);
+        assert_eq!(sql(&ora, "SET SERVEROUTPUT ON"), none);
+        assert_eq!(sql(&ms, "SELECT * FROM t\nCOMMIT"), none);
+        assert_eq!(
+            sql(&ms, "SET NOCOUNT ON\nUPDATE t SET a = 1 WHERE id = 2"),
+            [("UPDATE".to_string(), 2)]
+        );
+        assert_eq!(
+            sql(&ms, "SET @n = NEXT VALUE FOR s"),
+            [("SET".to_string(), 1)]
+        );
+        for s in [
+            "SET GLOBAL read_only = 1",
+            "SET PERSIST max_connections = 10",
+            "SET PASSWORD FOR u = 'x'",
+            "SET DEFAULT ROLE r TO u",
+        ] {
+            assert_eq!(sql(&my, s), [("SET".to_string(), 1)], "{s}");
+        }
+        // An Oracle block is code that runs, even when it starts with DECLARE.
+        assert_eq!(
+            sql(&ora, "DECLARE x NUMBER;\nBEGIN\n  DELETE FROM t;\nEND;\n/").is_empty(),
+            false
         );
     }
 
