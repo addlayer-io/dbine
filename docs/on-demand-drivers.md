@@ -313,9 +313,10 @@ To see it locally: `scripts/driver_index.py wire-hash` and
    write each host's manifest next to it (`<host>.manifest.json`, what the
    host prints with `--manifest`); this step takes both with `--prebuilt`
    and runs the checks before building anything else. A driver without its
-   manifest file gets it from a host with just that driver, one driver at a
-   time, never from one host with all of them (in 1.8.0, with every driver
-   new, that build needed over 23 GB and 4 hours). The catalog check runs on
+   manifest file has its host built first (with just that driver, like every
+   host): that host gives the manifest and is the one published. Never one
+   host with all of them: in 1.8.0, with every driver new, that build needed
+   over 23 GB and 4 hours. The catalog check runs on
    a host without drivers (it only reads `dbine-plugin`'s types). A release
    with no new driver version compiles no driver.
 3. On tags, it uploads the new drivers to the `drivers` release, before
