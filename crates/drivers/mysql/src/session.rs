@@ -355,7 +355,7 @@ impl MySqlSession {
     /// A catalog query of the lookups, on their own connection (see
     /// `lookups`); on the user's only when a second one can't be opened.
     /// Empty when the engine can't answer it.
-    async fn lookup_rows(&mut self, sql: &str) -> Vec<Row> {
+    async fn catalog_lookup_rows(&mut self, sql: &str) -> Vec<Row> {
         if self.lookups.as_ref().is_none_or(Conn::is_disconnected) {
             self.lookups = None;
             if let Ok(opts) = fresh_opts(&self.opts, self.relogin.as_deref()).await {
@@ -387,7 +387,7 @@ impl MySqlSession {
     pub(crate) async fn look_up_vectors(&mut self, schema: &str) {
         let mut cols = crate::vectors::SchemaColumns::new();
         let rows = self
-            .lookup_rows(&crate::vectors::columns_query(&lit(schema)))
+            .catalog_lookup_rows(&crate::vectors::columns_query(&lit(schema)))
             .await;
         for r in rows {
             if let (Some(t), Some(c), Some(ty)) = (at(&r, 0), at(&r, 1), at(&r, 2)) {
@@ -407,7 +407,7 @@ impl MySqlSession {
             for (schema, table) in tables {
                 let sql = format!("DESCRIBE {}", quote_ident(Quote::Backtick, table));
                 let cols = self
-                    .lookup_rows(&sql)
+                    .catalog_lookup_rows(&sql)
                     .await
                     .iter()
                     .filter_map(|r| {
@@ -428,7 +428,7 @@ impl MySqlSession {
         for (schema, names) in by_schema {
             let literals: Vec<String> = names.iter().map(|t| lit(&t.to_lowercase())).collect();
             let rows = self
-                .lookup_rows(&crate::vectors::table_columns_query(
+                .catalog_lookup_rows(&crate::vectors::table_columns_query(
                     &lit(schema),
                     &literals,
                 ))

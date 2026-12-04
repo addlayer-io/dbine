@@ -1006,8 +1006,6 @@ impl Session for WeaviateSession {
         result
     }
 
-    /// Every collection with its properties, vectors, indexes and settings
-    /// (see [`ddl`] and [`schema`]).
     /// The cell editor's foreign-key list: a reference's target collection,
     /// by `id`, through the browse ([`browse::lookup_query`]).
     async fn lookup_rows(
@@ -1039,6 +1037,8 @@ impl Session for WeaviateSession {
         }
     }
 
+    /// Every collection with its properties, vectors, indexes and settings
+    /// (see [`ddl`] and [`schema`]).
     async fn database_schema(&mut self) -> Result<Vec<dbine_driver::TableSchema>> {
         self.database_schema_of().await
     }
