@@ -11,7 +11,9 @@ pub(crate) mod args;
 pub(crate) mod connections;
 #[cfg(windows)]
 mod console_windows;
+mod docs;
 mod export;
+mod labels;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -241,10 +243,16 @@ pub(crate) async fn execute(
     }
     match command {
         Command::Export(cmd) => export::run(state, cmd, data_out).await,
+        Command::Docs(cmd) => docs::run(state, cmd).await,
         _ => Err(CommandError::BadRequest(
             "este comando todavía no está disponible".into(),
         )),
     }
+}
+
+/// `1 fila`, `3 filas`.
+pub(crate) fn plural(n: u64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// A text file as UTF-8, its byte order mark left out (`-`: stdin).
@@ -401,6 +409,11 @@ pub(crate) mod testing {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let state = AppState::new(StateStore::open_in_memory().unwrap());
+        // The texts as written, whatever the system's language.
+        state
+            .store
+            .set_setting("ui.language", Some(&serde_json::json!("es")))
+            .unwrap();
         for (id, cname, sql, tags) in conns {
             let file = dir.join(format!("{id}.sqlite"));
             rusqlite::Connection::open(&file)

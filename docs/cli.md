@@ -77,6 +77,24 @@ export step does.
 - An export that fails leaves no file behind.
 - JSON fields: `rows` and `path` (`-` for stdout).
 
+## docs
+
+```
+dbine docs --connection <name|id> [--database <db>] [--schema <s>]… --out <file|folder> [--format html|markdown]
+```
+
+Writes the database's data dictionary, as Document the database does
+([`database-docs.md`](database-docs.md)), in DBine's language.
+
+- `--format`: `html` or `markdown`. Without it, `.md` or `.markdown` in
+  `--out` gives Markdown, anything else HTML; the extension is added when
+  missing.
+- `--out` an existing folder: the file is named after the database (or the
+  connection), with `/ \ : * ? " < > |` turned into `_`.
+- `--schema` repeated documents only those schemas.
+- The notes of the document (what couldn't be read) are printed as warnings.
+- JSON fields: `path`, `tables`, `objects` and `notes`.
+
 ## Coming later
 
 `dbine format` (format SQL files) and `dbine datagen` (generate test data) are
