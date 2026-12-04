@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::borrow::Cow;
 
+pub mod by_filter;
 pub mod sql;
 
 /// What a column holds, as far as a searched value goes.
