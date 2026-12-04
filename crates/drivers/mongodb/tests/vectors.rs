@@ -391,11 +391,13 @@ async fn atlas_vector_search() {
                         ("cat".into(), json!("a")),
                         ("emb".into(), json!("[1,0,0]")),
                     ],
+                    ..Default::default()
                 },
                 RowChange {
                     key: vec![("_id".into(), json!(4))],
                     set: vec![("emb".into(), json!([0.25, 0.0, 1.5]))],
                     row: vec![("emb".into(), json!("[0.5,0.5,0]"))],
+                    ..Default::default()
                 },
             ],
         )
@@ -1097,11 +1099,13 @@ async fn ferretdb_vectors() {
                     key: vec![("_id".into(), json!(1))],
                     set: vec![("emb".into(), json!([0.0, 0.0, 1.0]))],
                     row: vec![("emb".into(), json!("[1,0,0]"))],
+                    ..Default::default()
                 },
                 RowChange {
                     key: vec![("_id".into(), json!(4))],
                     set: vec![("emb".into(), json!([0.25, 0.0, 1.5]))],
                     row: vec![("emb".into(), json!("[0.5,0.5,0]"))],
+                    ..Default::default()
                 },
             ],
         )

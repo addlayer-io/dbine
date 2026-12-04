@@ -8,12 +8,13 @@ import type { Cell, ObjectRef, ResultColumn } from './types';
 // drivers whose `supports_cell_value` is set.
 
 /** Where a cell lives: its row's table and key (primary key, `_id`, or a
- *  unique key with its values as the grid has them) and its column. */
+ *  unique key with its values as the grid has them; a document key, such as
+ *  MongoDB's compound `_id`, as the document) and its column. */
 export interface CellAddress {
   connectionId: string;
   database: string;
   table: ObjectRef;
-  key: [string, Cell][];
+  key: [string, Cell | Record<string, unknown> | unknown[]][];
   column: string;
   /** The result's columns, for typed key literals; may be empty. */
   types: ResultColumn[];

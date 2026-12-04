@@ -86,6 +86,38 @@ pub fn plain(b: &Bson) -> Value {
     }
 }
 
+/// A document or array as JSON that reads back as exactly it: JSON's own
+/// values as [`plain`] writes them, the rest in MongoDB Extended JSON as
+/// `Bson::into_relaxed_extjson` writes them (`{"$oid": …}`, `{"$date": …}`,
+/// `{"$numberDecimal": …}`…), and a long past 2^53 as `{"$numberLong": …}`
+/// (JavaScript would round it). The grid finds a row by a compound `_id`
+/// in this form ([`id_cell`]); the shell reads the wrappers back as the
+/// values, in the document's field order.
+pub fn exact(b: &Bson) -> Value {
+    match b {
+        Bson::Document(d) => Value::Object(
+            d.iter()
+                .map(|(k, v)| (k.clone(), exact(v)))
+                .collect::<Map<_, _>>(),
+        ),
+        Bson::Array(a) => Value::Array(a.iter().map(exact).collect()),
+        Bson::Null | Bson::Boolean(_) | Bson::Int32(_) | Bson::String(_) => plain(b),
+        Bson::Int64(v) if v.unsigned_abs() <= 1 << 53 => Value::from(*v),
+        Bson::Int64(v) => serde_json::json!({ "$numberLong": v.to_string() }),
+        Bson::Double(v) if v.is_finite() => Value::from(*v),
+        other => other.clone().into_relaxed_extjson(),
+    }
+}
+
+/// An `_id` cell: a document or array as its [`exact`] JSON text (the key
+/// the grid finds the document by), anything else as [`cell`].
+pub fn id_cell(b: &Bson) -> Value {
+    match b {
+        Bson::Document(_) | Bson::Array(_) => Value::String(exact(b).to_string()),
+        other => cell(other),
+    }
+}
+
 /// `2024-01-31 13:45:00` (UTC), with milliseconds when there are any.
 pub fn iso(ms: i64) -> String {
     match DateTime::<Utc>::from_timestamp_millis(ms) {
@@ -246,5 +278,30 @@ mod tests {
         // array of numbers).
         assert_eq!(cols[1].data_type, "vector(3, float32)");
         assert_eq!(cols[2].data_type, "vector(2, int8)");
+    }
+
+    /// A compound `_id`'s text is the document exactly: JSON's own values as
+    /// `plain` writes them, the rest in Extended JSON (a long past 2^53 too,
+    /// which JavaScript would round), in the document's field order.
+    #[test]
+    fn exact_keeps_every_value() {
+        let oid = ObjectId::parse_str("65a1b2c3d4e5f60718293a4b").unwrap();
+        let id = Bson::Document(doc! {
+            "b": "x",
+            "a": 1,
+            "u": oid,
+            "d": BDate::from_millis(1_706_708_700_000),
+            "l": 9_007_199_254_740_993_i64,
+            "s": 5_i64,
+            "f": 2.5,
+            "z": [Bson::Null, true, Bson::Decimal128("1.5".parse().unwrap())],
+        });
+        assert_eq!(
+            exact(&id).to_string(),
+            r#"{"b":"x","a":1,"u":{"$oid":"65a1b2c3d4e5f60718293a4b"},"d":{"$date":"2024-01-31T13:45:00Z"},"l":{"$numberLong":"9007199254740993"},"s":5,"f":2.5,"z":[null,true,{"$numberDecimal":"1.5"}]}"#
+        );
+        // Only JSON's own values: the same text the grid always showed.
+        let plain_id = Bson::Document(doc! { "a": 1, "b": "x", "c": [1, 2] });
+        assert_eq!(exact(&plain_id), plain(&plain_id));
     }
 }

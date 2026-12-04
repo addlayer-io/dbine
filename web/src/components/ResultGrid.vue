@@ -102,7 +102,9 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   /** A cell's new value; `undefined` reverts it. */
-  edit: [row: number, col: number, value: Cell | undefined];
+  /** `bytes`: the value is bytes the user gave as such (a file loaded into
+   *  the cell), which the driver writes as bytes whatever the column says. */
+  edit: [row: number, col: number, value: Cell | undefined, bytes?: boolean];
   /** Mark (`true`) or unmark rows for deletion. */
   delete: [rows: number[], mark: boolean];
   /** A column's filter changed; `null` clears it. */
@@ -1263,7 +1265,7 @@ function loadMode(r: number, c: number, value: Cell): LoadMode | null {
 function onViewerLoad(value: string) {
   const v = viewer.value;
   if (!v) return;
-  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value); return; }
+  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value, true); return; }
   if (isAdded(v.r)) { emit('edit', v.r, v.c, coerceNew(typeAt(v.c), value)); return; }
   const original = props.rows[v.r]?.[v.c] ?? null;
   const next = coerce(original, value);

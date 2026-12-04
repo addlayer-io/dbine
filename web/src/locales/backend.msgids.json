@@ -63454,7 +63454,13 @@
  "la clave privada usa el cifrado antiguo de OpenSSL: convertila a PKCS#8 (openssl pkcs8 -topk8) o usá un archivo PKCS#12": [
   "src-tauri/src/secret_sources/https.rs"
  ],
+ "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no identifica un documento": [
+  "crates/drivers/mongodb/src/ddl.rs"
+ ],
  "la clave tiene el campo {0}: su nombre tiene «.» o empieza con «$», y no se lee una celda por él": [
+  "crates/drivers/mongodb/src/ddl.rs"
+ ],
+ "la clave tiene en {0} un operador o un campo con «.» o «$»: no identifica un documento": [
   "crates/drivers/mongodb/src/ddl.rs"
  ],
  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": [

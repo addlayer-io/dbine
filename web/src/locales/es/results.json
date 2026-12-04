@@ -441,6 +441,8 @@
       "keyMissing": "la columna {{column}} de la clave no está en el resultado",
       "keyNull": "la clave tiene NULL en {{column}}",
       "keyNotComparable": "la clave {{column}} no se compara por igualdad",
+      "keyAmbiguous": "la clave {{column}} guarda documentos y también textos: el de esta fila se lee como un documento y podría ser cualquiera de los dos",
+      "keyFieldOrder": "la clave {{column}} es un documento con campos de nombre numérico, cuyo orden no se conserva",
       "edited": "la celda tiene un cambio sin guardar",
       "newRow": "la fila todavía no está en la tabla",
       "nested": "el valor está dentro de otro campo: el visor lee completos solo los campos de primer nivel"

@@ -18,12 +18,25 @@ export type Edits = Record<number, Record<number, Cell>>;
 /** A value as the driver's scripts take it: a cell, or a vector's numbers. */
 export type ScriptValue = Cell | number[];
 
+/** A key value as the driver finds a row by it: a script value, or a
+ *  document or array (MongoDB's compound `_id`, see `keyCell`). */
+export type KeyValue = ScriptValue | Record<string, unknown> | unknown[];
+
 export interface RowChange {
-  key: [string, ScriptValue][];
+  key: [string, KeyValue][];
   set: [string, ScriptValue][];
   /** The whole original row (engines that rewrite rows whole use it). */
   row: [string, ScriptValue][];
+  /** The columns of `set` whose value is bytes the user gave as such (a
+   *  file loaded into the cell): the driver writes them as bytes whatever
+   *  the column's type says, an empty file too (`RowChange::binary`). Left
+   *  out when there are none. */
+  binary?: string[];
 }
+
+/** Which cells of a row's edits (or of a new row's cells) hold bytes the
+ *  user gave as such, by column index: a file loaded into the cell. */
+export type BytesOf = (cells: Record<number, Cell>) => ReadonlySet<number> | undefined;
 
 export interface EditSetup {
   target: ObjectRef;
@@ -304,32 +317,100 @@ function identityVector(col: ResultColumn | undefined, v: Cell, setup: EditSetup
   return nums?.length && nums.every(float32Exact) ? nums : null;
 }
 
+/** MongoDB types whose values come as free text: a cell of one may read
+ *  like a document. */
+const FREE_TEXT = /^(string|symbol|javascript|javascriptwithscope)$/;
+/** A field name JavaScript puts before the others in an object. */
+const INDEX_NAME = /^(0|[1-9]\d*)$/;
+
+/** Whether a document (at any depth) has a field JavaScript reorders. */
+function reordered(v: unknown): boolean {
+  const stack = [v];
+  while (stack.length) {
+    const x = stack.pop();
+    if (Array.isArray(x)) stack.push(...x);
+    else if (x && typeof x === 'object') {
+      for (const [k, y] of Object.entries(x)) {
+        if (INDEX_NAME.test(k)) return true;
+        stack.push(y);
+      }
+    }
+  }
+  return false;
+}
+
+/** A key cell's value for the driver, or why the grid's text can't find
+ *  its row. */
+export type KeyCell = { value: KeyValue } | { reason: 'keyAmbiguous' | 'keyFieldOrder' };
+
+/**
+ * A key cell as the driver finds its row by it. A document engine's result
+ * types a key column that holds documents or arrays (MongoDB's compound
+ * `_id`) with `object` / `array` among the `|`-joined types of its values;
+ * such a cell is the document's JSON text (exact: values JSON doesn't have
+ * come in MongoDB Extended JSON, `{"$oid": …}`), and it goes as that
+ * document or array, not as the text. Never from the text alone: a column
+ * without that type keeps every value as it is, a string `{"a":1}`
+ * included. And never a guess: where the column also holds text values
+ * (`string`…), a cell that reads like a document could be either
+ * (`keyAmbiguous`); and a document with numeric field names would reach the
+ * driver with them moved first (JavaScript orders them so), while MongoDB
+ * matches a document's fields in order (`keyFieldOrder`).
+ */
+export function keyCell(col: ResultColumn | undefined, v: Cell): KeyCell {
+  if (typeof v !== 'string' || vectorMeta(col)) return { value: v };
+  const kind = v.startsWith('{') ? 'object' : v.startsWith('[') ? 'array' : null;
+  const types = (col?.type_name ?? '').toLowerCase().split('|').map((p) => p.trim());
+  if (!kind || !types.includes(kind)) return { value: v };
+  if (types.some((p) => FREE_TEXT.test(p))) return { reason: 'keyAmbiguous' };
+  let doc: unknown;
+  try { doc = JSON.parse(v); } catch { return { value: v }; }
+  if ((kind === 'array') !== Array.isArray(doc) || !doc || typeof doc !== 'object') return { value: v };
+  if (reordered(doc)) return { reason: 'keyFieldOrder' };
+  return { value: doc as Record<string, unknown> | unknown[] };
+}
+
 /**
  * How the WHERE finds a row: its key values (NULLs stay NULL: the driver
- * writes `IS NULL`). With every column as the key, binary and large values
- * are left out; a primary key with one of them can't identify the row
- * (throws, with the reason), except a vector where the driver keys each row
- * by it (Ahnlich): it goes as its numbers.
+ * writes `IS NULL`; a document as itself, see `keyCell`). With every column
+ * as the key, binary and large values are left out; a primary key with one
+ * of them can't identify the row (throws, with the reason), except a vector
+ * where the driver keys each row by it (Ahnlich): it goes as its numbers. A
+ * key cell whose text can't say what it holds throws too.
  */
-export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = ''): [string, ScriptValue][] {
+export function rowKey(columns: ResultColumn[], row: Cell[], setup: EditSetup, dialect = '', driverId = ''): [string, KeyValue][] {
   const names = columns.map((c) => c.name);
-  const key: [string, ScriptValue][] = [];
+  const key: [string, KeyValue][] = [];
   for (const k of setup.keyColumns) {
     const i = names.indexOf(k);
     const v = row[i] ?? null;
     const vector = identityVector(columns[i], v, setup);
-    if (comparableType(columns[i], dialect, driverId)) key.push([k, v]);
-    else if (vector) key.push([k, vector]);
+    if (comparableType(columns[i], dialect, driverId)) {
+      const cell = keyCell(columns[i], v);
+      if ('reason' in cell) throw new Error(t(`core:gridEdit.${cell.reason}`, { column: k }));
+      key.push([k, cell.value]);
+    } else if (vector) key.push([k, vector]);
     else if (!setup.all) throw new Error(t('core:gridEdit.keyNotComparable', { column: k }));
   }
   if (!key.length) throw new Error(t('core:gridEdit.noComparableColumns'));
   return key;
 }
 
+/** The names of `cells`' columns holding bytes the user gave as such. */
+function bytesNames(columns: ResultColumn[], cells: Record<number, Cell>, bytesOf: BytesOf): string[] {
+  const marked = bytesOf(cells);
+  if (!marked?.size) return [];
+  return Object.keys(cells)
+    .map(Number)
+    .filter((c) => marked.has(c) && columns[c] !== undefined)
+    .map((c) => columns[c].name);
+}
+
 /** The edits as changes: key = original key values, set = new values (a
- *  vector's as its numbers, in `row` too). Rows in `skip` (marked for
+ *  vector's as its numbers, in `row` too), binary = the set columns holding
+ *  bytes the user gave as such (`bytesOf`). Rows in `skip` (marked for
  *  deletion) are left out. */
-export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = ''): RowChange[] {
+export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edits, setup: EditSetup, dialect = '', skip: Set<number> = new Set(), driverId = '', bytesOf: BytesOf = () => undefined): RowChange[] {
   const names = columns.map((c) => c.name);
   const metas = columns.map(vectorMeta);
   return Object.entries(edits)
@@ -337,10 +418,12 @@ export function buildChanges(columns: ResultColumn[], rows: Cell[][], edits: Edi
     .map(([r, cells]) => {
       const row = rows[Number(r)];
       const set = Object.entries(cells).map(([c, v]) => [names[Number(c)], scriptValue(metas[Number(c)], v)] as [string, ScriptValue]);
+      const binary = bytesNames(columns, cells, bytesOf);
       return {
         key: rowKey(columns, row, setup, dialect, driverId),
         set,
         row: names.map((c, i) => [c, scriptValue(metas[i], row[i] ?? null)] as [string, ScriptValue]),
+        ...(binary.length ? { binary } : {}),
       };
     })
     .filter((c) => c.set.length);
@@ -356,6 +439,14 @@ export function buildInserts(columns: ResultColumn[], added: Record<number, Cell
       .map(([c, v]) => [columns[Number(c)]?.name, scriptValue(metas[Number(c)], v)] as [string, ScriptValue])
       .filter(([n]) => n !== undefined))
     .filter((r) => r.length);
+}
+
+/** For each row `buildInserts` gives, in its order, the columns holding
+ *  bytes the user gave as such (`bytesOf`): a file loaded into the cell. */
+export function buildInsertBytes(columns: ResultColumn[], added: Record<number, Cell>[], bytesOf: BytesOf): string[][] {
+  return added
+    .filter((cells) => Object.keys(cells).some((c) => columns[Number(c)] !== undefined))
+    .map((cells) => bytesNames(columns, cells, bytesOf));
 }
 
 /** What the user typed in a new row's cell, as a value of the column's type

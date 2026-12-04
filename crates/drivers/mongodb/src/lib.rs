@@ -1194,12 +1194,21 @@ fn push_docs_with(
     vectors: &std::collections::HashMap<String, ResultColumn>,
 ) {
     let keys = convert::union_keys(docs);
+    // A compound `_id` (a document or an array): the key the grid finds
+    // rows by says so, and its cells are exact (see `id_type`).
+    let id_types = if vectors.contains_key("_id") {
+        None
+    } else {
+        id_type(docs)
+    };
+    let id_typed = id_types.is_some();
     out.begin_result(
         keys.iter()
-            .map(|k| match vectors.get(k) {
-                Some(c) => c.clone(),
-                None if all_binary(docs, k) => ResultColumn::new(k.clone(), "binData"),
-                None => ResultColumn::new(k.clone(), ""),
+            .map(|k| match (vectors.get(k), &id_types) {
+                (Some(c), _) => c.clone(),
+                (None, Some(t)) if k == "_id" => ResultColumn::new(k.clone(), t.clone()),
+                (None, _) if all_binary(docs, k) => ResultColumn::new(k.clone(), "binData"),
+                (None, _) => ResultColumn::new(k.clone(), ""),
             })
             .collect(),
     );
@@ -1211,12 +1220,43 @@ fn push_docs_with(
                     Some(v) if vectors.contains_key(k) => vector::text_of(v)
                         .map(serde_json::Value::String)
                         .unwrap_or_else(|| convert::cell(v)),
+                    Some(v) if k == "_id" && id_typed => convert::id_cell(v),
                     Some(v) => convert::cell(v),
                 })
                 .collect(),
             max_rows,
         );
     }
+}
+
+/// The `_id` column's type when some `_id` is a document or an array (a
+/// compound key): the types of its values (`object`, `array`, `string`…,
+/// as the shell names them), most frequent first, joined with `|`, as a
+/// field's type in the schema. The grid sends a key cell of such a column
+/// as the document its text is ([`convert::id_cell`]), and refuses one
+/// that reads like a document where the column also holds text, which
+/// could read the same. `None`: no `_id` is a document or an array, and
+/// the column stays untyped, as before.
+fn id_type(docs: &[Document]) -> Option<String> {
+    let mut types: Vec<(&'static str, usize)> = Vec::new();
+    let mut compound = false;
+    for v in docs.iter().filter_map(|d| d.get("_id")) {
+        if matches!(v, Bson::Null | Bson::Undefined) {
+            continue;
+        }
+        compound |= matches!(v, Bson::Document(_) | Bson::Array(_));
+        let t = convert::type_name(v);
+        match types.iter_mut().find(|(n, _)| *n == t) {
+            Some(e) => e.1 += 1,
+            None => types.push((t, 1)),
+        }
+    }
+    if !compound {
+        return None;
+    }
+    // Stable: equal counts keep the order they were first seen in.
+    types.sort_by_key(|t| std::cmp::Reverse(t.1));
+    Some(types.iter().map(|t| t.0).collect::<Vec<_>>().join("|"))
 }
 
 /// Every document that has the field `k` (not null) holds a BinData
@@ -1946,6 +1986,7 @@ mod tests {
                 key: vec![("_id".into(), serde_json::json!(i))],
                 set: vec![("nombre".into(), serde_json::json!("x\ny"))],
                 row: vec![],
+                ..Default::default()
             })
             .collect();
         let keys = vec![vec![("_id".to_string(), serde_json::json!(9))]];
@@ -2056,6 +2097,7 @@ mod tests {
             key: vec![("_id".into(), serde_json::json!(1))],
             set: vec![("q".into(), serde_json::json!([4.0, 5.0]))],
             row: Vec::new(),
+            ..Default::default()
         };
         let upd = d
             .update_script_typed(&target, std::slice::from_ref(&change), &cols)
@@ -2245,5 +2287,44 @@ mod tests {
         }
         let o = client_options(&c, Flavor::Mongo).await.unwrap();
         assert!(o.tls.is_none() && o.retry_writes.is_none());
+    }
+
+    /// A compound `_id` in the results: the column says its values hold
+    /// documents (`object`, with the other types it has, most frequent
+    /// first), so the grid sends the key as the document; its cells are
+    /// the document exactly (values JSON doesn't have in Extended JSON). A
+    /// string `_id` that reads like a document stays a string, and only the
+    /// `_id` column changes.
+    #[test]
+    fn a_compound_id_column_says_it_holds_documents() {
+        use mongodb::bson::oid::ObjectId;
+        let oid = ObjectId::parse_str("65a1b2c3d4e5f60718293a4b").unwrap();
+        let docs = vec![
+            doc! { "_id": { "a": 1, "b": "x" }, "n": { "k": 1 } },
+            doc! { "_id": "{\"a\":1}", "n": 2 },
+            doc! { "_id": { "u": oid }, "n": 3 },
+            doc! { "_id": oid, "n": 4 },
+        ];
+        let mut out = QueryOutcome::default();
+        push_docs(&mut out, &docs, 10);
+        let r = &out.results[0];
+        assert_eq!(r.columns[0].type_name, "object|string|objectId");
+        assert_eq!(r.columns[1].type_name, "");
+        let ids: Vec<&serde_json::Value> = r.rows.iter().map(|row| &row[0]).collect();
+        assert_eq!(
+            ids,
+            [
+                &serde_json::json!(r#"{"a":1,"b":"x"}"#),
+                &serde_json::json!(r#"{"a":1}"#),
+                &serde_json::json!(r#"{"u":{"$oid":"65a1b2c3d4e5f60718293a4b"}}"#),
+                &serde_json::json!("65a1b2c3d4e5f60718293a4b"),
+            ]
+        );
+        // Other fields keep their plain text.
+        assert_eq!(r.rows[0][1], serde_json::json!(r#"{"k":1}"#));
+        // No document `_id`: no type, as before.
+        let mut out = QueryOutcome::default();
+        push_docs(&mut out, &[doc! { "_id": 1 }, doc! { "_id": "x" }], 10);
+        assert_eq!(out.results[0].columns[0].type_name, "");
     }
 }

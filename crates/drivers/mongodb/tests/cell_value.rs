@@ -209,3 +209,176 @@ async fn cell_value_reads_whole_and_cut() {
 
     let _ = run(&mut s, &format!("db.getCollection({quoted}).drop()")).await;
 }
+
+/// The grid's own key for a row: its `_id` cell, as the web sends it (the
+/// document, parsed from the cell's text, where the result types the
+/// column `object`; the text otherwise).
+fn grid_key(r: &dbine_driver::StatementResult, row: usize) -> Value {
+    let at = r.columns.iter().position(|c| c.name == "_id").unwrap();
+    let cell = r.rows[row][at].clone();
+    let types: Vec<&str> = r.columns[at].type_name.split('|').collect();
+    match cell.as_str() {
+        Some(t) if t.starts_with('{') && types == ["object"] => serde_json::from_str(t).unwrap(),
+        _ => cell,
+    }
+}
+
+/// A compound `_id` against a real server: the browse types the column
+/// and writes each `_id` exactly (an ObjectId, a date and a long past 2^53
+/// in Extended JSON); the grid's key, the document, reads a cut value
+/// whole, edits a field and deletes the row, each touching only that
+/// document: not the one whose `_id` has the same fields in another order,
+/// nor the one whose `_id` is a string that reads like a document. And a
+/// file loaded as bytes into a field typed as text is a BinData, an empty
+/// one too.
+#[tokio::test]
+#[ignore]
+async fn compound_id_reads_edits_and_deletes() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_MONGODB_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_mongodb::drivers().remove(0);
+    let mut s = d.connect(&c, Some("dbine_cv")).await.unwrap();
+    let name = "dbine_cv_compound";
+    let target = coll(name);
+    let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+    let long = format!("{}ñ", "x".repeat(70_000));
+    run(
+        &mut s,
+        &format!(
+            r#"db.getCollection("{name}").insertMany([
+  {{ _id: {{ a: 1, b: "x" }}, t: "{long}", n: 1 }},
+  {{ _id: {{ b: "x", a: 1 }}, t: "orden", n: 4 }},
+  {{ _id: {{ u: ObjectId("65a1b2c3d4e5f60718293a4b"), d: ISODate("2024-01-31T13:45:00Z"), l: NumberLong("9007199254740993") }}, t: "tipado", n: 3 }},
+  {{ _id: '{{"a":1}}', t: "texto", n: 2 }}
+])"#
+        ),
+    )
+    .await;
+
+    // Only the documents: the column is `object`, each `_id` exact.
+    let out = run(
+        &mut s,
+        &format!("db.getCollection(\"{name}\").find({{ _id: {{ $type: \"object\" }} }})"),
+    )
+    .await;
+    let r = &out.results[0];
+    assert_eq!(r.columns[0].type_name, "object");
+    let ids: Vec<Value> = (0..r.rows.len()).map(|i| grid_key(r, i)).collect();
+    assert_eq!(ids[0], json!({"a": 1, "b": "x"}));
+    assert_eq!(
+        serde_json::to_string(&ids[1]).unwrap(),
+        r#"{"b":"x","a":1}"#,
+        "the field order is kept"
+    );
+    assert_eq!(
+        ids[2],
+        json!({"u": {"$oid": "65a1b2c3d4e5f60718293a4b"}, "d": {"$date": "2024-01-31T13:45:00Z"}, "l": {"$numberLong": "9007199254740993"}})
+    );
+    // All of them: the column also holds a string, which may read the same.
+    let out = run(&mut s, &format!("db.getCollection(\"{name}\").find({{}})")).await;
+    assert_eq!(out.results[0].columns[0].type_name, "object|string");
+
+    let req = |id: &Value, field: &str, max_bytes: u64| CellRequest {
+        table: target.clone(),
+        key: vec![("_id".into(), id.clone())],
+        column: field.into(),
+        types: vec![],
+        max_bytes,
+    };
+    let text_id = json!("{\"a\":1}");
+    // The cut value, read whole by the document; each key its own row.
+    let v = s.cell_value(&req(&ids[0], "t", 1 << 20)).await.unwrap();
+    assert_eq!(
+        (&v.value, v.found, v.truncated),
+        (&json!(long), true, false)
+    );
+    let v = s.cell_value(&req(&ids[0], "t", 10)).await.unwrap();
+    assert_eq!((v.value, v.truncated), (json!("xxxxxxxxxx"), true));
+    for (id, want) in [(&ids[1], "orden"), (&ids[2], "tipado"), (&text_id, "texto")] {
+        let v = s.cell_value(&req(id, "t", 1 << 20)).await.unwrap();
+        assert_eq!((v.value, v.found), (json!(want), true), "{id}");
+    }
+
+    let n_of = |out: &QueryOutcome| -> Vec<i64> {
+        let r = &out.results[0];
+        let at = r.columns.iter().position(|c| c.name == "n").unwrap();
+        r.rows.iter().map(|row| row[at].as_i64().unwrap()).collect()
+    };
+    let all_n = format!("db.getCollection(\"{name}\").find({{}}).sort({{ n: 1 }})");
+    // An edit by each document's key, then by the string's.
+    let types = out.results[0].columns.clone();
+    for (id, n) in [(&ids[0], 10), (&ids[2], 30), (&text_id, 20)] {
+        let up = d
+            .update_script_typed(
+                &target,
+                &[RowChange {
+                    key: vec![("_id".into(), id.clone())],
+                    set: vec![("n".into(), json!(n))],
+                    ..Default::default()
+                }],
+                &types,
+            )
+            .unwrap();
+        run(&mut s, &up).await;
+    }
+    assert_eq!(n_of(&run(&mut s, &all_n).await), [4, 10, 20, 30]);
+
+    // A file loaded as bytes into a field the results type as text.
+    for (hex, b64) in [("", ""), ("00FF", "AP8=")] {
+        let up = d
+            .update_script_typed(
+                &target,
+                &[RowChange {
+                    key: vec![("_id".into(), ids[1].clone())],
+                    set: vec![("t".into(), json!(format!("0x{hex}")))],
+                    binary: vec!["t".into()],
+                    ..Default::default()
+                }],
+                &types,
+            )
+            .unwrap();
+        run(&mut s, &up).await;
+        let check = run(
+            &mut s,
+            &format!(
+                "db.getCollection(\"{name}\").countDocuments({{ _id: {{ b: \"x\", a: 1 }}, t: BinData(0, \"{b64}\") }})"
+            ),
+        )
+        .await;
+        assert_eq!(check.results[0].rows[0][0], json!(1), "0x{hex}");
+    }
+
+    // The delete takes that document only.
+    let del = d
+        .delete_script_typed(&target, &[vec![("_id".into(), ids[0].clone())]], &types)
+        .unwrap();
+    run(&mut s, &del).await;
+    assert_eq!(n_of(&run(&mut s, &all_n).await), [4, 20, 30]);
+    let v = s.cell_value(&req(&ids[0], "t", 1 << 20)).await.unwrap();
+    assert!(!v.found);
+    let v = s.cell_value(&req(&text_id, "t", 1 << 20)).await.unwrap();
+    assert_eq!((v.value, v.found), (json!("texto"), true));
+
+    // Numbers as JavaScript gives them back: a long the JSON writes as a
+    // plain number goes as an int, a whole double as an int too; MongoDB
+    // compares numbers of every type by value inside a document.
+    run(
+        &mut s,
+        &format!(r#"db.getCollection("{name}").insertOne({{ _id: {{ l: NumberLong(5), f: 2.0 }}, t: "numeros" }})"#),
+    )
+    .await;
+    let out = run(
+        &mut s,
+        &format!("db.getCollection(\"{name}\").find({{ t: \"numeros\" }})"),
+    )
+    .await;
+    let id = grid_key(&out.results[0], 0);
+    assert_eq!(serde_json::to_string(&id).unwrap(), r#"{"l":5,"f":2.0}"#);
+    let as_js = json!({"l": 5, "f": 2});
+    let v = s.cell_value(&req(&as_js, "t", 1 << 20)).await.unwrap();
+    assert_eq!((v.value, v.found), (json!("numeros"), true));
+
+    let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+}

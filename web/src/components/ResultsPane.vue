@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { arrivalOrder } from '../composables/arrivalOrder';
 import type { GridState, PaneState } from '../composables/paneState';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, shallowRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
@@ -11,7 +11,7 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
-import { buildChanges, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type EditSetup, type Edits, type ScriptValue } from '../composables/gridEdit';
+import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ScriptValue } from '../composables/gridEdit';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
 import { useGridSearch } from '../composables/useGridSearch';
@@ -198,6 +198,21 @@ const deletes = reactive<Record<number, Set<number>>>({});
 const added = reactive<Record<number, Record<number, Cell>[]>>({});
 /** Documents (or rows) typed in "Agregar documento", pending. */
 const docs = ref<Record<string, unknown>[]>([]);
+/** The cells holding bytes the user gave as such ("Cargar desde archivo…"
+ *  as bytes), by the object of their row's edits (or new row's cells): it
+ *  follows its row through a sort, and goes with it. The changes mark them
+ *  (`binary`) so the driver writes bytes, an empty file too, and doesn't
+ *  guess from the text. */
+const bytesCells = new WeakMap<object, Set<number>>();
+const bytesOf: BytesOf = (cells) => bytesCells.get(toRaw(cells));
+function markBytes(cells: Record<number, Cell>, c: number, bytes: boolean) {
+  const raw = toRaw(cells);
+  const set = bytesCells.get(raw);
+  if (bytes) {
+    if (set) set.add(c);
+    else bytesCells.set(raw, new Set([c]));
+  } else set?.delete(c);
+}
 watch(() => props.outcome, () => {
   for (const k of Object.keys(edits)) delete edits[Number(k)];
   for (const k of Object.keys(deletes)) delete deletes[Number(k)];
@@ -772,7 +787,9 @@ const readOnlyColumns = computed<Record<number, string>>(() => {
   return out;
 });
 
-function onEdit(r: number, c: number, value: Cell | undefined) {
+/** `bytes`: the value is bytes the user gave as such (a file loaded into the
+ *  cell); any other edit of the cell clears that. */
+function onEdit(r: number, c: number, value: Cell | undefined, bytes = false) {
   if (typeof active.value !== 'number' || applying.value) return;
   if (value !== undefined && readOnlyColumns.value[c]) return;
   const base = current.value?.rows.length ?? 0;
@@ -781,16 +798,19 @@ function onEdit(r: number, c: number, value: Cell | undefined) {
     if (!cells) return;
     if (value === undefined) delete cells[c];
     else cells[c] = value;
+    markBytes(cells, c, bytes && value !== undefined);
     return;
   }
   const set = (edits[active.value] ??= {});
   if (value === undefined) {
     if (set[r]) {
       delete set[r][c];
+      markBytes(set[r], c, false);
       if (!Object.keys(set[r]).length) delete set[r];
     }
   } else {
     (set[r] ??= {})[c] = value;
+    markBytes(set[r], c, bytes);
   }
 }
 function discard() {
@@ -840,11 +860,13 @@ async function generate() {
   const dialect = props.dialect ?? '';
   try {
     const editable = !!s && typeof s === 'object' && !!r;
-    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value) : [])
+    const changes = (editable ? buildChanges(r.columns, r.rows, currentEdits.value, s, dialect, currentDeletes.value, editDriverId.value, bytesOf) : [])
       .map((ch) => ({ ...ch, set: asDocPairs(r!.columns, ch.set), row: asDocPairs(r!.columns, ch.row) }));
     // In row order, so the script reads like the grid.
     const keys = editable ? [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, dialect, editDriverId.value)) : [];
     const inserts = [...(r ? buildInserts(r.columns, currentAdded.value).map((row) => asDocPairs(r.columns, row)) : []), ...docs.value.map((d) => Object.entries(d))];
+    // The new rows' bytes, row by row (the typed documents have none).
+    const insertBytes = r ? buildInsertBytes(r.columns, currentAdded.value, bytesOf) : [];
     if (!changes.length && !keys.length && !inserts.length) { code.value = ''; codeError.value = null; return; }
     // Without deletes / inserts the call stays as before (older behavior, same code).
     // The result's columns go with their types: the driver writes each value
@@ -853,6 +875,7 @@ async function generate() {
       connection_id: src.connectionId, target, changes,
       ...(keys.length ? { deletes: keys } : {}),
       ...(inserts.length ? { inserts, identity: editable ? s.identity : [] } : {}),
+      ...(insertBytes.some((b) => b.length) ? { insert_binary: insertBytes } : {}),
       ...(r ? { types: r.columns } : {}),
     };
     code.value = await invoke<string>('update_script', { args });
@@ -1493,7 +1516,7 @@ defineExpose({ busy, capture });
         @follow="(l, r) => follow(l, toFull(r))"
         @similar="(r, c, panel) => findSimilar(toFull(r), c, panel)"
         @edit-start="ensureHints"
-        @edit="(r, c, v) => onEdit(toFull(r), c, v)"
+        @edit="(r, c, v, bytes) => onEdit(toFull(r), c, v, bytes)"
         @delete="(rows, mark) => onDelete(rows.map(toFull), mark)"
         @add="addRow"
         @filter="(c, st) => emit('filter', c, st)"

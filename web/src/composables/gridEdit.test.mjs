@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -205,4 +205,76 @@ test('a nested block comment is one comment where the dialect nests them, as the
     assert.deepEqual(inferTarget('SELECT * FROM /* a /* b */ orders', 0, 'sql', dialect), table('orders'), dialect);
     assert.equal(inferColumnSources('SELECT /* a /* b */ id FROM orders', 0, dialect)?.('id'), 'id', dialect);
   }
+});
+
+// MongoDB's compound `_id`: the result types the column (`object`, with
+// the other types its values have), and its cells are the documents' JSON
+// text, which the key sends as the document itself.
+const byId = { target: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'], all: false, note: null, identity: [] };
+
+test('a compound _id goes to the driver as the document, not as its text', () => {
+  const cols = [{ name: '_id', type_name: 'object|objectId' }, { name: 'n', type_name: '' }];
+  assert.deepEqual(rowKey(cols, ['{"a":1,"b":"x"}', 5], byId), [['_id', { a: 1, b: 'x' }]]);
+  // Values JSON doesn't have come in Extended JSON and go as such.
+  assert.deepEqual(rowKey(cols, ['{"u":{"$oid":"65a1b2c3d4e5f60718293a4b"},"d":{"$date":"2024-01-31T13:45:00Z"}}', 5], byId),
+    [['_id', { u: { $oid: '65a1b2c3d4e5f60718293a4b' }, d: { $date: '2024-01-31T13:45:00Z' } }]]);
+  // An ObjectId of the same column stays its hex text (the driver makes it an ObjectId).
+  assert.deepEqual(rowKey(cols, ['65a1b2c3d4e5f60718293a4b', 5], byId), [['_id', '65a1b2c3d4e5f60718293a4b']]);
+  // The field order is kept: MongoDB compares a document's fields in order.
+  assert.deepEqual(Object.keys(rowKey(cols, ['{"b":"x","a":1}', 5], byId)[0][1]), ['b', 'a']);
+  // Edits and deletes take the same key.
+  const [ch] = buildChanges(cols, [['{"a":1,"b":"x"}', 5]], { 0: { 1: 6 } }, byId, '');
+  assert.deepEqual(ch.key, [['_id', { a: 1, b: 'x' }]]);
+});
+
+test('a string _id that reads like JSON stays a string', () => {
+  // No type, or a type without documents: as it is, never parsed from the text.
+  for (const type_name of ['', 'string', 'objectId|string']) {
+    assert.deepEqual(rowKey([{ name: '_id', type_name }], ['{"a":1}'], byId), [['_id', '{"a":1}']], type_name);
+  }
+  // Documents and strings in one column: a cell that reads like a document could be either.
+  const mixed = [{ name: '_id', type_name: 'object|string' }];
+  assert.deepEqual(keyCell(mixed[0], '{"a":1}'), { reason: 'keyAmbiguous' });
+  assert.throws(() => rowKey(mixed, ['{"a":1}'], byId), /core:gridEdit\.keyAmbiguous/);
+  // A plain string of that column can't be a document.
+  assert.deepEqual(rowKey(mixed, ['abc'], byId), [['_id', 'abc']]);
+});
+
+test('a document with numeric field names is refused: JavaScript would reorder them', () => {
+  const cols = [{ name: '_id', type_name: 'object' }];
+  assert.deepEqual(keyCell(cols[0], '{"b":1,"2":3}'), { reason: 'keyFieldOrder' });
+  assert.deepEqual(keyCell(cols[0], '{"a":[{"10":1}]}'), { reason: 'keyFieldOrder' });
+  assert.throws(() => rowKey(cols, ['{"b":1,"2":3}'], byId), /core:gridEdit\.keyFieldOrder/);
+  // A name that only starts with a digit keeps its place.
+  assert.deepEqual(keyCell(cols[0], '{"b":1,"2a":3}'), { value: { b: 1, '2a': 3 } });
+});
+
+test('an array key goes as the array where the column has arrays', () => {
+  assert.deepEqual(keyCell({ name: 'k', type_name: 'array' }, '[1,"x"]'), { value: [1, 'x'] });
+  // A document's text in an array-only column, or the other way round, stays text.
+  assert.deepEqual(keyCell({ name: 'k', type_name: 'array' }, '{"a":1}'), { value: '{"a":1}' });
+  assert.deepEqual(keyCell({ name: 'k', type_name: 'object' }, '[1]'), { value: '[1]' });
+});
+
+// "Cargar desde archivo…" into a cell as bytes: the change says which
+// values are bytes, so the driver doesn't guess from the text.
+test('a file loaded as bytes is marked in the change; typed text is not', () => {
+  const cols = [{ name: 'id', type_name: 'INTEGER' }, { name: 'b', type_name: '' }, { name: 't', type_name: '' }];
+  const rows = [[1, '0xAB', 'x'], [2, null, 'y']];
+  const edits = { 0: { 1: '0x', 2: '0x' }, 1: { 2: 'z' } };
+  const loaded = new Map([[edits[0], new Set([1])]]);
+  const changes = buildChanges(cols, rows, edits, byPk, 'sqlite', new Set(), '', (cells) => loaded.get(cells));
+  assert.deepEqual(changes[0].binary, ['b']);
+  assert.deepEqual(changes[0].set, [['b', '0x'], ['t', '0x']]);
+  // Without bytes the change is as before: no `binary` at all.
+  assert.ok(!('binary' in changes[1]));
+  assert.ok(!('binary' in buildChanges(cols, rows, edits, byPk, 'sqlite')[0]));
+});
+
+test("a new row's loaded file is marked, row by row as the inserts go", () => {
+  const cols = [{ name: 'id', type_name: 'INTEGER' }, { name: 'b', type_name: '' }];
+  const added = [{ 0: 1, 1: '0x' }, {}, { 0: 2, 1: '0x' }];
+  const loaded = new Map([[added[0], new Set([1])]]);
+  assert.equal(buildInserts(cols, added).length, 2);
+  assert.deepEqual(buildInsertBytes(cols, added, (cells) => loaded.get(cells)), [['b'], []]);
 });

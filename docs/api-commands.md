@@ -33,7 +33,7 @@ Each driver includes, besides what it already reported:
 | `database_schema` | `{ connection_id, database }` | `TableSchema[]` |
 | `table_ddl` | `{ connection_id, table: TableSchema, parts: DdlParts }` | `string` |
 | `insert_script` | `{ connection_id, target: ObjectRef, columns: string[], rows: Cell[][] }` | `string` |
-| `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]] }] }` | `string` |
+| `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]], binary?: string[] }], inserts?, insert_binary?: string[][], deletes?, types? }` | `string` |
 | `lookup_rows` | `{ connection_id, database, table: ObjectRef, key_columns, label_column?, search?, limit? }` | `LookupRow[] \| null` |
 
 `DdlParts` is `{ drop, if_exists, create, indexes, foreign_keys }`, all booleans.
@@ -46,6 +46,13 @@ Each driver includes, besides what it already reported:
 - `set` carries the new values.
 - In an engine with `vector_is_key` (see `list_drivers`), a `key` value can be
   a list of numbers: the vector that identifies the entry.
+- A MongoDB compound `_id` goes as the document itself (its values JSON
+  doesn't have in Extended JSON, as the results show them), never as its
+  text; a `$` or dotted name in a key is refused.
+- `binary` lists the columns of `set` whose value is a file loaded as bytes
+  (a whole `0x…`, maybe empty), and `insert_binary[i]` those of
+  `inserts[i]`: the driver writes them as bytes whatever the column's type
+  says. Left out, or from an older host: the driver's own rule.
 - DBine only generates the code: it appends it to the query or opens it in a
   new one, and the user decides whether to run it.
 - An engine that can't update rows returns `bad_request` with the reason.

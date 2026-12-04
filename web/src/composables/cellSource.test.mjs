@@ -89,3 +89,19 @@ test('why there is no address, in words', () => {
   assert.equal(isAddress(cellAddress(s, cols('id', 'foto'), [7, 'x'], 1)), true);
   assert.equal(isAddress({ reason: 'noKey' }), false);
 });
+
+// MongoDB's compound `_id`: the viewer reads the cell by the document, never
+// by its text; a string `_id` that reads like JSON stays a string.
+test("a compound _id is the document the viewer reads by", () => {
+  const mongo = src({ dialect: 'mongodb', engine: 'MongoDB', table: { kind: 'collection', schema: null, name: 'c' }, keyColumns: ['_id'] });
+  const docs = [{ name: '_id', type_name: 'object' }, { name: 'txt', type_name: '' }];
+  const a = cellAddress(mongo, docs, ['{"a":1,"b":"x"}', 'largo…'], 1);
+  assert.deepEqual(a.key, [['_id', { a: 1, b: 'x' }]]);
+  const strings = [{ name: '_id', type_name: '' }, { name: 'txt', type_name: '' }];
+  assert.deepEqual(cellAddress(mongo, strings, ['{"a":1}', 'largo…'], 1).key, [['_id', '{"a":1}']]);
+  const mixed = [{ name: '_id', type_name: 'string|object' }, { name: 'txt', type_name: '' }];
+  const no = cellAddress(mongo, mixed, ['{"a":1}', 'largo…'], 1);
+  assert.deepEqual(no, { reason: 'keyAmbiguous', column: '_id' });
+  assert.equal(noAddressText(no, mongo), 'results:viewer.reasons.keyAmbiguous {"column":"_id"}');
+  assert.deepEqual(cellAddress(mongo, docs, ['{"z":1,"1":2}', 'largo…'], 1), { reason: 'keyFieldOrder', column: '_id' });
+});
