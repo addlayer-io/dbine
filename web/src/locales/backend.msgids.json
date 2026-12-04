@@ -931,6 +931,15 @@
  "--apply solo escribe en una base en vivo (--target conn:…)": [
   "src-tauri/src/cli/compare.rs"
  ],
+ "--atomic no puede con este script: la línea {0} (DATABASE) no se puede ejecutar dentro de una transacción": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} ({1}) maneja la transacción por su cuenta": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
+ "--atomic no puede con este script: la línea {0} ({1}) no se puede ejecutar dentro de una transacción": [
+  "src-tauri/src/cli/atomic.rs"
+ ],
  "--report tiene que ser un archivo .html o .md (.htm y .markdown también)": [
   "src-tauri/src/cli/compare.rs"
  ],
@@ -51008,15 +51017,18 @@
  "Transacción confirmada: el script se aplicó entero.": [
   "src-tauri/src/cli/run.rs"
  ],
+ "Transacción deshecha, pero no se puede asegurar que todo el script se haya deshecho.": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "Transacción deshecha, pero parte del script quedó aplicada: el motor confirmó algunas sentencias por su cuenta.": [
+  "src-tauri/src/cli/run.rs"
+ ],
  "Transacción deshecha.": [
   "crates/drivers/couchbase/src/lib.rs",
   "crates/drivers/neo4j/src/lib.rs",
   "crates/drivers/spanner/src/lib.rs"
  ],
  "Transacción deshecha: el script no se aplicó.": [
-  "src-tauri/src/cli/run.rs"
- ],
- "Transacción deshecha: los cambios de datos no se aplicaron, pero las sentencias de estructura que corrieron quedaron aplicadas.": [
   "src-tauri/src/cli/run.rs"
  ],
  "Transacción iniciada.": [
@@ -56570,6 +56582,9 @@
   "crates/drivers/mongodb/src/monitor.rs",
   "crates/drivers/redis/src/monitor.rs"
  ],
+ "comando desconocido «{0}»: ¿quisiste decir «dbine {1}»? Mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "comando desconocido: mirá «dbine --help»": [
   "src-tauri/src/cli/args.rs"
  ],
@@ -60226,6 +60241,9 @@
  "error inesperado leyendo el origen: {0}": [
   "crates/dbine-transfer/src/copy.rs"
  ],
+ "error interno de DBine: {0}{1}": [
+  "src-tauri/src/cli/mod.rs"
+ ],
  "error leyendo el archivo (fila {0}): {1}": [
   "src-tauri/src/commands/imports.rs"
  ],
@@ -60556,6 +60574,9 @@
   "crates/drivers/ahnlich/src/ai/mod.rs"
  ],
  "esta es una copia de desarrollo de DBine: el comando se instala desde la aplicación": [
+  "src-tauri/src/cli/install.rs"
+ ],
+ "esta es una instancia de prueba de DBine ({0}): el comando se instala desde la aplicación": [
   "src-tauri/src/cli/install.rs"
  ],
  "esta replicación está definida en el documento «{0}» de {1}: se detiene borrando o editando ese documento": [
@@ -61668,6 +61689,9 @@
   "crates/dbine-core/src/secret_sources.rs",
   "src-tauri/src/secret_sources/accounts.rs"
  ],
+ "falta el comando: mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
+ ],
  "falta el código a ejecutar («code» está vacío)": [
   "src-tauri/src/mcp/write.rs"
  ],
@@ -62442,7 +62466,7 @@
  "hay varias conexiones «{0}» en esta máquina: elegí cuál es en el paso de la tarea": [
   "src-tauri/src/notebook/headless.rs"
  ],
- "hay {0} conexiones con el nombre «{1}»: usá su id ({2})": [
+ "hay {0} conexiones con ese nombre: usá su id ({1})": [
   "src-tauri/src/cli/connections.rs"
  ],
  "hay {0} entradas «{1}» en la base de KeePass ({2}): indicá la ruta del grupo o el UUID": [
@@ -65986,7 +66010,13 @@
  "no existe en la tabla del destino": [
   "src-tauri/src/commands/subset/mod.rs"
  ],
- "no existe esa conexión: --connection es el nombre o el id de una conexión guardada, no una cadena de conexión": [
+ "no existe esa conexión. Conexiones guardadas: {0}": [
+  "src-tauri/src/cli/connections.rs"
+ ],
+ "no existe esa conexión: DBine no tiene conexiones guardadas": [
+  "src-tauri/src/cli/connections.rs"
+ ],
+ "no existe esa conexión: se usa el nombre o el id de una conexión guardada, no una cadena de conexión": [
   "src-tauri/src/cli/connections.rs"
  ],
  "no existe la base {0}": [
@@ -66041,12 +66071,6 @@
  ],
  "no existe la conexión interna '{0}'": [
   "src-tauri/src/commands/cross.rs"
- ],
- "no existe la conexión «{0}». Conexiones guardadas: {1}": [
-  "src-tauri/src/cli/connections.rs"
- ],
- "no existe la conexión «{0}»: DBine no tiene conexiones guardadas": [
-  "src-tauri/src/cli/connections.rs"
  ],
  "no existe la consulta persistente {0}": [
   "crates/drivers/ksqldb/src/jobs.rs",
@@ -67080,6 +67104,7 @@
  "no se pudo escribir {0}: {1}": [
   "src-tauri/src/cli/docs.rs",
   "src-tauri/src/commands/dbdocs.rs",
+  "src-tauri/src/commands/export.rs",
   "src-tauri/src/commands/health.rs",
   "src-tauri/src/tasks/agent.rs",
   "src-tauri/src/tasks/steps.rs"
@@ -68010,6 +68035,9 @@
  ],
  "opción CREATEROLE (o rol admin)": [
   "crates/drivers/postgres/src/permissions.rs"
+ ],
+ "opción desconocida «--{0}»: mirá «dbine --help»": [
+  "src-tauri/src/cli/args.rs"
  ],
  "opción desconocida «--{0}»: mirá «dbine {1} --help»": [
   "src-tauri/src/cli/args.rs"
@@ -71688,6 +71716,9 @@
  "{0} bytes que no son UTF-8 válido no se pueden guardar como texto sin alterarlos": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "{0} cambió mientras tanto y ya no es un enlace a DBine: no se tocó": [
+  "src-tauri/src/cli/install.rs"
+ ],
  "{0} campos del payload sin índice en colecciones grandes": [
   "crates/drivers/qdrant/src/health.rs"
  ],
@@ -74776,6 +74807,9 @@
   "crates/drivers/weaviate/src/edit.rs"
  ],
  "«{0}» es de producción (etiqueta «{1}»): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": [
+  "src-tauri/src/cli/run.rs"
+ ],
+ "«{0}» es de producción para el proyecto «{1}» (su entorno «{2}» pide confirmar): el script cambia datos o estructura y no se ejecutó. Agregá --yes-production para ejecutarlo.": [
   "src-tauri/src/cli/run.rs"
  ],
  "«{0}» es de producción y una tarea no puede confirmar: abrí la tarea y marcá «Permitir ejecutar en {1} sin confirmar» en el paso": [
