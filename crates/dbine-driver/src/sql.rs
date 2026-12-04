@@ -5,9 +5,10 @@ use crate::model::ColumnInfo;
 
 mod script;
 pub use script::{
-    code_tokens, expose_versioned, leading_keyword, name_tokens, split_script, strip_comments,
-    unsafe_dml, unsafe_statements, BatchLine, NameToken, ScriptDefaults, ScriptDialect, ScriptMode,
-    ScriptStatement, StatementKind, TokenKind, UnsafeStatement, GO_COUNT_ERROR,
+    code_tokens, destructive_statements, expose_versioned, leading_keyword, name_tokens,
+    split_script, strip_comments, unsafe_dml, unsafe_statements, BatchLine, NameToken,
+    ScriptDefaults, ScriptDialect, ScriptMode, ScriptStatement, StatementKind, TokenKind,
+    UnsafeStatement, GO_COUNT_ERROR,
 };
 
 /// How a dialect quotes identifiers.

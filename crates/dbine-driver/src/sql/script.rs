@@ -363,10 +363,12 @@ pub fn leading_keyword(text: &str, dialect: &ScriptDialect) -> Option<String> {
         .map(|w| w.text.to_ascii_lowercase())
 }
 
-/// An `UPDATE` or `DELETE` that would touch every row of its table.
+/// A statement the editor asks about on every connection: an `UPDATE` or
+/// `DELETE` that would touch every row of its table, a `DROP` or a
+/// `TRUNCATE`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnsafeStatement {
-    /// "UPDATE" or "DELETE".
+    /// "UPDATE", "DELETE", "DROP" or "TRUNCATE".
     pub keyword: String,
     /// Byte offsets of the statement in the script, and its line.
     pub start: usize,
@@ -381,13 +383,38 @@ pub struct UnsafeStatement {
 /// bodies aren't looked into: their DML runs when they're called, not
 /// now. MySQL's versioned comments (`/*!50000 … */`) are read as code.
 pub fn unsafe_statements(script: &str, dialect: &ScriptDialect) -> Vec<UnsafeStatement> {
+    statements_hit(script, dialect, |stmt| unsafe_hits(stmt, dialect))
+}
+
+/// What the editor asks about before running on any connection: the
+/// [`unsafe_statements`] and every `DROP` (of any object) and `TRUNCATE`
+/// that starts a statement, sorted by `start`. An `ALTER … DROP COLUMN`, a
+/// `GRANT DROP` or a function called `truncate(…)` isn't one; strings,
+/// comments and routine bodies are read as [`unsafe_statements`] reads them.
+pub fn destructive_statements(script: &str, dialect: &ScriptDialect) -> Vec<UnsafeStatement> {
+    let mut out = statements_hit(script, dialect, |stmt| {
+        let mut hits = unsafe_hits(stmt, dialect);
+        hits.extend(drop_hits(stmt, dialect));
+        hits
+    });
+    out.sort_by_key(|u| u.start);
+    out
+}
+
+/// `hits` over each SQL statement or batch of `script` (versioned comments
+/// read as code), placed in the script.
+fn statements_hit(
+    script: &str,
+    dialect: &ScriptDialect,
+    hits: impl Fn(&str) -> Vec<Hit>,
+) -> Vec<UnsafeStatement> {
     let script = expose_versioned(script, dialect);
     let mut out = Vec::new();
     for s in split_script(&script, &dialect.statements()) {
         if s.kind != StatementKind::Sql && s.kind != StatementKind::Batch {
             continue;
         }
-        for hit in unsafe_hits(&s.text, dialect) {
+        for hit in hits(&s.text) {
             let start = s.start + hit.start;
             let line = s.line
                 + s.text.as_bytes()[..hit.start]
@@ -452,8 +479,9 @@ pub fn expose_versioned<'a>(text: &'a str, dialect: &ScriptDialect) -> std::borr
     std::borrow::Cow::Owned(String::from_utf8(bytes).unwrap_or_else(|_| text.to_string()))
 }
 
-/// An UPDATE / DELETE without WHERE inside a statement: byte range from
-/// its first word (a `WITH` heading it included) to its last.
+/// An UPDATE / DELETE without WHERE, a DROP or a TRUNCATE inside a
+/// statement: byte range from its first word (a `WITH` heading it included)
+/// to its last.
 struct Hit {
     keyword: &'static str,
     start: usize,
@@ -555,40 +583,7 @@ fn unsafe_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
         if !starts_statement(&ws, k) {
             continue;
         }
-        // Its own WHERE: at its depth (outside CASE … END), before the
-        // statement ends: its parenthesis closes or another one starts.
-        let mut end = stmt.trim_end().len();
-        let mut last = k;
-        let mut case = 0u32;
-        let mut has_where = false;
-        for (j, x) in ws.iter().enumerate().skip(k + 1) {
-            if x.depth < w.depth {
-                end = ws[last].start + ws[last].text.len();
-                break;
-            }
-            if x.depth == w.depth {
-                if x.keyword("case") {
-                    case += 1;
-                } else if case > 0 {
-                    if x.keyword("end") {
-                        case -= 1;
-                    }
-                } else if x.is("where")
-                    || (x.is("use") && ws.get(j + 1).is_some_and(|n| n.is("keys")))
-                {
-                    // SQL++ (Couchbase) `USE KEYS …` limits it to those
-                    // documents, as a WHERE does.
-                    has_where = true;
-                    break;
-                } else if STATEMENT_KEYWORDS.iter().any(|s| x.is(s)) && starts_statement(&ws, j) {
-                    end = stmt[..x.start]
-                        .trim_end_matches(|c: char| c.is_whitespace() || c == ';')
-                        .len();
-                    break;
-                }
-            }
-            last = j;
-        }
+        let (end, has_where) = extent(stmt, &ws, k);
         if has_where {
             continue;
         }
@@ -612,7 +607,83 @@ fn unsafe_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
         hits.push(Hit {
             keyword,
             start,
-            end: end.max(w.start + w.text.len()),
+            end,
+        });
+    }
+    hits
+}
+
+/// Where the statement that `ws[k]` starts ends, at its depth (outside CASE
+/// … END): where its parenthesis closes or another statement starts; and
+/// whether it has a WHERE of its own before that (SQL++'s `USE KEYS`
+/// counts: it limits it to those documents, as a WHERE does).
+fn extent(stmt: &str, ws: &[Word<'_>], k: usize) -> (usize, bool) {
+    let w = &ws[k];
+    let mut end = stmt.trim_end().len();
+    let mut last = k;
+    let mut case = 0u32;
+    let mut has_where = false;
+    for (j, x) in ws.iter().enumerate().skip(k + 1) {
+        if x.depth < w.depth {
+            end = ws[last].start + ws[last].text.len();
+            break;
+        }
+        if x.depth == w.depth {
+            if x.keyword("case") {
+                case += 1;
+            } else if case > 0 {
+                if x.keyword("end") {
+                    case -= 1;
+                }
+            } else if x.is("where") || (x.is("use") && ws.get(j + 1).is_some_and(|n| n.is("keys")))
+            {
+                has_where = true;
+            } else if STATEMENT_KEYWORDS.iter().any(|s| x.is(s)) && starts_statement(ws, j) {
+                end = stmt[..x.start]
+                    .trim_end_matches(|c: char| c.is_whitespace() || c == ';')
+                    .len();
+                break;
+            }
+        }
+        last = j;
+    }
+    (end.max(w.start + w.text.len()), has_where)
+}
+
+/// The `DROP`s and `TRUNCATE`s that start a statement of `stmt`. One that
+/// belongs to an `ALTER` (`ALTER TABLE t DROP COLUMN c`, `… TRUNCATE
+/// PARTITION p`) isn't: the nearest word before it, at its depth, that
+/// starts a statement decides. Nor is a function call (`truncate(x, 2)`).
+fn drop_hits(stmt: &str, dialect: &ScriptDialect) -> Vec<Hit> {
+    let ws = words(stmt, dialect);
+    let mut hits = Vec::new();
+    for (k, w) in ws.iter().enumerate() {
+        let keyword = if w.keyword("drop") {
+            "DROP"
+        } else if w.keyword("truncate") {
+            "TRUNCATE"
+        } else {
+            continue;
+        };
+        if !starts_statement(&ws, k) || stmt[w.start + w.text.len()..].trim_start().starts_with('(')
+        {
+            continue;
+        }
+        let owner = (0..k)
+            .rev()
+            .take_while(|&j| ws[j].depth >= w.depth)
+            .find(|&j| {
+                ws[j].depth == w.depth
+                    && starts_statement(&ws, j)
+                    && STATEMENT_KEYWORDS.iter().any(|s| ws[j].is(s))
+            });
+        if owner.is_some_and(|j| ws[j].is("alter")) {
+            continue;
+        }
+        hits.push(Hit {
+            keyword,
+            start: w.start,
+            end: extent(stmt, &ws, k).0,
         });
     }
     hits
@@ -2004,6 +2075,55 @@ mod tests {
         );
         assert_eq!(u.len(), 1);
         assert_eq!(u[0].keyword, "UPDATE");
+    }
+
+    #[test]
+    fn destructive_statements_are_drop_truncate_and_dml_without_where() {
+        let g = ScriptDialect::generic();
+        let s = "drop table t;\ntruncate table u;\nselect 'drop table x' -- drop table y\n;/* truncate z */ alter table t drop column c;\ndelete from v";
+        let d = destructive_statements(s, &g);
+        assert_eq!(
+            d.iter()
+                .map(|u| (u.keyword.as_str(), u.line))
+                .collect::<Vec<_>>(),
+            [("DROP", 1), ("TRUNCATE", 2), ("DELETE", 5)]
+        );
+        assert_eq!(&s[d[0].start..d[0].end], "drop table t");
+        for ok in [
+            "grant drop on t to u",
+            "revoke drop on db.* from u",
+            "alter table t drop constraint k",
+            "alter table t truncate partition p",
+            "create table c (a int references p(id) on delete cascade)",
+        ] {
+            assert!(destructive_statements(ok, &g).is_empty(), "{ok}");
+        }
+    }
+
+    #[test]
+    fn destructive_statements_per_dialect() {
+        // T-SQL: no `;`, after an IF, and never inside a procedure body.
+        let s = "SELECT 1 DROP TABLE t\nIF OBJECT_ID('u') IS NOT NULL DROP TABLE u\nGO\nCREATE PROCEDURE p AS DROP TABLE x;\nGO\nTRUNCATE TABLE y";
+        let d = destructive_statements(s, &ScriptDialect::for_hint("mssql"));
+        assert_eq!(
+            d.iter()
+                .map(|u| (u.keyword.as_str(), u.line))
+                .collect::<Vec<_>>(),
+            [("DROP", 1), ("DROP", 2), ("TRUNCATE", 6)]
+        );
+        assert!(destructive_statements(
+            "do $$ begin drop table t; end $$",
+            &ScriptDialect::postgres()
+        )
+        .is_empty());
+        assert_eq!(
+            destructive_statements(
+                "/*!50000 DROP TABLE t */",
+                &ScriptDialect::for_hint("mysql")
+            )[0]
+            .keyword,
+            "DROP"
+        );
     }
 
     #[test]
