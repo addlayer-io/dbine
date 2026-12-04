@@ -15,6 +15,7 @@
     "table": "Tabela",
     "chart": "Wykres",
     "map": "Mapa",
+    "pivot": "Tabela przestawna",
     "tree": "JSON (drzewo)"
   },
   "export": {

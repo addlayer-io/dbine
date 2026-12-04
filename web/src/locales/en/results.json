@@ -15,6 +15,7 @@
     "table": "Table",
     "chart": "Chart",
     "map": "Map",
+    "pivot": "Pivot table",
     "tree": "JSON (tree)"
   },
   "export": {

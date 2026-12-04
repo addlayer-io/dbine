@@ -15,6 +15,7 @@
     "table": "Tabela",
     "chart": "Gráfico",
     "map": "Mapa",
+    "pivot": "Tabela dinâmica",
     "tree": "JSON (árvore)"
   },
   "export": {

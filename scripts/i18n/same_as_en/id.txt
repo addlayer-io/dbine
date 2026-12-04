@@ -540,3 +540,4 @@ format.json:nav
 format.json:defaultName
 format.json:connection.label
 format.json:bulk.menu
+pivot.json:total

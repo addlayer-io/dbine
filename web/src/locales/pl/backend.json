@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "połączenie „{0}” ma tag produkcyjny „{1}”: AI nigdy nie wykracza na nim poza odczyt.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces nie ma funkcji użytkownika",
   "este motor no informa los parámetros de sus rutinas": "ten silnik nie zgłasza parametrów swoich procedur",
-  "este motor no tiene rutinas almacenadas con parámetros": "ten silnik nie ma procedur składowanych z parametrami"
+  "este motor no tiene rutinas almacenadas con parámetros": "ten silnik nie ma procedur składowanych z parametrami",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Uruchom komórkę, aby obliczyć tabelę przestawną na podstawie jej całego wyniku",
+  "agregador de la tabla dinámica": "agregator tabeli przestawnej",
+  "el agregador no agrupa por columnas": "agregator nie grupuje według kolumn",
+  "elegí al menos un valor para la tabla dinámica": "wybierz co najmniej jedną wartość dla tabeli przestawnej",
+  "falta una columna de agrupación": "brakuje kolumny grupowania",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "tabela przestawna na podstawie całego wyniku czyta jedno zapytanie: zostaw tylko to zapytanie",
+  "las columnas de agrupación extra van después del eje X y de la serie": "dodatkowe kolumny grupowania występują po osi X i serii",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame odczytywane przez tę komórkę zmieniły się od jej uruchomienia: uruchom ją ponownie, aby obliczyć tabelę przestawną na podstawie jej całego wyniku",
+  "no hay consulta para la tabla dinámica": "brak zapytania dla tabeli przestawnej",
+  "se agrupa por {0} columnas como máximo": "grupowanie jest ograniczone do {0} kolumn",
+  "«{0}» está dos veces entre filas y columnas": "„{0}” występuje dwa razy w wierszach i kolumnach"
 }

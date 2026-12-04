@@ -15,6 +15,7 @@
     "table": "表格",
     "chart": "图表",
     "map": "地图",
+    "pivot": "数据透视表",
     "tree": "JSON（树）"
   },
   "export": {

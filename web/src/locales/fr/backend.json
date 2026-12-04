@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "la connexion « {0} » a l’étiquette de production « {1} » : l’IA ne dépasse jamais la lecture sur elle.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces n’a pas de fonctions utilisateur",
   "este motor no informa los parámetros de sus rutinas": "ce moteur ne renseigne pas les paramètres de ses routines",
-  "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres"
+  "este motor no tiene rutinas almacenadas con parámetros": "ce moteur n’a pas de routines stockées avec paramètres",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Exécutez la cellule pour calculer le tableau croisé dynamique sur tout son résultat",
+  "agregador de la tabla dinámica": "agrégateur du tableau croisé dynamique",
+  "el agregador no agrupa por columnas": "l’agrégateur ne regroupe pas par colonnes",
+  "elegí al menos un valor para la tabla dinámica": "choisissez au moins une valeur pour le tableau croisé dynamique",
+  "falta una columna de agrupación": "il manque une colonne de regroupement",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "le tableau croisé dynamique sur tout le résultat lit une seule requête : ne laissez que cette requête",
+  "las columnas de agrupación extra van después del eje X y de la serie": "les colonnes de regroupement supplémentaires viennent après l’axe X et la série",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "les DataFrames lus par cette cellule ont changé depuis son exécution : exécutez-la à nouveau pour calculer le tableau croisé dynamique sur tout son résultat",
+  "no hay consulta para la tabla dinámica": "il n’y a aucune requête pour le tableau croisé dynamique",
+  "se agrupa por {0} columnas como máximo": "le regroupement est limité à {0} colonnes",
+  "«{0}» está dos veces entre filas y columnas": "« {0} » apparaît deux fois entre lignes et colonnes"
 }

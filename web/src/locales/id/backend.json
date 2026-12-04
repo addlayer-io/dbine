@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "koneksi “{0}” memiliki tag produksi “{1}”: AI tidak pernah melebihi baca di dalamnya.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces tidak memiliki fungsi pengguna",
   "este motor no informa los parámetros de sus rutinas": "mesin ini tidak melaporkan parameter rutinnya",
-  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter"
+  "este motor no tiene rutinas almacenadas con parámetros": "mesin ini tidak memiliki rutin tersimpan dengan parameter",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Jalankan sel untuk menghitung tabel pivot dari seluruh hasilnya",
+  "agregador de la tabla dinámica": "agregator tabel pivot",
+  "el agregador no agrupa por columnas": "agregator tidak mengelompokkan menurut kolom",
+  "elegí al menos un valor para la tabla dinámica": "pilih setidaknya satu nilai untuk tabel pivot",
+  "falta una columna de agrupación": "kolom pengelompokan tidak ada",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "tabel pivot dari seluruh hasil membaca satu kueri saja: sisakan hanya kueri itu",
+  "las columnas de agrupación extra van después del eje X y de la serie": "kolom pengelompokan tambahan berada setelah sumbu X dan seri",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "DataFrame yang dibaca sel ini telah berubah sejak dijalankan: jalankan lagi untuk menghitung tabel pivot dari seluruh hasilnya",
+  "no hay consulta para la tabla dinámica": "tidak ada kueri untuk tabel pivot",
+  "se agrupa por {0} columnas como máximo": "pengelompokan dibatasi hingga {0} kolom",
+  "«{0}» está dos veces entre filas y columnas": "“{0}” muncul dua kali di antara baris dan kolom"
 }

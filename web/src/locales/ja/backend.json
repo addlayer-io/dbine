@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "接続「{0}」には本番タグ「{1}」が付いています。AI はこの接続で読み取りを超える操作を行いません。",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces にはユーザー定義関数がありません",
   "este motor no informa los parámetros de sus rutinas": "このエンジンはルーチンのパラメーター情報を返しません",
-  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません"
+  "este motor no tiene rutinas almacenadas con parámetros": "このエンジンにはパラメーター付きのストアドルーチンがありません",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "セルを実行すると、その結果全体でピボットテーブルを計算できます",
+  "agregador de la tabla dinámica": "ピボットテーブルのアグリゲーター",
+  "el agregador no agrupa por columnas": "アグリゲーターは列でグループ化しません",
+  "elegí al menos un valor para la tabla dinámica": "ピボットテーブルの値を1つ以上選択してください",
+  "falta una columna de agrupación": "グループ化する列がありません",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "結果全体のピボットテーブルは1つのクエリのみを読み取ります。そのクエリだけを残してください",
+  "las columnas de agrupación extra van después del eje X y de la serie": "追加のグループ化列は、X軸とシリーズの後に指定します",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "このセルが読み取る DataFrame は実行後に変更されました。もう一度実行して、結果全体でピボットテーブルを計算してください",
+  "no hay consulta para la tabla dinámica": "ピボットテーブル用のクエリがありません",
+  "se agrupa por {0} columnas como máximo": "グループ化できる列は最大{0}個です",
+  "«{0}» está dos veces entre filas y columnas": "「{0}」が行と列の両方に含まれています"
 }

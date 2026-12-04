@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "a conexão “{0}” tem a tag de produção “{1}”: a IA nunca passa de leitura nela.",
   "Amazon Keyspaces no tiene funciones de usuario": "O Amazon Keyspaces não tem funções de usuário",
   "este motor no informa los parámetros de sus rutinas": "este mecanismo não informa os parâmetros de suas rotinas",
-  "este motor no tiene rutinas almacenadas con parámetros": "este mecanismo não tem rotinas armazenadas com parâmetros"
+  "este motor no tiene rutinas almacenadas con parámetros": "este mecanismo não tem rotinas armazenadas com parâmetros",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Execute a célula para calcular a tabela dinâmica sobre todo o seu resultado",
+  "agregador de la tabla dinámica": "agregador da tabela dinâmica",
+  "el agregador no agrupa por columnas": "o agregador não agrupa por colunas",
+  "elegí al menos un valor para la tabla dinámica": "escolha pelo menos um valor para a tabela dinâmica",
+  "falta una columna de agrupación": "falta uma coluna de agrupamento",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "a tabela dinâmica sobre todo o resultado lê uma única consulta: deixe apenas essa consulta",
+  "las columnas de agrupación extra van después del eje X y de la serie": "as colunas de agrupamento extras vêm depois do eixo X e da série",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "os DataFrames que esta célula lê mudaram desde que foi executada: execute-a novamente para calcular a tabela dinâmica sobre todo o seu resultado",
+  "no hay consulta para la tabla dinámica": "não há consulta para a tabela dinâmica",
+  "se agrupa por {0} columnas como máximo": "o agrupamento é limitado a {0} colunas",
+  "«{0}» está dos veces entre filas y columnas": "«{0}» aparece duas vezes entre linhas e colunas"
 }

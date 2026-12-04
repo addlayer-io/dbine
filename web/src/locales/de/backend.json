@@ -22214,5 +22214,16 @@
   "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": "die Verbindung „{0}“ hat das Produktions-Tag „{1}“: Die KI geht darauf nie über das Lesen hinaus.",
   "Amazon Keyspaces no tiene funciones de usuario": "Amazon Keyspaces hat keine benutzerdefinierten Funktionen",
   "este motor no informa los parámetros de sus rutinas": "diese Engine meldet die Parameter ihrer Routinen nicht",
-  "este motor no tiene rutinas almacenadas con parámetros": "diese Engine hat keine gespeicherten Routinen mit Parametern"
+  "este motor no tiene rutinas almacenadas con parámetros": "diese Engine hat keine gespeicherten Routinen mit Parametern",
+  "Ejecutá la celda para calcular la tabla dinámica sobre todo su resultado": "Führen Sie die Zelle aus, um die Pivot-Tabelle über ihr gesamtes Ergebnis zu berechnen",
+  "agregador de la tabla dinámica": "Aggregator der Pivot-Tabelle",
+  "el agregador no agrupa por columnas": "der Aggregator gruppiert nicht nach Spalten",
+  "elegí al menos un valor para la tabla dinámica": "wählen Sie mindestens einen Wert für die Pivot-Tabelle",
+  "falta una columna de agrupación": "eine Gruppierungsspalte fehlt",
+  "la tabla dinámica sobre todo el resultado lee una sola consulta: dejá solo esa consulta": "die Pivot-Tabelle über das gesamte Ergebnis liest eine einzige Abfrage: lassen Sie nur diese Abfrage übrig",
+  "las columnas de agrupación extra van después del eje X y de la serie": "zusätzliche Gruppierungsspalten folgen nach der X-Achse und der Serie",
+  "los DataFrames que lee esta celda cambiaron desde que se ejecutó: ejecutala de nuevo para calcular la tabla dinámica sobre todo su resultado": "die DataFrames, die diese Zelle liest, haben sich seit der Ausführung geändert: führen Sie sie erneut aus, um die Pivot-Tabelle über ihr gesamtes Ergebnis zu berechnen",
+  "no hay consulta para la tabla dinámica": "es gibt keine Abfrage für die Pivot-Tabelle",
+  "se agrupa por {0} columnas como máximo": "die Gruppierung ist auf {0} Spalten begrenzt",
+  "«{0}» está dos veces entre filas y columnas": "„{0}“ kommt in Zeilen und Spalten doppelt vor"
 }
