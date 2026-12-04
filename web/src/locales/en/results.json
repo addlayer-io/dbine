@@ -421,6 +421,8 @@
     "saveCut": "The value is cut off: a file with only part of it wouldn't be the original.",
     "binaryFilter": "Binary",
     "load": "Load from file…",
+    "loadAsText": "Load text from file…",
+    "loadAsBytes": "Load bytes from file…",
     "loaded": "Value loaded ({{size}}): it's applied when you save the changes.",
     "reasons": {
       "noTable": "the result doesn't come from a table that DBine can identify",

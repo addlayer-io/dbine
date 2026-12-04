@@ -433,6 +433,8 @@
     "saveCut": "O valor está cortado: um arquivo com apenas uma parte não seria o original.",
     "binaryFilter": "Binário",
     "load": "Carregar de arquivo…",
+    "loadAsText": "Carregar texto de arquivo…",
+    "loadAsBytes": "Carregar bytes de arquivo…",
     "loaded": "Valor carregado ({{size}}): é aplicado ao salvar as alterações.",
     "reasons": {
       "noTable": "o resultado não vem de uma tabela que o DBine identifique",

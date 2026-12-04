@@ -433,6 +433,8 @@
     "saveCut": "Il valore è troncato: un file con solo una parte non sarebbe l'originale.",
     "binaryFilter": "Binario",
     "load": "Carica da file…",
+    "loadAsText": "Carica testo da file…",
+    "loadAsBytes": "Carica byte da file…",
     "loaded": "Valore caricato ({{size}}): viene applicato al salvataggio delle modifiche.",
     "reasons": {
       "noTable": "il risultato non proviene da una tabella che DBine identifichi",

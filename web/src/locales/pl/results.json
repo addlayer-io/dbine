@@ -458,6 +458,8 @@
     "saveCut": "Wartość jest obcięta: plik zawierający tylko jej część nie byłby oryginałem.",
     "binaryFilter": "Binarne",
     "load": "Wczytaj z pliku…",
+    "loadAsText": "Wczytaj tekst z pliku…",
+    "loadAsBytes": "Wczytaj bajty z pliku…",
     "loaded": "Wartość wczytana ({{size}}): zostanie zastosowana po zapisaniu zmian.",
     "reasons": {
       "noTable": "wynik nie pochodzi z tabeli, którą DBine potrafi zidentyfikować",

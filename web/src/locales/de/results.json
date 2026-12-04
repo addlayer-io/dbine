@@ -408,6 +408,8 @@
     "saveCut": "Der Wert ist abgeschnitten: Eine Datei mit nur einem Teil wäre nicht das Original.",
     "binaryFilter": "Binär",
     "load": "Aus Datei laden…",
+    "loadAsText": "Text aus Datei laden…",
+    "loadAsBytes": "Bytes aus Datei laden…",
     "loaded": "Wert geladen ({{size}}): Er wird beim Speichern der Änderungen angewendet.",
     "reasons": {
       "noTable": "das Ergebnis stammt nicht aus einer Tabelle, die DBine identifizieren kann",

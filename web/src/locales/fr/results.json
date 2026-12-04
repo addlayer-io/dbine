@@ -433,6 +433,8 @@
     "saveCut": "La valeur est tronquée : un fichier ne contenant qu'une partie ne serait pas l'original.",
     "binaryFilter": "Binaire",
     "load": "Charger depuis un fichier…",
+    "loadAsText": "Charger du texte depuis un fichier…",
+    "loadAsBytes": "Charger des octets depuis un fichier…",
     "loaded": "Valeur chargée ({{size}}) : elle est appliquée à l'enregistrement des modifications.",
     "reasons": {
       "noTable": "le résultat ne provient pas d'une table que DBine identifie",

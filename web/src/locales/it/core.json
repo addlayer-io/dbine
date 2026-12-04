@@ -101,6 +101,7 @@
     "missingKey": "il risultato non include la chiave primaria ({{columns}}): aggiungila alla SELECT per poter modificare",
     "noPrimaryKey": "La tabella non ha una chiave primaria: la WHERE usa tutte le colonne (può interessare più di una riga se ci sono duplicati).",
     "keyNotComparable": "la chiave della riga include «{{column}}», con un valore binario o lungo che non si può confrontare nella WHERE",
+    "resultUnknown": "non si sa quale query dello script ha prodotto questo risultato: eseguila da sola per modificarlo",
     "keyFieldOrder": "la chiave della riga include «{{column}}», un documento con campi dal nome numerico: il loro ordine non si conserva e non troverebbe il documento",
     "noComparableColumns": "nessuna colonna della riga si può confrontare nella WHERE: sono tutte binarie o lunghe",
     "skippedColumns": "Le colonne binarie o lunghe ({{columns}}) restano fuori dalla WHERE."

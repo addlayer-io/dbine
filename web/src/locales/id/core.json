@@ -101,6 +101,7 @@
     "missingKey": "hasil tidak menyertakan kunci primer ({{columns}}): tambahkan ke SELECT agar dapat diedit",
     "noPrimaryKey": "Tabel tidak memiliki kunci primer: WHERE memakai semua kolom (dapat memengaruhi lebih dari satu baris jika ada duplikat).",
     "keyNotComparable": "kunci baris mencakup «{{column}}», dengan nilai biner atau panjang yang tidak dapat dibandingkan di WHERE",
+    "resultUnknown": "tidak diketahui kueri skrip mana yang menghasilkan hasil ini: jalankan sendiri untuk mengeditnya",
     "keyFieldOrder": "kunci baris mencakup «{{column}}», dokumen dengan nama bidang berupa angka: urutannya tidak dipertahankan sehingga dokumen tidak akan ditemukan",
     "noComparableColumns": "tidak ada kolom baris yang dapat dibandingkan di WHERE: semuanya biner atau panjang",
     "skippedColumns": "Kolom biner atau panjang ({{columns}}) tidak disertakan di WHERE."

@@ -383,6 +383,8 @@
     "saveCut": "该值已被截断：只含一部分的文件不会是原始数据。",
     "binaryFilter": "二进制",
     "load": "从文件加载…",
+    "loadAsText": "从文件加载文本…",
+    "loadAsBytes": "从文件加载字节…",
     "loaded": "值已加载（{{size}}）：将在保存更改时应用。",
     "reasons": {
       "noTable": "结果并非来自 DBine 能识别的表",
