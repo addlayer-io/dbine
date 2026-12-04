@@ -84,24 +84,37 @@ pub struct ValueSearch {
     pub mode: ValueMatch,
     #[serde(default)]
     pub case_sensitive: bool,
-    /// Rows (hits for a keyspace) at most; 0: [`DEFAULT_LIMIT`].
+    /// Rows (hits for a keyspace) at most; 0: [`DEFAULT_LIMIT`]. Read it
+    /// through [`ValueSearch::row_limit`], which bounds it.
     #[serde(default)]
     pub limit: u32,
     /// Key-value engines: the keys to look at, as their key search takes it; empty: all.
     #[serde(default)]
     pub key_pattern: String,
-    /// Engines that scan by themselves stop at it and answer what they found (`timed_out`).
+    /// Engines that scan by themselves stop at it and answer what they
+    /// found (`timed_out`); 0: [`DEFAULT_TIME_LIMIT`]. Read it through
+    /// [`ValueSearch::time_limit`], which bounds it.
     #[serde(default)]
     pub time_limit_ms: u64,
 }
 
 impl ValueSearch {
-    /// [`ValueSearch::limit`], or [`DEFAULT_LIMIT`] when it is 0.
+    /// [`ValueSearch::limit`] within `1..=`[`MAX_LIMIT`], [`DEFAULT_LIMIT`]
+    /// when it is 0. A remote client calls `search_values` directly, so the
+    /// bound is here and not only in the app's command.
     pub fn row_limit(&self) -> u32 {
-        if self.limit == 0 {
-            DEFAULT_LIMIT
-        } else {
-            self.limit
+        match self.limit {
+            0 => DEFAULT_LIMIT,
+            n => n.min(MAX_LIMIT),
+        }
+    }
+
+    /// [`ValueSearch::time_limit_ms`] up to [`MAX_TIME_LIMIT`],
+    /// [`DEFAULT_TIME_LIMIT`] when it is 0.
+    pub fn time_limit(&self) -> std::time::Duration {
+        match self.time_limit_ms {
+            0 => DEFAULT_TIME_LIMIT,
+            n => std::time::Duration::from_millis(n).min(MAX_TIME_LIMIT),
         }
     }
 }
@@ -149,6 +162,12 @@ pub struct ValueSearchReport {
 
 /// Rows (hits) per table when the search sets none.
 pub const DEFAULT_LIMIT: u32 = 100;
+/// Rows (hits) per table at most, whatever the search asks.
+pub const MAX_LIMIT: u32 = 1000;
+/// A scanning engine's time when the search sets none.
+pub const DEFAULT_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+/// A scanning engine's time at most, whatever the search asks.
+pub const MAX_TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
 /// Characters of a cell shown with a hit.
 pub const SNIPPET: usize = 200;
 /// Keys a key-value engine reads at most in one search.
@@ -1098,6 +1117,29 @@ mod tests {
         let r = hits_from_rows(&s, &result);
         assert_eq!(r.hits.len(), 2);
         assert!(r.truncated);
+    }
+
+    #[test]
+    fn limits_hold_whatever_the_caller_sends() {
+        // A remote client (Bastion) calls `search_values` directly: the
+        // contract bounds what it asks for, not only the app's command.
+        let with = |limit: u32, time_limit_ms: u64| ValueSearch {
+            limit,
+            time_limit_ms,
+            ..Default::default()
+        };
+        assert_eq!(with(0, 0).row_limit(), DEFAULT_LIMIT);
+        assert_eq!(with(7, 0).row_limit(), 7);
+        assert_eq!(with(u32::MAX, 0).row_limit(), MAX_LIMIT);
+        assert_eq!(with(0, 0).time_limit(), DEFAULT_TIME_LIMIT);
+        assert_eq!(
+            with(0, 1500).time_limit(),
+            std::time::Duration::from_millis(1500)
+        );
+        assert_eq!(with(0, u64::MAX).time_limit(), MAX_TIME_LIMIT);
+        assert_eq!(MAX_LIMIT, 1000);
+        assert_eq!(DEFAULT_TIME_LIMIT.as_secs(), 30);
+        assert_eq!(MAX_TIME_LIMIT.as_secs(), 600);
     }
 
     #[test]

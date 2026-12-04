@@ -2,8 +2,9 @@
 //! servers of this driver (docs/search.md): the keys the key pattern finds
 //! (as the key search reads it) are walked with `SCAN`, and the values of
 //! strings and hashes are checked in DBine. Other types' values are never
-//! read. The walk stops at the search's hits, at [`SCAN_KEYS`] keys or at
-//! its time limit, and answers what it found.
+//! read. The walk stops at the search's hits, at [`SCAN_KEYS`] keys (every
+//! key `SCAN` returns counts, whatever its type) or at its time limit, and
+//! answers what it found. A hash is read up to [`HASH_FIELDS`] fields.
 
 use crate::{err, RedisSession};
 use dbine_driver::keys::{glob_escape, has_wildcards};
@@ -13,7 +14,7 @@ use dbine_driver::value_search::{
 use dbine_driver::{kinds, ObjectRef, Result};
 use redis::Value;
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Keys a `SCAN` step asks for.
 const SCAN_COUNT: &str = "1000";
@@ -21,6 +22,9 @@ const SCAN_COUNT: &str = "1000";
 const MGET_BATCH: usize = 500;
 /// Fields a hash's `HSCAN` step asks for.
 const HSCAN_COUNT: &str = "1000";
+/// Fields read at most from one hash; past them the search is marked as
+/// stopped early (`truncated`).
+const HASH_FIELDS: usize = 10_000;
 /// The types whose values are read.
 const SEARCHED: [&str; 2] = ["string", "hash"];
 
@@ -120,27 +124,67 @@ fn step(reply: Value) -> Option<(String, Vec<Vec<u8>>)> {
     Some((text(&parts[0]), items))
 }
 
-/// Where the walk is: the hits, the keys read, and why it stopped.
+/// Where the walk is: the hits, the keys `SCAN` returned (`scanned`), and
+/// why it stopped.
 struct Walk<'a> {
     search: &'a ValueSearch,
     limit: usize,
-    deadline: Option<Instant>,
+    deadline: Instant,
     report: ValueSearchReport,
     seen: HashSet<Vec<u8>>,
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(search: &'a ValueSearch) -> Self {
+        Walk {
+            search,
+            limit: search.row_limit() as usize,
+            deadline: Instant::now() + search.time_limit(),
+            report: ValueSearchReport::default(),
+            seen: HashSet::new(),
+        }
+    }
+
     /// Whether it must stop now, marking why.
     fn stop(&mut self) -> bool {
         if self.report.hits.len() >= self.limit || self.report.scanned >= SCAN_KEYS {
             self.report.truncated = true;
             return true;
         }
-        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+        if Instant::now() >= self.deadline {
             self.report.timed_out = true;
             return true;
         }
         false
+    }
+
+    /// The keys of a `SCAN` step not seen before, up to [`SCAN_KEYS`] in
+    /// the whole walk, counted in `scanned` whatever their type.
+    fn take(&mut self, keys: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+        let room = SCAN_KEYS.saturating_sub(self.report.scanned) as usize;
+        let mut taken = Vec::new();
+        for k in keys {
+            if taken.len() >= room {
+                break;
+            }
+            if self.seen.insert(k.clone()) {
+                taken.push(k);
+            }
+        }
+        self.report.scanned += taken.len() as u64;
+        taken
+    }
+
+    /// Cuts `fields` so a hash gives at most [`HASH_FIELDS`] (`read` so far);
+    /// true when the hash was cut there (the search is marked `truncated`).
+    fn cut_fields(&mut self, fields: &mut Vec<(Vec<u8>, Vec<u8>)>, read: &mut usize) -> bool {
+        fields.truncate(HASH_FIELDS.saturating_sub(*read));
+        *read += fields.len();
+        let cut = *read >= HASH_FIELDS;
+        if cut {
+            self.report.truncated = true;
+        }
+        cut
     }
 
     fn push(&mut self, hit: ValueHit) {
@@ -157,14 +201,7 @@ pub(crate) async fn scan_values(
     s: &mut RedisSession,
     search: &ValueSearch,
 ) -> Result<ValueSearchReport> {
-    let mut w = Walk {
-        search,
-        limit: search.row_limit() as usize,
-        deadline: (search.time_limit_ms > 0)
-            .then(|| Instant::now() + Duration::from_millis(search.time_limit_ms)),
-        report: ValueSearchReport::default(),
-        seen: HashSet::new(),
-    };
+    let mut w = Walk::new(search);
     let pattern = scan_pattern(&search.key_pattern);
     // Redis 6+: one walk per type, the server keeping the others out.
     if s.scan_type {
@@ -222,10 +259,7 @@ async fn walk(
             return Ok(());
         };
         // SCAN may repeat a key; each is read once.
-        let keys: Vec<Vec<u8>> = keys
-            .into_iter()
-            .filter(|k| w.seen.insert(k.clone()))
-            .collect();
+        let keys = w.take(keys);
         let typed: Vec<(Vec<u8>, String)> = match only {
             Some(t) => keys.into_iter().map(|k| (k, t.to_string())).collect(),
             None => type_each(s, keys).await?,
@@ -277,7 +311,6 @@ async fn read_strings(s: &mut RedisSession, w: &mut Walk<'_>, keys: &[&Vec<u8>])
     let Value::Array(values) = s.run(&args).await? else {
         return Ok(());
     };
-    w.report.scanned += keys.len() as u64;
     for (k, v) in keys.iter().zip(&values) {
         if let Some(hit) = bytes(v).and_then(|b| value_hit(k, b"", b, w.search)) {
             w.push(hit);
@@ -287,9 +320,9 @@ async fn read_strings(s: &mut RedisSession, w: &mut Walk<'_>, keys: &[&Vec<u8>])
 }
 
 async fn read_hash(s: &mut RedisSession, w: &mut Walk<'_>, key: &[u8]) -> Result<()> {
-    w.report.scanned += 1;
     let name = String::from_utf8_lossy(key).into_owned();
     let mut cursor = "0".to_string();
+    let mut read = 0;
     loop {
         let args: [&[u8]; 5] = [
             b"HSCAN",
@@ -301,19 +334,20 @@ async fn read_hash(s: &mut RedisSession, w: &mut Walk<'_>, key: &[u8]) -> Result
         let Some((next, items)) = step(s.run(&args).await?) else {
             return Ok(());
         };
-        let fields: Vec<(Vec<u8>, Vec<u8>)> = items
+        let mut fields: Vec<(Vec<u8>, Vec<u8>)> = items
             .as_chunks::<2>()
             .0
             .iter()
             .map(|[f, v]| (f.clone(), v.clone()))
             .collect();
+        let cut = w.cut_fields(&mut fields, &mut read);
         for mut hit in field_hits(&name, &fields, w.search) {
             // The key as it is, not its lossy text.
             hit.table = Some(key_ref(key));
             w.push(hit);
         }
         cursor = next;
-        if cursor == "0" || w.stop() {
+        if cut || cursor == "0" || w.stop() {
             return Ok(());
         }
     }
@@ -376,6 +410,56 @@ mod tests {
         assert_eq!(scan_pattern(""), "*");
         // Glob characters in plain text match only themselves.
         assert_eq!(scan_pattern("a\\b"), "*a\\\\b*");
+    }
+
+    fn walk(search: &ValueSearch) -> Walk<'_> {
+        Walk::new(search)
+    }
+
+    #[test]
+    fn every_key_scan_returns_counts_toward_the_cap() {
+        let s = search("x");
+        let mut w = walk(&s);
+        // Keys of every type count, read or not; a repeated key once.
+        let keys = |names: &[&str]| names.iter().map(|n| n.as_bytes().to_vec()).collect();
+        assert_eq!(w.take(keys(&["a", "b", "a"])).len(), 2);
+        assert_eq!(w.report.scanned, 2);
+        assert_eq!(w.take(keys(&["b", "c"])).len(), 1);
+        assert_eq!(w.report.scanned, 3);
+        // Past the cap, nothing more is taken, and the walk stops as capped.
+        w.report.scanned = SCAN_KEYS - 1;
+        assert_eq!(w.take(keys(&["d", "e", "f"])), keys(&["d"]));
+        assert_eq!(w.report.scanned, SCAN_KEYS);
+        assert!(w.stop());
+        assert!(w.report.truncated && !w.report.timed_out);
+    }
+
+    #[test]
+    fn a_hash_is_read_up_to_its_cap() {
+        let s = search("x");
+        let mut w = walk(&s);
+        let field = |i: usize| (format!("f{i}").into_bytes(), b"v".to_vec());
+        let mut read = HASH_FIELDS - 2;
+        let mut fields: Vec<_> = (0..5).map(field).collect();
+        assert!(w.cut_fields(&mut fields, &mut read));
+        assert_eq!(fields.len(), 2);
+        assert_eq!(read, HASH_FIELDS);
+        assert!(w.report.truncated);
+        let mut w = walk(&s);
+        let (mut fields, mut read) = (vec![field(0)], 0);
+        assert!(!w.cut_fields(&mut fields, &mut read));
+        assert_eq!((fields.len(), read), (1, 1));
+        assert!(!w.report.truncated);
+    }
+
+    #[test]
+    fn the_walk_always_has_a_deadline() {
+        // A search with no time limit (a remote client's) still stops.
+        let s = search("x");
+        let w = walk(&s);
+        let left = w.deadline - Instant::now();
+        assert!(left <= dbine_driver::value_search::DEFAULT_TIME_LIMIT);
+        assert!(left > std::time::Duration::from_secs(25));
     }
 
     #[test]

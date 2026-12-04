@@ -11,7 +11,7 @@ use dbine_driver::value_search::{
 };
 use dbine_driver::{kinds, ObjectRef, Result};
 use serde_json::{json, Value};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Keys (with their values) read per range request.
 const PAGE: &str = "1000";
@@ -55,8 +55,8 @@ pub(crate) async fn scan_values(
     search: &ValueSearch,
 ) -> Result<ValueSearchReport> {
     let limit = search.row_limit() as usize;
-    let deadline = (search.time_limit_ms > 0)
-        .then(|| Instant::now() + Duration::from_millis(search.time_limit_ms));
+    // Always a deadline: a remote client may send none.
+    let deadline = Instant::now() + search.time_limit();
     let (mut from, end) = key_range(s.prefix.as_deref(), &search.key_pattern);
     let mut report = ValueSearchReport::default();
     loop {
@@ -64,7 +64,7 @@ pub(crate) async fn scan_values(
             report.truncated = true;
             break;
         }
-        if deadline.is_some_and(|d| Instant::now() >= d) {
+        if Instant::now() >= deadline {
             report.timed_out = true;
             break;
         }
