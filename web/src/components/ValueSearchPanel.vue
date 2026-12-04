@@ -12,7 +12,7 @@ import { useConnectionGate } from '../composables/connectionGate';
 import { openFiltered } from '../composables/fkJump';
 import { describe, type FilterState } from '../composables/gridFilter';
 import { isProdConnection } from '../composables/tags';
-import { ALL_KINDS, DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, statusNotes, type ValueForm } from '../composables/valueSearch';
+import { ALL_KINDS, DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, startSearch, statusNotes, type ValueForm } from '../composables/valueSearch';
 import { useConnectionsStore } from '../stores/connections';
 import { useTabsStore, type SearchTab } from '../stores/tabs';
 
@@ -67,6 +67,8 @@ onMounted(async () => {
 let preparing = false;
 /** The tab is open: a search confirmed after it closed (the production notice was up) doesn't start. */
 let alive = true;
+/** Cancel was pressed for the search being started: it doesn't start. */
+let stopRequested = false;
 
 async function search() {
   if (!canSearch.value || running.value || preparing) return;
@@ -77,6 +79,7 @@ async function search() {
     preparing = false;
   }
   running.value = true;
+  stopRequested = false;
   searchId = `${props.tab.id}-values-${Date.now()}`;
   const id = searchId;
   const args = searchArgs(form, props.tab.connectionId, props.tab.database, id);
@@ -88,16 +91,20 @@ async function search() {
   error.value = null;
   progress.value = null;
   unlisten?.();
-  unlisten = await listen<ValueSearchProgress>('value-search-progress', (e) => {
-    const p = e.payload;
-    if (p.search_id !== id) return;
-    if (p.hits.length) hits.value = hits.value.concat(p.hits);
-    if (p.skipped) skipped.value = [...skipped.value, p.skipped];
-    if (p.capped) capped.value = [...capped.value, p.capped];
-    if (p.total) progress.value = { done: p.done, total: p.total };
-  });
+  const attach = async () => {
+    unlisten = await listen<ValueSearchProgress>('value-search-progress', (e) => {
+      const p = e.payload;
+      if (p.search_id !== id) return;
+      if (p.hits.length) hits.value = hits.value.concat(p.hits);
+      if (p.skipped) skipped.value = [...skipped.value, p.skipped];
+      if (p.capped) capped.value = [...capped.value, p.capped];
+      if (p.total) progress.value = { done: p.done, total: p.total };
+    });
+  };
   try {
-    const r = await api.searchValues(args);
+    const r = (await startSearch(attach, () => api.searchValues(args), () => alive && !stopRequested)) ?? {
+      hits: [], tables: 0, searched: 0, skipped: [], capped: [], truncated: false, cancelled: true,
+    };
     // The final result is the authority (events can arrive after the reply).
     hits.value = r.hits;
     skipped.value = r.skipped;
@@ -122,7 +129,9 @@ async function prodConfirmed(): Promise<boolean> {
 }
 
 function cancel() {
-  if (running.value && searchId) invoke('cancel_query', { args: { session_id: `search:${searchId}` } }).catch(() => {});
+  if (!running.value) return;
+  stopRequested = true;
+  if (searchId) invoke('cancel_query', { args: { session_id: `search:${searchId}` } }).catch(() => {});
 }
 onUnmounted(() => {
   alive = false;

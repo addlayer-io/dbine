@@ -167,6 +167,17 @@ export async function readyToSearch(checks: Array<() => Promise<boolean>>, alive
   return alive();
 }
 
+/** Attaches the progress listener (`attach`), then runs the search,
+ *  unless it was cancelled or its tab closed meanwhile (`wanted`): the
+ *  backend registers a search only when it starts, so a `cancel_query`
+ *  sent while the listener attached reaches nothing. Then nothing runs and
+ *  `null` comes back. */
+export async function startSearch<T>(attach: () => Promise<void>, run: () => Promise<T>, wanted: () => boolean): Promise<T | null> {
+  await attach();
+  if (!wanted()) return null;
+  return run();
+}
+
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 

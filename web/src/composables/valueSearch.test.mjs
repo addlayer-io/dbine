@@ -4,7 +4,7 @@
 // app's build.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, statusNotes } from './valueSearch.ts';
+import { DEFAULT_FORM, groupHits, hitFilters, markValue, readyToSearch, searchArgs, startSearch, statusNotes } from './valueSearch.ts';
 
 const t1 = { kind: 'table', schema: 'public', name: 'clients' };
 const t2 = { kind: 'table', schema: 'sales', name: 'orders' };
@@ -132,4 +132,16 @@ test('a search whose panel closed while it was being prepared does not start', a
   alive = true;
   assert.equal(await readyToSearch([async () => true], () => alive), true);
   assert.equal(await readyToSearch([async () => false, async () => assert.fail('asked again')], () => alive), false);
+});
+
+test('a cancel or a closed tab while the listener attaches keeps the search from starting', async () => {
+  let wanted = true;
+  let ran = 0;
+  // The cancel arrives while the listener attaches: the backend hasn't
+  // registered the search yet, so only not starting it stops it.
+  const r = await startSearch(async () => { wanted = false; }, async () => { ran += 1; return 'result'; }, () => wanted);
+  assert.equal(r, null);
+  assert.equal(ran, 0);
+  wanted = true;
+  assert.equal(await startSearch(async () => {}, async () => 'result', () => wanted), 'result');
 });
