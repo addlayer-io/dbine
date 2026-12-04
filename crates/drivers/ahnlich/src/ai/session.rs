@@ -145,6 +145,18 @@ impl Driver for AhnlichAi {
         crate::vsearch::ai_search(target, req)
     }
 
+    /// An image or audio metadata value the grid cut at 1 KiB, read whole
+    /// by its entry's original input (`GETKEY`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into an `image` or `audio` field as its bytes
+    /// (`/x…`, `/a…`), as in the DB store.
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     fn supports_index_usage(&self) -> bool {
         true
     }
@@ -214,6 +226,17 @@ impl Session for AiSession {
     async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
         Ok(super::changes(text))
     }
+
+    /// One entry's value by its original input ([`edit::cell_command`]),
+    /// converted up to the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = edit::cell_command(&req.table, &req.key, &req.types)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         Ok(self.version.clone())
     }

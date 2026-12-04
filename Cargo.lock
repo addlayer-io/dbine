@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ahnlich"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-etcd"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4072,7 +4072,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-kdb"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4327,7 +4327,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-redis"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-tls",

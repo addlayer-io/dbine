@@ -226,6 +226,12 @@ fn db_index(name: &str) -> Result<i64> {
 
 #[async_trait]
 impl Driver for RedisDriver {
+    /// A hash field's or stream entry's binary value the grid cut at 1
+    /// KiB, read whole by its row's key (see [`ddl::cell_command`]).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
     fn info(&self) -> &DriverInfo {
         &self.info
     }
@@ -893,6 +899,22 @@ impl Session for RedisSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.pinned.as_ref()?.seen()
     }
+    /// One row's value by its key (a hash field, a stream entry; see
+    /// [`ddl::cell_command`]), converted up to the viewer's limit. A hash
+    /// answers nil for a field no longer there: not found.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = ddl::cell_command(&req.table, &req.key)?;
+        let v = dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await?;
+        Ok(if v.value.is_null() {
+            dbine_driver::CellValue::default()
+        } else {
+            v
+        })
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         let text = shape::text_of(&self.run(&[b"INFO", b"server"]).await?);
         let field = |k: &str| {

@@ -1471,6 +1471,44 @@ pub fn update_script(
     })
 }
 
+/// The value viewer's read of one row's value of a browsed key, told apart
+/// by the row's key columns as in [`update_script`]: a hash field by
+/// `HGET`, a stream entry by `XRANGE <id> <id>`. A sorted set's or vector
+/// set's member is its own key (and its score a number, never cut), and a
+/// string's, list's or set's rows have no key of their own: none is read
+/// apart.
+pub(crate) fn cell_command(target: &ObjectRef, key: &[(String, Value)]) -> Result<String> {
+    if target.kind == kinds::INDEX {
+        return Err(Error::Unsupported(
+            "en los resultados de un índice de búsqueda el valor no se lee aparte: abrí la clave del documento".into(),
+        ));
+    }
+    let get = |c: &str| {
+        key.iter()
+            .find(|(k, _)| k == c)
+            .map(|(_, v)| v)
+            .filter(|v| !v.is_null())
+    };
+    let name = target.name.as_str();
+    if let Some(field) = get("field") {
+        return Ok(line(&["HGET", name, &cell_text(field)]));
+    }
+    if let Some(id) = get("id") {
+        let id = cell_text(id);
+        return Ok(line(&["XRANGE", name, &id, &id]));
+    }
+    let kind = if get("member").is_some() {
+        "sorted set"
+    } else if get("element").is_some() {
+        "vector set"
+    } else {
+        "string, list o set"
+    };
+    Err(Error::Unsupported(format!(
+        "en un {kind} de Redis una fila no tiene clave propia: el valor no se lee aparte"
+    )))
+}
+
 /// Commands that remove rows of a browsed key, told apart by the key
 /// columns as in [`update_script`]: `HDEL` for a hash field, `ZREM` for a
 /// sorted set member, `XDEL` for a stream entry, and for a lone `value`
@@ -1526,6 +1564,50 @@ pub fn delete_script(target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Resul
 mod tests {
     use super::*;
     use crate::command::parse_script;
+
+    #[test]
+    fn cell_command_quotes_the_key() {
+        use serde_json::json;
+        let key = |name: &str| ObjectRef {
+            kind: kinds::KEY.into(),
+            schema: None,
+            name: name.into(),
+        };
+        assert_eq!(
+            cell_command(&key("h 1"), &[("field".into(), json!("a b\"c\\d;e"))]).unwrap(),
+            r#"HGET "h 1" "a b\"c\\d;e""#
+        );
+        assert_eq!(
+            cell_command(&key("s"), &[("id".into(), json!("1-0"))]).unwrap(),
+            "XRANGE s 1-0 1-0"
+        );
+        // The command reads back as the same arguments.
+        let parsed = parse_script(r#"HGET "h 1" "a b\"c\\d;e""#).unwrap();
+        assert_eq!(
+            parsed,
+            vec![vec![
+                b"HGET".to_vec(),
+                b"h 1".to_vec(),
+                b"a b\"c\\d;e".to_vec()
+            ]]
+        );
+        for (row_key, kind) in [
+            ("member", "sorted set"),
+            ("element", "vector set"),
+            ("value", "string, list o set"),
+        ] {
+            match cell_command(&key("k"), &[(row_key.into(), json!("x"))]) {
+                Err(Error::Unsupported(m)) => assert!(m.contains(kind), "{m}"),
+                other => panic!("{other:?}"),
+            }
+        }
+        let index = ObjectRef {
+            kind: kinds::INDEX.into(),
+            schema: None,
+            name: "idx".into(),
+        };
+        assert!(cell_command(&index, &[("id".into(), json!("doc:1"))]).is_err());
+    }
 
     // The scripts as a server DBine has read nothing of makes them.
     fn table_ddl(t: &TableSchema, parts: DdlParts) -> Result<String> {

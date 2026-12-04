@@ -210,6 +210,26 @@ pub fn delete_script(
         .join("\n"))
 }
 
+/// The value viewer's read of one entry: `GETKEY` with its original
+/// input, written as [`delete_script`]'s `DELKEY` writes it (the store
+/// must keep the inputs, `STOREORIGINAL`: the server says so otherwise).
+pub fn cell_command(
+    target: &ObjectRef,
+    key: &[(String, Value)],
+    types: &[ResultColumn],
+) -> Result<String> {
+    let (store, schema) = crate::target(target);
+    let input = old_key(
+        &RowChange {
+            key: key.to_vec(),
+            set: Vec::new(),
+            row: Vec::new(),
+        },
+        types,
+    )?;
+    Ok(adsl::getkey_text(&[input], store, schema))
+}
+
 fn model_options() -> Vec<(&'static str, &'static str)> {
     MODELS.iter().map(|(n, _)| (*n, *n)).collect()
 }
@@ -460,6 +480,17 @@ mod tests {
             ResultColumn::new("key", key),
             ResultColumn::new("lang", "string"),
         ]
+    }
+
+    #[test]
+    fn cell_command_quotes_the_key() {
+        let key = vec![("key".to_string(), json!("a b\"c\\d;e]"))];
+        let s = cell_command(&target(), &key, &types("string")).unwrap();
+        let d = delete_script(&target(), &[key.clone()], &types("string")).unwrap();
+        // The input exactly as DELKEY writes it, read back as GETKEY.
+        assert_eq!(s, d.replacen("DELKEY", "GETKEY", 1));
+        assert!(matches!(parse(&s).unwrap(), AiCommand::GetKey(_)), "{s}");
+        assert!(cell_command(&target(), &[], &types("string")).is_err());
     }
 
     #[test]

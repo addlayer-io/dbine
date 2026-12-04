@@ -467,6 +467,18 @@ pub fn update_script(target: &str, changes: &[RowChange]) -> Result<String> {
     Ok(out.join("\n"))
 }
 
+/// The value viewer's read of one cell: `select <column> from <table>
+/// where <key>`, the key as [`delete_script`] matches a row (a column that
+/// isn't a plain q name can't be read alone: [`column`]'s error).
+pub fn cell_select(target: &str, key: &[(String, Value)], col: &str) -> Result<String> {
+    Ok(format!(
+        "select {} from {} where {}",
+        column(col)?,
+        qsym(target),
+        key_where(key)?
+    ))
+}
+
 pub fn delete_script(target: &str, keys: &[Vec<(String, Value)>]) -> Result<String> {
     keys.iter()
         .map(|k| {
@@ -651,6 +663,27 @@ mod tests {
     use super::*;
     use dbine_driver::{ColumnDef, KeyDef};
     use serde_json::json;
+
+    #[test]
+    fn cell_command_quotes_the_key() {
+        let key = vec![("k".to_string(), json!("a b\"c\\d;e"))];
+        assert_eq!(
+            cell_select("t x", &key, "v").unwrap(),
+            format!(
+                "select v from (`$ \"t x\") where ({})",
+                eq("k", "a b\"c\\d;e")
+            )
+        );
+        assert!(cell_select("t", &key, "v")
+            .unwrap()
+            .contains(r#""a b\"c\\d;e""#));
+        // A column q-sql can't name, and a row without a key.
+        assert!(matches!(
+            cell_select("t", &key, "a b"),
+            Err(Error::Unsupported(_))
+        ));
+        assert!(cell_select("t", &[], "v").is_err());
+    }
 
     #[test]
     fn names_strings_and_symbols() {

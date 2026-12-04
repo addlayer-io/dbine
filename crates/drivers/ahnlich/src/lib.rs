@@ -335,6 +335,18 @@ impl Driver for Ahnlich {
         }
     }
 
+    /// An image or audio metadata value the grid cut at 1 KiB, read whole
+    /// by its entry's vector (`GETKEY`).
+    fn supports_cell_value(&self) -> bool {
+        true
+    }
+
+    /// A whole `0x…` goes into an `image` or `audio` field as its bytes
+    /// (`/x…`, `/a…`: see [`edit::value_of`]).
+    fn writes_binary_hex(&self) -> bool {
+        true
+    }
+
     /// The key, the predicate indexes and the algorithm indexes, without
     /// counters (see `index_usage`).
     fn supports_index_usage(&self) -> bool {
@@ -638,6 +650,17 @@ impl Session for AhnlichSession {
     async fn script_changes(&mut self, text: &str) -> Result<Option<Vec<dbine_driver::Change>>> {
         Ok(readonly::changes(text))
     }
+
+    /// One entry's value by its vector ([`edit::cell_command`]), converted
+    /// up to the viewer's limit.
+    async fn cell_value(
+        &mut self,
+        req: &dbine_driver::CellRequest,
+    ) -> Result<dbine_driver::CellValue> {
+        let text = edit::cell_command(&req.table, &req.key, &req.types)?;
+        dbine_driver::cell::read_cell(self, &text, &req.column, req.max_bytes).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         Ok(self.version.clone())
     }
