@@ -19,6 +19,8 @@
 
 - **AI and MCP on production connections:** the read-only cap for the assistant, MCP clients and the agent step now covers connections tagged production, prd, produccion or producción, not only prod.
 
+- **Pivot tables of results:** a new **Pivot table** view next to Table, JSON, Chart and Map. Pick row fields, column fields and values with count, sum, average, minimum or maximum. It shows totals per row and column and an optional colour scale, and exports to CSV or Excel. It covers the whole result, not just the rows shown. Where the engine can group, only the groups come back from the server; elsewhere DBine reads up to 1,000,000 rows; a notebook's DataFrame SQL cell is grouped by DuckDB on your computer. On a connection, the query runs again only when you press **Calculate**. Up to 2,000 column values are shown, and the rest go together in **Others**.
+
 ### Fixes
 
 - **OpenSearch SQL on read-only connections:** a read-only OpenSearch connection now refuses an SQL `DELETE`, in the console and in a `_sql` request.

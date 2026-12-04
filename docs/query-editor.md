@@ -952,8 +952,8 @@ close them, so you can go back to an earlier result without running it again.
   connection and database where the result ran. A result of **Run on several
   databases** runs again from that dialog.
 
-Each tab keeps its own sub-tab, sort, view (table, JSON, chart, map) and
-pending edits. An export or a whole-result chart of a tab runs that tab's
+Each tab keeps its own sub-tab, sort, view (table, JSON, chart, pivot table,
+map) and pending edits. An export or a whole-result chart of a tab runs that tab's
 query again, on the connection and database where it ran, not the editor's
 current text.
 

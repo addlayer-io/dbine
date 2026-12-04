@@ -2,12 +2,13 @@
 // re-run that reorders or adds columns, and the points it plots (already
 // aggregated, capped). ChartView applies them; a notebook cell stores its
 // charts in `cell.chart` as
-//   { view, active, charts: [{ title, type, x, y, agg, sort, split, bins?, whole?, points?, aggregate? }], map? }
+//   { view, active, charts: [{ title, type, x, y, agg, sort, split, bins?, whole?, points?, aggregate? }], map?, pivot? }
 // (older files: one chart, { view, type, x, y, agg, sort, split, points }:
 // read as a one-chart list). Every option is declarative: the ECharts option
 // is built in code (chartOption.ts), never read from a file.
 
 import type { ResolvedChart } from './chartShape';
+import { readPivotSettings, writePivotSettings, type PivotSettings } from './pivotSettings';
 
 export const CHART_KINDS = ['bar', 'hbar', 'stacked', 'line', 'area', 'pie', 'scatter', 'combo', 'histogram', 'heatmap', 'box', 'kpi'] as const;
 export const CHART_AGGS = ['none', 'sum', 'avg', 'count', 'min', 'max'] as const;
@@ -142,6 +143,8 @@ export interface CellCharts {
   active: number;
   charts: StoredChart[];
   map: MapSettings | null;
+  /** The pivot table's settings (never its numbers). */
+  pivot?: PivotSettings | null;
 }
 
 function readSettings(o: Record<string, unknown>): ChartSettings | null {
@@ -209,12 +212,12 @@ function readMap(v: unknown): MapSettings | null {
 /** A cell's stored charts (opaque JSON from the file); the old one-chart
  *  format reads as a list of one. Malformed parts read as nothing. */
 export function readCellCharts(v: unknown): CellCharts {
-  if (!v || typeof v !== 'object') return { view: null, active: 0, charts: [], map: null };
+  if (!v || typeof v !== 'object') return { view: null, active: 0, charts: [], map: null, pivot: null };
   const o = v as Record<string, unknown>;
   const charts = Array.isArray(o.charts) ? o.charts.map(readChart) : o.type !== undefined ? [readChart(o)] : [];
   const a = o.active;
   const active = typeof a === 'number' && Number.isInteger(a) && a >= 0 && a < charts.length ? a : 0;
-  return { view: str(o.view), active, charts, map: readMap(o.map) };
+  return { view: str(o.view), active, charts, map: readMap(o.map), pivot: readPivotSettings(o.pivot) };
 }
 
 /** The cell's chart JSON (the new format). */
@@ -237,6 +240,7 @@ export function writeCellCharts(c: CellCharts): Record<string, unknown> {
     });
   }
   if (c.map) out.map = c.map;
+  if (c.pivot) out.pivot = writePivotSettings(c.pivot);
   return out;
 }
 

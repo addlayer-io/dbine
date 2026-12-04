@@ -25,6 +25,8 @@ import { detectSpatial } from '../composables/geo';
 import { wholeChartByDefault } from '../composables/chartWhole';
 // Leaflet and the base map load only when a map is shown.
 const MapView = defineAsyncComponent(() => import('./MapView.vue'));
+const PivotView = defineAsyncComponent(() => import('./PivotView.vue'));
+import type { PivotSettings } from '../composables/pivotSettings';
 import ExportDialog, { type ExportSource } from './ExportDialog.vue';
 import type { MultiDbExport } from '../composables/multiDbParts';
 import type { ColumnFilter, FilterState } from '../composables/gridFilter';
@@ -101,6 +103,8 @@ const props = defineProps<{
   chartKey?: string | number;
   /** The map view's source to start from (by column name). */
   mapSettings?: MapSettings | null;
+  /** The pivot table's settings to start from (by column name). */
+  pivotSettings?: PivotSettings | null;
   /** How this pane looked before its tab was paused (pauseRuns.ts): it
    *  starts that way. Read once, with the outcome already there. */
   restore?: PaneState | null;
@@ -109,6 +113,7 @@ const emit = defineEmits<{
   'update:view': [view: View];
   'update:chartSettings': [state: ChartState];
   'update:mapSettings': [settings: MapSettings];
+  'update:pivotSettings': [settings: PivotSettings];
   /** "Agregar a la query": the generated DELETE / UPDATE code. */
   script: [code: string];
   filter: [column: string, state: FilterState | null];
@@ -127,7 +132,7 @@ const sets = computed(() => (props.outcome?.results ?? []).map((r, i) => ({ ...r
 const active = ref<number | 'messages' | 'plan'>(0);
 /** How the current result set is shown. Document engines remember table or
  *  JSON tree between results (a per-viewer preference). */
-export type View = 'table' | 'chart' | 'tree' | 'map';
+export type View = 'table' | 'chart' | 'tree' | 'map' | 'pivot';
 const VIEW_KEY = 'dbine.resultsView.json';
 /** Results of a document engine: JSON consoles, and Weaviate's GraphQL. */
 const documentLanguage = (l: string | undefined) => l === 'json' || l === 'graphql';
@@ -141,7 +146,7 @@ watch(documents, (d) => { if (d && show.value === 'table' && !props.initialView)
 function setView(v: View) {
   if (show.value !== v) emit('update:view', v);
   show.value = v;
-  if (documents.value && v !== 'chart' && v !== 'map') {
+  if (documents.value && v !== 'chart' && v !== 'map' && v !== 'pivot') {
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage off */ }
   }
 }
@@ -1011,7 +1016,7 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); unregister
 async function saveShortcut(e: KeyboardEvent) {
   if (inCodeEditor(e)) return;
   e.preventDefault();
-  if (applyOpen.value || modalOpen() || view.value === 'chart' || view.value === 'map' || !current.value || !inFocusedEditor(root.value)) return;
+  if (applyOpen.value || modalOpen() || view.value === 'chart' || view.value === 'pivot' || view.value === 'map' || !current.value || !inFocusedEditor(root.value)) return;
   // A cell being edited commits on the key (ResultGrid); its code is
   // generated now instead of after the debounce.
   await nextTick();
@@ -1134,6 +1139,7 @@ const liveText = computed(() => {
 /** The chart and map as the user left them. */
 const chartKept = shallowRef<ChartState | null>(props.restore?.chart ?? null);
 const mapKept = shallowRef<MapSettings | null>(props.restore?.map ?? null);
+const pivotKept = shallowRef<PivotSettings | null>(props.restore?.pivot ?? null);
 function onChartSettings(s: ChartState) {
   chartKept.value = s;
   emit('update:chartSettings', s);
@@ -1141,6 +1147,10 @@ function onChartSettings(s: ChartState) {
 function onMapSettings(m: MapSettings) {
   mapKept.value = m;
   emit('update:mapSettings', m);
+}
+function onPivotSettings(p: PivotSettings) {
+  pivotKept.value = p;
+  emit('update:pivotSettings', p);
 }
 /** The restored grid's start, for its first mount only. */
 const gridStart = shallowRef<GridState | null>(props.restore?.grid ?? null);
@@ -1171,7 +1181,7 @@ function capture(): { pane: PaneState; outcome: QueryOutcome } {
   return {
     pane: {
       active: active.value, view: show.value, sorts, grid: grid.value?.viewState() ?? null,
-      chart: chartKept.value, map: mapKept.value,
+      chart: chartKept.value, map: mapKept.value, pivot: pivotKept.value,
     },
     outcome: { ...outcome, results: outcome.results.map((x) => ({ ...x, rows: arrived.of(x.rows) })) },
   };
@@ -1242,6 +1252,7 @@ defineExpose({ busy, capture });
         <button :aria-label="$t('results:view.table')" :class="{ on: view === 'table' }" :title="$t('results:view.table')" @click="setView('table')"><el-icon><ei-grid /></el-icon></button>
         <button :aria-label="$t('results:view.tree')" :class="{ on: view === 'tree' }" :title="$t('results:view.tree')" @click="setView('tree')"><span class="rp-json">{ }</span></button>
         <button :aria-label="$t('results:view.chart')" :class="{ on: view === 'chart' }" :title="$t('results:view.chart')" @click="setView('chart')"><el-icon><ei-histogram /></el-icon></button>
+        <button :aria-label="$t('results:view.pivot')" :class="{ on: view === 'pivot' }" :title="$t('results:view.pivot')" @click="setView('pivot')"><el-icon><ei-data-board /></el-icon></button>
         <button v-if="spatial" :aria-label="$t('results:view.map')" :class="{ on: view === 'map' }" :title="$t('results:view.map')" @click="setView('map')"><el-icon><ei-map-location /></el-icon></button>
       </div>
       <!-- A notebook cell's charts (add, rename, remove, switch). -->
@@ -1253,7 +1264,7 @@ defineExpose({ busy, capture });
       </template>
     </div>
 
-    <div v-if="pending && ((view !== 'chart' && view !== 'map') || !current)" class="rp-edits">
+    <div v-if="pending && ((view !== 'chart' && view !== 'pivot' && view !== 'map') || !current)" class="rp-edits">
       <div class="rp-edits-bar">
         <el-icon><ei-edit /></el-icon>
         <span>{{ summary }}</span>
@@ -1303,6 +1314,18 @@ defineExpose({ busy, capture });
         :source="chartSource"
         :whole-by-default="chartWholeByDefault"
         @update:settings="onChartSettings"
+      />
+      <PivotView
+        v-else-if="view === 'pivot'"
+        :key="`pivot-${active}`"
+        :columns="current.columns"
+        :rows="current.rows"
+        :truncated="current.truncated"
+        :total-rows="current.total_rows"
+        :source="chartSource"
+        :settings="pivotKept ?? pivotSettings"
+        :title="title"
+        @update:settings="onPivotSettings"
       />
       <MapView
         v-else-if="view === 'map'"

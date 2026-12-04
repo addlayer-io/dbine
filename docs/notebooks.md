@@ -930,6 +930,10 @@ result, only a preview:**
   rows, so only its settings are kept. Changing a chart on a stored preview
   drops the stored points (they'd no longer match); the next run brings new
   ones.
+- A **pivot table** keeps only its settings (row fields, column fields,
+  values and the colour scale), never its numbers: they're computed again
+  from the result when the cell shows it. An older version of DBine drops
+  those settings when it saves the notebook.
 - **Per cell, "Don't save result"**, for sensitive queries: the summary is
   kept, the rows aren't.
 - **Per notebook, "Save without results"**: the file keeps queries, text and

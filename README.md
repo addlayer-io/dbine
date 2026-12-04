@@ -187,6 +187,8 @@ and queries are organized inside each database.
   JSONL, SQL, XLSX and XML. The export reruns the full query in streaming, so
   it isn't limited to the rows on screen.
 - **Charts** of results with Apache ECharts.
+- **Pivot tables** of results over the whole result, with row and column
+  totals, a colour scale and export to CSV or Excel.
 - **JSON tree view** of results, designed for document databases and available
   on every engine: it unfolds nested fields and JSON columns, with search in
   keys and values, types per field and large arrays grouped.
