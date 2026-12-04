@@ -42,8 +42,21 @@ fn index_column(c: &str) -> String {
     }
 }
 
+/// A Phoenix string literal: its lexer reads backslash escapes (`\'`,
+/// `\t`, `\n`, `\\`…) besides a doubled quote, so a backslash is doubled
+/// too (`C:\temp` would read as `C:`, a tab and `emp`).
 fn lit(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "''"))
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "''"))
+}
+
+/// A value as a Phoenix literal: text through [`lit`], the rest as the
+/// standard literals (numbers, booleans, NULL).
+fn value_literal(v: &Value) -> String {
+    match v {
+        Value::String(s) => lit(s),
+        Value::Array(_) | Value::Object(_) => lit(&v.to_string()),
+        other => sql_literal(&SqlFlavor::ansi(), other),
+    }
 }
 
 fn table_name(schema: Option<&str>, name: &str) -> String {
@@ -432,7 +445,7 @@ pub fn insert_script_typed(
                     .enumerate()
                     .map(|(i, v)| match columns.get(i) {
                         Some(c) => typed_literal(std::slice::from_ref(c), &c.name, v),
-                        None => sql_literal(&SqlFlavor::ansi(), v),
+                        None => value_literal(v),
                     })
                     .collect::<Vec<_>>()
                     .join(", ")
@@ -444,8 +457,8 @@ pub fn insert_script_typed(
 
 /// A value of `col` as the typed scripts write it: a whole `0x…` (a file
 /// loaded into the cell, or the bytes the results gave) into a BINARY or
-/// VARBINARY column as `DECODE('…', 'HEX')`, the rest as the standard
-/// literal. The value viewer reads a cell by it.
+/// VARBINARY column as `DECODE('…', 'HEX')`, the rest as Phoenix's
+/// literals ([`value_literal`]). The value viewer reads a cell by it.
 pub fn typed_literal(types: &[ResultColumn], col: &str, v: &Value) -> String {
     let binary = types
         .iter()
@@ -458,8 +471,14 @@ pub fn typed_literal(types: &[ResultColumn], col: &str, v: &Value) -> String {
         });
     match dbine_driver::json_bytes_hex(v) {
         Some(hex) if binary => format!("DECODE('{hex}', 'HEX')"),
-        _ => sql_literal(&SqlFlavor::ansi(), v),
+        _ => value_literal(v),
     }
+}
+
+/// `DELETE … WHERE <key>` per row key, with Phoenix's literals
+/// ([`value_literal`]: a backslash doubled).
+pub fn delete_script(schema: Option<&str>, table: &str, keys: &[Vec<(String, Value)>]) -> String {
+    dbine_driver::ddl::delete_script_with(Quote::Double, schema, table, keys, &value_literal)
 }
 
 /// The browse query restricted by the grid's column filters. Phoenix's
@@ -737,13 +756,36 @@ mod tests {
         let (st, pairs) = cell_statement(super::Quote::Double, &table, &r).unwrap();
         assert_eq!(
             st.render(|i| super::typed_literal(&r.types, &pairs[i].0, &pairs[i].1)),
-            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\d;e`]' AND "n" IS NULL"#
+            r#"SELECT "c"";--" FROM "s""1"."t`2]" WHERE "k'3" = 'a''b"c\\d;e`]' AND "n" IS NULL"#
         );
         let types = [super::ResultColumn::new("ID", "VARBINARY")];
         assert_eq!(
             super::typed_literal(&types, "ID", &serde_json::json!("0x0A0B")),
             "DECODE('0A0B', 'HEX')"
         );
+    }
+
+    /// Phoenix's lexer reads backslash escapes in a string (`\'`, `\t`,
+    /// `\n`, `\\`…), so a backslash is written doubled (review of #310):
+    /// `C:\temp` went in as `C:` + a tab + `emp`, as a key and as a value.
+    #[test]
+    fn backslashes_round_trip_in_keys_and_values() {
+        let v = serde_json::json!("C:\\temp");
+        assert_eq!(super::typed_literal(&[], "K", &v), r"'C:\\temp'");
+        assert_eq!(super::lit("it's \\n"), r"'it''s \\n'");
+        let change = RowChange {
+            key: vec![("K".into(), v.clone())],
+            set: vec![("V".into(), serde_json::json!("a\\'b"))],
+            ..Default::default()
+        };
+        assert_eq!(
+            super::update_script_typed(None, "T", &[change], &[]).unwrap(),
+            r#"UPSERT INTO "T" ("K", "V") VALUES ('C:\\temp', 'a\\''b');"#
+        );
+        let ins = super::insert_script(None, "T", &["K".into()], &[vec![v.clone()]]);
+        assert_eq!(ins, r#"UPSERT INTO "T" ("K") VALUES ('C:\\temp');"#);
+        let del = super::delete_script(None, "T", &[vec![("K".into(), v)]]);
+        assert!(del.contains(r#"WHERE "K" = 'C:\\temp'"#), "{del}");
     }
 
     use super::*;

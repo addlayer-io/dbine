@@ -277,6 +277,21 @@ impl Driver for PhoenixDriver {
         ddl::update_script(target.schema(), &target.name, changes)
     }
 
+    /// Phoenix's literals double a backslash (its lexer reads escapes); a
+    /// generic Avatica server takes the standard ones.
+    fn delete_script(&self, target: &ObjectRef, keys: &[Vec<(String, Value)>]) -> Result<String> {
+        if self.generic {
+            let flavor = dbine_driver::ddl::SqlFlavor::ansi();
+            return Ok(dbine_driver::ddl::delete_script(
+                &flavor,
+                target.schema(),
+                &target.name,
+                keys,
+            ));
+        }
+        Ok(ddl::delete_script(target.schema(), &target.name, keys))
+    }
+
     /// Phoenix: a whole `0x…` into a BINARY or VARBINARY column as
     /// `DECODE('…', 'HEX')` ([`ddl::typed_literal`]); a generic Avatica
     /// server as [`Driver::update_script`].

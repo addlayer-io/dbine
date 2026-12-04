@@ -1610,7 +1610,7 @@ and a value past it comes back cut there and says so.
 | Databricks SQL, Azure Databricks | The update script's literals, backslashes escaped. | Unit tests |
 | Google Cloud Spanner | The update script's literals. | The emulator |
 | Arrow Flight SQL | The update script's literals. | GizmoSQL |
-| Apache Phoenix, Apache Calcite Avatica | The update script's literals. | Phoenix |
+| Apache Phoenix, Apache Calcite Avatica | The update script's literals (Phoenix's double a backslash: its lexer reads escapes). | Phoenix |
 | TDengine | By the row's timestamp, with the update script's literals. | Yes |
 | LanceDB | The update script's typed literals. | Yes |
 | Amazon DynamoDB | A PartiQL `SELECT` of the attribute by the item's key; no item, or an item without the attribute, is not found. | DynamoDB Local |
