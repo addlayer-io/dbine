@@ -5,6 +5,8 @@
 
 /** Longest text that gets indented; longest text that gets colours (beyond it, plain text). */
 export const XML_FORMAT_MAX = 4 << 20, XML_COLOUR_MAX = 256 * 1024;
+/** Most levels of indent: deeper XML shows as its raw text. */
+export const XML_DEPTH_MAX = 256;
 
 export type XmlKind = 'punct' | 'tag' | 'attr' | 'value' | 'comment' | 'text';
 export interface XmlToken { k: XmlKind; t: string }
@@ -80,41 +82,61 @@ function parts(s: string): Part[] | null {
 /** The XML indented by `indent` per level, one element, comment or text per
  *  line; an element with only text inside stays on one line; whitespace-only
  *  text is dropped. Several top-level elements (an XML column's fragment) are
- *  fine. Null: no element, a tag that doesn't match or never closes, or
- *  longer than `XML_FORMAT_MAX`. */
+ *  fine. Null: no element, a tag that doesn't match or never closes, longer
+ *  than `XML_FORMAT_MAX`, indented past `XML_DEPTH_MAX` levels, or an indented
+ *  text over its budget (8× the text, plus 1 MiB). The work is linear: each
+ *  level's indent is built once and reused, and a deep or huge text stops
+ *  there instead of growing with the square of its depth. */
 export function formatXml(text: string, indent = '  '): string | null {
   if (text.length > XML_FORMAT_MAX) return null;
   const ps = parts(text);
   if (!ps) return null;
+  const budget = 8 * text.length + (1 << 20);
+  const pads = [''];
+  const padAt = (depth: number) => {
+    while (pads.length <= depth) pads.push(pads[pads.length - 1] + indent);
+    return pads[depth];
+  };
   const out: string[] = [];
+  let size = 0;
+  /** Adds a line; false: the output is over its budget. */
+  const line = (depth: number, s: string) => {
+    const l = padAt(depth) + s;
+    out.push(l);
+    size += l.length + 1;
+    return size <= budget;
+  };
   const open: string[] = [];
   let element = false;
   for (let i = 0; i < ps.length; i++) {
     const p = ps[i];
-    const pad = indent.repeat(open.length);
+    const depth = open.length;
+    let fits = true;
     if (p.kind === 'text') {
       const t = p.raw.trim();
-      if (t) out.push(pad + t);
+      if (t) fits = line(depth, t);
     } else if (p.kind === 'open') {
       element = true;
       const a = ps[i + 1], b = ps[i + 2];
       if (a?.kind === 'close' && a.name === p.name) {
-        out.push(pad + p.raw + a.raw);
+        fits = line(depth, p.raw + a.raw);
         i += 1;
       } else if (a?.kind === 'text' && b?.kind === 'close' && b.name === p.name) {
-        out.push(pad + p.raw + a.raw + b.raw);
+        fits = line(depth, p.raw + a.raw + b.raw);
         i += 2;
       } else {
-        out.push(pad + p.raw);
+        if (depth >= XML_DEPTH_MAX) return null;
+        fits = line(depth, p.raw);
         open.push(p.name);
       }
     } else if (p.kind === 'close') {
       if (open.pop() !== p.name) return null;
-      out.push(indent.repeat(open.length) + p.raw);
+      fits = line(open.length, p.raw);
     } else {
       if (p.kind === 'empty') element = true;
-      out.push(pad + p.raw);
+      fits = line(depth, p.raw);
     }
+    if (!fits) return null;
   }
   return open.length || !element ? null : out.join('\n');
 }
