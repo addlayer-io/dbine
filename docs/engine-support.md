@@ -1578,6 +1578,14 @@ new one (`Driver::update_script`).
   - an object's data tab;
   - a query that reads from a single table (no JOIN, UNION, GROUP BY or WITH);
   - in MongoDB, a `db.<collection>.find(…)`.
+- **Which query a result is, in a script with several:** the one that starts
+  where the run placed the result (each result carries its statement's
+  place), never the n-th query of the script, which a failed statement, or
+  one whose rows aren't a query's (a procedure), would make another table.
+  Several results from one batch map to its queries in order only when
+  nothing else in the batch returns rows. Where the engine doesn't place
+  its results, only a script with one query and one result can be edited;
+  otherwise the grid says it can't tell which query it was.
 - **Which row is updated:**
   - by the primary key, which has to be in the result;
   - if the table has no key, by all columns, and the UI warns about it.
@@ -1914,9 +1922,11 @@ or NUMERIC column), SQL Server (a `sql_variant`, or a type not known),
 Trino, Athena and TDengine (which otherwise take `0x` and hex for bytes,
 and an empty `0x` for text) and MongoDB (a field whose values aren't all
 BinData) write the loaded file as bytes, an empty one too. A new row's
-cell in a column without a type (SQLite's untyped columns) loads a file
-as bytes too, since it has no value yet to tell. A value typed in the cell
-keeps each engine's rule above. The engines that decide by the
+cell in a column without a type on SQLite or libSQL, which has no value yet
+to tell, offers both **Load text from file…** and **Load bytes from
+file…**; on other engines an empty type name only means the type isn't
+known, and a file goes as text there. A value typed in the cell keeps each
+engine's rule above. The engines that decide by the
 column's type alone need no mark. An older driver host ignores the mark.
 
 Each driver has a unit test of the statement it writes. Checked live: the

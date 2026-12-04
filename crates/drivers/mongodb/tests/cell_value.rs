@@ -493,3 +493,62 @@ async fn a_trimmed_or_computed_id_gives_no_key() {
 
     let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
 }
+
+/// Review of #320: in a script with two `find`s, the grid edited the second
+/// result's rows in the first `find`'s collection. Each result carries
+/// where its statement starts (`offset`), which the grid reads its
+/// collection from: with a document `_id: 1` in both collections, editing
+/// the second result's row changes only the second collection's.
+#[tokio::test]
+#[ignore]
+async fn each_result_of_a_script_edits_its_own_collection() {
+    let Some(c) = cfg() else {
+        eprintln!("DBINE_TEST_MONGODB_URL not set; skipping");
+        return;
+    };
+    let d = dbine_driver_mongodb::drivers().remove(0);
+    let mut s = d.connect(&c, Some("dbine_cv")).await.unwrap();
+    let (a, b) = ("dbine_cv_place_a", "dbine_cv_place_b");
+    for name in [a, b] {
+        let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+        run(
+            &mut s,
+            &format!("db.getCollection(\"{name}\").insertOne({{ _id: 1, n: 0 }})"),
+        )
+        .await;
+    }
+    let script =
+        format!("db.getCollection(\"{a}\").find({{}})\ndb.getCollection(\"{b}\").find({{}})");
+    let out = run(&mut s, &script).await;
+    assert_eq!(out.results.len(), 2);
+    let second = script.find(&format!("db.getCollection(\"{b}\")")).unwrap();
+    assert_eq!(
+        (out.results[0].offset, out.results[1].offset),
+        (Some(0), Some(second))
+    );
+    // The collection of the statement at the result's place, as the grid
+    // reads it (gridEdit.resultStatement): `b`'s, not the script's first.
+    let at = out.results[1].offset.unwrap();
+    let target = [a, b]
+        .into_iter()
+        .find(|n| script[at..].starts_with(&format!("db.getCollection(\"{n}\").find(")))
+        .unwrap();
+    assert_eq!(target, b);
+    let up = d
+        .update_script(
+            &coll(target),
+            &[RowChange {
+                key: vec![("_id".into(), json!(1))],
+                set: vec![("n".into(), json!(1))],
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    run(&mut s, &up).await;
+    let n = |name: &str| format!("db.getCollection(\"{name}\").countDocuments({{ _id: 1, n: 1 }})");
+    assert_eq!(run(&mut s, &n(a)).await.results[0].rows[0][0], json!(0));
+    assert_eq!(run(&mut s, &n(b)).await.results[0].rows[0][0], json!(1));
+    for name in [a, b] {
+        let _ = run(&mut s, &format!("db.getCollection(\"{name}\").drop()")).await;
+    }
+}

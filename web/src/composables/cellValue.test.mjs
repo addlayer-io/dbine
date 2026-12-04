@@ -178,21 +178,25 @@ test('file names, base64 and lossy text', () => {
 });
 
 // "Cargar desde archivo…": bytes where the cell holds or may hold them.
-test("a new row's untyped cell loads a file as bytes, where the driver writes them", () => {
-  const added = { added: true, binaryEdits: true };
-  const saved = { added: false, binaryEdits: true };
-  // SQLite with no declared type: a new row's cell has no value to tell.
-  assert.equal(loadKind('', null, added), 'bytes');
-  assert.equal(loadKind('  ', null, added), 'bytes');
+test("a new row's untyped cell offers text or bytes where untyped columns store bytes", () => {
+  const sqlite = { added: true, binaryEdits: true, untypedBytes: true };
+  const saved = { added: false, binaryEdits: true, untypedBytes: true };
+  // SQLite / libSQL with no declared type: a new row's cell has no value to
+  // tell, so the user picks.
+  assert.equal(loadKind('', null, sqlite), 'either');
+  assert.equal(loadKind('  ', null, sqlite), 'either');
+  // An engine whose empty type name only means "not known" (a PostgreSQL
+  // script run whole): text, as before.
+  assert.equal(loadKind('', null, { added: true, binaryEdits: true, untypedBytes: false }), 'text');
   // A saved row's untyped cell: by its value, as before.
   assert.equal(loadKind('', null, saved), 'text');
   assert.equal(loadKind('', '0xAB', saved), 'bytes');
   // Binary columns, new or not; text and other typed columns stay text.
-  assert.equal(loadKind('BLOB', null, added), 'bytes');
+  assert.equal(loadKind('BLOB', null, sqlite), 'bytes');
   assert.equal(loadKind('varbinary', null, saved), 'bytes');
-  assert.equal(loadKind('TEXT', null, added), 'text');
-  assert.equal(loadKind('INTEGER', null, added), 'text');
+  assert.equal(loadKind('TEXT', null, sqlite), 'text');
+  assert.equal(loadKind('INTEGER', null, sqlite), 'text');
   // A driver that doesn't write bytes: text where it can, why not where it can't.
-  assert.equal(loadKind('', null, { added: true, binaryEdits: false }), 'text');
-  assert.equal(loadKind('BLOB', null, { added: true, binaryEdits: false }), 'noBytes');
+  assert.equal(loadKind('', null, { added: true, binaryEdits: false, untypedBytes: true }), 'text');
+  assert.equal(loadKind('BLOB', null, { added: true, binaryEdits: false, untypedBytes: false }), 'noBytes');
 });

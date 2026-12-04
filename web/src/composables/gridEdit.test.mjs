@@ -20,7 +20,7 @@ export async function resolve(spec, ctx, next) {
   if (spec.startsWith('.') && !/\\.[cm]?[jt]s$/.test(spec)) return next(spec + '.ts', ctx);
   return next(spec, ctx);
 }`));
-const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, resolveEditing, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
+const { buildChanges, buildInsertBytes, buildInserts, coerceNew, comparableType, inferColumnSources, inferTarget, keyCell, resolveEditing, resultStatement, rowKey, skippedKeyColumns } = await import('./gridEdit.ts');
 
 const target = { kind: 'table', schema: 'public', name: 'docs' };
 const columns = [
@@ -271,4 +271,60 @@ test("a new row's loaded file is marked, row by row as the inserts go", () => {
   const loaded = new Map([[added[0], new Set([1])]]);
   assert.equal(buildInserts(cols, added).length, 2);
   assert.deepEqual(buildInsertBytes(cols, added, (cells) => loaded.get(cells)), [['b'], []]);
+});
+
+// A script with several results: each one edits the table (or collection)
+// of the statement that produced it, found by the place the run gives it
+// (`offset`), never by counting queries; when that can't say, editing is
+// refused rather than guessed.
+const set = (offset, cols = 1) => ({ columns: Array.from({ length: cols }, (_, i) => ({ name: `c${i}`, type_name: '' })), offset, rows: [] });
+const targetOf = (script, results, i, language, dialect = '', errors = []) => {
+  const st = resultStatement(script, results, i, language, dialect, errors);
+  if ('reason' in st) return st.reason;
+  const found = inferTarget(st.script, st.pos, language, dialect, st.anchored);
+  return found.target?.name ?? found.reason;
+};
+
+test("two finds: each result edits its own find's collection", () => {
+  const script = 'db.a.find({})\ndb.b.find({})';
+  const results = [set(0), set(14)];
+  assert.equal(targetOf(script, results, 0, 'json'), 'a');
+  assert.equal(targetOf(script, results, 1, 'json'), 'b');
+  // A statement before it that isn't a find: still its own.
+  const mixed = 'db.a.insertOne({ _id: 1 })\ndb.b.find({})\ndb.a.find({})';
+  const r = [set(0, 0), set(27), set(41)];
+  assert.equal(targetOf(mixed, r, 1, 'json'), 'b');
+  assert.equal(targetOf(mixed, r, 2, 'json'), 'a');
+  // The result of an aggregate: no find at its place, not the next one's.
+  const agg = 'db.a.aggregate([])\ndb.b.find({})';
+  assert.equal(targetOf(agg, [set(0), set(19)], 0, 'json'), 'core:gridEdit.notFind');
+});
+
+test('two SELECTs: each result edits its own table, a failed one before included', () => {
+  const script = 'SELECT * FROM a;\nSELECT * FROM b;';
+  assert.equal(targetOf(script, [set(0), set(17)], 0, 'sql'), 'a');
+  assert.equal(targetOf(script, [set(0), set(17)], 1, 'sql'), 'b');
+  // The first one failed (no result): the only result is b's.
+  const failed = 'SELECT * FROM a WHERE 1/0 = 1;\nSELECT * FROM b;';
+  assert.equal(targetOf(failed, [set(31)], 0, 'sql', '', [{ offset: 0 }]), 'b');
+  // A procedure's result at its place: no SELECT there, so no table.
+  const exec = 'EXEC p;\nSELECT * FROM b;';
+  assert.equal(targetOf(exec, [set(0), set(8)], 0, 'sql'), 'core:gridEdit.queryNotFound');
+  assert.equal(targetOf(exec, [set(0), set(8)], 1, 'sql'), 'b');
+});
+
+test("a batch's results map to its SELECTs only when nothing else in it returns rows", () => {
+  const batch = 'UPDATE x SET n = 1;\nSELECT * FROM a;\nSELECT * FROM b;\nGO\nSELECT * FROM c;';
+  const results = [set(0), set(0), set(57)];
+  assert.equal(targetOf(batch, results, 0, 'sql', 'mssql', []), 'a');
+  assert.equal(targetOf(batch, results, 1, 'sql', 'mssql', []), 'b');
+  const withExec = 'EXEC p;\nSELECT * FROM a;';
+  assert.equal(targetOf(withExec, [set(0), set(0)], 1, 'sql', 'mssql'), 'core:gridEdit.resultUnknown');
+});
+
+test('without places: one query and one result edit it; more are refused', () => {
+  assert.equal(targetOf('db.a.find({})', [{ ...set(null) }], 0, 'json'), 'a');
+  assert.equal(targetOf('db.a.find({})\ndb.b.find({})', [set(null), set(null)], 1, 'json'), 'core:gridEdit.resultUnknown');
+  assert.equal(targetOf('SELECT * FROM a; SELECT * FROM b', [set(undefined), set(undefined)], 0, 'sql'), 'core:gridEdit.resultUnknown');
+  assert.equal(targetOf('UPDATE a SET n = 1; SELECT * FROM b', [set(null, 0), set(null)], 1, 'sql'), 'b');
 });

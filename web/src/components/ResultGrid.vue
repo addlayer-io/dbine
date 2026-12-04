@@ -1256,18 +1256,23 @@ function openViewer(r: number, c: number) {
   };
 }
 /** How "Cargar desde archivo…" sets the cell (cellValue.loadKind): bytes
- *  into a binary column, or a new row's untyped one (where the driver
- *  writes them), text into any other; null: not editable. */
+ *  into a binary column (where the driver writes them), text or bytes as
+ *  the user picks into a new row's untyped SQLite column, text into any
+ *  other; null: not editable. */
 function loadMode(r: number, c: number, value: Cell): LoadMode | null {
   if (!canEditCell(r, c) || isDeleted(r)) return null;
-  const kind = loadKind(typeAt(c), value, { added: isAdded(r), binaryEdits: !!props.cellSource?.binaryEdits });
+  // SQLite's and libSQL's untyped columns store what they're given.
+  const untypedBytes = props.cellSource?.dialect === 'sqlite';
+  const kind = loadKind(typeAt(c), value, { added: isAdded(r), binaryEdits: !!props.cellSource?.binaryEdits, untypedBytes });
   if (kind === 'noBytes') return { as: null, reason: t('results:viewer.loadBinaryNo', { engine: props.cellSource?.engine ?? '' }) };
   return { as: kind };
 }
-function onViewerLoad(value: string) {
+/** `bytes`: the file was read as bytes (`0x…`), by the cell's mode or the
+ *  user's pick. */
+function onViewerLoad(value: string, bytes: boolean) {
   const v = viewer.value;
   if (!v) return;
-  if (v.load?.as === 'bytes') { emit('edit', v.r, v.c, value, true); return; }
+  if (bytes) { emit('edit', v.r, v.c, value, true); return; }
   if (isAdded(v.r)) { emit('edit', v.r, v.c, coerceNew(typeAt(v.c), value)); return; }
   const original = props.rows[v.r]?.[v.c] ?? null;
   const next = coerce(original, value);

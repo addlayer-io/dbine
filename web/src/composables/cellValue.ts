@@ -19,8 +19,9 @@ export const HEX_ROW = 16, HEX_PAGE = 4096, TEXT_SHOWN = 1 << 20, JSON_TREE_MAX 
 export type ImageKind = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'svg';
 export type ValueKind = ImageKind | 'pdf' | null;
 export type ViewId = 'text' | 'json' | 'xml' | 'hex' | 'image';
-/** "Cargar desde archivo…": the file becomes text or `0x…` bytes, or it can't (and why). */
-export type LoadMode = { as: 'text' | 'bytes' } | { as: null; reason: string };
+/** "Cargar desde archivo…": the file becomes text or `0x…` bytes, either one
+ *  as the user picks, or it can't (and why). */
+export type LoadMode = { as: 'text' | 'bytes' | 'either' } | { as: null; reason: string };
 
 const CUT = '…';
 const BINARY_TYPE = /blob|binary|varbin|bytea|^bytes\b|^byte$|bindata|bytearray|octets|^image$|^raw\b|long raw/i;
@@ -63,16 +64,20 @@ function hexSpan(v: Cell, typeName: string): { from: number; to: number; cut: bo
 
 /**
  * How "Cargar desde archivo…" sets a cell: as bytes (`0x…` hex, which the
- * change marks as bytes) where the cell holds or may hold them, if the
- * driver writes bytes (`binaryEdits`); `noBytes` where it would have to and
- * the driver doesn't; as text elsewhere. A cell holds bytes in a binary
- * column or when the grid shows its value as bytes; a new row's cell, which
- * has no value yet, may hold them in a column without a type (SQLite's
- * untyped columns), so an empty file there is an empty blob, not text.
+ * change marks as bytes) where the cell holds them, if the driver writes
+ * bytes (`binaryEdits`); `noBytes` where it would have to and the driver
+ * doesn't; as text elsewhere. A cell holds bytes in a binary column or when
+ * the grid shows its value as bytes. A new row's cell has no value yet: in a
+ * column without a type on an engine whose untyped columns store bytes as
+ * they come (`untypedBytes`: SQLite, libSQL), it takes `either`, as the user
+ * picks, so an empty file can be an empty blob; elsewhere an empty type name
+ * only means the type isn't known, and a file there is text.
  */
-export function loadKind(typeName: string, value: Cell, cell: { added: boolean; binaryEdits: boolean }): 'text' | 'bytes' | 'noBytes' {
+export function loadKind(
+  typeName: string, value: Cell, cell: { added: boolean; binaryEdits: boolean; untypedBytes: boolean },
+): 'text' | 'bytes' | 'either' | 'noBytes' {
   if (isBinaryType(typeName) || looksBinary(value, typeName)) return cell.binaryEdits ? 'bytes' : 'noBytes';
-  if (cell.added && !typeName.trim() && cell.binaryEdits) return 'bytes';
+  if (cell.added && !typeName.trim() && cell.binaryEdits && cell.untypedBytes) return 'either';
   return 'text';
 }
 

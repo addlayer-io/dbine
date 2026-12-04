@@ -90,18 +90,27 @@ function statements(sql: string, dialect: string): string[] {
   return out;
 }
 
+/** A MongoDB `find` call, `db.coll.find(` or `db.getCollection("…").find(`. */
+const FIND_CALL = String.raw`db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([\p{L}_$][\p{L}\p{N}_$.-]*?))\.find(?:One)?\s*\(`;
+/** A `find` command document. */
+const FIND_DOC = String.raw`\{\s*"find"\s*:\s*"([^"]+)"`;
+/** Space and comments before a MongoDB statement. */
+const SHELL_LEAD = String.raw`^(?:\s|\/\/[^\n]*|\/\*[^]*?\*\/)*`;
+
 /**
  * The table a result comes from, when its statement is a plain
  * `SELECT … FROM one_table [WHERE / ORDER BY / LIMIT…]` (no joins, unions,
  * grouping), or a MongoDB `db.coll.find(…)`. `resultIndex` is the result set's
  * position among the script's results; `dialect`, the editor's (how its
- * comments nest).
+ * comments nest). `anchored`: the statement starts the script (MongoDB's
+ * text from a result's place, see `resultStatement`), so a `find` further
+ * on is another statement's.
  */
-export function inferTarget(script: string, resultIndex: number, language: string, dialect = ''): { target: ObjectRef | null; reason: string | null } {
+export function inferTarget(script: string, resultIndex: number, language: string, dialect = '', anchored = false): { target: ObjectRef | null; reason: string | null } {
   const none = (reason: string) => ({ target: null, reason });
   if (language === 'json') {
-    const m = /db\.(?:getCollection\(\s*["']([^"']+)["']\s*\)|([\p{L}_$][\p{L}\p{N}_$.-]*?))\.find(?:One)?\s*\(/u.exec(script)
-      ?? /"find"\s*:\s*"([^"]+)"/.exec(script);
+    const lead = anchored ? SHELL_LEAD : '';
+    const m = new RegExp(lead + FIND_CALL, 'u').exec(script) ?? new RegExp(lead + FIND_DOC, 'u').exec(script);
     const name = m?.[1] ?? m?.[2];
     return name ? { target: { kind: 'collection', schema: null, name }, reason: null } : none(t('core:gridEdit.notFind'));
   }
@@ -135,6 +144,62 @@ export function inferTarget(script: string, resultIndex: number, language: strin
   const name = parts[parts.length - 1];
   const schema = parts.length >= 2 ? parts[parts.length - 2] : null;
   return { target: { kind: 'table', schema, name }, reason: null };
+}
+
+/** A statement that reads rows into a result (a SELECT or WITH, not one
+ *  that writes them `INTO` a table). */
+const isQuery = (s: string) => /^\(?\s*(select|with)\b/i.test(s) && !/\binto\b/i.test(s);
+/** A statement other than a query that may also return rows. */
+const returnsRows = (s: string) => /^\s*(exec|execute|call|show|describe|desc|explain|pragma|values)\b/i.test(s) || /\b(output|returning)\b/i.test(s);
+
+/**
+ * Where result `index` of a run came from in its `script`, for `inferTarget`
+ * and `inferColumnSources`: the text that holds its statement, its place
+ * among that text's queries (`pos`), and whether the statement starts the
+ * text (`anchored`). A result carries where its statement starts in the
+ * script (`offset`, set by the run): the statement at that place, never a
+ * count of queries (a statement that failed, or one whose rows aren't a
+ * query's, would shift it to another table). Several results from one place
+ * (a batch) map to its queries in order only when nothing else in it
+ * returns rows. Without places, only a script of one query with one result
+ * says it. Otherwise `reason`: editing that result is refused.
+ */
+export function resultStatement(
+  script: string,
+  results: { columns: unknown[]; offset?: number | null }[],
+  index: number,
+  language: string,
+  dialect = '',
+  errors: { offset?: number | null }[] = [],
+): { script: string; pos: number; anchored: boolean } | { reason: string } {
+  const unknown = { reason: t('core:gridEdit.resultUnknown') };
+  const r = results[index];
+  if (!r) return unknown;
+  const sets = results.filter((x) => x.columns.length);
+  const at = r.offset;
+  if (at == null || at < 0 || at > script.length) {
+    if (sets.length !== 1 || sets[0] !== r) return unknown;
+    const queries = language === 'json'
+      ? (script.match(new RegExp(FIND_CALL, 'gu'))?.length ?? 0) + (script.match(new RegExp(FIND_DOC, 'gu'))?.length ?? 0)
+      : language === 'graphql' ? script.split(/\n\s*\n/).filter((u) => u.trim()).length
+        : statements(script, dialect).filter(isQuery).length;
+    return queries === 1 ? { script, pos: 0, anchored: false } : unknown;
+  }
+  const same = sets.filter((x) => x.offset === at);
+  const k = same.indexOf(r);
+  const rest = script.slice(at);
+  if (same.length === 1) {
+    if (language === 'sql' || language === 'cql') return { script: statements(rest, dialect)[0] ?? '', pos: 0, anchored: true };
+    return { script: rest, pos: 0, anchored: true };
+  }
+  if (language !== 'sql' && language !== 'cql') return unknown;
+  // A batch: up to the next place a result or an error has.
+  const ends = [...results, ...errors].map((x) => x.offset).filter((o): o is number => o != null && o > at);
+  const unit = script.slice(at, ends.length ? Math.min(...ends) : script.length);
+  const stmts = statements(unit, dialect);
+  const queries = stmts.filter(isQuery);
+  if (queries.length !== same.length || stmts.some((st) => !isQuery(st) && returnsRows(st))) return unknown;
+  return { script: queries.join(';\n'), pos: k, anchored: false };
 }
 
 /** The SELECT (or WITH) behind the script's `resultIndex`-th result. */

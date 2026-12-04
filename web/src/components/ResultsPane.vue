@@ -11,7 +11,8 @@ import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
 import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
-import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
+import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, resolveEditing, resultStatement, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
+import { rowKeyOf, takeRowKeys } from '../composables/rowKeys';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
 import { useGridSearch } from '../composables/useGridSearch';
@@ -205,25 +206,16 @@ const docs = ref<Record<string, unknown>[]>([]);
  *  guess from the text. */
 const bytesCells = new WeakMap<object, Set<number>>();
 /** Each row's exact key values the driver gave (`row_keys`: MongoDB's
- *  compound `_id`, which its cell shows as relaxed JSON), by the row
- *  itself, taken in the rows' order when the outcome arrives: they follow
- *  their row through a local sort, and a row without them (a new one, a
- *  result read back from the results store, which never keeps them) has
- *  none, so its key is its cells. */
-const exactByRow = new WeakMap<object, Record<string, unknown>>();
+ *  compound `_id`), taken once per result as it arrives and bound to the
+ *  row itself (composables/rowKeys): never re-read by place, so an outcome
+ *  handed back after a local sort or an applied delete keys each row by
+ *  its own document. */
 watch(
-  () => props.outcome,
-  (o) => {
-    for (const r of o?.results ?? []) {
-      r.row_keys?.forEach((k, i) => {
-        const row = r.rows[i];
-        if (row && k && typeof k === 'object' && !Array.isArray(k)) exactByRow.set(toRaw(row), k);
-      });
-    }
-  },
+  () => [props.outcome, props.outcome?.results.length] as const,
+  ([o]) => { for (const r of o?.results ?? []) takeRowKeys(r); },
   { immediate: true },
 );
-const exactKeys: ExactKeys = (row) => exactByRow.get(toRaw(row));
+const exactKeys: ExactKeys = rowKeyOf;
 const bytesOf: BytesOf = (cells) => bytesCells.get(toRaw(cells));
 function markBytes(cells: Record<number, Cell>, c: number, bytes: boolean) {
   const raw = toRaw(cells);
@@ -383,11 +375,16 @@ const own = computed(() => {
   const before = results.slice(0, i).filter((r, k) => r.statement === results[i].statement && props.resultSql?.[k] === sql);
   return { sql, index: before.length, set: before.filter((r) => r.columns.length).length };
 });
-/** The script whose `pos`-th SELECT the current result came from: its own
- *  statement when known, or the whole script. */
-function scriptOf(script: string | undefined): { script: string; pos: number } {
+/** The text whose `pos`-th query the current result came from: its own
+ *  statement when known, else the statement at the result's place in the
+ *  script (gridEdit.resultStatement), or why that can't be told. */
+function scriptOf(script: string | undefined): { script: string; pos: number; anchored: boolean } | { reason: string } {
   const o = own.value;
-  return o ? { script: o.sql, pos: o.set } : { script: script ?? '', pos: sets.value.findIndex((x) => x.i === active.value) };
+  if (o) return { script: o.sql, pos: o.set, anchored: false };
+  const i = active.value;
+  const o2 = props.outcome;
+  if (typeof i !== 'number' || !o2) return { reason: t('core:gridEdit.resultUnknown') };
+  return resultStatement(script ?? '', o2.results, i, props.editSource?.language ?? 'sql', props.dialect ?? '', o2.errors ?? []);
 }
 
 /** How the current result can be edited, or why not. */
@@ -409,8 +406,9 @@ watch(
     if (!src || !r || typeof active.value !== 'number') return;
     let target = src.target ?? null;
     if (!target) {
-      const { script, pos } = scriptOf(src.script);
-      const inferred = inferTarget(script, pos, src.language, props.dialect ?? '');
+      const st = scriptOf(src.script);
+      if ('reason' in st) { setup.value = st.reason; return; }
+      const inferred = inferTarget(st.script, st.pos, src.language, props.dialect ?? '', st.anchored);
       if (!inferred.target) { setup.value = inferred.reason; return; }
       target = inferred.target;
     }
@@ -457,9 +455,10 @@ function resultTable(): { target: ObjectRef; source: (name: string) => string | 
   const src = props.editSource;
   if (!src) return null;
   if (src.target) return { target: src.target, source: (n) => n };
-  const { script, pos } = scriptOf(src.script);
-  const target = inferTarget(script, pos, src.language, props.dialect ?? '').target;
-  const source = inferColumnSources(script, pos, props.dialect ?? '');
+  const st = scriptOf(src.script);
+  if ('reason' in st) return null;
+  const target = inferTarget(st.script, st.pos, src.language, props.dialect ?? '', st.anchored).target;
+  const source = inferColumnSources(st.script, st.pos, props.dialect ?? '');
   return target && source ? { target, source } : null;
 }
 // The cell editor's list (composables/cellPicker): a foreign key's rows and
@@ -538,8 +537,8 @@ watch(
     }
     let columnOf: (name: string) => string | null = (n) => n;
     if (!src.target) {
-      const { script, pos } = scriptOf(src.script);
-      columnOf = inferColumnSources(script, pos, props.dialect ?? '') ?? columnOf;
+      const st = scriptOf(src.script);
+      if (!('reason' in st)) columnOf = inferColumnSources(st.script, st.pos, props.dialect ?? '') ?? columnOf;
     }
     let keyColumns: string[] | null = st.all ? null : st.keyColumns;
     if (!keyColumns && !engineNo && driver?.capabilities.foreign_keys && !driver.capabilities.billed_metadata) {
