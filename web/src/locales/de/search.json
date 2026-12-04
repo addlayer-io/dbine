@@ -69,5 +69,6 @@
     "library": "Bibliothek",
     "queries": "Gespeicherte Abfragen",
     "timedOut": "Die Suche dauerte zu lange und wurde nach 20 Sekunden abgebrochen: Angezeigt werden die bis dahin gefundenen Ergebnisse. Grenzen Sie die Suche weiter ein."
-  }
+  },
+  "keysCapped": "Vor dem Lesen aller Schlüssel abgebrochen: Es kann weitere geben"
 }

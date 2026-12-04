@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "a busca não retornou linhas",
   "no hay columnas donde buscar este valor": "não há colunas onde buscar este valor",
   "superó el límite de {0} s": "excedeu o limite de {0} s",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "“{0}” não é um nome de índice"
 }

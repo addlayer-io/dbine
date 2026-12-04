@@ -60,5 +60,6 @@
     "library": "Pustaka",
     "queries": "Kueri tersimpan",
     "timedOut": "Pencarian terlalu lama dan dihentikan setelah 20 detik: hasil yang ditemukan sampai saat itu ditampilkan. Persempit pencarian."
-  }
+  },
+  "keysCapped": "Berhenti sebelum membaca semua kunci: mungkin masih ada lagi"
 }

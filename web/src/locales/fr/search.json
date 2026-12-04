@@ -78,5 +78,6 @@
     "library": "Bibliothèque",
     "queries": "Requêtes enregistrées",
     "timedOut": "La recherche prenait trop de temps et a été interrompue au bout de 20 secondes : les résultats trouvés jusque-là sont affichés. Affinez la recherche."
-  }
+  },
+  "keysCapped": "Arrêt avant d'avoir lu toutes les clés : il peut y en avoir d'autres"
 }

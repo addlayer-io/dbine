@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "搜索未返回任何行",
   "no hay columnas donde buscar este valor": "没有可用于搜索此值的列",
   "superó el límite de {0} s": "已超过 {0} 秒的限制",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "“{0}”不是索引名称"
 }

@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "검색 결과 행이 없습니다",
   "no hay columnas donde buscar este valor": "이 값을 검색할 열이 없습니다",
   "superó el límite de {0} s": "{0}초 제한을 초과했습니다",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "「{0}」은(는) 인덱스 이름이 아닙니다"
 }

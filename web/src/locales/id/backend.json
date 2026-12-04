@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "pencarian tidak mengembalikan baris",
   "no hay columnas donde buscar este valor": "tidak ada kolom untuk mencari nilai ini",
   "superó el límite de {0} s": "melebihi batas {0} dtk",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "«{0}» bukan nama indeks"
 }

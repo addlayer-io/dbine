@@ -78,5 +78,6 @@
     "library": "Biblioteca",
     "queries": "Consultas salvas",
     "timedOut": "A busca estava demorando demais e foi interrompida após 20 segundos: são exibidos os resultados encontrados até ali. Refine a busca."
-  }
+  },
+  "keysCapped": "Parou antes de ler todas as chaves: pode haver mais"
 }

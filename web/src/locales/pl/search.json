@@ -87,5 +87,6 @@
     "library": "Biblioteka",
     "queries": "Zapisane zapytania",
     "timedOut": "Wyszukiwanie trwało zbyt długo i zostało przerwane po 20 sekundach: wyświetlono wyniki znalezione do tego momentu. Zawęź wyszukiwanie."
-  }
+  },
+  "keysCapped": "Zatrzymano przed odczytaniem wszystkich kluczy: może być więcej"
 }

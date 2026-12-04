@@ -73,5 +73,6 @@
     "library": "Library",
     "queries": "Saved queries",
     "timedOut": "The search was taking too long and was cut off after 20 seconds: the results found so far are shown. Narrow down the search."
-  }
+  },
+  "keysCapped": "Stopped before reading all the keys: there may be more"
 }

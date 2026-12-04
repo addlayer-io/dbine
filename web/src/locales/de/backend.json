@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "die Suche hat keine Zeilen zurückgegeben",
   "no hay columnas donde buscar este valor": "es gibt keine Spalten, in denen dieser Wert gesucht werden kann",
   "superó el límite de {0} s": "hat das Limit von {0} s überschritten",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "„{0}“ ist kein Indexname"
 }

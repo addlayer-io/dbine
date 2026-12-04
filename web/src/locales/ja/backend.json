@@ -22225,5 +22225,6 @@
   "la búsqueda no devolvió filas": "検索で行が返されませんでした",
   "no hay columnas donde buscar este valor": "この値を検索できる列がありません",
   "superó el límite de {0} s": "{0} 秒の制限を超えました",
-  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}"
+  "value search: no columns for {0}: {1}": "value search: no columns for {0}: {1}",
+  "«{0}» no es un nombre de índice": "「{0}」はインデックス名ではありません"
 }
