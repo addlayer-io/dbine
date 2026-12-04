@@ -368,6 +368,9 @@ jobs:
           DBINE_GOOGLE_CLIENT_ID: ${{ secrets.DBINE_GOOGLE_CLIENT_ID }}
           DBINE_GOOGLE_CLIENT_SECRET: ${{ secrets.DBINE_GOOGLE_CLIENT_SECRET }}
           DBINE_MICROSOFT_CLIENT_ID: ${{ secrets.DBINE_MICROSOFT_CLIENT_ID }}
+          # `vite build` peaks at 1.8–2 GB of heap, which is Node's default
+          # limit on the 7 GB Apple Silicon runners (it ran out there).
+          NODE_OPTIONS: --max-old-space-size=4096
         with:
           tauriScript: npx --yes @tauri-apps/cli@^2
           # tauri.updater.conf.json: also the signed updater packages.
