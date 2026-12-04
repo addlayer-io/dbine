@@ -641,6 +641,7 @@ pub fn run() {
             commands::saved_diagrams::list_saved_diagrams,
             commands::saved_diagrams::get_saved_diagram,
             commands::saved_diagrams::save_saved_diagram,
+            commands::saved_diagrams::save_saved_diagram_layout,
             commands::saved_diagrams::rename_saved_diagram,
             commands::saved_diagrams::duplicate_saved_diagram,
             commands::saved_diagrams::delete_saved_diagram,

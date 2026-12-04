@@ -200,6 +200,18 @@ pub struct SavedDiagram {
     pub updated_at: String,
 }
 
+/// What a layout save found ([`StateStore::update_diagram_layout`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LayoutWrite {
+    /// Written; the diagram as it is now.
+    Saved(SavedDiagram),
+    /// Not written: it was saved elsewhere (another window or device) since the date the
+    /// caller had; the diagram as it is now.
+    Stale(SavedDiagram),
+    /// Not written: the diagram no longer exists (deleted, or purged with a company's data).
+    Gone,
+}
+
 /// A reusable script of the Library: not tied to a database but to the
 /// engines it's written for (a DBA's "reindex a table", "blocking
 /// sessions"…). Opening it copies it into a query of the active database.
@@ -1692,6 +1704,66 @@ impl StateStore {
             StateChange::new("diagram", Some(&d.id)).scoped(&d.connection_id, Some(&d.database)),
         );
         Ok(saved)
+    }
+
+    /// An existing diagram's name, database and layout; `None` when it no longer exists. Never
+    /// inserts: a save that lands after a delete or a purge doesn't bring it back.
+    pub fn update_diagram(&self, d: &SavedDiagram) -> Result<Option<SavedDiagram>> {
+        let layout = serde_json::to_string(&d.layout)?;
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE diagrams SET database = ?2, name = ?3, layout_json = ?4, updated_at = ?5 WHERE id = ?1",
+                params![d.id, d.database, d.name, layout, now()],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Ok(None);
+        }
+        self.touch()?;
+        let saved = self.get_diagram(&d.id)?;
+        if let Some(s) = &saved {
+            self.notify(
+                StateChange::new("diagram", Some(&s.id))
+                    .scoped(&s.connection_id, Some(&s.database)),
+            );
+        }
+        Ok(saved)
+    }
+
+    /// A tab's autosave: only the layout of a diagram that still exists, and only when it is
+    /// still the version the caller read (`expected_updated_at`; `None`: whatever is stored).
+    /// Never inserts.
+    pub fn update_diagram_layout(
+        &self,
+        id: &str,
+        layout: &serde_json::Value,
+        expected_updated_at: Option<&str>,
+    ) -> Result<LayoutWrite> {
+        let text = serde_json::to_string(layout)?;
+        let n = self
+            .lock()?
+            .execute(
+                "UPDATE diagrams SET layout_json = ?2, updated_at = ?3
+                  WHERE id = ?1 AND (?4 IS NULL OR updated_at = ?4)",
+                params![id, text, now(), expected_updated_at],
+            )
+            .map_err(db_err)?;
+        if n == 0 {
+            return Ok(match self.get_diagram(id)? {
+                Some(d) => LayoutWrite::Stale(d),
+                None => LayoutWrite::Gone,
+            });
+        }
+        self.touch()?;
+        let Some(saved) = self.get_diagram(id)? else {
+            return Ok(LayoutWrite::Gone);
+        };
+        self.notify(
+            StateChange::new("diagram", Some(id))
+                .scoped(&saved.connection_id, Some(&saved.database)),
+        );
+        Ok(LayoutWrite::Saved(saved))
     }
 
     pub fn rename_diagram(&self, id: &str, name: &str) -> Result<SavedDiagram> {
@@ -3981,6 +4053,74 @@ mod tests {
             s.get_diagram("d1").unwrap().is_none(),
             "they go with their connection"
         );
+    }
+
+    #[test]
+    fn a_layout_save_updates_only_a_diagram_that_still_exists_and_is_current() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.save_connection(&conn("c1")).unwrap();
+        let d = s
+            .save_diagram(&diagram("d1", "c1", "app", "Ventas"))
+            .unwrap();
+        let moved = serde_json::json!({"version": 1, "positions": [{"schema": null, "name": "a", "x": 1, "y": 2}]});
+        // Current: written, with a new date; the name stays (a rename is its own call).
+        let LayoutWrite::Saved(after) = s
+            .update_diagram_layout("d1", &moved, Some(&d.updated_at))
+            .unwrap()
+        else {
+            panic!("not saved");
+        };
+        assert_eq!(
+            (after.layout.clone(), after.name.as_str()),
+            (moved.clone(), "Ventas")
+        );
+        // Stale: another window or device saved since; nothing is written, the stored one comes back.
+        let older = serde_json::json!({"version": 1});
+        match s
+            .update_diagram_layout("d1", &older, Some(&d.updated_at))
+            .unwrap()
+        {
+            LayoutWrite::Stale(now) => assert_eq!(now.layout, moved),
+            _ => panic!("a stale write went through"),
+        }
+        // Deleted: never inserted again.
+        s.delete_diagram("d1").unwrap();
+        assert!(matches!(
+            s.update_diagram_layout("d1", &moved, None).unwrap(),
+            LayoutWrite::Gone
+        ));
+        assert!(
+            s.update_diagram(&d).unwrap().is_none(),
+            "an update never inserts"
+        );
+        assert!(s.get_diagram("d1").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_save_after_a_company_purge_does_not_bring_the_diagram_back() {
+        let s = StateStore::open_in_memory().unwrap();
+        s.set_managed_connections(&[conn("ent-a")]).unwrap();
+        let d = s
+            .save_diagram(&diagram("d-ent", "ent-a", "db", "Pagos"))
+            .unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        {
+            let seen = seen.clone();
+            s.set_change_hook(Box::new(move |c| seen.lock().unwrap().push(c.kind)));
+        }
+        s.purge_database_data("ent-a", crate::purge::Databases::Named(&["db".to_string()]))
+            .unwrap();
+        assert!(
+            seen.lock().unwrap().iter().any(|k| k == "diagram"),
+            "open tabs hear that their diagram went"
+        );
+        assert!(matches!(
+            s.update_diagram_layout("d-ent", &d.layout, Some(&d.updated_at))
+                .unwrap(),
+            LayoutWrite::Gone
+        ));
+        assert!(s.update_diagram(&d).unwrap().is_none());
+        assert!(s.get_diagram("d-ent").unwrap().is_none());
     }
 
     #[test]

@@ -68,17 +68,23 @@ fn fk(
 
 #[test]
 fn diagram_script_quotes_names() {
-    let (t, f) = ("t'\"\\;x", "fk'\"\\;x");
+    // Every engine's own quote character, a backslash, a semicolon and a line break.
+    let (t, f) = ("t'\"\\;`]\ny", "fk'\"\\;`]\ny");
     for (driver, schema, qt, qf) in [
         (
             "postgres",
             Some("public"),
-            "\"t'\"\"\\;x\"",
-            "\"fk'\"\"\\;x\"",
+            "\"t'\"\"\\;`]\ny\"",
+            "\"fk'\"\"\\;`]\ny\"",
         ),
-        ("mysql", None, "`t'\"\\;x`", "`fk'\"\\;x`"),
-        ("sqlserver", Some("dbo"), "[t'\"\\;x]", "[fk'\"\\;x]"),
-        ("sqlite", None, "\"t'\"\"\\;x\"", "\"fk'\"\"\\;x\""),
+        ("mysql", None, "`t'\"\\;``]\ny`", "`fk'\"\\;``]\ny`"),
+        (
+            "sqlserver",
+            Some("dbo"),
+            "[t'\"\\;`]]\ny]",
+            "[fk'\"\\;`]]\ny]",
+        ),
+        ("sqlite", None, "\"t'\"\"\\;`]\ny\"", "\"fk'\"\"\\;`]\ny\""),
     ] {
         let parent = table(schema, "parent", vec![col("id", "int", false)], &["id"]);
         let mut child = table(
@@ -276,6 +282,46 @@ fn check(after: &[TableSchema]) -> Res<()> {
     })
 }
 
+/// The diagram's changes when `parent`, which `child` references, is deleted: the table goes
+/// and so does the relation that points to it (`dropTable` takes its dependents).
+fn drop_changes(before: &[TableSchema]) -> Res<Vec<TableChange>> {
+    let get = |n: &str| {
+        before
+            .iter()
+            .find(|t| t.name == n)
+            .cloned()
+            .ok_or_else(|| format!("no {n}"))
+    };
+    let (parent, child) = (get("parent")?, get("child")?);
+    ensure(!child.foreign_keys.is_empty(), || {
+        "child has no relation to drop".into()
+    })?;
+    let mut new = child.clone();
+    new.foreign_keys
+        .retain(|f| !f.ref_table.eq_ignore_ascii_case("parent"));
+    Ok(vec![
+        TableChange::Drop { table: parent },
+        TableChange::Alter { old: child, new },
+    ])
+}
+
+/// After `drop_changes`: no `parent`, and `child` without its relation.
+fn check_dropped(after: &[TableSchema]) -> Res<()> {
+    ensure(!after.iter().any(|t| t.name == "parent"), || {
+        "parent is still there".into()
+    })?;
+    let child = after
+        .iter()
+        .find(|t| t.name == "child")
+        .ok_or("no child after the run")?;
+    ensure(child.foreign_keys.is_empty(), || {
+        format!("child keeps a relation: {:?}", child.foreign_keys)
+    })
+}
+
+type Plan = fn(&[TableSchema]) -> Res<Vec<TableChange>>;
+type Check = fn(&[TableSchema]) -> Res<()>;
+
 /// Creates the two tables, runs the diagram's script statement by statement, checks a fresh
 /// read, and always runs `teardown` (on `admin`) at the end.
 async fn round_trip(
@@ -286,6 +332,24 @@ async fn round_trip(
     schema: Option<&str>,
     setup: &[&str],
     teardown: &[&str],
+) {
+    round_trip_with(
+        label, cfg, admin_db, work_db, schema, setup, teardown, changes, check,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn round_trip_with(
+    label: &str,
+    cfg: ConnectionConfig,
+    admin_db: &str,
+    work_db: &str,
+    schema: Option<&str>,
+    setup: &[&str],
+    teardown: &[&str],
+    plan: Plan,
+    verify: Check,
 ) {
     let mut admin = open(&cfg, admin_db).await;
     for sql in teardown {
@@ -299,14 +363,14 @@ async fn round_trip(
         let before = read(s.as_mut(), schema).await?;
         let script = dbine_drivers::find(&cfg.driver)
             .unwrap()
-            .sync_script(&changes(&before)?)
+            .sync_script(&plan(&before)?)
             .map_err(|e| e.to_string())?;
         for sql in &script.statements {
             exec(s.as_mut(), sql).await?;
         }
         drop(s);
         let mut fresh = open(&cfg, work_db).await;
-        check(&read(fresh.as_mut(), schema).await?)
+        verify(&read(fresh.as_mut(), schema).await?)
     }
     .await;
     for sql in teardown {
@@ -393,6 +457,90 @@ async fn diagram_script_live_sqlserver() {
             "IF OBJECT_ID('dbine_e2e_diag.parent') IS NOT NULL DROP TABLE dbine_e2e_diag.parent",
             "IF SCHEMA_ID('dbine_e2e_diag') IS NOT NULL DROP SCHEMA dbine_e2e_diag",
         ],
+    )
+    .await;
+}
+
+// Deleting a table that another table references: the script drops the relation first.
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn diagram_script_live_drop_postgres() {
+    round_trip_with(
+        "PostgreSQL, drop",
+        cfg(
+            "postgres",
+            "DBINE_TEST_POSTGRES_URL",
+            "postgres://postgres:pw@localhost:25010",
+            "postgres",
+        ),
+        "postgres",
+        "postgres",
+        Some("dbine_e2e_diag"),
+        &[
+            "CREATE SCHEMA dbine_e2e_diag",
+            "CREATE TABLE dbine_e2e_diag.parent (id int PRIMARY KEY)",
+            "CREATE TABLE dbine_e2e_diag.child (id int PRIMARY KEY, parent_id int REFERENCES dbine_e2e_diag.parent (id))",
+        ],
+        &["DROP SCHEMA IF EXISTS dbine_e2e_diag CASCADE"],
+        drop_changes,
+        check_dropped,
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn diagram_script_live_drop_mysql() {
+    round_trip_with(
+        "MySQL, drop",
+        cfg(
+            "mysql",
+            "DBINE_TEST_MYSQL_URL",
+            "mysql://root:pw@localhost:25011",
+            "",
+        ),
+        "",
+        "dbine_e2e_diag",
+        None,
+        &[
+            "CREATE DATABASE dbine_e2e_diag",
+            "CREATE TABLE dbine_e2e_diag.parent (id int PRIMARY KEY)",
+            "CREATE TABLE dbine_e2e_diag.child (id int PRIMARY KEY, parent_id int, FOREIGN KEY (parent_id) REFERENCES dbine_e2e_diag.parent (id))",
+        ],
+        &["DROP DATABASE IF EXISTS dbine_e2e_diag"],
+        drop_changes,
+        check_dropped,
+    )
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn diagram_script_live_drop_sqlserver() {
+    round_trip_with(
+        "SQL Server, drop",
+        cfg(
+            "sqlserver",
+            "DBINE_TEST_SQLSERVER_URL",
+            "mssql://sa:Pw_12345!@localhost:25013",
+            "tempdb",
+        ),
+        "tempdb",
+        "tempdb",
+        Some("dbine_e2e_diag"),
+        &[
+            "CREATE SCHEMA dbine_e2e_diag",
+            "CREATE TABLE dbine_e2e_diag.parent (id int PRIMARY KEY)",
+            "CREATE TABLE dbine_e2e_diag.child (id int PRIMARY KEY, parent_id int REFERENCES dbine_e2e_diag.parent (id))",
+        ],
+        &[
+            "IF OBJECT_ID('dbine_e2e_diag.child') IS NOT NULL DROP TABLE dbine_e2e_diag.child",
+            "IF OBJECT_ID('dbine_e2e_diag.parent') IS NOT NULL DROP TABLE dbine_e2e_diag.parent",
+            "IF SCHEMA_ID('dbine_e2e_diag') IS NOT NULL DROP SCHEMA dbine_e2e_diag",
+        ],
+        drop_changes,
+        check_dropped,
     )
     .await;
 }

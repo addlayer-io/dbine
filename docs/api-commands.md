@@ -317,7 +317,8 @@ in `list_drivers`, and the UI disables "Sync" with the reason.
 |---|---|---|
 | `list_saved_diagrams` | `{ connection_id, database }` | `SavedDiagram[]`, by name (ignoring case), then id |
 | `get_saved_diagram` | `{ id }` | `SavedDiagram`; `not_found` when it no longer exists |
-| `save_saved_diagram` | `{ diagram: SavedDiagram }` | the saved `SavedDiagram` (an empty `id` gets a new one; `created_at` stays on updates) |
+| `save_saved_diagram` | `{ diagram: SavedDiagram }` | the saved `SavedDiagram`: an empty `id` creates one; any other updates it (`created_at` stays), and one that no longer exists is `not_found`, never created again |
+| `save_saved_diagram_layout` | `{ id, layout, expected_updated_at }` | `{ diagram, written }`: the layout alone, of a diagram that still exists and wasn't saved since `expected_updated_at` (`null`: whatever is stored). Saved elsewhere since: `written` is false and `diagram` is the stored one. Gone: `not_found`; nothing is inserted |
 | `rename_saved_diagram` | `{ id, name }` | the renamed `SavedDiagram` |
 | `duplicate_saved_diagram` | `{ id, name }` | the copy: the same `layout` under a new id |
 | `delete_saved_diagram` | `{ id }` | nothing; the database is never touched |
@@ -331,7 +332,11 @@ and a note per table. The backend never reads it: a save only checks that it
 is a JSON object (or `null`, a damaged one saved again) of at most 4 MiB
 serialized, and that the name isn't empty. A stored layout that can't be
 parsed is returned as `null`. Saves and renames notify `state-changed` with
-kind `diagram`.
+kind `diagram`, and so does a purge of a company's data (with no id): open
+diagram tabs read their list again, and a tab whose diagram is gone closes.
+A tab's autosave goes through `save_saved_diagram_layout`, so a save that
+lands after a delete or a purge never brings the diagram back, and one from a
+window or device with an older copy doesn't overwrite a newer one.
 
 ## Rename with impact
 

@@ -4,8 +4,8 @@
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
-use dbine_core::SavedDiagram;
-use serde::Deserialize;
+use dbine_core::{LayoutWrite, SavedDiagram};
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
 /// The most a diagram's layout takes, serialized (thousands of tables with long notes fit).
@@ -28,6 +28,24 @@ pub struct SaveArgs {
 }
 
 #[derive(Deserialize)]
+pub struct SaveLayoutArgs {
+    pub id: String,
+    #[serde(default)]
+    pub layout: serde_json::Value,
+    /// The `updated_at` the tab read: a diagram saved elsewhere since isn't overwritten.
+    #[serde(default)]
+    pub expected_updated_at: Option<String>,
+}
+
+/// A layout save's answer: `written` false when the diagram was saved elsewhere since (`diagram`
+/// is then the stored one, for the tab to read again).
+#[derive(Serialize)]
+pub struct LayoutSaved {
+    pub diagram: SavedDiagram,
+    pub written: bool,
+}
+
+#[derive(Deserialize)]
 pub struct RenameArgs {
     pub id: String,
     pub name: String,
@@ -47,6 +65,22 @@ fn name_needed() -> CommandError {
     CommandError::BadRequest("el diagrama necesita un nombre".into())
 }
 
+/// A layout that is a JSON object or null of at most [`MAX_LAYOUT_BYTES`] serialized.
+fn checked_layout(layout: &serde_json::Value) -> CommandResult<()> {
+    if !(layout.is_object() || layout.is_null()) {
+        return Err(CommandError::BadRequest("el diagrama no es válido".into()));
+    }
+    let size = serde_json::to_vec(layout)
+        .map_err(|e| CommandError::BadRequest(e.to_string()))?
+        .len();
+    if size > MAX_LAYOUT_BYTES {
+        return Err(CommandError::BadRequest(
+            "el diagrama es demasiado grande para guardarlo (más de 4 MiB)".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// What a save may store: a uuid when `id` is empty, a trimmed non-empty name, a layout that is a
 /// JSON object or null of at most [`MAX_LAYOUT_BYTES`] serialized.
 pub(crate) fn checked(mut d: SavedDiagram) -> CommandResult<SavedDiagram> {
@@ -57,17 +91,7 @@ pub(crate) fn checked(mut d: SavedDiagram) -> CommandResult<SavedDiagram> {
     if d.name.is_empty() {
         return Err(name_needed());
     }
-    if !(d.layout.is_object() || d.layout.is_null()) {
-        return Err(CommandError::BadRequest("el diagrama no es válido".into()));
-    }
-    let size = serde_json::to_vec(&d.layout)
-        .map_err(|e| CommandError::BadRequest(e.to_string()))?
-        .len();
-    if size > MAX_LAYOUT_BYTES {
-        return Err(CommandError::BadRequest(
-            "el diagrama es demasiado grande para guardarlo (más de 4 MiB)".into(),
-        ));
-    }
+    checked_layout(&d.layout)?;
     Ok(d)
 }
 
@@ -90,13 +114,44 @@ pub async fn get_saved_diagram(
     state.store.get_diagram(&args.id)?.ok_or_else(gone)
 }
 
-/// Create (an empty id gets a new one) or update; its creation date stays.
+/// Create (an empty id gets a new one) or update one that exists (its creation date stays). A
+/// diagram that no longer exists is never created again: `not_found`.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn save_saved_diagram(
     state: State<'_, AppState>,
     args: SaveArgs,
 ) -> CommandResult<SavedDiagram> {
-    Ok(state.store.save_diagram(&checked(args.diagram)?)?)
+    let new = args.diagram.id.is_empty();
+    let d = checked(args.diagram)?;
+    if new {
+        return Ok(state.store.save_diagram(&d)?);
+    }
+    state.store.update_diagram(&d)?.ok_or_else(gone)
+}
+
+/// A tab's autosave: the layout only, of a diagram that still exists and wasn't saved elsewhere
+/// since `expected_updated_at` (then nothing is written and the stored one comes back).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn save_saved_diagram_layout(
+    state: State<'_, AppState>,
+    args: SaveLayoutArgs,
+) -> CommandResult<LayoutSaved> {
+    checked_layout(&args.layout)?;
+    match state.store.update_diagram_layout(
+        &args.id,
+        &args.layout,
+        args.expected_updated_at.as_deref(),
+    )? {
+        LayoutWrite::Saved(diagram) => Ok(LayoutSaved {
+            diagram,
+            written: true,
+        }),
+        LayoutWrite::Stale(diagram) => Ok(LayoutSaved {
+            diagram,
+            written: false,
+        }),
+        LayoutWrite::Gone => Err(gone()),
+    }
 }
 
 #[tauri::command(rename_all = "camelCase")]

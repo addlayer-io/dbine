@@ -102,6 +102,8 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(ids)
     }
 }
@@ -222,6 +224,8 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(())
     }
 
@@ -286,6 +290,8 @@ impl StateStore {
             tx.commit().map_err(db_err)?;
         }
         self.notify(StateChange::new("connection", None));
+        // Open diagram tabs: their diagram may have gone with it.
+        self.notify(StateChange::new("diagram", None));
         Ok(())
     }
 }
