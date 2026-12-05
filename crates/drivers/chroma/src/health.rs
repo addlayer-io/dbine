@@ -9,9 +9,8 @@
 //!   (no embedding yet, so no size), metadata keys whose inverted index is
 //!   off (a `where` on them fails) and the document's full-text index off
 //!   (a `where_document` fails);
-//! - on Chroma Cloud: writes its indexes haven't taken in yet
-//!   (`indexing_status`), and collections near the 256 forks a fork tree
-//!   allows (`fork_count`).
+//! - when the server reports it (Chroma Cloud): writes its indexes haven't
+//!   taken in yet (`indexing_status`).
 
 use crate::server::{CloudReads, Listed};
 use dbine_driver::health::{HealthCheck, Severity};
@@ -28,8 +27,6 @@ pub const MAX_COLLECTIONS: usize = 200;
 pub const MAX_CLOUD: usize = 50;
 /// Unindexed writes from which the lag is a warning.
 pub const BIG_LAG: u64 = 10_000;
-/// Forks from which a collection is near Chroma Cloud's 256 per tree.
-pub const NEAR_FORK_LIMIT: u64 = 200;
 
 /// What the checks look at.
 pub struct Facts<'a> {
@@ -280,30 +277,12 @@ fn cloud(out: &mut Vec<HealthCheck>, c: &CloudReads) {
             .objects(lagging),
         );
     }
-    let near: Vec<String> = c
-        .forks
-        .iter()
-        .filter(|(_, n)| *n >= NEAR_FORK_LIMIT)
-        .map(|(name, n)| format!("{name} ({n} forks)"))
-        .collect();
-    if !near.is_empty() {
-        out.push(
-            HealthCheck::new(
-                "forks_near_limit",
-                CONFIG,
-                format!("{} colecciones cerca del límite de forks de Chroma Cloud", near.len()),
-                Severity::Warning,
-            )
-            .detail("Chroma Cloud permite 256 forks por árbol, y cuentan también los de colecciones borradas; pasado el límite, un fork nuevo falla con NUM_FORKS. Para empezar un árbol nuevo, copiá la colección entera (Clonar tabla).")
-            .objects(near),
-        );
-    }
 }
 
 impl crate::ChromaSession {
     /// Reads what the checks look at: the healthcheck, `database`'s
     /// collections (the first [`MAX_COLLECTIONS`] counted) and, on Chroma
-    /// Cloud, the indexing and forks of the first [`MAX_CLOUD`].
+    /// Cloud, the indexing of the first [`MAX_CLOUD`].
     pub(crate) async fn health(&self, database: &str) -> dbine_driver::Result<Vec<HealthCheck>> {
         let health = match self
             .raw_get(&format!("{}/healthcheck", crate::paths::API))
@@ -321,7 +300,7 @@ impl crate::ChromaSession {
             .unwrap_or(list.len())
             .max(list.len());
         list.truncate(MAX_COLLECTIONS);
-        let cloud = self.cloud_reads(database, &list, MAX_CLOUD, true).await;
+        let cloud = self.cloud_reads(database, &list, MAX_CLOUD).await;
         Ok(checks(&Facts {
             health: health.as_ref().map_err(String::clone),
             collections: &list,
@@ -411,7 +390,6 @@ mod tests {
         assert_eq!(find(&c, "document_fts_off").unwrap().objects, ["notes"]);
         // Nothing on Chroma Cloud's side from Chroma's own server.
         assert!(find(&c, "indexing_lag").is_none());
-        assert!(find(&c, "forks_near_limit").is_none());
         assert!(find(&c, "collections_partial").is_none());
     }
 
@@ -441,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn chroma_cloud_lag_and_forks() {
+    fn chroma_cloud_lag_and_no_fork_check() {
         let list = [
             listed("a", r#"{"id":"1","name":"a","dimension":3}"#, Some(5)),
             listed("b", r#"{"id":"2","name":"b","dimension":3}"#, Some(5)),
@@ -454,7 +432,6 @@ mod tests {
                 ),
                 ("b".into(), j(r#"{"num_unindexed_ops":0,"total_ops":9}"#)),
             ],
-            forks: vec![("a".into(), 3), ("b".into(), 230)],
             local: false,
         };
         let ready = j(r#"{"is_executor_ready":true,"is_log_client_ready":true}"#);
@@ -464,8 +441,8 @@ mod tests {
         let lag = find(&c, "indexing_lag").unwrap();
         assert_eq!(lag.severity, Severity::Warning);
         assert_eq!(lag.objects, ["a (20000 de 30000 sin indexar)"]);
-        let forks = find(&c, "forks_near_limit").unwrap();
-        assert_eq!(forks.objects, ["b (230 forks)"]);
+        // Forks aren't offered (no native backups): no check on them.
+        assert!(c.iter().all(|x| !x.id.contains("fork")), "{c:?}");
         assert!(find(&c, "collections_partial").is_some());
     }
 }

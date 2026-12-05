@@ -8,8 +8,8 @@
 //! behind, and only a record that holds a list has rows there.
 //!
 //! So DBine's own drops of a collection (`table_ddl`, which the tree, the
-//! designer and a clone that replaces use; schema sync; a fork's delete; the
-//! health checks' fix) write [`request`], `DELETE /collections/<c>` with
+//! designer and a clone that replaces use; schema sync; the health checks'
+//! fix) write [`request`], `DELETE /collections/<c>` with
 //! [`MARKER`]. The session takes the marker off and first deletes the
 //! records that hold a list ([`ChromaSession::records_before_drop`]). A
 //! `DELETE` without it, as someone writes it in the console, goes as it is.

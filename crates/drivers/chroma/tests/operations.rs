@@ -1,6 +1,6 @@
 //! The server's side against a real Chroma: the monitor, the health checks,
 //! the properties, index usage, functions, rename, permissions,
-//! dependencies and backups. Reads `DBINE_TEST_CHROMA_URL` and, for the
+//! dependencies and the absence of native backups. Reads `DBINE_TEST_CHROMA_URL` and, for the
 //! checks with a key, `DBINE_TEST_CHROMA_KEY_URL` (the recipe is in
 //! `integration.rs`). Every collection and database a test makes is named
 //! `dbine_ops_*` and is dropped at the end, even when a check fails;
@@ -132,15 +132,24 @@ async fn the_monitor_shows_what_the_api_gives() {
         assert_eq!(row[2], 3, "{row:?}");
         assert_eq!(row[3], "hnsw", "{row:?}");
         assert_eq!(row[4], "cosine", "{row:?}");
-        // Chroma's own server: nothing unindexed to tell, and why.
-        assert!(row[5].is_null());
+        // Chroma's own server reports nothing unindexed: no column for it,
+        // and no note that points to Chroma Cloud.
+        assert_eq!(row.len(), 5, "{row:?}");
+        assert!(
+            !t.columns.iter().any(|c| c == "sin indexar"),
+            "{:?}",
+            t.columns
+        );
+        assert!(!m.metrics.iter().any(|x| x.key == "unindexed_ops"));
         assert!(
             m.notes.iter().any(|n| n.contains("/metrics")),
             "{:?}",
             m.notes
         );
         assert!(
-            m.notes.iter().any(|n| n.contains("indexing_status")),
+            !m.notes
+                .iter()
+                .any(|n| n.contains("indexing_status") || n.contains("Chroma Cloud")),
             "{:?}",
             m.notes
         );
@@ -187,6 +196,11 @@ POST /collections/{off}/add
         };
         assert_eq!(find("server").severity, Severity::Ok);
         assert_eq!(find("api_key").severity, Severity::Warning);
+        // Nothing about Chroma Cloud's forks or indexing on the own server.
+        assert!(
+            !checks.iter().any(|c| c.id.contains("fork") || c.id == "indexing_lag"),
+            "{checks:?}"
+        );
         let e = find("collections_empty");
         assert!(e.objects.iter().any(|o| o == emptied), "{e:?}");
         assert!(!e.objects.iter().any(|o| o == fresh), "{e:?}");
@@ -411,7 +425,9 @@ async fn permissions_on_chromas_own_server() {
         let p = s.permissions(Some(DB)).await.expect("permissions");
         assert_eq!(p.create_database, dbine_driver::Access::Allowed);
         assert_eq!(p.drop_database, dbine_driver::Access::Allowed);
-        assert!(p.backup.is_denied() && p.restore.is_denied(), "{p:?}");
+        // No native backups to allow or deny.
+        assert_eq!(p.backup, dbine_driver::Access::Unknown, "{p:?}");
+        assert_eq!(p.restore, dbine_driver::Access::Unknown, "{p:?}");
         // A database without collections has nothing to ask about.
         s.create_database(db).await.unwrap();
         let p = s.permissions(Some(db)).await.expect("permissions");
@@ -476,64 +492,30 @@ POST /collections/{c}/add
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
-async fn backups_are_forks_that_chromas_own_server_refuses() {
+async fn no_native_backups_and_a_501_says_so_plainly() {
     let Some(url) = url() else { return };
-    let (c, gone) = ("dbine_ops_forked", "dbine_ops_fork_gone");
-    with_cleanup(&url, &[c, gone], &[], async {
+    let c = "dbine_ops_forked";
+    with_cleanup(&url, &[c, "dbine_ops_fork_copy"], &[], async {
         let mut s = connect(&url).await;
         seed(&mut s, c).await;
+        // Chroma Cloud's forks were the only native backups: none offered.
         let d = &dbine_driver_chroma::drivers()[0];
-        let spec = d.backup().expect("backups");
-        assert!(!spec.history && spec.restore && spec.delete);
-        let opts = |pairs: &[(&str, &str)]| {
-            pairs
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect()
-        };
-        let fork = d
-            .backup_script(&dbine_driver::BackupAction::Backup {
-                database: Some(DB.into()),
-                options: opts(&[("collection", c)]),
-            })
-            .unwrap();
-        // Chroma's own server doesn't fork, and says only Chroma Cloud does.
-        let e = run(&mut s, &fork).await.unwrap_err();
-        assert!(e.to_string().contains("solo Chroma Cloud"), "{e}");
-        let restore = d
-            .backup_script(&dbine_driver::BackupAction::Restore {
-                source: c.into(),
-                database: Some(DB.into()),
-                options: opts(&[("into", "dbine_ops_restored")]),
-            })
-            .unwrap();
-        let e = run(&mut s, &restore).await.unwrap_err();
-        assert!(e.to_string().contains("solo Chroma Cloud"), "{e}");
-        // A read-only connection doesn't even send it.
-        let mut ro = dbine_driver_chroma::drivers()[0]
-            .connect(&cfg(&url, None, true), None)
-            .await
-            .unwrap();
-        let e = run(&mut ro, &fork).await.unwrap_err();
-        assert!(e.to_string().contains("solo lectura"), "{e}");
-        // Deleting a fork drops its collection.
-        run(
+        assert!(d.backup().is_none());
+        // A fork typed in the console: the own server's 501, as it is,
+        // without pointing to Chroma Cloud.
+        let e = run(
             &mut s,
-            &format!("POST /collections\n{{\"name\":\"{gone}\"}}"),
+            &format!("POST /collections/{c}/fork\n{{\"new_name\": \"dbine_ops_fork_copy\"}}"),
         )
         .await
-        .unwrap();
-        let delete = d
-            .backup_script(&dbine_driver::BackupAction::Delete {
-                source: gone.into(),
-            })
-            .unwrap();
-        run(&mut s, &delete).await.expect("delete");
-        assert!(run(&mut s, &format!("GET /collections/{gone}"))
-            .await
-            .is_err());
-        // Forks aren't listed.
-        assert!(matches!(s.backups(None).await, Err(Error::Unsupported(_))));
+        .unwrap_err()
+        .to_string();
+        assert!(
+            e.contains("Este servidor de Chroma no implementa ese pedido"),
+            "{e}"
+        );
+        assert!(e.ends_with("(HTTP 501)"), "{e}");
+        assert!(!e.contains("Chroma Cloud"), "{e}");
     })
     .await;
 }

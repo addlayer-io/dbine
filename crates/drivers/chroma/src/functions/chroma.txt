@@ -1,9 +1,11 @@
 # Chroma's query language, the JSON of the console's requests (API v2), for
 # the editor's completion: the request bodies' keys, the where and
-# where_document operators, the include values, the collection settings and
-# Chroma Cloud's search expressions. Chroma doesn't list them: a static
-# catalog of the keys its API reference and clients describe. /version gives
-# the API's version, not the server's, so no entry is filtered by it.
+# where_document operators, the include values and the collection settings.
+# Chroma doesn't list them: a static catalog of the keys its API reference
+# and clients describe. /version gives the API's version, not the server's,
+# so no entry is filtered by it. What only Chroma Cloud had (shutting down)
+# isn't offered: its search request and expressions, SPANN, sparse vectors
+# and BM25, attached functions and forks.
 
 # The where filter of the metadata.
 o $eq
@@ -37,7 +39,7 @@ o metadatas
 o uris
 # include's values (documents, metadatas, embeddings and uris are above).
 o distances
-# A collection: its creation, its change, its fork.
+# A collection: its creation and its change.
 o name
 o metadata
 o configuration
@@ -47,7 +49,6 @@ o new_name
 o new_metadata
 o new_configuration
 o hnsw
-o spann
 o space
 o ef_construction
 o ef_search
@@ -56,8 +57,6 @@ o num_threads
 o batch_size
 o sync_threshold
 o resize_factor
-o search_nprobe
-o write_nprobe
 o embedding_function
 o defaults
 o keys
@@ -69,42 +68,4 @@ o float_inverted_index
 o bool_inverted_index
 o fts_index
 o vector_index
-o sparse_vector_index
-o bm25
 o source_key
-# Search (Chroma Cloud): POST /collections/<c>/search.
-o searches
-o read_level
-o filter
-o rank
-o select
-o group_by
-o aggregate
-o k
-o $knn
-o query
-o key
-o default
-o return_rank
-o $val
-o $sum
-o $sub
-o $mul
-o $div
-o $abs
-o $exp
-o $log
-o $max
-o $min
-o $min_k
-o $max_k
-o #id
-o #document
-o #embedding
-o #metadata
-o #score
-# Attached functions (Chroma Cloud).
-o function_id
-o output_collection
-o params
-o delete_output

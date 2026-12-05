@@ -4,18 +4,18 @@
 //! a Chroma Cloud key reaches a tenant and some databases
 //! (`/auth/identity`, shown in the database's properties) without saying
 //! what it may do there. What the driver can tell, it tells without
-//! writing: `fork_count` of a collection, which Chroma's own server
-//! answers with a 501, says whether forks (the Backups tab) exist; and a
-//! server that checks no credentials lets anyone make and drop databases.
-//! On Chroma Cloud the rest stays unknown and the server answers.
+//! writing: `indexing_status` of a collection, which Chroma's own server
+//! answers as not implemented, tells that server apart (as the monitor and
+//! the drops do), and a server that checks no credentials lets anyone make
+//! and drop databases. Elsewhere it stays unknown and the server answers.
 
 use crate::server::Listed;
 use dbine_driver::{Access, Permissions};
 
-/// What `fork_count` said about the server.
+/// What `indexing_status` said about the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Probe {
-    /// A 501: Chroma's own server, no forks.
+    /// Not implemented: Chroma's own server.
     Local,
     /// It answered: Chroma Cloud.
     Cloud,
@@ -23,15 +23,11 @@ pub enum Probe {
     Unknown,
 }
 
-const NO_FORKS: &str = "Chroma Cloud (el servidor propio de Chroma no hace forks)";
-
 pub fn from(probe: Probe) -> Permissions {
     match probe {
         Probe::Local => Permissions {
             create_database: Access::Allowed,
             drop_database: Access::Allowed,
-            backup: Access::check(false, NO_FORKS),
-            restore: Access::check(false, NO_FORKS),
             ..Default::default()
         },
         Probe::Cloud | Probe::Unknown => Permissions::default(),
@@ -60,7 +56,11 @@ impl crate::ChromaSession {
             Some(c) => match self
                 .call(
                     "GET",
-                    &format!("{}/{}/fork_count", self.collections_in(database), c.id()),
+                    &format!(
+                        "{}/{}/indexing_status",
+                        self.collections_in(database),
+                        c.id()
+                    ),
                     None,
                 )
                 .await
@@ -80,19 +80,15 @@ mod tests {
 
     #[test]
     fn what_the_probe_tells() {
-        // Chroma's own server: no credentials to check, no forks.
+        // Chroma's own server: no credentials to check.
         let p = from(Probe::Local);
         assert_eq!(p.create_database, Access::Allowed);
         assert_eq!(p.drop_database, Access::Allowed);
-        match &p.backup {
-            Access::Denied { missing } => assert!(missing.contains("Chroma Cloud"), "{missing}"),
-            other => panic!("{other:?}"),
-        }
-        assert!(p.restore.is_denied());
-        // Chroma Cloud: the key decides, and the server answers.
-        let p = from(Probe::Cloud);
+        // No native backups (see `Driver::backup`): nothing said of them.
         assert_eq!(p.backup, Access::Unknown);
         assert_eq!(p.restore, Access::Unknown);
+        // Chroma Cloud: the key decides, and the server answers.
+        let p = from(Probe::Cloud);
         assert_eq!(p.create_database, Access::Unknown);
         // Nothing to ask about: nothing is said.
         assert_eq!(from(Probe::Unknown), Permissions::default());
@@ -100,6 +96,7 @@ mod tests {
         for p in [from(Probe::Local), from(Probe::Cloud)] {
             assert_eq!(p.profiler, Access::Unknown);
             assert_eq!(p.manage_security, Access::Unknown);
+            assert_eq!(p.backup, Access::Unknown);
         }
     }
 }
