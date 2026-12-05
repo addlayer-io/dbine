@@ -10,6 +10,7 @@ import {
 import { newQuery } from '../composables/actions';
 import { confirmBox } from '../composables/confirm';
 import { saveTextFile } from '../composables/files';
+import { syncScriptText } from '../composables/syncScriptText';
 import { tb } from '../i18n/backend';
 import { useConnectionsStore } from '../stores/connections';
 import type { ConfigCompareTab } from '../stores/tabs';
@@ -179,11 +180,13 @@ async function script(target: Side) {
   scripting.value = true;
   try {
     const s = await settingsApi.script(x.connectionId, changes);
-    if (!s.statements.length) { ElMessage.info(t('configCompare:script.nothing')); return; }
-    const sep = conns.driverOf(x.connectionId)?.script_separator ?? '';
-    await newQuery(x.connectionId, x.database, s.statements.join(sep ? `\n${sep}\n` : '\n\n'), t('configCompare:script.queryName'));
+    // The warnings stay in the script as comments: for what only a
+    // configuration file, a flag or a console changes they're all there is.
     const warn = [...s.warnings.map(tb), ...(notes.length ? [t('configCompare:script.skipped', { list: notes.join('; ') })] : [])];
-    if (warn.length) ElMessage.warning({ message: warn.join('\n'), duration: 10000, showClose: true });
+    if (!s.statements.length && !s.warnings.length) { ElMessage.info(t('configCompare:script.nothing')); return; }
+    const driver = conns.driverOf(x.connectionId);
+    const text = syncScriptText(s.statements, warn, driver?.language === 'sql' ? '--' : '//', t('designer:alter.nothingRuns'), driver?.script_separator || undefined);
+    await newQuery(x.connectionId, x.database, text, t('configCompare:script.queryName'));
   } catch (e) {
     ElMessage.error(errorMessage(e));
   } finally {
