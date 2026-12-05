@@ -1,0 +1,100 @@
+{
+  "menu": "Comparar configuração…",
+  "tab": "Configuração",
+  "title": "Comparar configuração",
+  "intro": "Compare os parâmetros, as extensões e a versão de dois servidores, ou de um servidor e um snapshot salvo: o que funciona em um ambiente e não em outro costuma vir de um parâmetro que ficou diferente.",
+  "source": {
+    "live": "Conexão",
+    "snapshot": "Snapshot",
+    "connection": "Conexão",
+    "database": "Banco",
+    "pickSnapshot": "Escolha um snapshot",
+    "noSnapshots": "Ainda não há snapshots salvos",
+    "deleteSnapshot": "Excluir o snapshot",
+    "deleteConfirm": "Excluir o snapshot “{{name}}”?"
+  },
+  "compare": "Comparar",
+  "swap": "Trocar os lados",
+  "notSupported": "{{engine}} não informa sua configuração.",
+  "pickBoth": "Escolha o que comparar de cada lado.",
+  "loading": "Lendo a configuração…",
+  "notes": "O que não foi possível ler",
+  "version": "Versão",
+  "versionSame": "Mesma versão",
+  "status": {
+    "same": "Iguais",
+    "changed": "Diferentes",
+    "onlyA": "Somente em {{side}}",
+    "onlyB": "Somente em {{side}}"
+  },
+  "statusOne": {
+    "same": "igual",
+    "changed": "diferente",
+    "onlyA": "somente em {{side}}",
+    "onlyB": "somente em {{side}}"
+  },
+  "scope": {
+    "all": "Servidor e banco",
+    "server": "Servidor",
+    "database": "Banco"
+  },
+  "filter": {
+    "search": "Buscar parâmetro…",
+    "showHost": "Mostrar os específicos de cada host",
+    "hostHint": "Caminhos, portas, endereços e identificadores: mudam de um servidor para outro por natureza, por isso ficam ocultos."
+  },
+  "tabs": {
+    "settings": "Parâmetros",
+    "extensions": "Extensões e plugins"
+  },
+  "col": {
+    "name": "Parâmetro",
+    "extension": "Extensão",
+    "scope": "Escopo",
+    "default": "Padrão",
+    "source": "Origem",
+    "restart": "Reinício",
+    "kind": "Tipo",
+    "status": "Status"
+  },
+  "badge": {
+    "restart": "Alterá-lo exige reiniciar o servidor",
+    "pending": "Alterado: aguarda uma reinicialização para ter efeito",
+    "readOnly": "Não pode ser alterado",
+    "sealed": "Segredo: é comparado pelo hash e nunca é exibido",
+    "host": "Específico deste host"
+  },
+  "noDescription": "O motor não fornece uma descrição.",
+  "empty": "Não há diferenças com estes filtros.",
+  "script": {
+    "button": "Gerar script para igualar…",
+    "match": "Igualar “{{target}}” a “{{source}}”",
+    "hint": "Abre os comandos do motor em uma aba de consulta. O DBine não os executa.",
+    "noSelection": "Marque os parâmetros ou extensões diferentes que você quer igualar.",
+    "notLive": "O destino precisa ser uma conexão, não um snapshot.",
+    "notSupported": "{{engine}} não gera scripts de configuração.",
+    "nothing": "Não sobrou nada para alterar.",
+    "queryName": "Igualar configuração",
+    "skipped": "Ficaram de fora: {{list}}",
+    "why": {
+      "readOnly": "não pode ser alterado",
+      "sealed": "é secreto: precisa ser informado manualmente",
+      "missingOnTarget": "o destino não o tem",
+      "unit": "as unidades não convertem exatamente"
+    }
+  },
+  "snapshot": {
+    "save": "Salvar snapshot…",
+    "namePrompt": "Nome do snapshot",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot salvo, criptografado nesta máquina.",
+    "noVault": "Este sistema não tem um armazenamento seguro: não é possível salvar o snapshot."
+  },
+  "export": {
+    "button": "Exportar",
+    "html": "Relatório HTML",
+    "csv": "CSV",
+    "fileName": "configuracao"
+  },
+  "yes": "sim"
+}

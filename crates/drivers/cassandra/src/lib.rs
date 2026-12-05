@@ -23,6 +23,7 @@ mod references;
 mod rename;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -317,6 +318,9 @@ impl Driver for CassandraDriver {
             // `vector<float, n>` with SAI (Cassandra 5) or `vector_index`
             // (ScyllaDB); Keyspaces has no vector type.
             vectors: self.flavor != Flavor::Keyspaces,
+            // system_views.settings / system.config and the keyspace's
+            // replication (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -442,6 +446,19 @@ impl Driver for CassandraDriver {
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
         security::script(self.flavor, action)
+    }
+
+    /// `ALTER KEYSPACE`, and on ScyllaDB `UPDATE system.config`; Amazon
+    /// Keyspaces has nothing to change by CQL (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        self.flavor != Flavor::Keyspaces
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes)
     }
 
     fn backup(&self) -> Option<dbine_driver::BackupSpec> {
@@ -2017,6 +2034,14 @@ impl DbSession for CassandraSession {
             self.keyspace = None;
         }
         Ok(())
+    }
+
+    /// The node's settings and the keyspace's replication (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {

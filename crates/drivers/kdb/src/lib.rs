@@ -46,6 +46,7 @@ mod props;
 mod read;
 mod rename;
 pub mod script;
+mod settings;
 mod stage;
 mod stats;
 mod steps;
@@ -217,8 +218,21 @@ impl Driver for KdbDriver {
             processes: true,
             kill_session: true,
             database_properties: true,
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// One system command per line (`\g 1`; see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// Attributes are a table's indexes ([`attrs`]).
@@ -1334,6 +1348,17 @@ impl Session for KdbSession {
         Ok(props::properties(&process::parse(
             self.read(process::FACTS).await?,
         )))
+    }
+
+    /// The system commands' settings and the command line's flags (see
+    /// [`settings`]): reads only, inside `reval` on a read-only connection.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let facts = process::parse(self.read(process::FACTS).await?);
+        let extra = self.read(settings::EXTRA).await?;
+        Ok(settings::read(&facts, &extra))
     }
 
     async fn alter_database(

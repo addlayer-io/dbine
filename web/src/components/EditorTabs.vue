@@ -119,7 +119,7 @@ const rows = computed<Row[]>(() => {
       // A production database's editor: red top border and "PROD" (it
       // follows the connection's tags as they change).
       prod: marksProd(t.kind) && isProdConnection(conns.byId(t.connectionId), t.database),
-      icon: { context: 'memo', query: 'document', file: 'document', notebook: 'notebook', fileDiff: 'files', object: 'grid', designer: 'edit-pen', diagram: 'share', monitor: 'odometer', profiler: 'view', migration: 'switch', compare: 'files', dataCompare: 'data-analysis', security: 'user', backups: 'box', indexes: 'collection', dependencies: 'link', search: 'search', health: 'first-aid-kit', scheduledTask: 'alarm-clock', serverJob: 'timer', schedulerObject: 'edit-pen', schedulerLog: 'tickets', connection: 'connection', queryBuilder: 'set-up', subset: 'scissor', optimizer: 'trend-charts' }[t.kind],
+      icon: { context: 'memo', query: 'document', file: 'document', notebook: 'notebook', fileDiff: 'files', object: 'grid', designer: 'edit-pen', diagram: 'share', monitor: 'odometer', profiler: 'view', migration: 'switch', compare: 'files', configCompare: 'operation', dataCompare: 'data-analysis', security: 'user', backups: 'box', indexes: 'collection', dependencies: 'link', search: 'search', health: 'first-aid-kit', scheduledTask: 'alarm-clock', serverJob: 'timer', schedulerObject: 'edit-pen', schedulerLog: 'tickets', connection: 'connection', queryBuilder: 'set-up', subset: 'scissor', optimizer: 'trend-charts' }[t.kind],
     });
   });
   return out;

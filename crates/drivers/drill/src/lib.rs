@@ -19,6 +19,7 @@ mod plan;
 mod processes;
 mod profiler;
 mod rename;
+mod settings;
 mod stats;
 mod tls;
 mod transfer;
@@ -191,8 +192,23 @@ impl Driver for DrillDriver {
             monitor: true,
             processes: true,
             cancel_query: true,
+            // `sys.options`, `sys.boot`, storage plugins (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER SYSTEM SET` / `RESET`, and the `drill-override.conf` lines
+    /// for boot options (see [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
@@ -1385,6 +1401,16 @@ impl Session for DrillSession {
     /// The queries running now (`/profiles/running.json`).
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         self.processes_list().await
+    }
+
+    /// The options, boot options and storage plugins (see [`settings`]).
+    /// Drill has no configuration per schema.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        settings::read(self).await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {

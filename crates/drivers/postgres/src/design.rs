@@ -283,6 +283,7 @@ pub fn capabilities(v: Variant) -> Capabilities {
         cancel_query: crate::processes::cancel_supported(v),
         statement_progress: crate::eta::supported(v),
         statement_stats: crate::eta::supported(v),
+        server_settings: crate::settings::reads(v),
         database_properties: crate::properties::supported(v),
         jobs: crate::jobs::supported(v),
         scheduler: crate::scheduler::supported(v),

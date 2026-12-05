@@ -320,6 +320,24 @@ and queries are organized inside each database.
     partially.
 
   Details: [`docs/data-compare.md`](docs/data-compare.md).
+- **Configuration compare:** compares two servers' configuration, or a server
+  and a snapshot of how it was: every setting the engine reports, the
+  extensions, plugins and modules with their versions, and the version and
+  edition.
+  - It compares values by their meaning (`4096 kB` and `4MB`, `on` and
+    `true`), marks what needs a restart, what is waiting for one and what
+    can't change, and hides by default the settings that differ on every
+    host by nature (paths, ports, addresses).
+  - Secrets such as connection strings with passwords are compared by hash:
+    never shown, exported or stored.
+  - It writes the engine's own script that makes one side like the other
+    (`ALTER SYSTEM SET`, `SET PERSIST`, `sp_configure`, `CONFIG SET`…), with
+    values in the target's unit and warnings for restarts and settings only a
+    configuration file sets. It opens in a query tab: DBine never runs it.
+  - Snapshots are kept encrypted on the machine. Reports export to HTML and
+    CSV.
+
+  Details: [`docs/config-compare.md`](docs/config-compare.md).
 - **Clone table:** from the explorer, a table, collection or index is cloned
   next to the original, with a name carrying the date and time that can be
   changed.

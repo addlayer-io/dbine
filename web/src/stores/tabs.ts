@@ -156,6 +156,12 @@ export interface CompareTab extends TabBase {
   picks?: ComparePicks;
 }
 
+/** "Comparar configuración": two servers' settings, extensions and version
+ *  (docs/config-compare.md). `connectionId`/`database`: the first side. */
+export interface ConfigCompareTab extends TabBase {
+  kind: 'configCompare';
+}
+
 /** "Comparar datos": a table's rows (left) against another table's
  *  (docs/data-compare.md). */
 export interface DataCompareTab extends TabBase {
@@ -315,7 +321,7 @@ export interface QueryBuilderTab extends TabBase {
   spec: QuerySpec;
 }
 
-export type Tab = ContextTab | QueryTab | FileTab | FileDiffTab | NotebookTab | ObjectTab | DesignerTab | DiagramTab | MonitorTab | ProfilerTab | MigrationTab | CompareTab | DataCompareTab | SecurityTab | BackupsTab | IndexesTab | DependenciesTab | SearchTab | HealthTab | ScheduledTaskTab | ServerJobTab | SchedulerObjectTab | SchedulerLogTab | ConnectionFormTab | QueryBuilderTab | SubsetTab | OptimizerTab;
+export type Tab = ContextTab | QueryTab | FileTab | FileDiffTab | NotebookTab | ObjectTab | DesignerTab | DiagramTab | MonitorTab | ProfilerTab | MigrationTab | CompareTab | ConfigCompareTab | DataCompareTab | SecurityTab | BackupsTab | IndexesTab | DependenciesTab | SearchTab | HealthTab | ScheduledTaskTab | ServerJobTab | SchedulerObjectTab | SchedulerLogTab | ConnectionFormTab | QueryBuilderTab | SubsetTab | OptimizerTab;
 
 /** Editor tabs that can't move to another database right now (running, or
  *  with an open transaction). QueryView keeps it up to date. */
@@ -780,6 +786,13 @@ export const useTabsStore = defineStore('tabs', {
       const open = this.tabs.find((t) => t.kind === 'compare' && t.connectionId === connectionId && t.database === database);
       if (open) return this.activate(open.id);
       this.place({ id: newId(), kind: 'compare', connectionId, database, preview: false });
+    },
+
+    /** "Comparar configuración…" with this connection (and database) as A. */
+    openConfigCompare(connectionId: string, database: string) {
+      const open = this.tabs.find((t) => t.kind === 'configCompare' && t.connectionId === connectionId && t.database === database);
+      if (open) return this.activate(open.id);
+      this.place({ id: newId(), kind: 'configCompare', connectionId, database, preview: false });
     },
 
     openSecurity(connectionId: string, database: string) {

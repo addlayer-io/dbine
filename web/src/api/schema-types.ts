@@ -166,6 +166,8 @@ export interface Capabilities {
   statement_progress?: boolean;
   /** It records how long statements take (the estimate's fallback when DBine never ran one). */
   statement_stats?: boolean;
+  /** "Comparar configuración": its sessions read the server's settings (`Session::server_settings`). */
+  server_settings?: boolean;
   /** "Propiedades" on its databases: view and change their settings. */
   database_properties?: boolean;
   /** The server's jobs ("Programadas › En los servidores"). */

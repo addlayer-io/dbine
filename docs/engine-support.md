@@ -76,8 +76,8 @@ When the catalog returns a CHECK, a column default or a computed column's expres
 | InfluxDB 1 / 2 / 3 | — | measurements, tags and fields | yes (databases or buckets) | Measurements are created when data is written: no designer and no INSERT. |
 | MongoDB | collection (with `$jsonSchema` validator) | indexes; no foreign keys | yes | Capped collections, time series, clustered collections and TTL. |
 | CouchDB | — (schemaless) | Mango indexes | yes | Views and indexes come from templates. |
-| Cosmos DB | container | unique keys and composite indexes | yes | Extension: `CREATE CONTAINER` / `DROP CONTAINER`. |
-| DynamoDB | table (keys, GSI and LSI) | indexes; no foreign keys | no (there are no databases) | Extension: `CREATE TABLE {json}`, `CREATE INDEX`, `DROP`. |
+| Cosmos DB | container | unique keys and composite indexes | yes | Extension: `CREATE CONTAINER` / `DROP CONTAINER`, `ALTER CONTAINER "c" { … }` (indexing policy, TTLs, computed properties, geospatial, full-text and change feed policies, throughput; `null` removes a key; the partition key, unique keys, conflict resolution and vector embeddings can't change) and `ALTER DATABASE "db" { "throughput": n }` (or `"autoscaleMaxThroughput"`). |
+| DynamoDB | table (keys, GSI and LSI) | indexes; no foreign keys | no (there are no databases) | Extension: `CREATE TABLE {json}`, `CREATE INDEX`, `DROP`, and `ALTER TABLE "t" { … }` (billing mode, throughput, table class, deletion protection, stream, encryption, TTL, point-in-time recovery, Contributor Insights; one kind of change per API call, each waited for). |
 | Elasticsearch, OpenSearch | index (mappings) | mapping fields | no (there are no databases) | Insertion through `_bulk`. |
 | Solr | collection / core | fields | no | Extension: `PUT` / `DELETE /solr/<name>`. In standalone mode, cores share the configset. |
 | Qdrant | collection (named, sparse and multi-vectors, payload indexes, settings) | vector and payload indexes; no foreign keys | no (there are no databases) | `PUT /collections/<name>` in the console. Qdrant has no payload schema: payload fields are only mentioned in a comment, and only their indexes are created. No unique or partial indexes: they are made plain and the script says so. |
@@ -2763,6 +2763,232 @@ No comment sync:
   dBase, NuoDB, HeavyDB, Ignite, generic ODBC): they are not written.
   Explicit pending item for those that have their own syntax: it has to be
   confirmed against each server, and there are no containers to do it.
+
+## Configuration compare
+
+[Configuration compare](config-compare.md) is in every engine that reports
+its configuration through its SQL, its API or its protocol: all of those in
+the tables below. It reads the settings (with the engine's own description,
+default, source and restart flag where it gives them), the extensions,
+plugins or modules and the version. The script column is what **Generate
+script to match…** writes for that engine. *Yes* means every setting the
+engine lets a statement change has one; *partial* means some of them go in a
+warning (a comment in the script: the file, flag, console or API request
+that changes them); *warnings only* means the script has no statements. A
+script that has only warnings still opens in a query tab, with them as
+comments. Secrets are hashed in every engine.
+
+### PostgreSQL family
+
+| Engine | What it reads | Script |
+|---|---|---|
+| PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB, Fujitsu, YugabyteDB, Greenplum, Cloudberry, Greengage, KingbaseES, openGauss | `pg_settings` (context, source, `pending_restart` on 9.5+), the database's encoding, collation and connection limit, `ALTER DATABASE … SET` values (`pg_db_role_setting`), extensions (`pg_extension`) | Yes: `ALTER SYSTEM SET` / `RESET` + `pg_reload_conf()`, `ALTER DATABASE … SET` / `RESET`, `CREATE` / `ALTER … UPDATE TO` / `DROP EXTENSION`. On managed services (RDS, Aurora, Cloud SQL, AlloyDB) a warning says the parameters change from the parameter group or the flags. |
+| Yellowbrick | The same catalogs, without `pending_restart` | Partial: `ALTER SYSTEM`; its `ALTER DATABASE` only sets the connection limit |
+| CockroachDB | Cluster settings, the default zone configuration, the database's zone configuration, its `ALTER DATABASE … SET` values and multi-region options. No extensions. `ALTER ROLE ALL` defaults are not read | Yes: `SET` / `RESET CLUSTER SETTING`, `ALTER RANGE default` and `ALTER DATABASE … CONFIGURE ZONE`, `ALTER DATABASE … SET`, region statements |
+| RisingWave | System parameters, session parameters, the database's barrier interval, checkpoint frequency and resource group | Yes: `ALTER SYSTEM SET`, `ALTER DATABASE … SET` (those three options; an Enterprise feature) |
+| Materialize | `SHOW ALL`: system and session parameters | Partial: `ALTER SYSTEM SET` / `RESET` needs the superuser (`mz_system`); Materialize Cloud raises limits through support |
+| CrateDB | `sys.cluster.settings`, flattened | Partial: `SET GLOBAL PERSISTENT` / `RESET GLOBAL`; settings that need a restart go to a `crate.yml` warning |
+| Aurora DSQL | `pg_settings` (`SHOW ALL` if refused) | Partial: `ALTER SYSTEM` for the parameters DSQL manages; the rest is AWS's |
+| Redshift | `SHOW ALL` (what the parameter group gave this session) | No: see below |
+| H2 | `INFORMATION_SCHEMA.SETTINGS`, the JVM's properties | No: see below |
+| Denodo | Its version only | No: see below |
+| Cloud Spanner | Instance (configuration, edition, nodes, processing units, autoscaling, backup schedule) and the database's options. No version | Partial: `ALTER DATABASE … SET OPTIONS`; the instance's changes are `gcloud` commands in warnings |
+
+### SQL Server family
+
+| Engine | What it reads | Script |
+|---|---|---|
+| SQL Server, Managed Instance, Azure SQL Edge (native and legacy-TLS driver) | `sys.configurations` (dynamic, advanced, configured vs in use), global trace flags as extensions, `SERVERPROPERTY`; the database's scoped configurations, `ALTER DATABASE` options and Query Store options | Yes: `sp_configure` + `RECONFIGURE`, `DBCC TRACEON` / `TRACEOFF`, `ALTER DATABASE SCOPED CONFIGURATION`, `ALTER DATABASE … SET`, `SET QUERY_STORE` |
+| Azure SQL Database, SQL database in Fabric | The database's only (no server configuration), plus edition, service objective and maximum size | Partial: the database's statements, `MODIFY (EDITION …)`; `sp_configure` and trace flags are left out with a warning |
+| Fabric warehouse, Synapse | The database's only | Partial: as above; Fabric has no trace flags either |
+| Babelfish | PostgreSQL's `pg_settings` and `pg_extension` through the T-SQL endpoint; no per-database settings | Partial: `sp_babelfish_configure … 'server'` for its own options; PostgreSQL's go in warnings as `ALTER SYSTEM`, to run from PostgreSQL's port |
+
+### MySQL family
+
+| Engine | What it reads | Script |
+|---|---|---|
+| MySQL, Percona | `performance_schema.global_variables` + `variables_info` + `persisted_variables` (`SHOW GLOBAL VARIABLES` before 8.0), plugins, components | Yes: `SET PERSIST` / `PERSIST_ONLY`, `RESET PERSIST`, `INSTALL` / `UNINSTALL COMPONENT`, `UNINSTALL PLUGIN` |
+| MariaDB | `information_schema.SYSTEM_VARIABLES`, plugins | Partial: `SET GLOBAL`; read-only variables go to a `my.cnf` warning |
+| Aurora MySQL, Cloud SQL for MySQL | As MySQL | Warnings only: each `name = value` for the parameter group or the instance's flags |
+| TiDB | System variables, `SHOW CONFIG` of TiDB, TiKV, PD and TiFlash | Partial: `SET GLOBAL`, `SET CONFIG tikv` / `pd` / `tiflash`; TiDB's own configuration goes to a `tidb.toml` warning |
+| StarRocks | FE configuration, `be_configs`, variables, plugins | Partial: `ADMIN SET FRONTEND CONFIG`, `UPDATE information_schema.be_configs`, `SET GLOBAL`; restart-only settings go to `fe.conf` / `be.conf` warnings |
+| Doris, VeloDB | FE and BE configuration, variables, plugins | Partial: `ADMIN SET ALL FRONTENDS CONFIG`, `SET GLOBAL`; BE configuration is a warning with the HTTP request |
+| OceanBase | `SHOW PARAMETERS`, global variables | Yes: `ALTER SYSTEM SET`, `SET GLOBAL` |
+| SingleStore | Global variables, version | Partial: `SET GLOBAL`; the rest is `sdb-admin`, in a warning |
+| Databend | `system.settings`, `system.configs` | Partial: `SET GLOBAL` / `UNSET GLOBAL`; the configuration file goes in a warning |
+| Manticore | `SHOW VARIABLES`, `SHOW SETTINGS`, plugins, Buddy plugins | Partial: `SET GLOBAL`, `CREATE` / `DELETE BUDDY PLUGIN`; the configuration file goes in a warning |
+| GreptimeDB | Version, storage engines and the database's TTL; its configuration is only served over HTTP (`/config`) | Partial: the database's properties only |
+
+Every MySQL-family engine also compares the database's own properties
+(character set, collation, read only, encryption, comment, TTL…) and writes
+them with `ALTER DATABASE`.
+
+### Oracle, SAP HANA and Firebird
+
+| Engine | What it reads | Script |
+|---|---|---|
+| Oracle, Autonomous Database | `V$SYSTEM_PARAMETER` (`V$PARAMETER` if refused), valid values, `V$SPPARAMETER`, database modes; options, registry components and SQL patches as extensions; in a PDB, its modifiable parameters | Partial: `ALTER SYSTEM SET … SCOPE=BOTH` (`SPFILE` when a restart is needed), `ALTER SYSTEM RESET`, `ALTER DATABASE`; log mode, character sets, options and patches are warnings |
+| SAP HANA, HANA Cloud | `M_INIFILE_CONTENTS` (file, section, key, layer), parameter properties, plugins | Partial: `ALTER SYSTEM ALTER CONFIGURATION … SET` / `UNSET … WITH RECONFIGURE` (system or database layer); plugins (`hdblcm`) are a warning |
+| Firebird | `RDB$CONFIG` (4+), database properties (page size, dialect, ODS, buffers, sweep, forced writes…), UDR modules and UDF libraries | Partial: `ALTER DATABASE` (character set, linger, SQL SECURITY, publication); server parameters go to `firebird.conf` / `databases.conf`, some database properties to a `gfix` switch |
+
+### ODBC presets
+
+| Engine | What it reads | Script |
+|---|---|---|
+| Db2 LUW | `DBMCFG`, `DBCFG`, the profile registry, edition and features, federation wrappers | Yes: `ADMIN_CMD('UPDATE DBM CFG / DB CFG …')` |
+| Db2 for i | System values, licensed products, PTF groups | Yes: `CHGSYSVAL` through `QSYS2.QCMDEXC` |
+| Db2 for z/OS | Subsystem parameters (DSNZPARM) | No: they are assembled into a module, not set by a statement |
+| SAP ASE | `sysconfigures` + `syscurconfigs`, `sp_dboption` | Yes: `sp_configure`, `sp_dboption` |
+| SQL Anywhere | `sa_eng_properties`, the database's PUBLIC options | Yes: `sa_server_option`, `SET OPTION PUBLIC.…` |
+| Informix, GBase 8s | `sysmaster:sysconfig`, the database's logging mode, DataBlade modules | Yes: `task('onmode', 'wf', …)`, `task('alter logmode', …)` |
+| Vertica | `CONFIGURATION_PARAMETERS`, licenses, libraries | Yes: `ALTER DATABASE DEFAULT SET` / `CLEAR PARAMETER` |
+| Exasol | `EXA_PARAMETERS` | Yes: `ALTER SYSTEM SET` |
+| Teradata | `DBC.DBCInfoV`, the database's space, fallback and map | Partial: `MODIFY DATABASE` |
+| Altibase, Machbase | `V$PROPERTY` | Yes: `ALTER SYSTEM SET` |
+| Dameng | `V$DM_INI` | Yes: `SP_SET_PARA_VALUE` and its kin |
+| Hive, Cloudera, Spark, Kyuubi, Impala | The session's view (`SET -v`, `SET ALL`), with a note | Partial: `SET`, which lasts the session only (a warning says so) |
+| Virtuoso | `virtuoso.ini` through `cfg_item_value`, VAD packages | Yes: `cfg_write` |
+| CUBRID | `GET SYSTEM PARAMETERS` | Yes: `SET SYSTEM PARAMETERS` |
+| NuoDB | `SYSTEM.PROPERTIES` | Yes: `SET SYSTEM PROPERTY` |
+| SQream | `sqream_catalog.parameters` | Yes: `ALTER SYSTEM SET` / `RESET` |
+| MonetDB, SAP MaxDB, OpenEdge, Ingres, Apache Ignite 2 | `sys.environment`, `ACTIVECONFIGURATION`, `_DbParams` / `_Startup`, `iidbcapabilities`, `SYS.CONFIGURATION` | No: see below |
+
+### Analytical
+
+| Engine | What it reads | Script |
+|---|---|---|
+| ClickHouse | `system.server_settings` (restart flag), the profile's `system.settings`, MergeTree settings, `system.databases` | Partial: `ALTER SETTINGS PROFILE default MODIFY SETTINGS` (24.12+), `ALTER DATABASE … MODIFY SETTING`; `config.xml` settings go as a `config.d` XML fragment in a warning |
+| Timeplus Proton | As ClickHouse, without MergeTree settings | Warnings only: a `users.xml` fragment |
+| Snowflake | `CURRENT_VERSION`, edition (ORGADMIN only), `SHOW PARAMETERS IN ACCOUNT` / `IN DATABASE`, Native Apps as extensions | Yes: `ALTER ACCOUNT` / `ALTER DATABASE … SET` / `UNSET`, `ALTER APPLICATION … UPGRADE`, `DROP APPLICATION`; installing an app is a warning |
+| Databricks, Azure Databricks | SQL warehouse (REST), `SET -v`, workspace SQL configuration (admin), the catalog's `DESCRIBE CATALOG EXTENDED` | Partial: `ALTER CATALOG … PREDICTIVE OPTIMIZATION` / `OWNER TO`; the warehouse and workspace are warnings with the REST request. Reading starts a stopped warehouse, which costs |
+| Trino, Presto, Starburst | `SHOW SESSION`, the catalog's properties (database scope), catalogs as extensions | Partial: `SET` / `RESET SESSION` (session only; a warning says where to make it stay), `DROP CATALOG` (Trino, Starburst). `etc/config.properties` isn't readable |
+| Dremio | `sys.version`, `sys.options`, `sys.boot`, sources' policies, sources as extensions | Partial: `ALTER SYSTEM SET` / `RESET`; boot options go to `dremio.conf` lines, source policies to a REST request in warnings |
+| Apache Drill | `sys.drillbits`, `sys.version`, `sys.options`, `sys.boot`, storage plugins. No per-database settings | Partial: `ALTER SYSTEM SET` / `RESET`; boot options go to `drill-override.conf`, plugins to a warning |
+| BigQuery | `datasets.get`, `INFORMATION_SCHEMA.EFFECTIVE_PROJECT_OPTIONS`, edition from reservations. No version | Yes: `ALTER PROJECT SET OPTIONS`, `ALTER SCHEMA … SET OPTIONS` / `SET DEFAULT COLLATE` |
+| Athena | `GetWorkGroup`, engine version, data catalogs, `GetDatabase` | Partial: `ALTER DATABASE … SET DBPROPERTIES`; the workgroup is an `aws athena update-work-group` warning |
+| Power BI | Workspace capacity (SKU, state, region), license, the model's settings. Tenant settings need a Fabric admin | No: see below |
+
+### Embedded and time series
+
+| Engine | What it reads | Script |
+|---|---|---|
+| DuckDB | `pragma_version`, `duckdb_settings()`, `duckdb_extensions()`, the attached database | Partial: `SET GLOBAL` / `RESET GLOBAL`, `INSTALL` + `LOAD`, `UPDATE EXTENSIONS`; settings that need a restart and removing an extension are warnings |
+| SQLite | `sqlite_version`, the file's and the connection's `PRAGMA`s, `compile_options`, `pragma_module_list` | Partial: `PRAGMA x = v` in a safe order (journal mode first, `VACUUM` after page size and auto vacuum, WAL last); encoding, per-connection pragmas and `load_extension` are warnings |
+| libSQL (sqld) | As SQLite, over Hrana, and `/version` | Partial: only `user_version`, `foreign_keys` and `defer_foreign_keys`; sqld refuses the rest |
+| Flight SQL | `GetSqlInfo` always. Behind GizmoSQL (DuckDB) DuckDB's reads; behind Dremio `sys.options`; behind InfluxDB 3 and other DataFusion servers `SHOW ALL VERBOSE` | Partial: DuckDB's and Dremio's statements; DataFusion's is a warning (`--datafusion-config`); other engines have none |
+| Phoenix | Avatica `databaseProperties` and HBase's configuration from the Master's web UI (a note if it isn't reachable) | No: see below |
+| Apache Avatica (generic) | JDBC metadata, with a note | No: see below |
+| kdb+ | `.z.K`, `.z.k`, system commands (`\g \T \P \o \z \e \W \c \C \t \s \p \E \w`), command-line flags | Partial: one `\key value` per line (range checked); restart-only settings, `\w` (it only goes up), `\p` and `\E` are warnings |
+| TDengine | `server_version()`, `SHOW GRANTS` (edition), `SHOW DNODE … VARIABLES` of the first dnode (a note when there are more), `ins_databases` | Partial: `ALTER ALL DNODES 'k' 'v'`, `ALTER DATABASE`; options fixed at creation, `taos.cfg` and Cloud are warnings |
+| Apache IoTDB, TimechoDB | `SHOW VERSION`, `SHOW VARIABLES`, databases with their TTL, UDFs and pipe plugins | Yes: `SET CONFIGURATION` (2.x; restart-only items are written to `iotdb-system.properties`), `SET` / `UNSET TTL`, `ALTER DATABASE … WITH`, `DROP FUNCTION` / `DROP PIPEPLUGIN`. 1.3 and older have no `SET CONFIGURATION`: a warning |
+| InfluxDB 1 | `SHOW DIAGNOSTICS` configuration sections, `/ping`, retention policies | Partial: `ALTER RETENTION POLICY`; the server's goes in `influxdb.conf` / `INFLUXDB_*` warnings |
+| InfluxDB 2 | `/api/v2/config` (operator token; else a note), `/health`, bucket retention | Partial: the bucket's `PATCH` request as text; the server's are `--flag` / `INFLUXD_*` warnings |
+| InfluxDB 3 | `/ping`, `system.nodes` `cli_params` (what was given to `influxdb3 serve`), `df_settings`, plugin files, retention | Partial: the `PUT /api/v3/configure/database` request as text; the server's are `--flag` / `INFLUXDB3_*` / `--datafusion-config` warnings |
+| ksqlDB | `/info`, `SHOW PROPERTIES`, user UDFs, UDAFs and UDTFs (up to 40) | Partial: `ALTER SYSTEM 'k'='v'` for editable properties (needs the shared runtime); the rest is `ksql-server.properties` in warnings |
+
+### Document and key-value
+
+| Engine | What it reads | Script |
+|---|---|---|
+| MongoDB (Community, Enterprise, Atlas), Cosmos DB for MongoDB | `buildInfo` (modules), `getCmdLineOpts`, `getParameter`, `getClusterParameter`, feature compatibility version, the database's profile | Partial: `setParameter`, `setClusterParameter` (the names it accepts), `setFeatureCompatibilityVersion`, `profile`; startup options go to a `mongod.conf` warning. On Atlas and Cosmos DB the managed note applies |
+| FerretDB | `getParameter` (four fixed values) | No: see below |
+| Amazon DocumentDB | Reads, with a note | No: see below |
+| Redis, Valkey, Dragonfly, KeyDB, Redis Stack | `CONFIG GET *`, `INFO server`, `MODULE LIST` | Partial: `CONFIG SET` + `CONFIG REWRITE`, `MODULE UNLOAD`; immutable and protected settings, `replicaof` and managed services are warnings |
+| etcd | Maintenance status, `/version`, `/debug/vars` (flags), `/metrics` (quota, feature gates), auth status | Partial: enabling and disabling auth; every flag is a `--flag=value` warning |
+| CouchDB | `GET /`, `_node/_local/_config`, `_membership`; per database `_revs_limit`, `_purged_infos_limit`, `q`, `n`, `partitioned` | Yes: `PUT` / `DELETE _node/_local/_config/…`, `PUT /{db}/_revs_limit` and `_purged_infos_limit` (`q`, `n` and `partitioned` are read-only) |
+| Couchbase | `/pools`, `/pools/default`, the settings endpoints, the bucket (Enterprise endpoints are skipped on Community) | No: see below |
+| DynamoDB | `DescribeLimits`, region, and per table `DescribeTable`, TTL, point-in-time recovery, Contributor Insights | Yes: one `ALTER TABLE "t" { … }` per table (`UpdateTable`, `UpdateTimeToLive`, `UpdateContinuousBackups`, `UpdateContributorInsights`). Account quotas are read-only |
+| Azure Cosmos DB (NoSQL) | The account (consistency, regions, multi-write, limits; read-only), the database's throughput, and per container indexing, TTL, analytical TTL, computed properties, geospatial, full-text and change feed policies, throughput | Yes: `ALTER DATABASE "db" { … }`, `ALTER CONTAINER "c" { … }`. The partition key, unique keys, conflict resolution and vector embeddings are read-only |
+
+### Search, wide-column and graph
+
+| Engine | What it reads | Script |
+|---|---|---|
+| Elasticsearch, OpenSearch, Open Distro | `_cluster/settings` (defaults, persistent, transient), `_nodes/settings`, `_cat/plugins` | Partial: `PUT _cluster/settings` with `persistent` (`null` resets); static and `index.*` settings go to a `yml` warning, plugins to a `bin/…-plugin` warning |
+| Solr (standalone, SolrCloud) | System info, cluster status and properties, each collection's `/config` and overlay, modules, packages, cluster plugins | Partial: `CLUSTERPROP` / the cluster properties API, `POST /solr/<c>/config` set / unset, removing a cluster plugin; `solrconfig.xml` and `solr.in.sh` are warnings |
+| Cassandra (4.0+) | `system_views.settings` / `system_properties`, keyspace replication and `durable_writes` | Partial: `ALTER KEYSPACE`; the server's goes in `cassandra.yaml` / `nodetool` warnings (those tables take no writes) |
+| ScyllaDB | `system.config`, `system.versions`, keyspaces (tablets) | Yes: `ALTER KEYSPACE`, `UPDATE system.config` (live-updatable ones; in memory on that node until restart) |
+| Amazon Keyspaces | Keyspaces, with a note | No: see below |
+| Neo4j | `dbms.components`, `SHOW SETTINGS`, plugin versions, `SHOW DATABASES` (access, store, topology, options) | Partial: `CALL dbms.setConfigValue` (dynamic settings, Enterprise), `ALTER DATABASE` |
+| Memgraph | Startup flags, runtime settings, storage info, query modules, license | Partial: `SET DATABASE SETTING`, storage mode, isolation level; startup flags and modules are warnings |
+| Amazon Neptune | `/status`, with a note | No: see below |
+| OrientDB | `GET /server` global properties (root user; else a note), database attributes | Partial: `ALTER DATABASE`; the global configuration goes in warnings |
+| HelixDB | Mode, storage backend, memory limit and cache budget; the version is "API v2" | No: see below |
+
+### Vector
+
+| Engine | What it reads | Script |
+|---|---|---|
+| Qdrant | Version, telemetry (features, storage, HNSW, cluster), quotas | Partial: `PUT /quotas`; `config.yaml` and `QDRANT__` variables go in a warning |
+| Milvus | The management port's (`9091`) `_cluster/configs` and info; the database's properties. Without the port, only the database's | Partial: the database's properties; the server's go to `milvus.yaml` / Helm warnings |
+| LanceDB | Client version, edition by location, new-table options, storage options; each table's Lance configuration (`<table>/<key>`) | Partial: `ALTER TABLE … SET CONFIG` / `UNSET CONFIG`; connection options and a table's format are warnings |
+| Chroma | Version, the pre-flight checks | No: see below |
+| Weaviate | `/v1/meta` (version, edition, modules), `/v1/nodes` | No: see below |
+| Ahnlich, Ahnlich AI | `INFOSERVER` (version, type, allocator size), the cluster's nodes | No: see below |
+
+### Engines that can't
+
+These engines don't report their configuration at all, or report it but have
+no statement to change it. In the second case they appear above with the
+*No* script.
+
+| Engine | What is missing | Reason |
+|---|---|---|
+| Netezza | Reading | The configuration is the system registry (`nzsystem showRegistry`), and `SHOW SYSTEM DEFAULT` answers with notices, not rows. |
+| InterSystems IRIS, Caché | Reading | The `.cpf` file is read with the `Config` classes of ObjectScript in `%SYS`, or the Management Portal. There are no SQL views. |
+| Actian Zen | Reading | It's configured with Zen Control Center or `bcfg` (DTI), not SQL. |
+| Mimer SQL | Reading | The `multidefs` file is changed with `mimcontrol`; no SQL reads it. |
+| HeavyDB | Reading | `heavy.conf` and the `heavydb` options aren't readable through SQL. |
+| Apache Ignite 3 | Reading | The cluster and node configuration (HOCON) is read with the CLI or the REST API, not SQL. |
+| Ocient | Reading | It documents no SQL view of its configuration. |
+| Access, dBase | Reading | They are files with no server: there's no server configuration. |
+| NetSuite | Reading | SuiteAnalytics Connect is a read-only service that doesn't expose its configuration. |
+| Generic ODBC | Reading | The engine is unknown, so DBine doesn't know its catalog. Use the engine's preset. |
+| Pinecone | Reading | An API key can't read any server configuration: project settings are in the console and the Admin API. Indexes' settings are in [Compare schemas](#compare-schemas). |
+| Faiss | Reading | It's a library over a file format, with no server. |
+| Redshift | Script | The parameter group is AWS's API, not SQL. `SHOW ALL` is read. |
+| H2 | Script | The database settings are fixed in the URL that opens it; the rest are the session's. |
+| Denodo | Reading and script | VQL's `SET` writes the server's properties but nothing reads them back, so only the version is read. |
+| Db2 for z/OS | Script | DSNZPARM is assembled into a module; no statement sets it. |
+| MonetDB, SAP MaxDB, OpenEdge, Ingres, Apache Ignite 2 | Script | Their configuration is read from SQL, but it's changed in files or with their own tools. |
+| Amazon DocumentDB, Amazon Keyspaces, Amazon Neptune | Script | The configuration is in the cluster parameter group, which only AWS's API shows and changes. |
+| FerretDB | Script | It implements neither `setParameter` nor `profile`. |
+| Couchbase | Script | Settings change only through REST (`POST /settings/…`, `POST /pools/default/buckets/{bucket}`) or `couchbase-cli`, and the editor speaks SQL++. |
+| Chroma | Script | Its configuration is the server's YAML file and `CHROMA_…` variables; the API changes none. |
+| Weaviate | Script | It's set with environment variables and a runtime overrides file; the API reads it back and changes nothing. |
+| Ahnlich, Ahnlich AI | Script | Command-line options, read when it starts; the protocol changes none. |
+| HelixDB | Script | Environment variables. |
+| Phoenix, Apache Avatica | Script | HBase's configuration is `hbase-site.xml` on every server (a few properties reload with the HBase shell's `update_config`), and Phoenix's client properties go in the client's `hbase-site.xml`. Avatica reports only JDBC metadata. |
+| Power BI | Script | The capacity changes in Azure or the Fabric admin portal; the model through the service or its REST API. |
+
+### Tested against real servers
+
+PostgreSQL 16, TimescaleDB, YugabyteDB, CockroachDB 26.3, RisingWave 3.1,
+Materialize, CrateDB 6.4, H2 2.1, Cloud Spanner (emulator), Aurora DSQL (with
+PostgreSQL 16 as a stand-in), SQL Server 2022 and 2025, Babelfish, MySQL 8.4
+and 9.7, MariaDB 11.8, TiDB 8.5, StarRocks 4.1, Doris 4.1, Manticore 29.9,
+GreptimeDB 1.2, Oracle 23 Free, Firebird 5, Db2 LUW 12.1, ClickHouse 26.9 and
+22.8, Timeplus Proton 3.0, Trino 483, Presto, Dremio 26, Drill 1.22, BigQuery
+(emulator, datasets only), DuckDB and SQLite (in process), libSQL (sqld
+0.24), Flight SQL (GizmoSQL, and InfluxDB 3 over DataFusion), Phoenix 5.0 with
+Avatica, TDengine 3.3 and 3.4, IoTDB 1.3 and 2.0, InfluxDB 1.8, 2.9 and 3.11,
+ksqlDB 7.7, MongoDB 7 (standalone and replica set), FerretDB 2.7, Redis 7.4
+and 8.10, Valkey 9.1, Dragonfly 2.0, etcd 3.5, CouchDB 3.5, Couchbase CE 8.0,
+DynamoDB Local, Cosmos DB (emulator), Elasticsearch 8.15, OpenSearch 2.17,
+Open Distro 7.10, Solr 9.10 (standalone and cloud), Cassandra 5.0, ScyllaDB
+2026.3, Neo4j 5.26 (Community and Enterprise), Memgraph 3.13, OrientDB 3.2,
+HelixDB 0.0.19, Qdrant 1.20, Chroma 1.4, Milvus 2.6, Weaviate 1.41, LanceDB
+(local folder), Ahnlich 0.3, Ahnlich AI 0.4 and Pinecone Local (the "can't"
+above).
+
+Unit tests only (the reads and the scripts follow the vendor's documentation;
+no server was available): Azure SQL Database and Managed Instance, Fabric,
+Synapse, Aurora and Cloud SQL (both engines), AlloyDB, KingbaseES, openGauss,
+Greenplum, Cloudberry, Greengage, EDB, Fujitsu, Yellowbrick, Redshift, Denodo,
+OceanBase, SingleStore, Databend, VeloDB, SAP HANA, Snowflake, Databricks,
+Athena, Power BI, Amazon DocumentDB, KeyDB, Redis Stack, Amazon Keyspaces,
+Amazon Neptune, kdb+ (its test container doesn't start), Dremio over Flight
+SQL, TimechoDB, and every ODBC preset except Db2 LUW.
 
 ## ER diagram editing
 

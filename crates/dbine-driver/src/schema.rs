@@ -433,6 +433,10 @@ pub struct Capabilities {
     /// record of how long a statement takes).
     #[serde(default)]
     pub statement_stats: bool,
+    /// Its sessions implement `Session::server_settings` ("Comparar
+    /// configuración").
+    #[serde(default)]
+    pub server_settings: bool,
     /// Its sessions implement `Session::database_properties` and
     /// `alter_database` ("Propiedades" on a database).
     #[serde(default)]

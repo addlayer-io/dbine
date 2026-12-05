@@ -18,6 +18,7 @@ mod properties;
 mod rename;
 #[path = "../../trino/src/script.rs"]
 mod script;
+mod settings;
 mod stats;
 mod sync;
 mod transfer;
@@ -163,12 +164,29 @@ impl Driver for AthenaDriver {
             monitor: true,
             processes: true,
             cancel_query: true,
+            // The workgroup, the data catalogs and the database's
+            // parameters (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
     }
 
     fn supports_profiler(&self) -> bool {
         true
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER DATABASE … SET DBPROPERTIES`; the workgroup's changes as a
+    /// warning with the `aws athena update-work-group` command (see
+    /// [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn designer(&self) -> Option<DesignerSpec> {
@@ -730,6 +748,14 @@ impl Session for AthenaSession {
             "Amazon Athena ({}, workgroup {})",
             self.region, self.workgroup
         ))
+    }
+
+    /// "Comparar configuración" (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     /// `SHOW FUNCTIONS` (see [`functions`]).

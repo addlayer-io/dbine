@@ -1,0 +1,100 @@
+{
+  "menu": "Compare configuration…",
+  "tab": "Configuration",
+  "title": "Compare configuration",
+  "intro": "Compare the parameters, extensions and version of two servers, or of a server and a saved snapshot: what works in one environment and not in another often comes from a parameter that ended up different.",
+  "source": {
+    "live": "Connection",
+    "snapshot": "Snapshot",
+    "connection": "Connection",
+    "database": "Database",
+    "pickSnapshot": "Pick a snapshot",
+    "noSnapshots": "No snapshots saved yet",
+    "deleteSnapshot": "Delete snapshot",
+    "deleteConfirm": "Delete the snapshot “{{name}}”?"
+  },
+  "compare": "Compare",
+  "swap": "Swap sides",
+  "notSupported": "{{engine}} doesn't report its configuration.",
+  "pickBoth": "Pick what to compare on each side.",
+  "loading": "Reading configuration…",
+  "notes": "What couldn't be read",
+  "version": "Version",
+  "versionSame": "Same version",
+  "status": {
+    "same": "Identical",
+    "changed": "Different",
+    "onlyA": "Only in {{side}}",
+    "onlyB": "Only in {{side}}"
+  },
+  "statusOne": {
+    "same": "identical",
+    "changed": "different",
+    "onlyA": "only in {{side}}",
+    "onlyB": "only in {{side}}"
+  },
+  "scope": {
+    "all": "Server and database",
+    "server": "Server",
+    "database": "Database"
+  },
+  "filter": {
+    "search": "Search parameter…",
+    "showHost": "Show host-specific ones",
+    "hostHint": "Paths, ports, addresses and identifiers: they naturally differ from one server to another, so they're hidden."
+  },
+  "tabs": {
+    "settings": "Parameters",
+    "extensions": "Extensions and plugins"
+  },
+  "col": {
+    "name": "Parameter",
+    "extension": "Extension",
+    "scope": "Scope",
+    "default": "Default",
+    "source": "Source",
+    "restart": "Restart",
+    "kind": "Type",
+    "status": "Status"
+  },
+  "badge": {
+    "restart": "Changing it requires restarting the server",
+    "pending": "Changed: waiting for a restart to take effect",
+    "readOnly": "Can't be changed",
+    "sealed": "Secret: compared by its hash, never shown",
+    "host": "Specific to this host"
+  },
+  "noDescription": "The engine provides no description.",
+  "empty": "No differences with these filters.",
+  "script": {
+    "button": "Generate script to match…",
+    "match": "Make “{{target}}” match “{{source}}”",
+    "hint": "Opens the engine's commands in a query tab. DBine doesn't run them.",
+    "noSelection": "Select the different parameters or extensions you want to match.",
+    "notLive": "The target must be a connection, not a snapshot.",
+    "notSupported": "{{engine}} doesn't generate configuration scripts.",
+    "nothing": "Nothing left to change.",
+    "queryName": "Match configuration",
+    "skipped": "Left out: {{list}}",
+    "why": {
+      "readOnly": "can't be changed",
+      "sealed": "it's secret: it has to be entered by hand",
+      "missingOnTarget": "the target doesn't have it",
+      "unit": "units don't convert exactly"
+    }
+  },
+  "snapshot": {
+    "save": "Save snapshot…",
+    "namePrompt": "Snapshot name",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot saved, encrypted on this machine.",
+    "noVault": "This system has no secure store: the snapshot can't be saved."
+  },
+  "export": {
+    "button": "Export",
+    "html": "HTML report",
+    "csv": "CSV",
+    "fileName": "configuration"
+  },
+  "yes": "yes"
+}

@@ -448,3 +448,9 @@ results.json:viewer.views.hex
 results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
+configCompare.json:source.snapshot
+configCompare.json:source.database
+configCompare.json:scope.server
+configCompare.json:scope.database
+backend:Base (archivo)
+backend:Base de datos / {0}

@@ -2,10 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 
 // DBine's encrypted local store (src-tauri/src/sealed_store.rs). It holds what
 // the UI keeps between sessions that can quote database content: the AI
-// assistant's conversations and untitled notebooks' drafts (chart points,
-// cell outputs). Such data never goes to localStorage.
+// assistant's conversations, untitled notebooks' drafts (chart points, cell
+// outputs) and "Comparar configuración"'s snapshots. Such data never goes to
+// localStorage.
 
-export type SealedSlot = 'ai_conversation' | 'ai_history' | 'notebook_draft';
+export type SealedSlot = 'ai_conversation' | 'ai_history' | 'notebook_draft' | 'config_snapshots';
 
 export interface SealedRead {
   /** `false`: this system has no vault, so nothing can be kept. */

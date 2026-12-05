@@ -44,6 +44,7 @@ pub mod schema;
 pub mod search;
 pub mod security;
 pub mod serde_static;
+pub mod settings;
 pub mod sort;
 pub mod sql;
 pub mod stats;
@@ -93,6 +94,9 @@ pub use rename::{Fold, ReferenceStyle, RenameRequest, RenameSpec, RenameTarget, 
 pub use scheduler::{
     FormField, FormKind, FormList, FormSection, FormValues, ObjectForm, SchedulerAction,
     SchedulerInfo, SchedulerItem, SchedulerKind, SchedulerList, SECRET_MASK,
+};
+pub use settings::{
+    Extension, ExtensionChange, ServerSettings, Setting, SettingChange, SettingsChanges,
 };
 pub use sort::SortKey;
 pub use syntax::{SkippedUnit, SyntaxIssue, SyntaxReport};
@@ -261,6 +265,26 @@ pub trait Driver: Send + Sync {
         let _ = objects;
         Err(Error::Unsupported(
             "este motor no actualiza estadísticas desde el plan".into(),
+        ))
+    }
+
+    /// "Comparar configuración" offers "Generar script para igualar…"
+    /// ([`Driver::settings_script`]).
+    fn supports_settings_script(&self) -> bool {
+        false
+    }
+
+    /// The statements that give the server (and, for the database-scoped
+    /// ones, `changes.database`) the settings and extensions in `changes`,
+    /// in the engine's own commands (`ALTER SYSTEM SET`, `SET PERSIST`,
+    /// `sp_configure`, `CONFIG SET`…). The app opens the script in a query
+    /// tab and never runs it. Warnings: changes that need a restart, settings
+    /// only a configuration file sets (named, with the file), what was left
+    /// out and why.
+    fn settings_script(&self, changes: &SettingsChanges) -> Result<SyncScript> {
+        let _ = changes;
+        Err(Error::Unsupported(
+            "este motor no genera scripts de configuración".into(),
         ))
     }
 
@@ -1472,6 +1496,20 @@ pub trait Session: Send {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<StatementStats>> {
         let _ = sql;
         Ok(None)
+    }
+
+    /// The server's configuration for "Comparar configuración" (see
+    /// [`settings`]): every setting the engine reports, with the database's
+    /// own ones when `database` is given, the extensions and plugins with
+    /// their versions, and the version and edition. Only reads. Secrets are
+    /// sealed ([`Setting::seal`]). What the user can't read goes in `notes`,
+    /// not an error. Drivers that implement it set
+    /// `Capabilities::server_settings`.
+    async fn server_settings(&mut self, database: Option<&str>) -> Result<ServerSettings> {
+        let _ = database;
+        Err(Error::Unsupported(
+            "este motor no informa su configuración".into(),
+        ))
     }
 
     /// The server's jobs (see [`jobs`]): what it runs on its own schedule.

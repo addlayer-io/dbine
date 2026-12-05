@@ -38,6 +38,7 @@ mod rename;
 #[path = "../../postgres/src/rustls_connect.rs"]
 mod rustls_connect;
 mod security;
+mod settings;
 mod stats;
 mod structure;
 mod sync;
@@ -234,12 +235,14 @@ impl Driver for DsqlDriver {
         true
     }
 
-    /// One database (`postgres`), no foreign keys; the monitor.
+    /// One database (`postgres`), no foreign keys; the monitor; the
+    /// configuration (`pg_settings`, see `settings`).
     fn capabilities(&self) -> dbine_driver::Capabilities {
         dbine_driver::Capabilities {
             monitor: true,
             processes: true,
             cancel_query: true,
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -368,6 +371,18 @@ impl Driver for DsqlDriver {
 
     fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
         Ok(plan::refresh_statistics_script(objects))
+    }
+
+    /// `ALTER SYSTEM` for the parameters DSQL manages (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        Ok(settings::script(changes))
     }
 
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {
@@ -1395,6 +1410,15 @@ impl Session for DsqlSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         Ok(monitor::snapshot(&self.client).await)
+    }
+
+    /// Only reads (`pg_settings`); the one database has no settings of its
+    /// own (see `settings`).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self).await
     }
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {

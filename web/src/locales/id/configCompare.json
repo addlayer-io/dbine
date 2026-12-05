@@ -1,0 +1,100 @@
+{
+  "menu": "Bandingkan konfigurasi…",
+  "tab": "Konfigurasi",
+  "title": "Bandingkan konfigurasi",
+  "intro": "Bandingkan parameter, ekstensi, dan versi dua server, atau satu server dengan snapshot tersimpan: hal yang berfungsi di satu lingkungan tetapi tidak di lingkungan lain biasanya berasal dari parameter yang berbeda.",
+  "source": {
+    "live": "Koneksi",
+    "snapshot": "Snapshot",
+    "connection": "Koneksi",
+    "database": "Basis data",
+    "pickSnapshot": "Pilih snapshot",
+    "noSnapshots": "Belum ada snapshot tersimpan",
+    "deleteSnapshot": "Hapus snapshot",
+    "deleteConfirm": "Hapus snapshot “{{name}}”?"
+  },
+  "compare": "Bandingkan",
+  "swap": "Tukar sisi",
+  "notSupported": "{{engine}} tidak melaporkan konfigurasinya.",
+  "pickBoth": "Pilih apa yang dibandingkan di setiap sisi.",
+  "loading": "Membaca konfigurasi…",
+  "notes": "Yang tidak dapat dibaca",
+  "version": "Versi",
+  "versionSame": "Versi sama",
+  "status": {
+    "same": "Sama",
+    "changed": "Berbeda",
+    "onlyA": "Hanya di {{side}}",
+    "onlyB": "Hanya di {{side}}"
+  },
+  "statusOne": {
+    "same": "sama",
+    "changed": "berbeda",
+    "onlyA": "hanya di {{side}}",
+    "onlyB": "hanya di {{side}}"
+  },
+  "scope": {
+    "all": "Server dan basis data",
+    "server": "Server",
+    "database": "Basis data"
+  },
+  "filter": {
+    "search": "Cari parameter…",
+    "showHost": "Tampilkan yang khusus host",
+    "hostHint": "Path, port, alamat, dan pengenal: secara alami berbeda antarserver, sehingga disembunyikan."
+  },
+  "tabs": {
+    "settings": "Parameter",
+    "extensions": "Ekstensi dan plugin"
+  },
+  "col": {
+    "name": "Parameter",
+    "extension": "Ekstensi",
+    "scope": "Cakupan",
+    "default": "Bawaan",
+    "source": "Sumber",
+    "restart": "Mulai ulang",
+    "kind": "Jenis",
+    "status": "Status"
+  },
+  "badge": {
+    "restart": "Mengubahnya memerlukan server dimulai ulang",
+    "pending": "Diubah: menunggu mulai ulang agar berlaku",
+    "readOnly": "Tidak dapat diubah",
+    "sealed": "Rahasia: dibandingkan lewat hash-nya, tidak pernah ditampilkan",
+    "host": "Khusus host ini"
+  },
+  "noDescription": "Mesin tidak menyediakan deskripsi.",
+  "empty": "Tidak ada perbedaan dengan filter ini.",
+  "script": {
+    "button": "Buat skrip penyamaan…",
+    "match": "Samakan “{{target}}” dengan “{{source}}”",
+    "hint": "Membuka perintah mesin di tab kueri. DBine tidak menjalankannya.",
+    "noSelection": "Centang parameter atau ekstensi berbeda yang ingin disamakan.",
+    "notLive": "Tujuan harus berupa koneksi, bukan snapshot.",
+    "notSupported": "{{engine}} tidak membuat skrip konfigurasi.",
+    "nothing": "Tidak ada yang perlu diubah.",
+    "queryName": "Samakan konfigurasi",
+    "skipped": "Dilewati: {{list}}",
+    "why": {
+      "readOnly": "tidak dapat diubah",
+      "sealed": "bersifat rahasia: harus diisi manual",
+      "missingOnTarget": "tujuan tidak memilikinya",
+      "unit": "satuan tidak dikonversi secara tepat"
+    }
+  },
+  "snapshot": {
+    "save": "Simpan snapshot…",
+    "namePrompt": "Nama snapshot",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot disimpan, dienkripsi di komputer ini.",
+    "noVault": "Sistem ini tidak memiliki penyimpanan aman: snapshot tidak dapat disimpan."
+  },
+  "export": {
+    "button": "Ekspor",
+    "html": "Laporan HTML",
+    "csv": "CSV",
+    "fileName": "konfigurasi"
+  },
+  "yes": "ya"
+}

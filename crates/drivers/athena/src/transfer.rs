@@ -2126,7 +2126,7 @@ impl AthenaSession {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Arc;
 
@@ -2489,9 +2489,9 @@ mod tests {
 
     /// A local stand-in for Athena's endpoint: each call (by its
     /// `X-Amz-Target`) goes to `handler`, which answers status and body.
-    type Handler = Arc<dyn Fn(&str, &serde_json::Value) -> (u16, String) + Send + Sync>;
+    pub(crate) type Handler = Arc<dyn Fn(&str, &serde_json::Value) -> (u16, String) + Send + Sync>;
 
-    async fn fake_athena(handler: Handler) -> String {
+    pub(crate) async fn fake_athena(handler: Handler) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -2546,7 +2546,7 @@ mod tests {
         url
     }
 
-    fn fake_session(url: &str) -> AthenaSession {
+    pub(crate) fn fake_session(url: &str) -> AthenaSession {
         use aws_sdk_athena::config::{retry::RetryConfig, Credentials, Region};
         let conf = aws_sdk_athena::Config::builder()
             .behavior_version_latest()

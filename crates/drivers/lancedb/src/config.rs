@@ -190,11 +190,16 @@ fn connect_err(e: lancedb::Error) -> Error {
     }
 }
 
+/// The LanceDB client's version (its own user agent carries it).
+pub fn client_version() -> String {
+    let agent = lancedb::remote::ClientConfig::default().user_agent;
+    agent.rsplit('/').next().unwrap_or("").to_string()
+}
+
 /// What `server_version` says: the client's version (LanceDB's own user
 /// agent carries it) and the Lance file format new tables are written in.
 pub fn version_text(place: &Place) -> String {
-    let agent = lancedb::remote::ClientConfig::default().user_agent;
-    let client = agent.rsplit('/').next().unwrap_or("").to_string();
+    let client = client_version();
     let format = lancedb::connection::LanceFileVersion::default().to_string();
     match place {
         Place::Remote => format!("LanceDB Cloud / Enterprise (cliente {client})"),

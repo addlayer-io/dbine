@@ -52,6 +52,7 @@ mod script;
 mod search;
 mod security;
 mod session;
+mod settings;
 mod shield;
 mod stats;
 mod structure;
@@ -792,6 +793,17 @@ impl Driver for PgDriver {
 
     fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
         plan::refresh_statistics_script(self.variant, objects)
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        settings::scripts(self.variant)
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.variant, changes)
     }
 
     fn capabilities(&self) -> Capabilities {

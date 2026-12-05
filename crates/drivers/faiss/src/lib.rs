@@ -170,6 +170,13 @@ impl Driver for Faiss {
         ops::alter_script(changes)
     }
 
+    fn settings_script(
+        &self,
+        _: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::SETTINGS)
+    }
+
     fn designer(&self) -> Option<DesignerSpec> {
         Some(ddl::designer())
     }
@@ -671,6 +678,13 @@ impl Session for FaissSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         unsupported::err(unsupported::MONITOR)
+    }
+
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::settings::ServerSettings> {
+        unsupported::err(unsupported::SETTINGS)
     }
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {

@@ -48,6 +48,7 @@ pub mod refresh;
 pub mod scanner;
 pub mod search;
 pub mod security;
+pub mod settings;
 pub mod transfer;
 
 /// Imported, DirectQuery, Direct Lake and calculated tables (not the
@@ -308,6 +309,8 @@ impl Driver for PowerBiDriver {
             vectors: false,
             statement_progress: false,
             statement_stats: false,
+            // The workspace, its capacity and the model (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
     }
@@ -470,6 +473,14 @@ impl Session for PowerBiSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         properties::database_properties(&mut self.cx, database).await
+    }
+
+    /// "Comparar configuración": read only, no script (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(&mut self.cx, database).await
     }
 
     async fn alter_database(

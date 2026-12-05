@@ -270,7 +270,7 @@ fn text(v: Option<&Value>) -> String {
 }
 
 /// `144000m` as `100d`, `1440m` as `1d`; anything else unchanged.
-fn tidy_span(v: &str) -> String {
+pub(crate) fn tidy_span(v: &str) -> String {
     match v.strip_suffix('m').and_then(|n| n.parse::<u64>().ok()) {
         Some(n) if n > 0 && n.is_multiple_of(1440) => format!("{}d", n / 1440),
         Some(n) if n > 0 && n.is_multiple_of(60) => format!("{}h", n / 60),
@@ -279,7 +279,7 @@ fn tidy_span(v: &str) -> String {
 }
 
 /// `3650d,3650d,3650d` as `3650d` (the community edition repeats one).
-fn tidy_keep(v: &str) -> String {
+pub(crate) fn tidy_keep(v: &str) -> String {
     let parts: Vec<String> = v.split(',').map(|p| tidy_span(p.trim())).collect();
     if parts.windows(2).all(|w| w[0] == w[1]) {
         parts.first().cloned().unwrap_or_default()

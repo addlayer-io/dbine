@@ -26,6 +26,7 @@ mod rename;
 mod scheduler;
 mod script;
 mod security;
+mod settings;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
@@ -181,8 +182,21 @@ impl Driver for TdDriver {
             database_properties: true,
             jobs: true,
             scheduler: true,
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `ALTER ALL DNODES` and `ALTER DATABASE` (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// "Propiedades": the parameters `ALTER DATABASE` changes (see
@@ -1696,6 +1710,15 @@ impl Session for TdSession {
         }
         snap.notes.push("TDengine no expone contadores de consultas o filas por segundo por SQL; la red y el disco son tasas por segundo que calcula taosKeeper en cada intervalo.".into());
         Ok(snap)
+    }
+
+    /// The dnode's variables and the database's options (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let database = database.map(str::to_string).or_else(|| self.db.clone());
+        settings::read(self, database.as_deref()).await
     }
 
     /// The user's own row of `SHOW USERS` (see `permissions`).

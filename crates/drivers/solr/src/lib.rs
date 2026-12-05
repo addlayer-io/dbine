@@ -18,6 +18,7 @@ mod permissions;
 mod plan;
 mod rename;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 pub mod transfer;
@@ -325,6 +326,8 @@ impl Driver for Solr {
             monitor: true,
             // DenseVectorField fields and their HNSW graphs (see `vectors`).
             vectors: true,
+            // Node, cluster and collection configuration (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -368,6 +371,18 @@ impl Driver for Solr {
     /// Basic authentication and rule-based authorization (security.json).
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
         Some(security::spec())
+    }
+
+    /// The Config API, `CLUSTERPROP` and cluster plugins (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
@@ -1028,6 +1043,15 @@ impl Session for SolrSession {
 
     /// Solr has no sessions, and its task API only sees queries sent with
     /// `canCancel=true`, core by core: no list of what's running.
+    /// Node options, cluster properties, each collection's configuration
+    /// and the modules, packages and plugins (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
+    }
+
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         Err(Error::Unsupported("Solr no lleva una lista de las consultas en curso ni de sesiones: su gestión de tareas (/tasks/list) solo ve, núcleo por núcleo, las consultas que se enviaron con canCancel=true".into()))
     }

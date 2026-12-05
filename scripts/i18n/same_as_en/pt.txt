@@ -320,3 +320,5 @@ results.json:viewer.views.hex
 results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
+configCompare.json:source.snapshot
+configCompare.json:col.status

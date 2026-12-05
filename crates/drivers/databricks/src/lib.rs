@@ -36,6 +36,7 @@ mod scheduler;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod transfer;
@@ -486,6 +487,19 @@ impl Driver for DatabricksDriver {
         true
     }
 
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER CATALOG`; the warehouse's and the workspace's settings as
+    /// warnings with the REST request (see [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
+    }
+
     /// Catalogs are the databases: `CREATE CATALOG` / `DROP CATALOG … CASCADE`.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
@@ -498,6 +512,9 @@ impl Driver for DatabricksDriver {
             cancel_query: true,
             jobs: true,
             scheduler: true,
+            // The warehouse, `SET -v`, the workspace's SQL configuration
+            // and the catalog (see [`settings`]).
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -1104,6 +1121,14 @@ impl Session for DatabricksSession {
             Some(v) => format!("Databricks SQL {v}"),
             None => "Databricks SQL".into(),
         })
+    }
+
+    /// "Comparar configuración" (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn list_databases(&mut self) -> Result<Vec<String>> {

@@ -1193,6 +1193,10 @@ impl Session for ReadOnlySession {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<crate::StatementStats>> {
         self.inner.statement_stats(sql).await
     }
+
+    async fn server_settings(&mut self, database: Option<&str>) -> Result<crate::ServerSettings> {
+        self.inner.server_settings(database).await
+    }
     async fn cancel_query(&mut self, _id: &str) -> Result<()> {
         Err(Error::Query(
             "Conexión de solo lectura: no se pueden cancelar consultas de otras sesiones.".into(),

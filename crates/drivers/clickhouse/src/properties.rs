@@ -26,7 +26,7 @@ const SETTABLE: &[&str] = &["MaterializedPostgreSQL", "DataLakeCatalog"];
 
 const SETTINGS: &str = "Configuración (SETTINGS)";
 
-fn setting_name(v: &str) -> bool {
+pub(crate) fn setting_name(v: &str) -> bool {
     !v.is_empty()
         && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         && !v.starts_with(|c: char| c.is_ascii_digit())
@@ -34,7 +34,7 @@ fn setting_name(v: &str) -> bool {
 
 /// A setting's value as SQL: numbers and booleans bare, anything else as a
 /// string literal.
-fn setting_value(v: &str) -> String {
+pub(crate) fn setting_value(v: &str) -> String {
     let number = !v.is_empty()
         && v.parse::<f64>().is_ok()
         && v.chars()

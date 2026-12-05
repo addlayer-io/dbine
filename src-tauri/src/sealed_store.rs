@@ -42,6 +42,8 @@ pub enum Slot {
     AiHistory,
     /// An untitled notebook's draft: one per tab.
     NotebookDraft,
+    /// "Comparar configuración"'s saved snapshots of servers' settings.
+    ConfigSnapshots,
 }
 
 impl Slot {
@@ -50,6 +52,7 @@ impl Slot {
             Slot::AiConversation => "ai-conversation",
             Slot::AiHistory => "ai-history",
             Slot::NotebookDraft => "notebook-draft",
+            Slot::ConfigSnapshots => "config-snapshots",
         }
     }
 

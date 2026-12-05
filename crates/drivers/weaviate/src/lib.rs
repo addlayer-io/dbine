@@ -47,6 +47,7 @@ mod rename;
 mod rows;
 mod schema;
 mod search;
+mod settings;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -274,8 +275,19 @@ impl Driver for Weaviate {
             // Cross-references, to the referenced collection's id (see
             // `deps`).
             foreign_keys: true,
+            // What /v1/meta and /v1/nodes report (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Nothing in Weaviate's API changes its configuration (see
+    /// `settings`).
+    fn settings_script(
+        &self,
+        _changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        Err(Error::Unsupported(settings::NO_SCRIPT.into()))
     }
 
     /// The grid's filters as the browse's `where` (see [`browse`]).
@@ -1175,6 +1187,14 @@ impl Session for WeaviateSession {
     }
 
     /// What `/v1/meta` says (see `properties`); the server has one database.
+    /// The server's only: Weaviate has no databases (see `settings`).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.settings().await
+    }
+
     async fn database_properties(
         &mut self,
         _database: &str,

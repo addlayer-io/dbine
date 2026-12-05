@@ -30,6 +30,7 @@ mod monitor;
 mod plan;
 mod processes;
 mod scheduler;
+mod settings;
 mod steps;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
@@ -153,8 +154,21 @@ impl Driver for KsqlDriver {
             cancel_query: true,
             jobs: true,
             scheduler: true,
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// `ALTER SYSTEM` (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn designer(&self) -> Option<DesignerSpec> {
@@ -918,6 +932,14 @@ impl Session for KsqlSession {
                 .map(text)
                 .unwrap_or_default()
         ))
+    }
+
+    /// `SHOW PROPERTIES`, `/info` and the user's UDFs (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self).await
     }
 
     /// `SHOW FUNCTIONS` (built-ins and UDFs), detailed from the static

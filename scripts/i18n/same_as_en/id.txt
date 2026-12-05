@@ -553,3 +553,7 @@ search.json:kindUuid
 search.json:kindJson
 search.json:modeValues
 diagram.json:saved.defaultName
+configCompare.json:source.snapshot
+configCompare.json:scope.server
+configCompare.json:col.name
+configCompare.json:col.status

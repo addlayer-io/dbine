@@ -40,7 +40,7 @@ fn days_ms(what: &str, v: &str, min_ms: f64) -> Result<Json> {
 }
 
 /// Milliseconds as days, without trailing zeros.
-fn ms_days(ms: &str) -> Option<String> {
+pub(crate) fn ms_days(ms: &str) -> Option<String> {
     let d = ms.parse::<f64>().ok()? / DAY_MS;
     let s = format!("{d:.3}");
     Some(s.trim_end_matches('0').trim_end_matches('.').to_string())

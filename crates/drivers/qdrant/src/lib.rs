@@ -44,6 +44,7 @@ mod readonly;
 mod rename;
 mod rows;
 mod schema;
+mod settings;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -205,6 +206,19 @@ impl Driver for Qdrant {
         rename::script(req)
     }
 
+    /// `PUT /quotas`, and a warning for what only the configuration file
+    /// sets (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             vectors: true,
@@ -218,6 +232,8 @@ impl Driver for Qdrant {
             jobs: true,
             // The server's facts and its resource quotas (see `properties`).
             database_properties: true,
+            // The telemetry's configuration and the quotas (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -872,6 +888,14 @@ impl Session for QdrantSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.server_properties(database).await
+    }
+
+    /// The server's only: Qdrant has no databases (see `settings`).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.settings().await
     }
 
     async fn alter_database(

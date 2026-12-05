@@ -990,6 +990,26 @@ impl Session for FluxSession {
         Ok(())
     }
 
+    /// `/api/v2/config` and the bucket's retention (see
+    /// [`crate::settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let version = self.server_version().await?;
+        let version = version
+            .strip_prefix("InfluxDB ")
+            .unwrap_or(&version)
+            .to_string();
+        let config = self.get("/api/v2/config", &[]).await;
+        let database = database.map(str::to_string).or_else(|| self.bucket.clone());
+        let props = match database.filter(|d| !d.is_empty()) {
+            Some(db) => Some(self.properties(&db).await),
+            None => None,
+        };
+        Ok(crate::settings::v2(version, config, props))
+    }
+
     /// `write:buckets` from the visible authorizations (see `permissions`).
     /// "Propiedades" (see [`crate::properties`]).
     async fn database_properties(

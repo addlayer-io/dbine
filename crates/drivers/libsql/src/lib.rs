@@ -154,9 +154,23 @@ impl Driver for LibsqlDriver {
             foreign_keys: true,
             monitor: true,
             database_properties: true,
+            server_settings: true,
             vectors: true,
             ..Default::default()
         }
+    }
+
+    /// `user_version` and the connection's PRAGMAs; the server keeps the
+    /// rest (see `dbine_driver_sqlite::settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        dbine_driver_sqlite::settings::script(Flavor::Libsql, changes)
     }
 
     /// Only `user_version`: sqld refuses the other PRAGMAs that write and
@@ -1004,6 +1018,29 @@ impl Session for LibsqlSession {
             },
         );
         Ok(p)
+    }
+
+    /// SQLite's PRAGMAs, build options and modules over HTTP, with the
+    /// server's own version (`/version`) and the SQLite it's based on.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let mut out = self
+            .replay(|q| dbine_driver_sqlite::settings::read(q, database, Flavor::Libsql))
+            .await?;
+        let sqlite = std::mem::take(&mut out.version);
+        out.version = self
+            .client
+            .version()
+            .await
+            .unwrap_or_else(|| sqlite.clone());
+        out.edition = Some(if sqlite.is_empty() {
+            "libSQL".into()
+        } else {
+            format!("libSQL (SQLite {sqlite})")
+        });
+        Ok(out)
     }
 
     async fn alter_database(

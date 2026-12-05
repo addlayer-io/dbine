@@ -288,6 +288,7 @@ pub fn capabilities(p: &Preset) -> Capabilities {
         vectors: eng(p) == Eng::Db2,
         statement_progress: false,
         statement_stats: false,
+        server_settings: crate::settings::supported(p),
         billed_metadata: false,
     }
 }

@@ -635,6 +635,14 @@ pub struct Stmt<'a> {
     len32: bool,
 }
 
+/// The first result set of a procedure ([`Stmt::exec_call_set`]): its
+/// column names and every row as text.
+#[derive(Debug, Default)]
+pub struct CallSet {
+    pub cols: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+}
+
 /// A parameter marker of [`Stmt::exec_call`], as text.
 #[derive(Clone, Copy)]
 pub enum CallParam<'a> {
@@ -741,6 +749,27 @@ impl Stmt<'_> {
     /// to 4 KiB each, `None` for NULL), read once every result set the
     /// procedure left is passed.
     pub fn exec_call(&self, sql: &str, params: &[CallParam]) -> Result<Vec<Option<String>>> {
+        self.call_inner(sql, params, false).map(|(_, outs)| outs)
+    }
+
+    /// [`Self::exec_call`], keeping the first result set the procedure
+    /// returns (its column names and every row as text) before the output
+    /// parameters are read.
+    pub fn exec_call_set(
+        &self,
+        sql: &str,
+        params: &[CallParam],
+    ) -> Result<(CallSet, Vec<Option<String>>)> {
+        self.call_inner(sql, params, true)
+            .map(|(set, outs)| (set.unwrap_or_default(), outs))
+    }
+
+    fn call_inner(
+        &self,
+        sql: &str,
+        params: &[CallParam],
+        keep_first: bool,
+    ) -> Result<(Option<CallSet>, Vec<Option<String>>)> {
         /// Room for a value read back, in UTF-16 units with the terminator.
         const CAP: usize = 4096;
         // Every buffer and length is in place before the first bind: none
@@ -797,11 +826,28 @@ impl Stmt<'_> {
             }
         }
         let rc = self.exec(sql)?;
+        let mut first = None;
         // Output parameters are set once the result sets are done.
         if rc != SQL_NO_DATA {
+            if keep_first {
+                loop {
+                    let n = self.num_cols()?;
+                    if n > 0 {
+                        let cols = self.describe(n)?.into_iter().map(|c| c.name).collect();
+                        first = Some(CallSet {
+                            cols,
+                            rows: self.text_rows()?,
+                        });
+                        break;
+                    }
+                    if !self.more_results()? {
+                        break;
+                    }
+                }
+            }
             while self.more_results()? {}
         }
-        Ok(params
+        let outs = params
             .iter()
             .zip(bufs.iter().zip(&lens))
             .filter(|(p, _)| !matches!(p, CallParam::In(_)))
@@ -817,7 +863,8 @@ impl Stmt<'_> {
                 };
                 Some(from_wide(&b[..n]))
             })
-            .collect())
+            .collect();
+        Ok((first, outs))
     }
 
     pub fn num_cols(&self) -> Result<u16> {
