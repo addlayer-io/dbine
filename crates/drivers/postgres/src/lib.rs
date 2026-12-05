@@ -796,7 +796,7 @@ impl Driver for PgDriver {
     }
 
     fn supports_settings_script(&self) -> bool {
-        settings::supported(self.variant)
+        settings::scripts(self.variant)
     }
 
     fn settings_script(

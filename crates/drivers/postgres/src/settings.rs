@@ -16,6 +16,19 @@
 //! Settings the client set for this connection (source `client` or
 //! `session`: `application_name`, `client_encoding`, `DateStyle`…) and the
 //! host's own paths, ports and addresses are marked host-specific.
+//!
+//! Yellowbrick reads the same catalogs (without `pending_restart`) and takes
+//! `ALTER SYSTEM`, but its `ALTER DATABASE` only sets the connection limit.
+//! The variants with catalogs of their own have their module: CockroachDB
+//! ([`cockroach`]), RisingWave ([`risingwave`]), Materialize
+//! ([`materialize`]), CrateDB ([`cratedb`]) and Redshift, H2 and Denodo
+//! ([`others`]).
+
+mod cockroach;
+mod cratedb;
+mod materialize;
+mod others;
+mod risingwave;
 
 use crate::catalog::{cell, lit};
 use crate::jobs::ident;
@@ -26,6 +39,22 @@ use dbine_driver::settings::{
     EXTENSION_UPDATE, SCOPE_DATABASE, SCOPE_SERVER,
 };
 use dbine_driver::{Error, Result, SyncScript};
+use tokio_postgres::SimpleQueryRow;
+
+/// Variants that read their configuration ([`read`]): every one, each from
+/// its own catalog. Denodo only reports its version (see [`others`]).
+pub(crate) fn reads(v: Variant) -> bool {
+    let _ = v;
+    true
+}
+
+/// Variants that write the script that gives a server other settings
+/// ([`script`]). Not Redshift (its parameter group is AWS's API), H2 (its
+/// database settings are fixed in the URL it opens with; the rest are the
+/// session's) nor Denodo (its properties can't be read to compare).
+pub(crate) fn scripts(v: Variant) -> bool {
+    !matches!(v, Variant::Redshift | Variant::H2 | Variant::Denodo)
+}
 
 /// Variants whose `pg_settings`, `pg_db_role_setting` and `pg_extension` are
 /// PostgreSQL's, and that take `ALTER SYSTEM`.
@@ -64,8 +93,79 @@ fn edition(v: Variant) -> Option<&'static str> {
         Variant::Greengage => "Greengage",
         Variant::Kingbase => "KingbaseES",
         Variant::OpenGauss => "openGauss",
+        Variant::Yellowbrick => "Yellowbrick",
         _ => return None,
     })
+}
+
+/// Read through PostgreSQL's catalogs: the [`supported`] variants and
+/// Yellowbrick.
+fn pg_catalogs(v: Variant) -> bool {
+    supported(v) || v == Variant::Yellowbrick
+}
+
+/// The version number after `marker` in a `version()` text (`CockroachDB
+/// CCL v26.3.2 (…)`, `…-RisingWave-3.1.0 (…)`, `Redshift 1.0.12345`): the
+/// first run of digits and dots after it.
+pub(super) fn version_after(text: &str, marker: &str) -> Option<String> {
+    let rest = &text[text.find(marker)? + marker.len()..];
+    let start = rest.find(|c: char| c.is_ascii_digit())?;
+    let v: String = rest[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let v = v.trim_end_matches('.');
+    (!v.is_empty()).then(|| v.to_string())
+}
+
+/// The kind of a value whose engine doesn't say: booleans and numbers by
+/// their text, anything else unknown.
+pub(super) fn guess_kind(value: &str) -> Option<String> {
+    let v = value.trim();
+    if matches!(
+        v.to_ascii_lowercase().as_str(),
+        "on" | "off" | "true" | "false"
+    ) {
+        return Some("bool".into());
+    }
+    if v.parse::<i64>().is_ok() {
+        return Some("integer".into());
+    }
+    if !v.is_empty() && v.parse::<f64>().is_ok_and(f64::is_finite) {
+        return Some("real".into());
+    }
+    None
+}
+
+/// A cell by position (`SHOW` statements name their columns differently in
+/// every engine), `None` when null or missing.
+pub(super) fn at(r: &SimpleQueryRow, i: usize) -> Option<String> {
+    r.try_get(i).ok().flatten().map(str::to_string)
+}
+
+/// Session settings the client sets when it connects (or the read-only
+/// mode does): this connection's, not the server's.
+pub(super) fn set_by_client(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "application_name"
+            | "client_encoding"
+            | "default_transaction_read_only"
+            | "transaction_read_only"
+    )
+}
+
+/// The first row's cell `col` of `sql`, or `None` when it fails (a
+/// version the engine may not report).
+pub(super) async fn first(s: &PgSession, sql: &str, col: &str) -> Result<Option<String>> {
+    match s.text(sql).await {
+        Ok(rows) => Ok(rows.first().and_then(|r| cell(r, col))),
+        Err(Error::Query(e)) => {
+            tracing::debug!("{:?}: {sql}: {e}", s.variant);
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Settings whose value is a comma-separated list (`GUC_LIST_INPUT`).
@@ -133,7 +233,17 @@ fn kind(name: &str, vartype: &str) -> Option<String> {
 }
 
 pub(crate) async fn read(s: &PgSession, database: Option<&str>) -> Result<ServerSettings> {
-    if !supported(s.variant) {
+    match s.variant {
+        Variant::Cockroach => return cockroach::read(s, database).await,
+        Variant::RisingWave => return risingwave::read(s, database).await,
+        Variant::Materialize => return materialize::read(s).await,
+        Variant::CrateDb => return cratedb::read(s).await,
+        Variant::Redshift => return others::redshift(s).await,
+        Variant::H2 => return others::h2(s).await,
+        Variant::Denodo => return others::denodo(s).await,
+        _ => {}
+    }
+    if !pg_catalogs(s.variant) {
         return Err(Error::Unsupported(
             "este motor no informa su configuración".into(),
         ));
@@ -148,7 +258,19 @@ pub(crate) async fn read(s: &PgSession, database: Option<&str>) -> Result<Server
         .first()
         .and_then(|r| cell(r, "v"))
         .unwrap_or_default();
-    let pending = if s.version >= 90500 {
+    if s.variant == Variant::Yellowbrick {
+        // `server_version` is the PostgreSQL it speaks; `version()` names
+        // Yellowbrick's own release.
+        if let Some(v) = first(s, "SELECT version() AS v", "v")
+            .await?
+            .and_then(|v| version_after(&v, "Yellowbrick"))
+        {
+            out.version = v;
+        }
+    }
+    // Yellowbrick forked PostgreSQL around 9.5, when the column came: read
+    // without it rather than fail on a release that lacks it.
+    let pending = if s.version >= 90500 && s.variant != Variant::Yellowbrick {
         "pending_restart"
     } else {
         "false"
@@ -328,11 +450,19 @@ fn value_sql(v: Variant, value: &str, list: bool) -> String {
 
 /// The statements that give the server and the database `changes`.
 pub(crate) fn script(v: Variant, changes: &SettingsChanges) -> Result<SyncScript> {
-    if !supported(v) {
+    match v {
+        Variant::Cockroach => return Ok(cockroach::script(changes)),
+        Variant::RisingWave => return Ok(risingwave::script(changes)),
+        Variant::Materialize => return Ok(materialize::script(changes)),
+        Variant::CrateDb => return Ok(cratedb::script(changes)),
+        _ => {}
+    }
+    if !pg_catalogs(v) {
         return Err(Error::Unsupported(
             "este motor no genera scripts de configuración".into(),
         ));
     }
+    let yellowbrick = v == Variant::Yellowbrick;
     let mut out = SyncScript::default();
     let mut reload = false;
     let mut restart = Vec::new();
@@ -379,6 +509,12 @@ pub(crate) fn script(v: Variant, changes: &SettingsChanges) -> Result<SyncScript
                         .push(format!("ALTER DATABASE {} CONNECTION LIMIT {n}", ident(db)));
                     continue;
                 }
+                if yellowbrick {
+                    out.warnings.push(format!(
+                        "«{name}»: el ALTER DATABASE de Yellowbrick no tiene SET de parámetros: quedó afuera."
+                    ));
+                    continue;
+                }
                 out.statements.push(match &c.value {
                     Some(value) => format!(
                         "ALTER DATABASE {} SET {} = {}",
@@ -404,7 +540,14 @@ pub(crate) fn script(v: Variant, changes: &SettingsChanges) -> Result<SyncScript
             restart.join(", ")
         ));
     }
-    if changes.settings.iter().any(|c| c.scope == SCOPE_SERVER) {
+    if yellowbrick && changes.settings.iter().any(|c| c.scope == SCOPE_SERVER) {
+        out.warnings.push(
+            "En Yellowbrick, ALTER SYSTEM lo corre un sysadmin fuera de una transacción y vale \
+             para las sesiones que se abran después de pg_reload_conf(), no para las de \
+             superusuarios."
+                .into(),
+        );
+    } else if changes.settings.iter().any(|c| c.scope == SCOPE_SERVER) {
         out.warnings.push(
             "ALTER SYSTEM escribe postgresql.auto.conf, que gana sobre postgresql.conf; \
              en servicios administrados (RDS, Cloud SQL, Azure…) la configuración se cambia \
@@ -567,6 +710,71 @@ mod tests {
 
     #[test]
     fn other_variants_say_no() {
-        assert!(script(Variant::Cockroach, &SettingsChanges::default()).is_err());
+        for v in [Variant::Redshift, Variant::H2, Variant::Denodo] {
+            assert!(script(v, &SettingsChanges::default()).is_err(), "{v:?}");
+            assert!(!scripts(v), "{v:?}");
+        }
+        for v in Variant::ALL {
+            assert!(reads(v), "{v:?}");
+            if scripts(v) {
+                assert!(script(v, &SettingsChanges::default()).is_ok(), "{v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn yellowbrick_sets_the_system_but_not_the_database() {
+        let s = script(
+            Variant::Yellowbrick,
+            &SettingsChanges {
+                database: Some("dw".into()),
+                settings: vec![
+                    change(
+                        SCOPE_SERVER,
+                        "idle_session_timeout",
+                        Some("10min"),
+                        Some(false),
+                    ),
+                    change(SCOPE_DATABASE, "work_mem", Some("64MB"), None),
+                    change(SCOPE_DATABASE, "connection_limit", Some("20"), None),
+                ],
+                extensions: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            s.statements,
+            vec![
+                "ALTER SYSTEM SET \"idle_session_timeout\" = '10min'",
+                "ALTER DATABASE \"dw\" CONNECTION LIMIT 20",
+                "SELECT pg_catalog.pg_reload_conf()",
+            ]
+        );
+        assert!(s.warnings.iter().any(|w| w.contains("«work_mem»")));
+        assert!(s.warnings.iter().any(|w| w.contains("sysadmin")));
+        assert!(!s
+            .warnings
+            .iter()
+            .any(|w| w.contains("postgresql.auto.conf")));
+    }
+
+    #[test]
+    fn helpers() {
+        assert_eq!(
+            version_after(
+                "PostgreSQL 8.0.2 on i686-pc-linux-gnu, Redshift 1.0.77467",
+                "Redshift"
+            )
+            .as_deref(),
+            Some("1.0.77467")
+        );
+        assert_eq!(version_after("PostgreSQL 9.5", "Yellowbrick"), None);
+        assert_eq!(guess_kind("on").as_deref(), Some("bool"));
+        assert_eq!(guess_kind("-1").as_deref(), Some("integer"));
+        assert_eq!(guess_kind("0.55").as_deref(), Some("real"));
+        assert_eq!(guess_kind("2 min"), None);
+        assert_eq!(guess_kind("NaN"), None);
+        assert!(set_by_client("application_name"));
+        assert!(!set_by_client("work_mem"));
     }
 }
