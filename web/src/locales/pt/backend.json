@@ -181,6 +181,8 @@
   "AGGREGATE {\"collection\": \"<Colección>\", \"objectsCount\": true}": "AGGREGATE {\"collection\": \"<Coleção>\", \"objectsCount\": true}",
   "ALL (dueño)": "ALL (proprietário)",
   "ALLOW FILTERING: recorre todas las particiones": "ALLOW FILTERING: percorre todas as partições",
+  "ALTER CONTAINER \"productos\" { \"defaultTtl\": 3600, \"indexingPolicy\": {…}, \"throughput\": 800 }   (null quita una opción)": "ALTER CONTAINER \"produtos\" { \"defaultTtl\": 3600, \"indexingPolicy\": {…}, \"throughput\": 800 }   (null remove uma opção)",
+  "ALTER DATABASE \"ventas\" { \"autoscaleMaxThroughput\": 4000 }   (el throughput compartido de la base)": "ALTER DATABASE \"vendas\" { \"autoscaleMaxThroughput\": 4000 }   (o throughput compartilhado do banco de dados)",
   "ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expresión> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)": "ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expressão> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)",
   "ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('clave') | REPLACE CONFIG (…); lo mismo con METADATA (los metadatos del esquema)": "ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('chave') | REPLACE CONFIG (…); o mesmo com METADATA (os metadados do esquema)",
   "API NoSQL. Para la API de MongoDB de Cosmos DB usá el driver MongoDB con la cadena de conexión de la cuenta.": "API NoSQL. Para a API do MongoDB do Cosmos DB, use o driver MongoDB com a string de conexão da conta.",

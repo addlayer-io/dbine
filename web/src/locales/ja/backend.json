@@ -179,6 +179,8 @@
   "AGGREGATE {\"collection\": \"<Colección>\", \"objectsCount\": true}": "AGGREGATE {\"collection\": \"<コレクション>\", \"objectsCount\": true}",
   "ALL (dueño)": "ALL (所有者)",
   "ALLOW FILTERING: recorre todas las particiones": "ALLOW FILTERING: すべてのパーティションを走査します",
+  "ALTER CONTAINER \"productos\" { \"defaultTtl\": 3600, \"indexingPolicy\": {…}, \"throughput\": 800 }   (null quita una opción)": "ALTER CONTAINER \"productos\" { \"defaultTtl\": 3600, \"indexingPolicy\": {…}, \"throughput\": 800 }   (null でオプションを削除)",
+  "ALTER DATABASE \"ventas\" { \"autoscaleMaxThroughput\": 4000 }   (el throughput compartido de la base)": "ALTER DATABASE \"ventas\" { \"autoscaleMaxThroughput\": 4000 }   (データベースの共有スループット)",
   "ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <expresión> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)": "ALTER TABLE docs ADD COLUMN c INT | ADD COLUMN c AS <式> | DROP COLUMN c | RENAME COLUMN a TO b | ALTER COLUMN c TYPE BIGINT | ALTER COLUMN c DROP NOT NULL | SET UNENFORCED PRIMARY KEY (id)",
   "ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('clave') | REPLACE CONFIG (…); lo mismo con METADATA (los metadatos del esquema)": "ALTER TABLE docs SET CONFIG ('lance.auto_cleanup.interval' = '20') | UNSET CONFIG ('clave') | REPLACE CONFIG (…); METADATA でも同様(スキーマのメタデータ)",
   "API NoSQL. Para la API de MongoDB de Cosmos DB usá el driver MongoDB con la cadena de conexión de la cuenta.": "NoSQL API。Cosmos DB の MongoDB API には、アカウントの接続文字列を使って MongoDB ドライバーを使用してください。",
