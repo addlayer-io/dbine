@@ -74,7 +74,7 @@ is never shown, exported, stored in a snapshot or written into a script
 Mark the different settings and extensions to change (the different ones
 that can change are marked when the comparison ends; each host's own are
 not), then **Generate script to match… › Make B match A** (or **Make A match B**). The
-target must be a connection whose engine writes the script.
+target must be a connection (not a snapshot) whose engine writes the script.
 
 - The script is the engine's own commands (`ALTER SYSTEM SET`, `SET
   PERSIST`, `sp_configure` + `RECONFIGURE`, `ALTER DATABASE … SET`,
@@ -85,13 +85,17 @@ target must be a connection whose engine writes the script.
   that counts `kB`); a value that doesn't convert exactly is left out. A
   setting only the target has goes back to its default. Settings that can't
   change, secrets and settings the target doesn't have are left out, listed
-  with the reason.
+  with the reason. When nothing is left to write, DBine
+  says why and opens no tab.
 - Extensions: installed, updated to the other side's version, or removed,
   where the engine has commands for it.
 - The engine's warnings come with it: which changes need a restart, which
   settings only a configuration file sets (named with the file), and that
   managed services (RDS, Cloud SQL, Azure…) change their configuration from
   their console or parameter groups.
+  Engines that can write only part of it (or, like Aurora MySQL, none) give
+  the rest as warnings: a script with only warnings still opens in a query
+  tab, with them as comments, to be done by hand.
 
 ## Snapshots
 
