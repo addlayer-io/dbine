@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Cerca parametro…",
-    "showSame": "Mostra uguali",
     "showHost": "Mostra quelli propri di ogni host",
     "hostHint": "Percorsi, porte, indirizzi e identificatori: per natura cambiano da un server all'altro, quindi vengono nascosti."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Parametro",
+    "extension": "Estensione",
     "scope": "Ambito",
     "default": "Predefinito",
     "source": "Origine",

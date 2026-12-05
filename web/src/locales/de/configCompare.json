@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Parameter suchen…",
-    "showSame": "Gleiche anzeigen",
     "showHost": "Hostspezifische anzeigen",
     "hostHint": "Pfade, Ports, Adressen und Kennungen: Sie unterscheiden sich naturgemäß von Server zu Server und werden daher ausgeblendet."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Parameter",
+    "extension": "Erweiterung",
     "scope": "Geltungsbereich",
     "default": "Standard",
     "source": "Quelle",

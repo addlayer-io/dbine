@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
@@ -36,6 +36,17 @@ const blank = (connectionId = '', database = ''): SideState => ({
   type: 'live', connectionId, database, snapshotId: '', loading: false, error: null, settings: null,
 });
 const sides = reactive<Record<Side, SideState>>({ a: blank(props.tab.connectionId, props.tab.database), b: blank() });
+
+// A side's connection: its default database (cleared, only the server's
+// settings are read). Not when the sides swap: they keep their databases.
+let swapping = false;
+for (const s of ['a', 'b'] as Side[]) {
+  watch(() => sides[s].connectionId, (id) => {
+    if (!id || swapping) return;
+    const live = conns.live[id];
+    sides[s].database = live?.defaultDatabase ?? live?.databases[0] ?? '';
+  }, { flush: 'sync' });
+}
 
 const snapshots = ref<ConfigSnapshot[]>([]);
 const vault = ref(true);
@@ -97,8 +108,10 @@ async function run() {
 }
 function swap() {
   const a = { ...sides.a };
+  swapping = true;
   Object.assign(sides.a, sides.b);
   Object.assign(sides.b, a);
+  swapping = false;
 }
 
 const diff = computed<ConfigDiff | null>(() =>
@@ -106,10 +119,10 @@ const diff = computed<ConfigDiff | null>(() =>
 
 // -- Filters -----------------------------------------------------------------------------------
 const search = ref('');
-const showSame = ref(false);
 const showHost = ref(false);
 const scope = ref<'all' | 'server' | 'database'>('all');
-const statuses = reactive<Record<Status, boolean>>({ same: true, changed: true, onlyA: true, onlyB: true });
+// "Iguales" starts off: the differences are what matters.
+const statuses = reactive<Record<Status, boolean>>({ same: false, changed: true, onlyA: true, onlyB: true });
 const STATUSES: Status[] = ['changed', 'onlyA', 'onlyB', 'same'];
 const rows = computed<SettingRow[]>(() => {
   const d = diff.value;
@@ -117,12 +130,14 @@ const rows = computed<SettingRow[]>(() => {
   const q = search.value.trim().toLowerCase();
   return d.settings.filter((r) =>
     statuses[r.status]
-    && (showSame.value || r.status !== 'same')
     && (showHost.value || !r.hostSpecific)
     && (scope.value === 'all' || r.scope === scope.value)
     && (!q || r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)));
 });
-const extRows = computed(() => (diff.value?.extensions ?? []).filter((r) => showSame.value || r.status !== 'same'));
+const extRows = computed(() => {
+  const q = search.value.trim().toLowerCase();
+  return (diff.value?.extensions ?? []).filter((r) => statuses[r.status] && (!q || r.name.toLowerCase().includes(q) || r.kind.toLowerCase().includes(q)));
+});
 const defaultPick = (r: SettingRow) => r.status !== 'same' && !r.readOnly && !r.sealed && !r.hostSpecific;
 
 // -- Selection (what the script changes) --------------------------------------------------------
@@ -269,7 +284,7 @@ const versionText = (s: Side) => {
               <el-option v-for="c in conns.list" :key="c.id" :label="c.name" :value="c.id" />
             </el-select>
             <el-select
-              v-if="sides[s].connectionId && hasDatabases(sides[s].connectionId)" v-model="sides[s].database" class="cc-db" size="small" filterable
+              v-if="sides[s].connectionId && hasDatabases(sides[s].connectionId)" v-model="sides[s].database" class="cc-db" size="small" filterable clearable
               :placeholder="$t('configCompare:source.database')"
               @visible-change="(open: boolean) => open && conns.refreshDatabasesSoon(sides[s].connectionId)"
             >
@@ -350,7 +365,6 @@ const versionText = (s: Side) => {
             <el-option :label="$t('configCompare:scope.server')" value="server" />
             <el-option :label="$t('configCompare:scope.database')" value="database" />
           </el-select>
-          <el-checkbox v-model="showSame" size="small">{{ $t('configCompare:filter.showSame') }}</el-checkbox>
           <el-tooltip :content="$t('configCompare:filter.hostHint')" placement="bottom">
             <el-checkbox v-model="showHost" size="small">{{ $t('configCompare:filter.showHost') }}</el-checkbox>
           </el-tooltip>
@@ -403,7 +417,7 @@ const versionText = (s: Side) => {
           <div class="cc-table" role="table">
             <div class="cc-row cc-th" role="row">
               <span class="cc-c-sel" />
-              <span class="cc-c-name">{{ $t('configCompare:col.name') }}</span>
+              <span class="cc-c-name">{{ $t('configCompare:col.extension') }}</span>
               <span class="cc-c-scope">{{ $t('configCompare:col.kind') }}</span>
               <span class="cc-c-val">A</span>
               <span class="cc-c-val">B</span>
@@ -433,14 +447,15 @@ const versionText = (s: Side) => {
 
 <style scoped>
 .cc { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.cc-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--nm-border); min-width: 0; }
-.cc-side { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 6px; }
+/* Narrow windows: each side and the buttons wrap to their own line. */
+.cc-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 12px; border-bottom: 1px solid var(--nm-border); min-width: 0; }
+.cc-side { flex: 1 1 380px; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .cc-side .cc-type { flex: 0 0 110px; }
 .cc-side .cc-conn { flex: 1.3 1 150px; min-width: 80px; }
 .cc-side .cc-db { flex: 1 1 120px; min-width: 70px; }
 .cc-side > :not(.el-select) { flex: none; }
 .cc-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--nm-text-muted); }
-.cc-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.cc-actions { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .cc-err { color: var(--nm-danger); }
 .cc-warn { color: var(--nm-warning); }
 .cc-snap { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

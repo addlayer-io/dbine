@@ -36,10 +36,12 @@ what each one reads, is in
   Clicking a row shows the engine's description of the setting.
 - **Extensions and plugins** tab: each one with its version on A and on B.
 - Filters: the counts of **Different**, **Only in A**, **Only in B** and
-  **Identical** (each one turns its rows on and off), a search by name or
-  category, the scope (server, database or both), **Show identical** (off
-  by default) and **Show host-specific ones** (off by default: they differ
-  on every server by nature).
+  **Identical** (each one turns its rows on and off; **Identical** starts
+  off), a search by name or category (on both tabs), the scope (server,
+  database or both) and **Show host-specific ones** (off by default: they
+  differ on every server by nature).
+- Picking a connection picks its default database; clearing the database
+  compares only the server's settings.
 - **⇄** swaps the sides.
 
 ## How values compare

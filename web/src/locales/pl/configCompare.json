@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Szukaj parametru…",
-    "showSame": "Pokaż takie same",
     "showHost": "Pokaż właściwe dla hosta",
     "hostHint": "Ścieżki, porty, adresy i identyfikatory z natury różnią się między serwerami, dlatego są ukryte."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Parametr",
+    "extension": "Rozszerzenie",
     "scope": "Zakres",
     "default": "Domyślna",
     "source": "Źródło",

@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Cari parameter…",
-    "showSame": "Tampilkan yang sama",
     "showHost": "Tampilkan yang khusus host",
     "hostHint": "Path, port, alamat, dan pengenal: secara alami berbeda antarserver, sehingga disembunyikan."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Parameter",
+    "extension": "Ekstensi",
     "scope": "Cakupan",
     "default": "Bawaan",
     "source": "Sumber",

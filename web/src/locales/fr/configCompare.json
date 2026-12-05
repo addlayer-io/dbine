@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Rechercher un paramètre…",
-    "showSame": "Afficher les identiques",
     "showHost": "Afficher ceux propres à chaque hôte",
     "hostHint": "Chemins, ports, adresses et identifiants : ils diffèrent par nature d'un serveur à l'autre, donc ils sont masqués."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Paramètre",
+    "extension": "Extension",
     "scope": "Portée",
     "default": "Par défaut",
     "source": "Origine",

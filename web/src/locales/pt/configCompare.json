@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "Buscar parâmetro…",
-    "showSame": "Mostrar iguais",
     "showHost": "Mostrar os específicos de cada host",
     "hostHint": "Caminhos, portas, endereços e identificadores: mudam de um servidor para outro por natureza, por isso ficam ocultos."
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "Parâmetro",
+    "extension": "Extensão",
     "scope": "Escopo",
     "default": "Padrão",
     "source": "Origem",

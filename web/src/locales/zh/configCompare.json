@@ -42,7 +42,6 @@
   },
   "filter": {
     "search": "搜索参数…",
-    "showSame": "显示相同项",
     "showHost": "显示主机特有项",
     "hostHint": "路径、端口、地址和标识符：它们在不同服务器之间本来就不同，因此已隐藏。"
   },
@@ -52,6 +51,7 @@
   },
   "col": {
     "name": "参数",
+    "extension": "扩展",
     "scope": "范围",
     "default": "默认值",
     "source": "来源",
