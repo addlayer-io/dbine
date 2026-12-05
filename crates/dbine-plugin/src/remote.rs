@@ -1115,6 +1115,9 @@ impl Driver for RemoteDriver {
     fn supports_refresh_statistics(&self) -> bool {
         self.meta.supports_refresh_statistics
     }
+    fn supports_settings_script(&self) -> bool {
+        self.meta.supports_settings_script
+    }
     fn supports_map_login(&self) -> bool {
         self.meta.supports_map_login
     }
@@ -1421,6 +1424,15 @@ impl Driver for RemoteDriver {
         match self.blocking(Call::RefreshStatisticsScript {
             driver: self.id(),
             objects: objects.to_vec(),
+        })? {
+            Reply::Sync(s) => Ok(s),
+            _ => Err(unexpected()),
+        }
+    }
+    fn settings_script(&self, changes: &dbine_driver::SettingsChanges) -> Result<SyncScript> {
+        match self.blocking(Call::SettingsScript {
+            driver: self.id(),
+            changes: changes.clone(),
         })? {
             Reply::Sync(s) => Ok(s),
             _ => Err(unexpected()),
@@ -2581,6 +2593,23 @@ impl Session for RemoteSession {
             .await
         {
             Ok(Reply::SyntaxIssues(v)) => Ok(v),
+            Err(e) => Err(e),
+            Ok(_) => Err(unexpected()),
+        }
+    }
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        match self
+            .host
+            .call(Call::ServerSettings {
+                session: self.id,
+                database: database.map(str::to_string),
+            })
+            .await
+        {
+            Ok(Reply::ServerSettings(v)) => Ok(v),
             Err(e) => Err(e),
             Ok(_) => Err(unexpected()),
         }

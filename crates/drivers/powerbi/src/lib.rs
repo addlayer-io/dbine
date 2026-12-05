@@ -308,6 +308,7 @@ impl Driver for PowerBiDriver {
             vectors: false,
             statement_progress: false,
             statement_stats: false,
+            server_settings: false,
             billed_metadata: false,
         }
     }

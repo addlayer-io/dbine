@@ -748,6 +748,7 @@ impl Driver for OracleDriver {
             // V$SESSION_LONGOPS and V$SQL (see `eta`).
             statement_progress: true,
             statement_stats: true,
+            server_settings: false,
             billed_metadata: false,
         }
     }

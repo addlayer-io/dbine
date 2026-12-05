@@ -366,6 +366,7 @@ impl Driver for GraphDriver {
             vectors: self.flavor != Flavor::Neptune,
             statement_progress: false,
             statement_stats: false,
+            server_settings: false,
             billed_metadata: false,
         }
     }

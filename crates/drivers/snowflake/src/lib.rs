@@ -424,6 +424,7 @@ impl Driver for SnowflakeDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            server_settings: false,
             billed_metadata: false,
         }
     }

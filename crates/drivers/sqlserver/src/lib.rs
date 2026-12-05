@@ -379,6 +379,7 @@ impl Driver for SqlServerDriver {
             // sys.dm_exec_requests and sys.dm_exec_query_stats (see `eta`).
             statement_progress: eta::supported(self.variant),
             statement_stats: eta::supported(self.variant),
+            server_settings: false,
             billed_metadata: false,
         }
     }

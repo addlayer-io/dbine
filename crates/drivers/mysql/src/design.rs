@@ -43,6 +43,7 @@ pub(crate) fn capabilities(v: Variant) -> Capabilities {
         vectors: crate::vectors::supported(v),
         statement_progress: crate::eta::progress_supported(v),
         statement_stats: crate::eta::stats_supported(v),
+        server_settings: false,
         billed_metadata: false,
     }
 }
