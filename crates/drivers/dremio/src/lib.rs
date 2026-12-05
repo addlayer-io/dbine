@@ -26,6 +26,7 @@ mod rename;
 mod scheduler;
 mod script;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod tls;
@@ -195,8 +196,24 @@ impl Driver for DremioDriver {
             cancel_query: true,
             jobs: true,
             scheduler: true,
+            // `sys.options`, `sys.boot`, sources (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER SYSTEM SET` / `RESET`, the `dremio.conf` lines for boot
+    /// options and the REST request for a source's policies (see
+    /// [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn designer(&self) -> Option<DesignerSpec> {
@@ -1333,6 +1350,16 @@ impl Session for DremioSession {
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         self.cancel.flag.store(false, Ordering::SeqCst);
         self.processes_list().await
+    }
+
+    /// The options, boot options, the database's policies and the sources
+    /// (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        settings::read(self, database).await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
