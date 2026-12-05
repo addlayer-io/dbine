@@ -452,3 +452,5 @@ configCompare.json:source.snapshot
 configCompare.json:source.database
 configCompare.json:scope.server
 configCompare.json:scope.database
+backend:Base (archivo)
+backend:Base de datos / {0}
