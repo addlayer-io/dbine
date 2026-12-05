@@ -65,6 +65,7 @@ mod properties;
 mod scheduler;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -366,7 +367,8 @@ impl Driver for GraphDriver {
             vectors: self.flavor != Flavor::Neptune,
             statement_progress: false,
             statement_stats: false,
-            server_settings: false,
+            // SHOW SETTINGS, SHOW CONFIG, Neptune's /status (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
     }
@@ -473,6 +475,20 @@ impl Driver for GraphDriver {
 
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
         security::spec(self.flavor)
+    }
+
+    /// `dbms.setConfigValue` and `ALTER DATABASE` (Neo4j), `SET DATABASE
+    /// SETTING` (Memgraph); Neptune changes only through its parameter
+    /// groups (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        self.flavor != Flavor::Neptune
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes)
     }
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
@@ -2632,6 +2648,15 @@ impl Session for GraphSession {
                 }))
             }
         }
+    }
+
+    /// The server's settings, plugins and the database's options (see
+    /// [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {
