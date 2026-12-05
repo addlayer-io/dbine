@@ -2,13 +2,13 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-05._
+_Updated 2026-12-04._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
-| claude-security (source-code review) | 0 | 0 | 7 | 21 |
+| claude-security (source-code review) | 0 | 0 | 1 | 1 |
 | OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
@@ -17,40 +17,14 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
-| CS-0a7f3ac0ce | MEDIUM | claude-security | Improper Privilege Management | `src-tauri` | pending |
-| CS-558ce1fe26 | MEDIUM | claude-security | Improper Privilege Management | `crates/drivers/sqlserver` | pending |
-| CS-74fb77b700 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
-| CS-b6c9870d19 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/drivers/postgres` | pending |
-| CS-cd117acc17 | MEDIUM | claude-security | Uncontrolled Search Path Element | `crates/dbine-driver` | pending |
-| CS-e085c93d5f | MEDIUM | claude-security | SQL Injection | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| CS-0909acef9d | LOW | claude-security | Server-Side Request Forgery (SSRF) | `crates/dbine-core` | pending |
-| CS-15cdebe8dc | LOW | claude-security | Server-Side Request Forgery (SSRF) | `src-tauri` | pending |
-| CS-178228fab1 | LOW | claude-security | Improper Restriction of Rendered UI Layers or Frames | `crates/dbine-core` | pending |
-| CS-1d597f990d | LOW | claude-security | Improper Privilege Management | `crates/drivers/powerbi` | pending |
-| CS-21f72c9d76 | LOW | claude-security | Inefficient Regular Expression Complexity | `web` | pending |
 | CS-22e1b07325 | LOW | claude-security | Command Injection | `web` | pending |
-| CS-2627c09645 | LOW | claude-security | Incomplete Cleanup | `web` | pending |
-| CS-2b229d7d32 | LOW | claude-security | Cleartext Storage of Sensitive Information | `crates/drivers/powerbi` | pending |
-| CS-2b59382281 | LOW | claude-security | Server-Side Request Forgery (SSRF) | `web` | pending |
-| CS-31b5fe774e | LOW | claude-security | Uncontrolled Recursion | `crates/drivers/clickhouse` | pending |
-| CS-41bfe79f88 | LOW | claude-security | Inefficient Algorithmic Complexity | `web` | pending |
-| CS-43bef15335 | LOW | claude-security | Uncontrolled Recursion | `crates/drivers/powerbi` | pending |
-| CS-441d1eb567 | LOW | claude-security | Incomplete Cleanup | `crates/dbine-core` | pending |
-| CS-513481b91a | LOW | claude-security | Incomplete Cleanup | `src-tauri` | pending |
-| CS-54ec65b68d | LOW | claude-security | Cleartext Storage of Sensitive Information | `src-tauri` | pending |
-| CS-79ea298478 | LOW | claude-security | Incomplete Cleanup | `web` | pending |
-| CS-a2e25f8fe1 | LOW | claude-security | Uncontrolled Recursion | `crates/drivers/powerbi` | pending |
-| CS-a872973f4d | LOW | claude-security | Allocation of Resources Without Limits or Throttling | `crates/drivers/powerbi` | pending |
-| CS-b499622f28 | LOW | claude-security | Interpretation Conflict | `crates/dbine-core` | pending |
-| CS-d98e4dd313 | LOW | claude-security | Improper Restriction of Rendered UI Layers or Frames | `web` | pending |
-| CS-e2214a3a16 | LOW | claude-security | Incorrect Authorization | `src-tauri` | pending |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
-| claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 28 open | Text-only changes after e84874b5, and code the release did not change. |
+| claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 2 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-05 | Rust, TypeScript/Vue and workflows | 0 open | — |
 | osv | 2026-12-05 | every lockfile (Cargo, npm) at [`8c249e6d6`](https://github.com/addlayer-io/dbine/commit/8c249e6d6ffa) | 0 open | — |
 | scorecard | 2026-12-05 | repository settings and workflows at [`7d3c25c6f`](https://github.com/addlayer-io/dbine/commit/7d3c25c6f4a5) | score 7.2/10 | — |
