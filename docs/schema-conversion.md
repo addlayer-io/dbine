@@ -166,12 +166,13 @@ why:
     lists of numbers, with no index, and the plan warns. A table without a
     dense vector can't be loaded into Chroma: every record needs an
     embedding.
-  - The vector index is HNSW with the space `cosine`, `l2` or `ip` (the
-    SPANN of a Chroma Cloud collection is made HNSW with its space, and a
-    sparse vector is left out of the collection: only Chroma Cloud had
-    them, and it is shutting down); a vector without an index gets `l2`,
-    which stores the values as they arrive. Chroma doesn't quantize from its
-    API.
+  - The vector index is HNSW with the space `cosine`, `l2` or `ip`; a SPANN
+    index becomes HNSW with its space and the parameters both have. A
+    vector without an index gets `l2`, which stores the values as they
+    arrive. Chroma doesn't quantize from its API.
+  - Chroma's own server has no sparse vectors: a sparse vector stays in the
+    metadata as its text (pgvector's `{1:0.5}/30000`), with no index or
+    similarity search, and the plan warns.
   - Chroma indexes every metadata key by itself, so the other indexes are
     left out, and it has no unique indexes. Details in
     [vectors.md](vectors.md#chroma).

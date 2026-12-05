@@ -8,9 +8,9 @@
 //!   (`string`, `integer`, `float`, `boolean`; `array`, a list of one of
 //!   them), which Chroma records with the key's inverted index.
 //! - `embedding`, one per record (`vector(768)`; its size fixed by the first
-//!   one written), searched by its HNSW index (SPANN on Chroma Cloud) with a
-//!   space: `cosine`, `l2` or `ip`. Sparse vectors (`sparse_vector`) are
-//!   metadata keys of Chroma Cloud's; Chroma's own server refuses them.
+//!   one written), searched by its HNSW index with a space: `cosine`, `l2`
+//!   or `ip`. Chroma's own server has no sparse vectors (`sparse_vector` is
+//!   only read, from collections that have one).
 //!
 //! Decisions from other engines:
 //!
@@ -40,9 +40,12 @@
 //! - **Vectors** are float32 lists: float64 and int32 lose precision; bits
 //!   become 0 and 1, searched by l2 where the source used Hamming (on 0 and
 //!   1, the squared distance Chroma uses is the count of bits that differ).
+//! - **Sparse vectors** stay in the metadata as their text (pgvector's
+//!   `{1:0.5}/30000`), without an index or similarity search: said.
 //! - **The vector index**: HNSW with `m` (`max_neighbors`),
-//!   `ef_construction` and `ef_search`; SPANN stays SPANN; another
-//!   algorithm becomes HNSW, without its parameters, said. The spaces
+//!   `ef_construction` and `ef_search`; SPANN becomes HNSW, with the
+//!   parameters both have; another algorithm becomes HNSW, without its
+//!   parameters, said. The spaces
 //!   `cosine`, `l2` and `ip`; another distance leaves the index out. A
 //!   vector without an index gets l2 (Chroma's default, which keeps the
 //!   values as they come), said. Chroma doesn't quantize from its API.
@@ -67,26 +70,6 @@ const HNSW_PARAMS: &[&str] = &[
     "sync_threshold",
     "batch_size",
 ];
-/// SPANN parameters Chroma takes.
-const SPANN_PARAMS: &[&str] = &[
-    "search_nprobe",
-    "search_rng_factor",
-    "search_rng_epsilon",
-    "nreplica_count",
-    "write_nprobe",
-    "write_rng_factor",
-    "write_rng_epsilon",
-    "split_threshold",
-    "num_samples_kmeans",
-    "initial_lambda",
-    "reassign_neighbor_count",
-    "merge_threshold",
-    "num_centers_to_merge_to",
-    "ef_construction",
-    "ef_search",
-    "center_drift_threshold",
-];
-
 pub struct Chroma;
 
 pub fn lookup(driver_id: &str) -> Option<&'static dyn Dialect> {
@@ -120,15 +103,11 @@ fn render_vector(t: &L) -> Rendered {
         return Rendered::exact("string");
     };
     if *sparse {
-        let r = Rendered::exact("sparse_vector").with(
+        return Rendered::exact("string").with(
             Warning,
-            TypeChanged,
-            "Vector disperso de Chroma Cloud: el servidor propio de Chroma no guarda vectores dispersos y rechaza los registros que lo traen.",
+            TypeApproximated,
+            "Chroma no tiene vectores dispersos: queda en los metadatos como su texto, sin índice ni búsqueda por similitud.",
         );
-        return match dims {
-            Some(n) => r.with(Info, TypeChanged, format!("Chroma no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {n}.")),
-            None => r,
-        };
     }
     let r = Rendered::exact(match dims {
         Some(n) => format!("vector({n})"),
@@ -144,7 +123,6 @@ fn render_vector(t: &L) -> Rendered {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Field {
     Dense,
-    Sparse,
     Text,
     Other,
     Missing,
@@ -155,9 +133,7 @@ fn field(t: &TableSchema, col: &str) -> Field {
         return Field::Missing;
     };
     let ty = c.data_type.trim().to_ascii_lowercase();
-    if ty == "sparse_vector" {
-        Field::Sparse
-    } else if ty == "vector" || ty.starts_with("vector(") {
+    if ty == "vector" || ty.starts_with("vector(") {
         Field::Dense
     } else if ty == "string" {
         Field::Text
@@ -372,7 +348,6 @@ fn indexes(t: &mut TableSchema, table: &str, report: &mut Report) {
         let out = if ix.vector.is_some() {
             match field(t, &col) {
                 _ if ix.columns.len() != 1 => Some((Dropped, format!("El índice «{name}» no se crea: Chroma indexa un solo vector, el embedding."))),
-                Field::Sparse => Some((Info, format!("El índice «{name}» no hace falta: Chroma Cloud indexa cada vector disperso por su cuenta."))),
                 _ if col != "embedding" => Some((Dropped, format!("El índice «{name}» no se crea: «{col}» no es el embedding del registro, el único vector que Chroma indexa."))),
                 _ if kept.iter().any(|k| k.vector.is_some()) => Some((Dropped, format!("El índice «{name}» no se crea: el embedding ya tiene su índice, y Chroma busca cada colección con una sola distancia."))),
                 _ => None,
@@ -583,7 +558,6 @@ impl Dialect for Chroma {
             .columns
             .iter()
             .filter(|c| !matches!(c.name.as_str(), "id" | "document" | "uri" | "embedding"))
-            .filter(|c| field(t, &c.name) != Field::Sparse)
             .map(|c| c.name.as_str())
             .collect();
         if !keys.is_empty() {
@@ -601,17 +575,17 @@ impl Dialect for Chroma {
     }
 
     /// Another engine's vector index in Chroma's terms (see the module's
-    /// docs). A sparse vector's is kept for `finalize`, which says Chroma
-    /// Cloud indexes it on its own.
+    /// docs). A sparse vector's isn't made: the vector goes to the metadata.
     fn vector_index(
         &self,
         v: &VectorIndex,
         ctx: &VectorIndexCtx<'_>,
     ) -> Result<VectorIndexMapping, String> {
         match ctx.column {
-            Some(L::Vector { sparse: true, .. }) => {
-                return Ok(VectorIndexMapping::new(None, v.clone()))
-            }
+            Some(L::Vector { sparse: true, .. }) => return Err(
+                "Chroma no tiene vectores dispersos (el vector queda como texto en los metadatos)"
+                    .into(),
+            ),
             Some(L::Vector { .. }) | None => {}
             Some(_) => return Err("su columna no es un vector en Chroma".into()),
         }
@@ -656,7 +630,13 @@ impl Dialect for Chroma {
             .filter(|a| !a.is_empty());
         let (algorithm, known): (&str, Option<&[&str]>) = match algorithm.as_deref() {
             None => ("hnsw", Some(HNSW_PARAMS)),
-            Some("spann") => ("spann", Some(SPANN_PARAMS)),
+            Some("spann") => {
+                notes.push(
+                    "el índice SPANN queda HNSW, con los parámetros que tienen los dos: el servidor propio de Chroma indexa con HNSW"
+                        .to_string(),
+                );
+                ("hnsw", Some(HNSW_PARAMS))
+            }
             Some(a) if a.contains("hnsw") => ("hnsw", Some(HNSW_PARAMS)),
             Some("flat") => {
                 notes
@@ -730,7 +710,6 @@ mod tests {
             ("boolean", "boolean"),
             ("vector(3)", "vector(3)"),
             ("vector", "vector"),
-            ("sparse_vector", "sparse_vector"),
         ] {
             let l = d.parse_type(&parse(native));
             assert_eq!(d.render_type(&l).native, back, "{native}");
@@ -752,6 +731,13 @@ mod tests {
         });
         assert_eq!(r.native, "vector(4)");
         assert_eq!(r.notes[0].code, IssueCode::PrecisionLoss);
+        // A sparse vector is read, but Chroma's own server has none: it goes
+        // to the metadata as its text, said.
+        let sparse = d.parse_type(&parse("sparse_vector"));
+        assert!(matches!(sparse, L::Vector { sparse: true, .. }));
+        let r = d.render_type(&sparse);
+        assert_eq!(r.native, "string");
+        assert_eq!(r.notes[0].severity, Severity::Warning);
     }
 
     #[test]
@@ -802,12 +788,19 @@ mod tests {
                 Some(&dense),
             )
             .unwrap();
-        assert_eq!(i.algorithm.as_deref(), Some("spann"));
-        assert_eq!(
-            i.params.get("search_nprobe").map(String::as_str),
-            Some("64")
-        );
-        assert!(!i.params.contains_key("m"));
+        // SPANN becomes HNSW: what both have stays (`m`), SPANN's own goes.
+        assert_eq!(i.algorithm.as_deref(), Some("hnsw"));
+        assert_eq!(i.params.get("m").map(String::as_str), Some("8"));
+        assert!(!i.params.contains_key("search_nprobe"));
+        // A sparse vector's index isn't made.
+        let sparse = L::Vector {
+            dims: None,
+            element: E::F32,
+            sparse: true,
+        };
+        assert!(d
+            .vector_index_pair(&v(None, Some("ip"), &[]), Some(&sparse))
+            .is_err());
         assert!(d
             .vector_index_pair(&v(None, Some("l1"), &[]), Some(&dense))
             .is_err());

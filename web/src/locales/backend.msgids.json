@@ -7900,9 +7900,6 @@
  "Chroma no expone por la API su configuración (el archivo del servidor o sus variables CHROMA_…: puerto, persistencia, CORS, telemetría…): solo los límites que informa a los clientes.": [
   "crates/drivers/chroma/src/settings.rs"
  ],
- "Chroma no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
- ],
  "Chroma no filtra por el embedding (los vecinos se buscan con /query): el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
  ],
@@ -7992,6 +7989,12 @@
  ],
  "Chroma no tiene usuarios ni roles que administrar: su propio servidor no pide credenciales, y las claves de API de Chroma Cloud se crean y se revocan en su panel. Lo que alcanza la clave de la conexión se ve en las propiedades de la base.": [
   "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene vectores dispersos (el vector queda como texto en los metadatos)": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene vectores dispersos: queda en los metadatos como su texto, sin índice ni búsqueda por similitud.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Chroma no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
@@ -18798,9 +18801,6 @@
  ],
  "El índice «{0}» no hace falta sobre «{1}»: ese campo ya está indexado.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
- ],
- "El índice «{0}» no hace falta: Chroma Cloud indexa cada vector disperso por su cuenta.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "El índice «{0}» no hace falta: Chroma indexa cada clave de los metadatos con un índice invertido.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
@@ -56224,9 +56224,6 @@
   "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "Vector disperso de Chroma Cloud: el servidor propio de Chroma no guarda vectores dispersos y rechaza los registros que lo traen.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
- ],
  "Vector sin dimensión fija: Elasticsearch la toma del primer documento.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
@@ -61634,6 +61631,9 @@
  ],
  "el warehouse {0} está suspendido: {1} no lo reanuda para no consumir créditos": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
+ ],
+ "el índice SPANN queda HNSW, con los parámetros que tienen los dos: el servidor propio de Chroma indexa con HNSW": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "el índice _id_ no se puede deshabilitar": [
   "crates/drivers/mongodb/src/index_usage.rs"
