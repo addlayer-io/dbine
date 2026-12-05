@@ -149,3 +149,4 @@ compare.json:report.kind.git
 compare.json:source.git
 search.json:kindUuid
 search.json:kindJson
+configCompare.json:export.fileName

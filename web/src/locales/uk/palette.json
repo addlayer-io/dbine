@@ -60,6 +60,7 @@
       "connect": "Підключитися",
       "disconnect": "Відключитися",
       "monitor": "Монітор сервера",
+      "compareConfig": "Порівняти конфігурацію…",
       "serverJobs": "Джоби сервера",
       "serverBackups": "Резервні копії сервера…",
       "newDatabase": "Нова база даних…",

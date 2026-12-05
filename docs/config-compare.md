@@ -24,7 +24,7 @@ what each one reads, is in
 - At the top: both versions and editions (marked when they differ) and, per
   side, what couldn't be read and why (a view the user can't see, a managed
   service that hides its configuration).
-- **Settings** tab: one row per setting, with A's and B's values, the
+- **Parameters** tab: one row per setting, with A's and B's values, the
   engine's default, where each value comes from (configuration file,
   `ALTER SYSTEM`, command line, default…) and marks for:
   - a change needs a **restart**;
@@ -36,10 +36,10 @@ what each one reads, is in
   Clicking a row shows the engine's description of the setting.
 - **Extensions and plugins** tab: each one with its version on A and on B.
 - Filters: the counts of **Different**, **Only in A**, **Only in B** and
-  **Equal** (each one turns its rows on and off), a search by name or
-  category, the scope (server, database or both), **Show equal** (off by
-  default) and **Show each host's own** (off by default: they differ on
-  every server by nature).
+  **Identical** (each one turns its rows on and off), a search by name or
+  category, the scope (server, database or both), **Show identical** (off
+  by default) and **Show host-specific ones** (off by default: they differ
+  on every server by nature).
 - **⇄** swaps the sides.
 
 ## How values compare
@@ -71,7 +71,7 @@ is never shown, exported, stored in a snapshot or written into a script
 
 Mark the different settings and extensions to change (the different ones
 that can change are marked when the comparison ends; each host's own are
-not), then **Generate script to match… › Make B like A** (or A like B). The
+not), then **Generate script to match… › Make B match A** (or **Make A match B**). The
 target must be a connection whose engine writes the script.
 
 - The script is the engine's own commands (`ALTER SYSTEM SET`, `SET
@@ -93,7 +93,7 @@ target must be a connection whose engine writes the script.
 
 ## Snapshots
 
-**Save snapshot** (the camera beside a connection side, after comparing)
+**Save snapshot…** (the camera beside a connection side, after comparing)
 keeps that side's configuration with a name, to compare a server later with
 how it was, or with a server that isn't reachable now.
 

@@ -611,3 +611,8 @@ search.json:kindJson
 search.json:kindDate
 diagram.json:saved.tables
 diagram.json:saved.notes
+configCompare.json:tab
+configCompare.json:source.snapshot
+configCompare.json:version
+configCompare.json:col.kind
+configCompare.json:export.fileName

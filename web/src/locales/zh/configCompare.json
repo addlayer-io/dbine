@@ -1,0 +1,103 @@
+{
+  "menu": "比较配置…",
+  "tab": "配置",
+  "title": "比较配置",
+  "intro": "比较两台服务器，或一台服务器与已保存快照之间的参数、扩展和版本：在一个环境中正常、在另一个环境中却不行的问题，往往源于某个参数不一致。",
+  "sideA": "A",
+  "sideB": "B",
+  "source": {
+    "live": "连接",
+    "snapshot": "快照",
+    "connection": "连接",
+    "database": "数据库",
+    "pickSnapshot": "选择快照",
+    "noSnapshots": "尚无已保存的快照",
+    "deleteSnapshot": "删除快照",
+    "deleteConfirm": "删除快照“{{name}}”吗？"
+  },
+  "compare": "比较",
+  "swap": "交换两侧",
+  "notSupported": "{{engine}} 不提供其配置信息。",
+  "pickBoth": "请选择两侧要比较的内容。",
+  "loading": "正在读取配置…",
+  "notes": "无法读取的内容",
+  "version": "版本",
+  "versionSame": "版本相同",
+  "status": {
+    "same": "相同",
+    "changed": "不同",
+    "onlyA": "仅在 A",
+    "onlyB": "仅在 B"
+  },
+  "statusOne": {
+    "same": "相同",
+    "changed": "不同",
+    "onlyA": "仅在 A",
+    "onlyB": "仅在 B"
+  },
+  "scope": {
+    "all": "服务器和数据库",
+    "server": "服务器",
+    "database": "数据库"
+  },
+  "filter": {
+    "search": "搜索参数…",
+    "showSame": "显示相同项",
+    "showHost": "显示主机特有项",
+    "hostHint": "路径、端口、地址和标识符：它们在不同服务器之间本来就不同，因此已隐藏。"
+  },
+  "tabs": {
+    "settings": "参数",
+    "extensions": "扩展和插件"
+  },
+  "col": {
+    "name": "参数",
+    "scope": "范围",
+    "default": "默认值",
+    "source": "来源",
+    "restart": "重启",
+    "kind": "类型",
+    "status": "状态"
+  },
+  "badge": {
+    "restart": "更改它需要重启服务器",
+    "pending": "已更改：需重启后生效",
+    "readOnly": "无法更改",
+    "sealed": "机密：按哈希值比较，从不显示",
+    "host": "此主机特有"
+  },
+  "noDescription": "引擎未提供描述。",
+  "empty": "在当前筛选条件下没有差异。",
+  "script": {
+    "button": "生成同步脚本…",
+    "toB": "让 B 与 A 一致",
+    "toA": "让 A 与 B 一致",
+    "hint": "在查询标签页中打开引擎的命令。DBine 不会执行这些命令。",
+    "noSelection": "请勾选要同步的不同参数或扩展。",
+    "notLive": "目标必须是连接，不能是快照。",
+    "notSupported": "{{engine}} 不生成配置脚本。",
+    "nothing": "没有需要更改的内容。",
+    "queryName": "同步配置",
+    "skipped": "已排除：{{list}}",
+    "why": {
+      "readOnly": "无法更改",
+      "sealed": "属于机密：需手动填写",
+      "missingOnTarget": "目标中没有它",
+      "unit": "单位无法精确换算"
+    }
+  },
+  "snapshot": {
+    "save": "保存快照…",
+    "namePrompt": "快照名称",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "快照已保存，并在本机加密。",
+    "noVault": "此系统没有安全存储：无法保存快照。"
+  },
+  "export": {
+    "button": "导出",
+    "html": "HTML 报告",
+    "csv": "CSV",
+    "fileName": "configuration"
+  },
+  "yes": "是"
+}

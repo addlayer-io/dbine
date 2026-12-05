@@ -1,0 +1,103 @@
+{
+  "menu": "Porównaj konfigurację…",
+  "tab": "Konfiguracja",
+  "title": "Porównanie konfiguracji",
+  "intro": "Porównaj parametry, rozszerzenia i wersję dwóch serwerów albo serwera i zapisanego snapshotu: to, co działa w jednym środowisku, a w innym nie, często wynika z parametru, który okazał się inny.",
+  "sideA": "A",
+  "sideB": "B",
+  "source": {
+    "live": "Połączenie",
+    "snapshot": "Snapshot",
+    "connection": "Połączenie",
+    "database": "Baza",
+    "pickSnapshot": "Wybierz snapshot",
+    "noSnapshots": "Nie ma jeszcze zapisanych snapshotów",
+    "deleteSnapshot": "Usuń snapshot",
+    "deleteConfirm": "Usunąć snapshot „{{name}}”?"
+  },
+  "compare": "Porównaj",
+  "swap": "Zamień strony",
+  "notSupported": "{{engine}} nie udostępnia swojej konfiguracji.",
+  "pickBoth": "Wybierz, co porównać po każdej stronie.",
+  "loading": "Odczytywanie konfiguracji…",
+  "notes": "Czego nie udało się odczytać",
+  "version": "Wersja",
+  "versionSame": "Ta sama wersja",
+  "status": {
+    "same": "Takie same",
+    "changed": "Różne",
+    "onlyA": "Tylko w A",
+    "onlyB": "Tylko w B"
+  },
+  "statusOne": {
+    "same": "takie samo",
+    "changed": "różne",
+    "onlyA": "tylko w A",
+    "onlyB": "tylko w B"
+  },
+  "scope": {
+    "all": "Serwer i baza",
+    "server": "Serwer",
+    "database": "Baza"
+  },
+  "filter": {
+    "search": "Szukaj parametru…",
+    "showSame": "Pokaż takie same",
+    "showHost": "Pokaż właściwe dla hosta",
+    "hostHint": "Ścieżki, porty, adresy i identyfikatory z natury różnią się między serwerami, dlatego są ukryte."
+  },
+  "tabs": {
+    "settings": "Parametry",
+    "extensions": "Rozszerzenia i wtyczki"
+  },
+  "col": {
+    "name": "Parametr",
+    "scope": "Zakres",
+    "default": "Domyślna",
+    "source": "Źródło",
+    "restart": "Restart",
+    "kind": "Typ",
+    "status": "Stan"
+  },
+  "badge": {
+    "restart": "Zmiana wymaga restartu serwera",
+    "pending": "Zmieniono: czeka na restart, aby zadziałać",
+    "readOnly": "Nie można zmienić",
+    "sealed": "Sekret: porównywany po haszu, nigdy nie jest pokazywany",
+    "host": "Właściwe dla tego hosta"
+  },
+  "noDescription": "Silnik nie udostępnia opisu.",
+  "empty": "Brak różnic przy tych filtrach.",
+  "script": {
+    "button": "Wygeneruj skrypt wyrównujący…",
+    "toB": "Dopasuj B do A",
+    "toA": "Dopasuj A do B",
+    "hint": "Otwiera polecenia silnika w karcie zapytania. DBine ich nie wykonuje.",
+    "noSelection": "Zaznacz różniące się parametry lub rozszerzenia, które chcesz wyrównać.",
+    "notLive": "Celem musi być połączenie, a nie snapshot.",
+    "notSupported": "{{engine}} nie generuje skryptów konfiguracji.",
+    "nothing": "Nie zostało nic do zmiany.",
+    "queryName": "Wyrównanie konfiguracji",
+    "skipped": "Pominięto: {{list}}",
+    "why": {
+      "readOnly": "nie można zmienić",
+      "sealed": "to sekret: trzeba go wpisać ręcznie",
+      "missingOnTarget": "cel go nie ma",
+      "unit": "jednostki nie przeliczają się dokładnie"
+    }
+  },
+  "snapshot": {
+    "save": "Zapisz snapshot…",
+    "namePrompt": "Nazwa snapshotu",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot zapisany, zaszyfrowany na tym komputerze.",
+    "noVault": "Ten system nie ma bezpiecznego magazynu: nie można zapisać snapshotu."
+  },
+  "export": {
+    "button": "Eksportuj",
+    "html": "Raport HTML",
+    "csv": "CSV",
+    "fileName": "konfiguracja"
+  },
+  "yes": "tak"
+}

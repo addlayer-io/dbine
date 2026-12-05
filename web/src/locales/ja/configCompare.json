@@ -1,0 +1,103 @@
+{
+  "menu": "設定を比較…",
+  "tab": "設定",
+  "title": "設定を比較",
+  "intro": "2 つのサーバー、またはサーバーと保存済みスナップショットのパラメーター、拡張機能、バージョンを比較します。ある環境では動くのに別の環境では動かない場合、原因はパラメーターの違いであることがよくあります。",
+  "sideA": "A",
+  "sideB": "B",
+  "source": {
+    "live": "接続",
+    "snapshot": "スナップショット",
+    "connection": "接続",
+    "database": "データベース",
+    "pickSnapshot": "スナップショットを選択",
+    "noSnapshots": "保存済みのスナップショットはまだありません",
+    "deleteSnapshot": "スナップショットを削除",
+    "deleteConfirm": "スナップショット「{{name}}」を削除しますか？"
+  },
+  "compare": "比較",
+  "swap": "左右を入れ替え",
+  "notSupported": "{{engine}} は設定を取得できません。",
+  "pickBoth": "それぞれの側で比較する対象を選択してください。",
+  "loading": "設定を読み取っています…",
+  "notes": "読み取れなかった項目",
+  "version": "バージョン",
+  "versionSame": "同じバージョン",
+  "status": {
+    "same": "同一",
+    "changed": "相違あり",
+    "onlyA": "A のみ",
+    "onlyB": "B のみ"
+  },
+  "statusOne": {
+    "same": "同一",
+    "changed": "相違あり",
+    "onlyA": "A のみ",
+    "onlyB": "B のみ"
+  },
+  "scope": {
+    "all": "サーバーとデータベース",
+    "server": "サーバー",
+    "database": "データベース"
+  },
+  "filter": {
+    "search": "パラメーターを検索…",
+    "showSame": "同一のものを表示",
+    "showHost": "ホスト固有のものを表示",
+    "hostHint": "パス、ポート、アドレス、識別子はサーバーごとに異なるのが当然のため、非表示にしています。"
+  },
+  "tabs": {
+    "settings": "パラメーター",
+    "extensions": "拡張機能とプラグイン"
+  },
+  "col": {
+    "name": "パラメーター",
+    "scope": "スコープ",
+    "default": "デフォルト",
+    "source": "ソース",
+    "restart": "再起動",
+    "kind": "種類",
+    "status": "状態"
+  },
+  "badge": {
+    "restart": "変更にはサーバーの再起動が必要です",
+    "pending": "変更済み：反映には再起動が必要です",
+    "readOnly": "変更できません",
+    "sealed": "シークレット：ハッシュで比較され、表示されません",
+    "host": "このホスト固有"
+  },
+  "noDescription": "エンジンから説明は提供されていません。",
+  "empty": "これらのフィルターでは差異はありません。",
+  "script": {
+    "button": "揃えるスクリプトを生成…",
+    "toB": "B を A に揃える",
+    "toA": "A を B に揃える",
+    "hint": "エンジンのコマンドをクエリタブで開きます。DBine は実行しません。",
+    "noSelection": "揃えたい相違のあるパラメーターまたは拡張機能を選択してください。",
+    "notLive": "対象はスナップショットではなく接続にしてください。",
+    "notSupported": "{{engine}} は設定スクリプトを生成できません。",
+    "nothing": "変更するものがありません。",
+    "queryName": "設定を揃える",
+    "skipped": "除外されたもの：{{list}}",
+    "why": {
+      "readOnly": "変更できません",
+      "sealed": "シークレットのため、手動で入力する必要があります",
+      "missingOnTarget": "対象に存在しません",
+      "unit": "単位を正確に変換できません"
+    }
+  },
+  "snapshot": {
+    "save": "スナップショットを保存…",
+    "namePrompt": "スナップショット名",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "スナップショットを保存しました。このマシン上で暗号化されています。",
+    "noVault": "このシステムには安全なストアがないため、スナップショットを保存できません。"
+  },
+  "export": {
+    "button": "エクスポート",
+    "html": "HTML レポート",
+    "csv": "CSV",
+    "fileName": "configuration"
+  },
+  "yes": "はい"
+}

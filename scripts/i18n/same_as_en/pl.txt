@@ -298,3 +298,5 @@ results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
 diagram.json:saved.defaultName
+configCompare.json:source.snapshot
+configCompare.json:col.restart
