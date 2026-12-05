@@ -1118,3 +1118,14 @@ These four take camelCase fields (`connectionId`, `labelColumn`), unlike most of
 - **Cancel (`vector_map`):** `cancel_query` with `session_id` `vmap:<mapId>` stops the read and the projection (`cancelled`). The session is removed when the command ends.
 - `ai_embed` turns `text` into a vector with an embeddings model of a provider set up for the assistant: `provider` is `embedded`, `ollama`, `lm_studio`, `openai`, `azure_openai`, `gemini`, `xai` or `openai_compatible`; `anthropic`, `claude_code` and `codex` can't embed and return `bad_request`. A built-in model (`nomic-embed-text-v1.5`, `bge-m3`) must be downloaded first (`ai_download_model`, event `ai-download`). When `dims` (the column's dimensions) is given, the answer's length is checked against it: a longer answer is asked again once for `dims` (the `dimensions` parameter), and a mismatch returns `bad_request`; a vector is never cut. The built-in models give their own length only. A provider that fails returns `connect`. It has no event and no cancel; each request to the provider times out after 60 s.
 - `ai_embed_models` lists the provider's embedding models, `id` being what goes in `ai_embed`'s `model`: the built-in catalog with `detail` saying whether each is downloaded, and, for Ollama, LM Studio and the API-key providers, the models whose name looks like an embedding model (an API-key provider that isn't configured returns `bad_request`). Any other model can be typed by hand.
+
+## Configuration compare ([`config-compare.md`](config-compare.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `server_settings` | `{ connection_id, database }` | `ServerSettings` |
+| `settings_script` | `{ connection_id, changes: SettingsChanges }` | `{ statements, warnings }` |
+
+- `server_settings` reads the connection's configuration (`Session::server_settings`) on a session of `database` (`""`: the connection's own; the database's settings and extensions come only when one is given). `ServerSettings` is `{ version, edition?, settings, extensions, notes }`; each setting `{ scope: "server" | "database", category?, name, value?, hash?, unit?, kind?, default?, source?, description?, restart?, pending_restart, read_only, host_specific }`, each extension `{ scope, name, version?, kind, status? }`. A secret has no `value`, only `hash` (SHA-256, hex). An engine without it returns `unsupported`.
+- `settings_script` asks the target connection's driver (`Driver::settings_script`) for the statements that apply `changes` (`{ database?, settings: [{ scope, name, value?, unit?, restart? }], extensions: [{ scope, name, kind, version?, action: "install" | "update" | "remove" }] }`; `value` absent: back to the default). It runs nothing: the UI opens the statements in a query tab.
+- Snapshots are kept with `sealed_get` / `sealed_set` in the slot `config_snapshots` (a JSON array of `{ id, name, taken_at, connection, driver, database, settings }`).
