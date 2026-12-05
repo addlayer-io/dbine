@@ -65,16 +65,6 @@
   ],
   "findings": [
     {
-      "id": "CS-22e1b07325",
-      "source": "claude-security",
-      "severity": "LOW",
-      "kind": "Command Injection",
-      "cwe": "CWE-1427",
-      "component": "web",
-      "found": "2026-11-25",
-      "status": "open"
-    },
-    {
       "id": "CS-f6d123e53c",
       "source": "claude-security",
       "severity": "MEDIUM",

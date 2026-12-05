@@ -8,7 +8,7 @@ _Updated 2026-12-05._
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
-| claude-security (source-code review) | 0 | 0 | 1 | 1 |
+| claude-security (source-code review) | 0 | 0 | 1 | 0 |
 | OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
@@ -18,13 +18,12 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| CS-22e1b07325 | LOW | claude-security | Command Injection | `web` | pending |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
-| claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 2 open | Text-only changes after e84874b5, and code the release did not change. |
+| claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 1 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-05 | Rust, TypeScript/Vue and workflows | 0 open | — |
 | osv | 2026-12-05 | every lockfile (Cargo, npm) at [`7b966525d`](https://github.com/addlayer-io/dbine/commit/7b966525d656) | 0 open | — |
 | scorecard | 2026-12-05 | repository settings and workflows at [`8c249e6d6`](https://github.com/addlayer-io/dbine/commit/8c249e6d6ffa) | score 7.4/10 | — |
