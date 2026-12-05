@@ -27,6 +27,7 @@ mod schema;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod structure;
@@ -563,7 +564,9 @@ impl Driver for HanaDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
-            server_settings: false,
+            // M_INIFILE_CONTENTS and CONFIGURATION_PARAMETER_PROPERTIES
+            // (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
     }
@@ -740,6 +743,19 @@ impl Driver for HanaDriver {
 
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
         Some(security::spec())
+    }
+
+    /// `ALTER SYSTEM ALTER CONFIGURATION … WITH RECONFIGURE` (see
+    /// `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
@@ -1606,6 +1622,13 @@ impl Session for HanaSession {
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {
         Ok(monitor::snapshot(&self.conn).await)
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read_settings(&self.conn, database.is_some()).await
     }
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {

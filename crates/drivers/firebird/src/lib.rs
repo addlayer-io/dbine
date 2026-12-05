@@ -23,6 +23,7 @@ mod schema;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod transfer;
@@ -560,6 +561,19 @@ impl Driver for FirebirdDriver {
         properties::script(changes)
     }
 
+    /// `ALTER DATABASE` where it applies; the rest is `firebird.conf`
+    /// and `gfix` (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
+    }
+
     fn capabilities(&self) -> Capabilities {
         // A database is a file the client asks the server to create or
         // drop (op_create / op_drop_database), not SQL over a connection.
@@ -575,6 +589,9 @@ impl Driver for FirebirdDriver {
             kill_session: true,
             // MON$DATABASE and ALTER DATABASE (see `properties`).
             database_properties: true,
+            // RDB$CONFIG (4+) and the database's own properties (see
+            // `settings`).
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -1167,6 +1184,14 @@ impl Session for FirebirdSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         self.run(monitor::snapshot).await
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let by_database = database.is_some();
+        self.run(move |c| settings::read(c, by_database)).await
     }
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
