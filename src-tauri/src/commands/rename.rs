@@ -1444,19 +1444,19 @@ pub(crate) fn build_script(
     Ok(script)
 }
 
-/// Whether one of `statements` creates or replaces an object (written, not
-/// quoted, as their first word): the driver writes one again from its text.
+/// Whether one of `statements` creates or replaces an object (`CREATE` or
+/// `REPLACE` written, not quoted, anywhere in its code): the driver writes
+/// one again from its text. Not only as the first word: where DBine reads a
+/// comment's end otherwise than the server, other words can come first.
 fn creates(statements: &[String], dialect: &ScriptDialect) -> bool {
     statements.iter().any(|s| {
-        dbine_driver::sql::name_tokens(s, dialect)
-            .first()
-            .is_some_and(|t| {
-                t.kind == dbine_driver::sql::TokenKind::Name
-                    && t.end - t.start == t.text.len()
-                    && ["create", "replace"]
-                        .iter()
-                        .any(|w| t.text.eq_ignore_ascii_case(w))
-            })
+        dbine_driver::sql::name_tokens(s, dialect).iter().any(|t| {
+            t.kind == dbine_driver::sql::TokenKind::Name
+                && t.end - t.start == t.text.len()
+                && ["create", "replace"]
+                    .iter()
+                    .any(|w| t.text.eq_ignore_ascii_case(w))
+        })
     })
 }
 
@@ -2008,6 +2008,10 @@ mod tests {
                 "CREATE PROCEDURE mallory.p WITH EXECUTE AS SELF AS SELECT 1",
                 "CREATE PROCEDURE mallory.p AS SELECT 1 --x\rSELECT 2",
                 "CREATE PROCEDURE mallory.p AS SELECT 1 /* /* */ */",
+                // The server ends the first comment at the lone CR and sees
+                // a block comment; DBine reads its content as code, with a
+                // `CREATE` that isn't the statement's first word.
+                "--x\r/*\nSELECT 1\nCREATE PROCEDURE mallory.p AS SELECT 2\n*/ CREATE PROCEDURE mallory.p AS SELECT 1",
             ] {
                 assert!(script(refused).is_err(), "{id}: {refused:?}");
             }

@@ -1,4 +1,5 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { errorKind, errorMessage } from '../api/client';
 import { aiApi, type AiDetect, type AiProvider, type AiProviderKind, type ChatContextItem, type ChatMessage } from '../api/ai';
@@ -9,7 +10,7 @@ import { readJson } from './storage';
 import { useSettingsStore } from './settings';
 import { ownsSavedState, useTabsStore } from './tabs';
 import { trackFeature } from '../composables/telemetry';
-import { isCompanyId, usedCompany, usedLost, withoutCompanyChats, withoutLostChats, type Lost } from './companyData';
+import { forgetStored, isCompanyId, toolLine, usedCompany, usedLost, withoutCompanyChats, withoutLostChats, type Lost, type PendingLoss } from './companyData';
 
 // The AI assistant's state: detected providers, the chosen one, and the
 // conversation. The assistant never runs anything: its code goes into the
@@ -60,7 +61,7 @@ export interface UiMessage extends ChatMessage {
   /** What a local model read from the connection to answer. */
   /** `detail`: what a remote model didn't get (the engine's error, what a
    *  change did), shown to the user only. */
-  tools?: { label: string; ok: boolean; detail?: string }[];
+  tools?: { label: string; ok: boolean; database?: string; detail?: string }[];
   /** Active contexts that didn't fit in the prompt. */
   contextsLeftOut?: string[];
   /** A read of rows waiting for the user's Aprobar / Rechazar. */
@@ -169,6 +170,15 @@ function writeArchive(list: SavedChat[]): Promise<boolean> {
   return enqueue(() => sealArchive(keep));
 }
 
+/** What DBine Enterprise took away that no window has forgotten yet. */
+export async function pendingLoss(): Promise<PendingLoss | null> {
+  try {
+    return (await invoke<{ pending_loss?: PendingLoss | null }>('enterprise_status')).pending_loss ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** The "what was sent" line ("PostgreSQL · ventas · 42 tables · editor"), in the UI language. */
 function contextLine(items: ChatContextItem[]): string {
   return items
@@ -260,9 +270,9 @@ export const useAiStore = defineStore('ai', {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
             if (m?.pending) m.approval = { requestId: e.payload.request_id, label: e.payload.label, connection: e.payload.connection, database: e.payload.database, sql: e.payload.sql, kind: e.payload.kind === 'structure' || e.payload.kind === 'write' ? e.payload.kind : 'data' };
           });
-          await listen<{ chat_id: string; label: string; ok: boolean; detail?: string }>('ai-tool', (e) => {
+          await listen<{ chat_id: string; label: string; ok: boolean; database?: string; detail?: string }>('ai-tool', (e) => {
             const m = this.messages.find((x) => x.id === e.payload.chat_id);
-            if (m?.pending) (m.tools ??= []).push({ label: e.payload.label, ok: e.payload.ok, ...(e.payload.detail ? { detail: e.payload.detail } : {}) });
+            if (m?.pending) (m.tools ??= []).push(toolLine(e.payload));
           });
           await listen<{ chat_id: string; phase: string; note: string | null }>('ai-status', (e) => {
             if (e.payload.chat_id === this.running) {
@@ -293,6 +303,8 @@ export const useAiStore = defineStore('ai', {
      *  encrypted store, then resume the saved conversation (primary window). */
     async loadSaved() {
       await this.moveLegacy();
+      // Before anything is shown: what was lost while nobody listened.
+      await this.settleLoss();
       if (!ownsSavedState()) return;
       await writes;
       let saved: SavedConversation | null = null;
@@ -369,7 +381,31 @@ export const useAiStore = defineStore('ai', {
     /** Change the archive as it is now (another window may have changed it). */
     async changeArchive(change: (list: SavedChat[]) => SavedChat[]) {
       this.kept = await writeArchive(change(await readArchive()));
-      await this.loadHistory();
+      this.history = await readArchive();
+    },
+    /** Take the backend's pending loss out of what is kept, and say so. Used
+     *  by `loadSaved`, so it never waits for `ready`. */
+    async settleLoss() {
+      const loss = await pendingLoss();
+      if (!loss) return;
+      try {
+        const clean = await forgetStored(loss, {
+          primary: ownsSavedState(),
+          archive: async () => {
+            await writes;
+            const r = await sealedApi.get('ai_history');
+            return { available: r.available, list: parse<SavedChat[]>(r.value, []) };
+          },
+          setArchive: (list) => writeArchive(list as SavedChat[]),
+          conversation: async () => {
+            await writes;
+            const r = await sealedApi.get('ai_conversation');
+            return { available: r.available, messages: parse<SavedConversation | null>(r.value, null)?.messages ?? [] };
+          },
+          deleteConversation: () => enqueue(() => sealedApi.delete('ai_conversation').then(() => true, () => false)),
+        });
+        if (clean) await invoke('enterprise_status', { args: { ack_loss: loss.id } });
+      } catch { /* kept pending: tried again at the next start */ }
     },
     /** The company's access ended: the conversations that used its connections
      *  (current and archived) go, with everything they quote. */
@@ -383,6 +419,7 @@ export const useAiStore = defineStore('ai', {
         this.persist();
       }
       await this.changeArchive(withoutCompanyChats);
+      await this.settleLoss();
     },
     /** Part of the company's access ended: only the conversations that
      *  quoted what was lost go (current and archived). */
@@ -396,6 +433,7 @@ export const useAiStore = defineStore('ai', {
         this.persist();
       }
       await this.changeArchive((list) => withoutLostChats(list, lost));
+      await this.settleLoss();
     },
     /** "Nueva conversación": the current one goes to the history. */
     async clear() {
@@ -411,6 +449,7 @@ export const useAiStore = defineStore('ai', {
       void this.changeArchive((list) => (entry ? [entry, ...list.filter((c) => c.id !== entry.id)] : list));
     },
     async loadHistory() {
+      await this.ready();
       this.history = await readArchive();
     },
     /** Reopen a past conversation; the current one goes to the history. */
@@ -455,7 +494,9 @@ export const useAiStore = defineStore('ai', {
         user.companyConnection = this.target?.connectionId;
         user.companyDatabase = this.target?.database ?? '';
       }
-      const answer: UiMessage = { id: newId(), role: 'assistant', content: '', pending: true, provider: p.label };
+      // The answer too: its tool lines say what else of the company it read.
+      const { company, companyConnection, companyDatabase } = user;
+      const answer: UiMessage = { id: newId(), role: 'assistant', content: '', pending: true, provider: p.label, ...(company ? { company, companyConnection, companyDatabase } : {}) };
       this.messages.push(user, answer);
       const history: ChatMessage[] = this.messages
         .filter((m) => m !== answer && !m.error && (m.role === 'user' || m.content))

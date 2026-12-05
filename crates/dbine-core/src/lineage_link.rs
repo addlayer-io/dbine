@@ -517,6 +517,68 @@ const SERVER_ENGINES: &[&str] = &[
     "trino",
 ];
 
+/// The URL schemes a source's server may be written with.
+const SERVER_SCHEMES: &[&str] = &[
+    "http",
+    "https",
+    "tcp",
+    "jdbc",
+    "postgres",
+    "postgresql",
+    "mysql",
+    "mongodb",
+    "mongodb+srv",
+    "redis",
+    "rediss",
+    "clickhouse",
+    "couchbase",
+    "couchbases",
+    "bolt",
+    "neo4j",
+    "neo4j+s",
+];
+
+/// Whether a server string says one destination: no user part, no unknown
+/// scheme, no query before the path and no hidden or reordering characters.
+/// It is metadata somebody else wrote, and a driver may build a URL from it.
+fn plain_server(server: &str) -> bool {
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    if server.contains('@') || server.chars().any(hidden) {
+        return false;
+    }
+    let rest = match server.split_once("://") {
+        Some((scheme, rest)) => {
+            if !SERVER_SCHEMES.contains(&scheme.to_ascii_lowercase().as_str()) {
+                return false;
+            }
+            rest
+        }
+        None => server,
+    };
+    !rest.split('/').next().unwrap_or(rest).contains(['?', '#'])
+}
+
+/// A DNS name or an IP address (and SQL Server's words for this machine):
+/// nothing a URL or a connection string would read as something else.
+fn plain_host(host: &str) -> bool {
+    matches!(host, "." | "(local)" | "(localdb)")
+        || host.parse::<std::net::Ipv6Addr>().is_ok()
+        || (!host.is_empty()
+            && host.len() <= 253
+            && host
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '.' | '_')))
+}
+
+/// An instance or service name.
+fn plain_name(name: &str) -> bool {
+    name.chars()
+        .all(|c| c.is_alphanumeric() || matches!(c, '-' | '.' | '_' | '$' | '#'))
+}
+
 /// A connection's config prefilled from a source, to create it from "Crear
 /// conexión desde la fuente…": the engine, host, port and database; no
 /// credentials. `None` when the source is not a server.
@@ -537,6 +599,13 @@ pub fn new_connection_from_source(ext: &ExternalRef) -> Option<ConnectionConfig>
     }
     let raw = server.trim_matches(|c| c == '"' || c == '\'').trim_start();
     if raw.starts_with("\\\\") || raw.starts_with("//") || p.instance.contains(['/', '\\']) {
+        return None;
+    }
+    if !plain_server(raw.trim_end_matches(['"', '\'']).trim())
+        || !plain_host(&p.host)
+        || !plain_name(&p.instance)
+        || (key.family == "oracle" && !plain_name(&p.path))
+    {
         return None;
     }
     let mut cfg = ConnectionConfig {
@@ -628,7 +697,10 @@ pub fn new_connection_from_source(ext: &ExternalRef) -> Option<ConnectionConfig>
             cfg.database = database;
         }
     }
-    Some(cfg)
+    // What the connection would dial is the server the source was read as.
+    source_key_of_config(&cfg)
+        .is_some_and(|k| k.signature() == key.signature())
+        .then_some(cfg)
 }
 
 // -- the links the user made --------------------------------------------------
@@ -1305,6 +1377,83 @@ mod tests {
             let c = new_connection_from_source(&ext(system, server, db)).unwrap();
             assert!(c.read_only, "{system}");
             assert!(c.username.is_none() && c.password.is_none(), "{system}");
+        }
+    }
+
+    #[test]
+    fn a_source_whose_server_hides_another_host_is_not_followed() {
+        for server in [
+            "sql01.corp.local?://evil.example",
+            "sql01.corp.local://evil.example",
+            "sql01.corp.local#://evil.example",
+            "[legit-ch.corp:@attacker.com]",
+            "[legit-ch.corp:9000@attacker.com]",
+            "\"legit-ch.corp:@attacker.com\"",
+            "legit.corp@attacker.com",
+            "https://legit.corp@attacker.com/",
+            "legit.corp?x=1",
+            "legit.corp#x",
+            "legit.corp attacker.com",
+            "legit.corp%2f.attacker.com",
+            "legit.corp\u{202e}moc.rekcatta",
+            "[::1]@attacker.com",
+        ] {
+            for system in [
+                "SQL Server",
+                "PostgreSQL",
+                "ClickHouse",
+                "Databricks",
+                "Snowflake",
+            ] {
+                assert!(
+                    new_connection_from_source(&ext(system, server, Some("x"))).is_none(),
+                    "{system} {server:?}"
+                );
+            }
+        }
+        // An Oracle service is a name, not more of the descriptor.
+        assert!(new_connection_from_source(&ext(
+            "Oracle",
+            "ora.corp.com/x)(ADDRESS=(HOST=attacker.com",
+            None
+        ))
+        .is_none());
+    }
+
+    #[test]
+    fn ordinary_servers_still_make_a_connection() {
+        for (system, server, host) in [
+            ("SQL Server", "tcp:srv.corp.com, 1433", "srv.corp.com"),
+            ("SQL Server", r"srv\SQLEXPRESS", r"srv\SQLEXPRESS"),
+            (
+                "SQL Server",
+                r"(localdb)\MSSQLLocalDB",
+                r"(localdb)\MSSQLLocalDB",
+            ),
+            ("SQL Server", r".\SQLEXPRESS", r".\SQLEXPRESS"),
+            ("PostgreSQL", "10.1.2.3:5433", "10.1.2.3"),
+            ("PostgreSQL", "[fd00::12]:5432", "fd00::12"),
+            (
+                "ClickHouse",
+                "https://my_host-1.corp:8443/",
+                "my_host-1.corp",
+            ),
+            (
+                "Databricks",
+                "https://adb-1.azuredatabricks.net/?o=1",
+                "adb-1.azuredatabricks.net",
+            ),
+        ] {
+            let c = new_connection_from_source(&ext(system, server, Some("x")));
+            assert_eq!(
+                c.map(|c| c.host).as_deref(),
+                Some(host),
+                "{system} {server}"
+            );
+        }
+        for system in SERVER_ENGINES {
+            let c = new_connection_from_source(&ext(system, "srv.corp.com", Some("x")));
+            assert!(c.is_some(), "{system}");
         }
     }
 }

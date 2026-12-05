@@ -654,6 +654,19 @@ impl TokenProvider {
         )
         .await
         .map_err(admin_consent_error)?;
+        self.store_admin(set)
+    }
+
+    /// Keeps the consent's token only if the connection's own account gave
+    /// it: whoever else signed in in that window (an administrator) must not
+    /// become the connection's identity, so nothing is stored or rebound.
+    fn store_admin(&self, set: TokenSet) -> Result<()> {
+        let account = self.account_of(&set.access);
+        if !self.account().is_some_and(|a| same_account(&a, &account)) {
+            return Err(auth(
+                "Microsoft Entra ID renovó la sesión con otra cuenta que la de esta conexión: volvé a intentar para iniciar sesión de nuevo.",
+            ));
+        }
         self.store(Audience::PowerBiAdmin, set, Origin::SignIn)
             .map(|_| ())
     }
@@ -1099,6 +1112,28 @@ pub(crate) mod tests {
         set.refresh = Some(Secret::new("rt-base"));
         p.store(Audience::PowerBi, set, Origin::SignIn).unwrap();
         p
+    }
+
+    /// An administrator who signs in in the consent's browser window doesn't
+    /// become the connection's account.
+    #[test]
+    fn authorizing_the_admin_api_with_another_account_is_refused() {
+        let tid = "77777777-7777-7777-7777-7777777777aa";
+        let p = signed_in(tid, "own-account", Endpoints::test("http://127.0.0.1:1"));
+        let e = p.store_admin(set_for(tid, "the-admin")).unwrap_err();
+        assert!(e.to_string().contains("otra cuenta"), "{e}");
+        assert_eq!(p.account().unwrap().object_id, "own-account");
+        let other = Account {
+            tenant_id: tid.into(),
+            object_id: "the-admin".into(),
+            upn: None,
+            scopes: Vec::new(),
+        };
+        for audience in [Audience::PowerBi, Audience::PowerBiAdmin] {
+            assert_eq!(lookup(&p.key(&other, audience), now()), Lookup::Miss);
+        }
+        // The connection's own account authorizes it.
+        p.store_admin(set_for(tid, "own-account")).unwrap();
     }
 
     #[tokio::test]

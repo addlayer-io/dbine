@@ -9,7 +9,7 @@ import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
 import type { ExternalRef, SourceCandidate, SourceMatch } from '../api/types';
 import { openExternalLink } from '../composables/externalLink';
-import { loginReady, planForSource } from '../composables/lineageSource';
+import { autoStep, destination, loginReady, planForSource } from '../composables/lineageSource';
 import { useConnectionsStore } from '../stores/connections';
 import EngineIcon from './EngineIcon.vue';
 import LinkText from './LinkText.vue';
@@ -81,9 +81,9 @@ async function unlink() {
   }
   await resolve();
 }
-/** Following a source needs no step of its own: with one connection it is followed as the card is
- *  selected, and with none the engine's login form is here (or it connects at once when the engine needs
- *  no login). The connection is the lineage's own, hidden from the explorer. */
+/** With one connection the source is followed as the card is selected. With none, nothing connects on
+ *  its own: the panel shows where a new connection would point, with the engine's login form or just
+ *  the button. That connection is the lineage's own, hidden from the explorer. */
 const plan = computed(() => planForSource(match.value));
 const user = ref('');
 const password = ref('');
@@ -95,12 +95,9 @@ let auto = '';
 watch(plan, (p) => {
   const m = match.value;
   if (!p || !m || props.busy || connecting.value || auto === m.signature + p.kind) return;
-  if (p.kind === 'follow') {
+  if (autoStep(p) && p.kind === 'follow') {
     auto = m.signature + p.kind;
     void go(p.candidate);
-  } else if (p.kind === 'connect') {
-    auto = m.signature + p.kind;
-    void connect();
   }
 });
 watch(() => [props.connectionId, props.source], () => {
@@ -196,7 +193,7 @@ async function connect() {
           <div class="ls-dim">{{ $t('dependencies:cross.remembered') }}</div>
         </template>
         <template v-else-if="plan?.kind === 'login'">
-          <div class="ls-dim">{{ $t('dependencies:cross.loginIntro', { source: [source.server, source.database].filter(Boolean).join(' · ') }) }}</div>
+          <div class="ls-dim">{{ $t('dependencies:cross.loginIntro', { source: destination(match.prefill) }) }}</div>
           <form class="ls-form" autocomplete="off" @submit.prevent="connect">
             <el-input v-model="user" size="small" :placeholder="$t('dependencies:cross.user')" :aria-label="$t('dependencies:cross.user')" autocomplete="off" data-ls-user />
             <el-input v-model="password" size="small" type="password" show-password :placeholder="$t('dependencies:cross.password')" :aria-label="$t('dependencies:cross.password')" autocomplete="new-password" data-ls-password />
@@ -208,10 +205,13 @@ async function connect() {
           <div class="ls-dim">{{ $t('dependencies:cross.loginNote') }}</div>
         </template>
         <template v-else-if="plan?.kind === 'connect'">
-          <div class="ls-dim"><el-icon class="is-loading"><ei-loading /></el-icon> {{ $t('dependencies:cross.connecting') }}</div>
-          <div v-if="failed" class="ls-actions">
-            <el-button size="small" type="primary" :loading="connecting || busy" @click="connect">{{ $t('dependencies:cross.create') }}</el-button>
+          <div class="ls-conn" data-ls-destination>
+            <EngineIcon :id="match.prefill!.driver" :name="match.prefill!.driver" :size="14" /> <strong class="ls-dest">{{ destination(match.prefill) }}</strong>
           </div>
+          <div class="ls-actions">
+            <el-button size="small" type="primary" :loading="connecting || busy" data-ls-connect @click="connect">{{ $t('dependencies:cross.create') }}</el-button>
+          </div>
+          <div v-if="connecting" class="ls-dim"><el-icon class="is-loading"><ei-loading /></el-icon> {{ $t('dependencies:cross.connecting') }}</div>
         </template>
         <template v-else>
           <div class="ls-dim">{{ $t('dependencies:cross.noServer') }}</div>
@@ -229,6 +229,7 @@ async function connect() {
 .ls-link { font-family: var(--nm-mono); font-size: 11.5px; }
 .ls-dim { color: var(--nm-text-dim); }
 .ls-conn { display: flex; align-items: center; gap: 6px; color: var(--nm-text-strong); }
+.ls-dest { overflow-wrap: anywhere; }
 .ls-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .ls-actions :deep(.el-button) { margin: 0; }
 .ls-pick { width: 100%; }

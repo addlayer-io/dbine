@@ -281,8 +281,11 @@ pub async fn pair<S: AsyncReadExt + AsyncWriteExt + Unpin>(
 ) -> Result<Channel<S>> {
     let hs = snow::Builder::new(PAIR.parse().map_err(err)?)
         .local_private_key(&phone.private)
+        .map_err(err)?
         .remote_public_key(&invite.key)
-        .psk(2, &invite.secret)
+        .map_err(err)?
+        .psk(2, invite.secret.as_slice().try_into().map_err(err)?)
+        .map_err(err)?
         .build_initiator()
         .map_err(err)?;
     stream.write_all(&[MODE_PAIR]).await.map_err(err)?;
@@ -302,7 +305,9 @@ pub async fn connect<S: AsyncReadExt + AsyncWriteExt + Unpin>(
 ) -> Result<Channel<S>> {
     let hs = snow::Builder::new(CONNECT.parse().map_err(err)?)
         .local_private_key(&phone.private)
+        .map_err(err)?
         .remote_public_key(desktop_key)
+        .map_err(err)?
         .build_initiator()
         .map_err(err)?;
     stream.write_all(&[MODE_CONNECT]).await.map_err(err)?;
@@ -389,12 +394,15 @@ pub async fn accept_mode<S: AsyncReadExt + AsyncWriteExt + Unpin>(
         let mut hs = match (mode[0], pairing_secret) {
             (MODE_PAIR, Some(secret)) => snow::Builder::new(PAIR.parse().map_err(err)?)
                 .local_private_key(&desktop.private)
-                .psk(2, secret)
+                .map_err(err)?
+                .psk(2, secret.try_into().map_err(err)?)
+                .map_err(err)?
                 .build_responder()
                 .map_err(err)?,
             (MODE_PAIR, None) => return Err("no hay un código de vinculación abierto".to_string()),
             (MODE_CONNECT, _) => snow::Builder::new(CONNECT.parse().map_err(err)?)
                 .local_private_key(&desktop.private)
+                .map_err(err)?
                 .build_responder()
                 .map_err(err)?,
             _ => return Err("protocolo desconocido".to_string()),
