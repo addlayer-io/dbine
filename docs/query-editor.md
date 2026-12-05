@@ -332,10 +332,11 @@ completed as keywords, not as functions.
   Query API, recommendations, score formulas), offered from a static
   catalog filtered by the server's version.
 - **Chroma.** The keys of the request JSON (the `where` and
-  `where_document` operators, the `include` values, the collection's
-  settings and Chroma Cloud's search expressions), offered from a static
-  catalog: Chroma lists none of them, and its `/version` is the API's (1.0.0
-  on every 1.x server), so nothing is filtered by version.
+  `where_document` operators, the `include` values and the collection's
+  settings), offered from a static catalog: Chroma lists none of them, and
+  its `/version` is the API's (1.0.0 on every 1.x server), so nothing is
+  filtered by version. What only Chroma Cloud had (its `search`
+  expressions, SPANN, sparse vectors, attached functions) isn't offered.
 - **Pinecone.** The metadata filter operators (`$eq`, `$in`, `$exists`, `$or`…)
   and the keys of its requests' JSON (`topK`, `score_by`…), offered from a
   static catalog: Pinecone lists none.
