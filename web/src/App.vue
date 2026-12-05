@@ -51,6 +51,7 @@ import MigrationView from './views/MigrationView.vue';
 import ContextView from './views/ContextView.vue';
 import CompareView from './views/CompareView.vue';
 import DataCompareView from './views/DataCompareView.vue';
+import ConfigCompareView from './views/ConfigCompareView.vue';
 import SecurityView from './views/SecurityView.vue';
 import BackupsView from './views/BackupsView.vue';
 import IndexUsageView from './views/IndexUsageView.vue';
@@ -287,6 +288,7 @@ watch(
               <ContextView v-else-if="t.kind === 'context'" :tab="t" />
               <CompareView v-else-if="t.kind === 'compare'" :tab="t" />
               <DataCompareView v-else-if="t.kind === 'dataCompare'" :tab="t" />
+              <ConfigCompareView v-else-if="t.kind === 'configCompare'" :tab="t" />
               <SecurityView v-else-if="t.kind === 'security'" :tab="t" />
               <BackupsView v-else-if="t.kind === 'backups'" :tab="t" />
               <IndexUsageView v-else-if="t.kind === 'indexes'" :tab="t" />
