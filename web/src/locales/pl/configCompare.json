@@ -3,8 +3,6 @@
   "tab": "Konfiguracja",
   "title": "Porównanie konfiguracji",
   "intro": "Porównaj parametry, rozszerzenia i wersję dwóch serwerów albo serwera i zapisanego snapshotu: to, co działa w jednym środowisku, a w innym nie, często wynika z parametru, który okazał się inny.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Połączenie",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Takie same",
     "changed": "Różne",
-    "onlyA": "Tylko w A",
-    "onlyB": "Tylko w B"
+    "onlyA": "Tylko w {{side}}",
+    "onlyB": "Tylko w {{side}}"
   },
   "statusOne": {
     "same": "takie samo",
     "changed": "różne",
-    "onlyA": "tylko w A",
-    "onlyB": "tylko w B"
+    "onlyA": "tylko w {{side}}",
+    "onlyB": "tylko w {{side}}"
   },
   "scope": {
     "all": "Serwer i baza",
@@ -70,8 +68,7 @@
   "empty": "Brak różnic przy tych filtrach.",
   "script": {
     "button": "Wygeneruj skrypt wyrównujący…",
-    "toB": "Dopasuj B do A",
-    "toA": "Dopasuj A do B",
+    "match": "Dopasuj „{{target}}” do „{{source}}”",
     "hint": "Otwiera polecenia silnika w karcie zapytania. DBine ich nie wykonuje.",
     "noSelection": "Zaznacz różniące się parametry lub rozszerzenia, które chcesz wyrównać.",
     "notLive": "Celem musi być połączenie, a nie snapshot.",

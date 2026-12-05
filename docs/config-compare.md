@@ -17,14 +17,16 @@ what each one reads, is in
 - Right-click a connection › **Compare configuration…**, or a database ›
   **Compare configuration…** (to include that database's own settings and
   extensions), or the command palette. The tab opens with that connection
-  as **A**.
+  on the left.
 - Each side is a **Connection** (and, on engines with databases, a
   **Database**) or a **Snapshot**. **Compare** reads both sides. The
   database is optional: without one, only the server's settings are read.
 - At the top: both versions and editions (marked when they differ) and, per
   side, what couldn't be read and why (a view the user can't see, a managed
   service that hides its configuration).
-- **Parameters** tab: one row per setting, with A's and B's values, the
+- The results call each side by its name: the connection (and database) or
+  the snapshot. Long names end in an ellipsis; hovering shows them whole.
+- **Parameters** tab: one row per setting, with each side's value, the
   engine's default, where each value comes from (configuration file,
   `ALTER SYSTEM`, command line, default…) and marks for:
   - a change needs a **restart**;
@@ -34,8 +36,8 @@ what each one reads, is in
   - it's **this host's own** (paths, ports, addresses, server ids, and what
     the client connection set rather than the server).
   Clicking a row shows the engine's description of the setting.
-- **Extensions and plugins** tab: each one with its version on A and on B.
-- Filters: the counts of **Different**, **Only in A**, **Only in B** and
+- **Extensions and plugins** tab: each one with its version on each side.
+- Filters: the counts of **Different**, **Only in** each side and
   **Identical** (each one turns its rows on and off; **Identical** starts
   off), a search by name or category (on both tabs), the scope (server,
   database or both) and **Show host-specific ones** (off by default: they
@@ -73,7 +75,8 @@ is never shown, exported, stored in a snapshot or written into a script
 
 Mark the different settings and extensions to change (the different ones
 that can change are marked when the comparison ends; each host's own are
-not), then **Generate script to match… › Make B match A** (or **Make A match B**). The
+not), then **Generate script to match… › Make “…” match “…”**, one entry per
+direction, each naming both sides. The
 target must be a connection (not a snapshot) whose engine writes the script.
 
 - The script is the engine's own commands (`ALTER SYSTEM SET`, `SET
@@ -81,7 +84,7 @@ target must be a connection (not a snapshot) whose engine writes the script.
   `CONFIG SET`, `PUT _cluster/settings`…) for the target's connection and
   database, opened in a new query tab. **DBine never runs it**: it's
   reviewed and run like any other query.
-- Values go in the target's unit (`4` `MB` on A becomes `4096` on a target
+- Values go in the target's unit (`4` `MB` on one side becomes `4096` on a target
   that counts `kB`); a value that doesn't convert exactly is left out. A
   setting only the target has goes back to its default. Settings that can't
   change, secrets and settings the target doesn't have are left out, listed

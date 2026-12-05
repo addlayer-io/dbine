@@ -3,8 +3,6 @@
   "tab": "Konfigurasi",
   "title": "Bandingkan konfigurasi",
   "intro": "Bandingkan parameter, ekstensi, dan versi dua server, atau satu server dengan snapshot tersimpan: hal yang berfungsi di satu lingkungan tetapi tidak di lingkungan lain biasanya berasal dari parameter yang berbeda.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Koneksi",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Sama",
     "changed": "Berbeda",
-    "onlyA": "Hanya di A",
-    "onlyB": "Hanya di B"
+    "onlyA": "Hanya di {{side}}",
+    "onlyB": "Hanya di {{side}}"
   },
   "statusOne": {
     "same": "sama",
     "changed": "berbeda",
-    "onlyA": "hanya di A",
-    "onlyB": "hanya di B"
+    "onlyA": "hanya di {{side}}",
+    "onlyB": "hanya di {{side}}"
   },
   "scope": {
     "all": "Server dan basis data",
@@ -70,8 +68,7 @@
   "empty": "Tidak ada perbedaan dengan filter ini.",
   "script": {
     "button": "Buat skrip penyamaan…",
-    "toB": "Samakan B dengan A",
-    "toA": "Samakan A dengan B",
+    "match": "Samakan “{{target}}” dengan “{{source}}”",
     "hint": "Membuka perintah mesin di tab kueri. DBine tidak menjalankannya.",
     "noSelection": "Centang parameter atau ekstensi berbeda yang ingin disamakan.",
     "notLive": "Tujuan harus berupa koneksi, bukan snapshot.",

@@ -3,8 +3,6 @@
   "tab": "Configuration",
   "title": "Comparer la configuration",
   "intro": "Comparez les paramètres, les extensions et la version de deux serveurs, ou d'un serveur et d'un snapshot enregistré : ce qui fonctionne dans un environnement et pas dans un autre vient souvent d'un paramètre resté différent.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Connexion",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Identiques",
     "changed": "Différents",
-    "onlyA": "Seulement dans A",
-    "onlyB": "Seulement dans B"
+    "onlyA": "Seulement dans {{side}}",
+    "onlyB": "Seulement dans {{side}}"
   },
   "statusOne": {
     "same": "identique",
     "changed": "différent",
-    "onlyA": "seulement dans A",
-    "onlyB": "seulement dans B"
+    "onlyA": "seulement dans {{side}}",
+    "onlyB": "seulement dans {{side}}"
   },
   "scope": {
     "all": "Serveur et base",
@@ -70,8 +68,7 @@
   "empty": "Aucune différence avec ces filtres.",
   "script": {
     "button": "Générer un script pour égaliser…",
-    "toB": "Aligner B sur A",
-    "toA": "Aligner A sur B",
+    "match": "Aligner « {{target}} » sur « {{source}} »",
     "hint": "Ouvre les commandes du moteur dans un onglet de requête. DBine ne les exécute pas.",
     "noSelection": "Cochez les paramètres ou extensions différents que vous voulez égaliser.",
     "notLive": "La cible doit être une connexion, pas un snapshot.",

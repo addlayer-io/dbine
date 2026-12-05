@@ -3,8 +3,6 @@
   "tab": "配置",
   "title": "比较配置",
   "intro": "比较两台服务器，或一台服务器与已保存快照之间的参数、扩展和版本：在一个环境中正常、在另一个环境中却不行的问题，往往源于某个参数不一致。",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "连接",
     "snapshot": "快照",
@@ -26,14 +24,14 @@
   "status": {
     "same": "相同",
     "changed": "不同",
-    "onlyA": "仅在 A",
-    "onlyB": "仅在 B"
+    "onlyA": "仅在 {{side}} 中",
+    "onlyB": "仅在 {{side}} 中"
   },
   "statusOne": {
     "same": "相同",
     "changed": "不同",
-    "onlyA": "仅在 A",
-    "onlyB": "仅在 B"
+    "onlyA": "仅在 {{side}} 中",
+    "onlyB": "仅在 {{side}} 中"
   },
   "scope": {
     "all": "服务器和数据库",
@@ -70,8 +68,7 @@
   "empty": "在当前筛选条件下没有差异。",
   "script": {
     "button": "生成同步脚本…",
-    "toB": "让 B 与 A 一致",
-    "toA": "让 A 与 B 一致",
+    "match": "使“{{target}}”与“{{source}}”一致",
     "hint": "在查询标签页中打开引擎的命令。DBine 不会执行这些命令。",
     "noSelection": "请勾选要同步的不同参数或扩展。",
     "notLive": "目标必须是连接，不能是快照。",

@@ -124,14 +124,17 @@ test('changes that make the target like the source', () => {
 test('exports escape their cells', () => {
   const d = compare(server([s('a"b', 'x,y')]), server([s('a"b', '<z>')]));
   const labels = {
-    title: 'Configuración', sideA: 'dev', sideB: 'prod', yes: 'sí', extensions: 'Extensiones', version: 'Versión',
-    columns: { scope: 'Ámbito', name: 'Nombre', a: 'A', b: 'B', status: 'Estado', default: 'Predeterminado', source: 'Origen', restart: 'Reinicio' },
+    title: 'Configuración', yes: 'sí', extensions: 'Extensiones', version: 'Versión',
+    columns: { scope: 'Ámbito', name: 'Nombre', a: 'dev <1>', b: 'prod', status: 'Estado', default: 'Predeterminado', source: 'Origen', restart: 'Reinicio' },
     status: { same: 'igual', changed: 'distinto', onlyA: 'solo A', onlyB: 'solo B' },
     scope: (x) => x,
   };
   const csv = toCsv(d.settings, labels);
+  // The sides' names head their columns.
+  assert.match(csv, /^Ámbito,Nombre,dev <1>,prod,Estado,/);
   assert.match(csv, /"a""b","x,y",<z>,distinto/);
   const html = toHtml(d, d.settings, d.extensions, labels);
+  assert.match(html, /<th>dev &lt;1&gt;<\/th><th>prod<\/th>/);
   assert.match(html, /&lt;z&gt;/);
-  assert.doesNotMatch(html, /<z>/);
+  assert.doesNotMatch(html, /<z>|<1>/);
 });

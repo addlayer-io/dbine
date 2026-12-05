@@ -3,8 +3,6 @@
   "tab": "Konfiguration",
   "title": "Konfiguration vergleichen",
   "intro": "Vergleichen Sie die Parameter, Erweiterungen und die Version zweier Server oder eines Servers mit einem gespeicherten Snapshot: Was in einer Umgebung funktioniert und in einer anderen nicht, liegt oft an einem Parameter, der abweicht.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Verbindung",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Gleich",
     "changed": "Unterschiedlich",
-    "onlyA": "Nur in A",
-    "onlyB": "Nur in B"
+    "onlyA": "Nur in {{side}}",
+    "onlyB": "Nur in {{side}}"
   },
   "statusOne": {
     "same": "gleich",
     "changed": "unterschiedlich",
-    "onlyA": "nur in A",
-    "onlyB": "nur in B"
+    "onlyA": "nur in {{side}}",
+    "onlyB": "nur in {{side}}"
   },
   "scope": {
     "all": "Server und Datenbank",
@@ -70,8 +68,7 @@
   "empty": "Keine Unterschiede mit diesen Filtern.",
   "script": {
     "button": "Skript zum Angleichen erzeugen…",
-    "toB": "B an A angleichen",
-    "toA": "A an B angleichen",
+    "match": "„{{target}}“ an „{{source}}“ angleichen",
     "hint": "Öffnet die Befehle der Engine in einem Abfrage-Tab. DBine führt sie nicht aus.",
     "noSelection": "Markieren Sie die abweichenden Parameter oder Erweiterungen, die Sie angleichen möchten.",
     "notLive": "Das Ziel muss eine Verbindung sein, kein Snapshot.",

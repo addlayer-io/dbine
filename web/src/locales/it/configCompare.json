@@ -3,8 +3,6 @@
   "tab": "Configurazione",
   "title": "Confronta configurazione",
   "intro": "Confronta i parametri, le estensioni e la versione di due server, o di un server e di uno snapshot salvato: ciò che funziona in un ambiente e non in un altro spesso dipende da un parametro rimasto diverso.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Connessione",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Uguali",
     "changed": "Diversi",
-    "onlyA": "Solo in A",
-    "onlyB": "Solo in B"
+    "onlyA": "Solo in {{side}}",
+    "onlyB": "Solo in {{side}}"
   },
   "statusOne": {
     "same": "uguale",
     "changed": "diverso",
-    "onlyA": "solo in A",
-    "onlyB": "solo in B"
+    "onlyA": "solo in {{side}}",
+    "onlyB": "solo in {{side}}"
   },
   "scope": {
     "all": "Server e database",
@@ -70,8 +68,7 @@
   "empty": "Nessuna differenza con questi filtri.",
   "script": {
     "button": "Genera script per allineare…",
-    "toB": "Allinea B ad A",
-    "toA": "Allinea A a B",
+    "match": "Allinea «{{target}}» a «{{source}}»",
     "hint": "Apre i comandi del motore in una scheda di query. DBine non li esegue.",
     "noSelection": "Seleziona i parametri o le estensioni diversi che vuoi allineare.",
     "notLive": "La destinazione deve essere una connessione, non uno snapshot.",

@@ -3,8 +3,6 @@
   "tab": "Configuration",
   "title": "Compare configuration",
   "intro": "Compare the parameters, extensions and version of two servers, or of a server and a saved snapshot: what works in one environment and not in another often comes from a parameter that ended up different.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Connection",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Identical",
     "changed": "Different",
-    "onlyA": "Only in A",
-    "onlyB": "Only in B"
+    "onlyA": "Only in {{side}}",
+    "onlyB": "Only in {{side}}"
   },
   "statusOne": {
     "same": "identical",
     "changed": "different",
-    "onlyA": "only in A",
-    "onlyB": "only in B"
+    "onlyA": "only in {{side}}",
+    "onlyB": "only in {{side}}"
   },
   "scope": {
     "all": "Server and database",
@@ -70,8 +68,7 @@
   "empty": "No differences with these filters.",
   "script": {
     "button": "Generate script to match…",
-    "toB": "Make B match A",
-    "toA": "Make A match B",
+    "match": "Make “{{target}}” match “{{source}}”",
     "hint": "Opens the engine's commands in a query tab. DBine doesn't run them.",
     "noSelection": "Select the different parameters or extensions you want to match.",
     "notLive": "The target must be a connection, not a snapshot.",

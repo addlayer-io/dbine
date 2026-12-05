@@ -265,8 +265,7 @@ export function changesFor(
 
 export interface ExportLabels {
   title: string;
-  sideA: string;
-  sideB: string;
+  /** `a` and `b` are the sides' names: connection (· database) or snapshot. */
   columns: { scope: string; name: string; a: string; b: string; status: string; default: string; source: string; restart: string };
   status: Record<Status, string>;
   scope: (s: string) => string;
@@ -282,7 +281,7 @@ function csvCell(s: string): string {
 /** The rows as CSV (what the view shows: filters applied by the caller). */
 export function toCsv(rows: SettingRow[], l: ExportLabels): string {
   const c = l.columns;
-  const lines = [[c.scope, c.name, `${c.a} (${l.sideA})`, `${c.b} (${l.sideB})`, c.status, c.default, c.source, c.restart].map(csvCell).join(',')];
+  const lines = [[c.scope, c.name, c.a, c.b, c.status, c.default, c.source, c.restart].map(csvCell).join(',')];
   for (const r of rows) {
     lines.push([
       l.scope(r.scope), r.name, display(r.a), display(r.b), l.status[r.status],
@@ -311,9 +310,8 @@ table{border-collapse:collapse;width:100%}th,td{border:1px solid #d0d7de;padding
 th{background:#f6f8fa}tr.changed td{background:#fff8c5}tr.onlyA td,tr.onlyB td{background:#ddf4ff}
 </style></head><body>
 <h1>${esc(l.title)}</h1>
-<p><b>A</b>: ${esc(l.sideA)} — <b>B</b>: ${esc(l.sideB)}</p>
 <h2>${esc(l.version)}</h2>
-<table><tr><th>A</th><th>B</th></tr>${tr([ver(v.a, v.editionA), ver(v.b, v.editionB)], v.same ? '' : 'changed')}</table>
+<table><tr><th>${esc(c.a)}</th><th>${esc(c.b)}</th></tr>${tr([ver(v.a, v.editionA), ver(v.b, v.editionB)], v.same ? '' : 'changed')}</table>
 <h2>${esc(l.title)}</h2>
 <table><tr>${[c.scope, c.name, c.a, c.b, c.status, c.default, c.source, c.restart].map((h) => `<th>${esc(h)}</th>`).join('')}</tr>
 ${rows.map((r) => tr([

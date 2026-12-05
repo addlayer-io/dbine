@@ -3,8 +3,6 @@
   "tab": "Configuração",
   "title": "Comparar configuração",
   "intro": "Compare os parâmetros, as extensões e a versão de dois servidores, ou de um servidor e um snapshot salvo: o que funciona em um ambiente e não em outro costuma vir de um parâmetro que ficou diferente.",
-  "sideA": "A",
-  "sideB": "B",
   "source": {
     "live": "Conexão",
     "snapshot": "Snapshot",
@@ -26,14 +24,14 @@
   "status": {
     "same": "Iguais",
     "changed": "Diferentes",
-    "onlyA": "Somente em A",
-    "onlyB": "Somente em B"
+    "onlyA": "Somente em {{side}}",
+    "onlyB": "Somente em {{side}}"
   },
   "statusOne": {
     "same": "igual",
     "changed": "diferente",
-    "onlyA": "somente em A",
-    "onlyB": "somente em B"
+    "onlyA": "somente em {{side}}",
+    "onlyB": "somente em {{side}}"
   },
   "scope": {
     "all": "Servidor e banco",
@@ -70,8 +68,7 @@
   "empty": "Não há diferenças com estes filtros.",
   "script": {
     "button": "Gerar script para igualar…",
-    "toB": "Deixar B como A",
-    "toA": "Deixar A como B",
+    "match": "Igualar “{{target}}” a “{{source}}”",
     "hint": "Abre os comandos do motor em uma aba de consulta. O DBine não os executa.",
     "noSelection": "Marque os parâmetros ou extensões diferentes que você quer igualar.",
     "notLive": "O destino precisa ser uma conexão, não um snapshot.",

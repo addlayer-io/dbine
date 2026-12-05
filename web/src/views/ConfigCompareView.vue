@@ -32,9 +32,11 @@ interface SideState {
   loading: boolean;
   error: string | null;
   settings: ServerSettings | null;
+  /** What was read, by name: the results show it (not the pickers, which may change since). */
+  label: string;
 }
 const blank = (connectionId = '', database = ''): SideState => ({
-  type: 'live', connectionId, database, snapshotId: '', loading: false, error: null, settings: null,
+  type: 'live', connectionId, database, snapshotId: '', loading: false, error: null, settings: null, label: '',
 });
 const sides = reactive<Record<Side, SideState>>({ a: blank(props.tab.connectionId, props.tab.database), b: blank() });
 
@@ -79,6 +81,7 @@ async function readSide(s: Side) {
   if (x.type === 'snapshot') {
     const snap = snapshots.value.find((n) => n.id === x.snapshotId);
     x.settings = snap?.settings ?? null;
+    x.label = sideLabel(s);
     return;
   }
   if (!x.connectionId) return;
@@ -92,6 +95,7 @@ async function readSide(s: Side) {
   x.loading = true;
   try {
     x.settings = await settingsApi.read(x.connectionId, x.database);
+    x.label = sideLabel(s);
   } catch (e) {
     x.error = errorMessage(e);
   } finally {
@@ -117,6 +121,13 @@ function swap() {
 
 const diff = computed<ConfigDiff | null>(() =>
   sides.a.settings && sides.b.settings ? compare(sides.a.settings, sides.b.settings) : null);
+// Each side by its name in the results; the same name twice gets (1) and (2).
+const names = computed<Record<Side, string>>(() => {
+  const { a, b } = { a: sides.a.label, b: sides.b.label };
+  return a === b ? { a: `${a} (1)`, b: `${b} (2)` } : { a, b };
+});
+const statusText = (st: Status, key: 'status' | 'statusOne' = 'status') =>
+  t(`configCompare:${key}.${st}`, { side: st === 'onlyB' ? names.value.b : names.value.a });
 
 // -- Filters -----------------------------------------------------------------------------------
 const search = ref('');
@@ -245,13 +256,13 @@ async function deleteSnapshot(id: string) {
 // -- Export -------------------------------------------------------------------------------------
 function labels(): ExportLabels {
   return {
-    title: t('configCompare:title'), sideA: sideLabel('a'), sideB: sideLabel('b'), yes: t('configCompare:yes'),
+    title: t('configCompare:title'), yes: t('configCompare:yes'),
     extensions: t('configCompare:tabs.extensions'), version: t('configCompare:version'),
     columns: {
-      scope: t('configCompare:col.scope'), name: t('configCompare:col.name'), a: 'A', b: 'B', status: t('configCompare:col.status'),
+      scope: t('configCompare:col.scope'), name: t('configCompare:col.name'), a: names.value.a, b: names.value.b, status: t('configCompare:col.status'),
       default: t('configCompare:col.default'), source: t('configCompare:col.source'), restart: t('configCompare:col.restart'),
     },
-    status: { same: t('configCompare:statusOne.same'), changed: t('configCompare:statusOne.changed'), onlyA: t('configCompare:statusOne.onlyA'), onlyB: t('configCompare:statusOne.onlyB') },
+    status: { same: statusText('same', 'statusOne'), changed: statusText('changed', 'statusOne'), onlyA: statusText('onlyA', 'statusOne'), onlyB: statusText('onlyB', 'statusOne') },
     scope: (x) => (x === 'server' || x === 'database' ? t(`configCompare:scope.${x}`) : x),
   };
 }
@@ -277,7 +288,6 @@ const versionText = (s: Side) => {
     <div class="cc-bar">
       <template v-for="s in (['a', 'b'] as Side[])" :key="s">
         <div class="cc-side">
-          <span class="cc-tag">{{ s === 'a' ? $t('configCompare:sideA') : $t('configCompare:sideB') }}</span>
           <el-select v-model="sides[s].type" class="cc-type" size="small">
             <el-option :label="$t('configCompare:source.live')" value="live" />
             <el-option :label="$t('configCompare:source.snapshot')" value="snapshot" />
@@ -323,8 +333,8 @@ const versionText = (s: Side) => {
           <el-button size="small" :loading="scripting">{{ $t('configCompare:script.button') }}</el-button>
           <template #dropdown>
             <el-dropdown-menu>
-              <el-dropdown-item command="b" :disabled="!canScript('b')">{{ $t('configCompare:script.toB') }}</el-dropdown-item>
-              <el-dropdown-item command="a" :disabled="!canScript('a')">{{ $t('configCompare:script.toA') }}</el-dropdown-item>
+              <el-dropdown-item command="b" :disabled="!canScript('b')">{{ $t('configCompare:script.match', { target: names.b, source: names.a }) }}</el-dropdown-item>
+              <el-dropdown-item command="a" :disabled="!canScript('a')">{{ $t('configCompare:script.match', { target: names.a, source: names.b }) }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -349,19 +359,18 @@ const versionText = (s: Side) => {
       <div class="cc-head">
         <div class="cc-version" :class="{ diff: !diff.version.same }">
           <span class="cc-label">{{ $t('configCompare:version') }}</span>
-          <span>A: {{ versionText('a') }}</span>
-          <span>B: {{ versionText('b') }}</span>
+          <span v-for="s in (['a', 'b'] as Side[])" :key="s" class="cc-ver"><span class="cc-who" :title="names[s]">{{ names[s] }}</span>: {{ versionText(s) }}</span>
           <span v-if="diff.version.same" class="cc-muted">{{ $t('configCompare:versionSame') }}</span>
         </div>
         <div v-for="s in (['a', 'b'] as Side[]).filter((x) => notesOf(x).length)" :key="s" class="cc-notes">
-          <span class="cc-label">{{ $t('configCompare:notes') }} ({{ s.toUpperCase() }})</span>
+          <span class="cc-label">{{ $t('configCompare:notes') }} (<span class="cc-as-is">{{ names[s] }}</span>)</span>
           <span v-for="(n, i) in notesOf(s)" :key="i">{{ tb(n) }}</span>
         </div>
         <div class="cc-filters">
           <button
             v-for="st in STATUSES" :key="st" type="button" class="cc-chip" :class="[st, { off: !statuses[st] }]"
             :aria-pressed="statuses[st]" @click="statuses[st] = !statuses[st]"
-          >{{ $t(`configCompare:status.${st}`) }} {{ diff.counts[st] }}</button>
+           :title="statusText(st)"><span class="cc-chip-text">{{ statusText(st) }}</span> {{ diff.counts[st] }}</button>
           <el-input v-model="search" size="small" clearable class="cc-search" :placeholder="$t('configCompare:filter.search')" />
           <el-select v-model="scope" size="small" class="cc-scope">
             <el-option :label="$t('configCompare:scope.all')" value="all" />
@@ -381,8 +390,8 @@ const versionText = (s: Side) => {
               <span class="cc-c-sel"><el-checkbox :model-value="allOn" size="small" @change="(v: string | number | boolean) => toggleAll(!!v)" /></span>
               <span class="cc-c-name">{{ $t('configCompare:col.name') }}</span>
               <span class="cc-c-scope">{{ $t('configCompare:col.scope') }}</span>
-              <span class="cc-c-val">A</span>
-              <span class="cc-c-val">B</span>
+              <span class="cc-c-val" :title="names.a">{{ names.a }}</span>
+              <span class="cc-c-val" :title="names.b">{{ names.b }}</span>
               <span class="cc-c-def">{{ $t('configCompare:col.default') }}</span>
               <span class="cc-c-src">{{ $t('configCompare:col.source') }}</span>
             </div>
@@ -422,8 +431,8 @@ const versionText = (s: Side) => {
               <span class="cc-c-sel" />
               <span class="cc-c-name">{{ $t('configCompare:col.extension') }}</span>
               <span class="cc-c-scope">{{ $t('configCompare:col.kind') }}</span>
-              <span class="cc-c-val">A</span>
-              <span class="cc-c-val">B</span>
+              <span class="cc-c-val" :title="names.a">{{ names.a }}</span>
+              <span class="cc-c-val" :title="names.b">{{ names.b }}</span>
               <span class="cc-c-def">{{ $t('configCompare:col.status') }}</span>
             </div>
             <div v-if="!extRows.length" class="cc-none">{{ $t('configCompare:empty') }}</div>
@@ -438,7 +447,7 @@ const versionText = (s: Side) => {
               <span class="cc-c-scope">{{ r.kind }}</span>
               <span class="cc-c-val">{{ r.a ? (r.a.version ?? '✓') + (r.a.status ? ` · ${r.a.status}` : '') : '' }}</span>
               <span class="cc-c-val">{{ r.b ? (r.b.version ?? '✓') + (r.b.status ? ` · ${r.b.status}` : '') : '' }}</span>
-              <span class="cc-c-def">{{ $t(`configCompare:statusOne.${r.status}`) }}</span>
+              <span class="cc-c-def" :title="statusText(r.status, 'statusOne')">{{ statusText(r.status, 'statusOne') }}</span>
             </div>
           </div>
         </el-tab-pane>
@@ -457,7 +466,6 @@ const versionText = (s: Side) => {
 .cc-side .cc-conn { flex: 1.3 1 150px; min-width: 80px; }
 .cc-side .cc-db { flex: 1 1 120px; min-width: 70px; }
 .cc-side > :not(.el-select) { flex: none; }
-.cc-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--nm-text-muted); }
 .cc-actions { flex: none; display: flex; align-items: center; gap: 6px; margin-left: auto; }
 .cc-err { color: var(--nm-danger); }
 .cc-warn { color: var(--nm-warning); }
@@ -469,6 +477,11 @@ const versionText = (s: Side) => {
 .cc-head { display: flex; flex-direction: column; gap: 6px; }
 .cc-version, .cc-notes { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; }
 .cc-version.diff span:not(.cc-label) { color: var(--nm-warning); }
+/* The sides' names: long ones end in an ellipsis, the tooltip has them whole. */
+.cc-who, .cc-chip-text { display: inline-block; vertical-align: bottom; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cc-who { max-width: 24em; font-weight: 600; }
+.cc-chip-text { max-width: 18em; }
+.cc-as-is { text-transform: none; letter-spacing: 0; }
 .cc-notes { color: var(--nm-text-muted); }
 .cc-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--nm-text-muted); }
 .cc-muted { color: var(--nm-text-muted); }
@@ -483,6 +496,7 @@ const versionText = (s: Side) => {
 .cc-row { display: flex; align-items: center; gap: 8px; min-height: 26px; padding: 2px 4px; border-bottom: 1px solid var(--nm-border); cursor: default; }
 .cc-row:not(.cc-th):hover { background: var(--ide-hover); }
 .cc-th { position: sticky; top: 0; z-index: 1; background: var(--ide-editor, var(--nm-bg)); font-size: 11px; font-weight: 600; color: var(--nm-text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.cc-th .cc-c-val { font-family: inherit; text-transform: none; letter-spacing: 0; }
 .cc-row.changed .cc-c-val { color: var(--nm-warning); }
 .cc-row.onlyA .cc-c-val, .cc-row.onlyB .cc-c-val { color: var(--nm-accent); }
 .cc-c-sel { flex: 0 0 22px; display: flex; justify-content: center; }
