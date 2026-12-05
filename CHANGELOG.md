@@ -50,6 +50,7 @@
 
 ### Security
 
+- **Claude Code and Codex as AI providers:** text in a prompt, such as a server's error message, can no longer make them read files on your computer: Claude Code no longer attaches `@path` mentions, and Codex runs without command tools, plugins or your MCP servers.
 - **Imports of spreadsheets:** a crafted .xls, .xlsb or .ods file could crash DBine or make it take all the memory (calamine 0.39).
 - **Phone and gateway channel:** updated the encryption libraries (snow 0.10, curve25519-dalek 5.1); phones already paired keep working.
 - **Lineage from another source:** DBine no longer connects by itself to a server named by a database's or a model's metadata: it shows the server and waits for your click, rejects addresses that hide another host, and offers no direct connection from a company connection.
