@@ -551,6 +551,10 @@ struct Eval<'a> {
     p: &'a Parsed,
     env: &'a Env<'a>,
     depth: u8,
+    /// How many [`Eval::atom`] calls are inside one another.
+    nesting: u8,
+    /// The work left for evaluating texts (see [`TEXT_BUDGET`]).
+    budget: usize,
     memo: BTreeMap<String, Option<Src>>,
     /// Calls read as part of another source (`File.Contents` inside
     /// `Excel.Workbook`): not reported on their own.
@@ -560,12 +564,26 @@ struct Eval<'a> {
 /// How deep shared expressions are followed into each other.
 const MAX_DEPTH: u8 = 4;
 
+/// How many calls and steps are read one inside another: the model's author
+/// writes the text, and recursion without a limit runs the stack out.
+const MAX_NESTING: u8 = 64;
+
+/// The work one expression's texts may take (tokens read, bytes joined,
+/// shared expressions parsed): steps that join each other many times over
+/// grow without end. Past it, a text isn't evaluated.
+const TEXT_BUDGET: usize = 4 << 20;
+
+/// The longest text evaluated: a name, a path or a native query.
+const MAX_TEXT: usize = 64 << 10;
+
 impl<'a> Eval<'a> {
     fn new(p: &'a Parsed, env: &'a Env<'a>, depth: u8) -> Eval<'a> {
         Eval {
             p,
             env,
             depth,
+            nesting: 0,
+            budget: TEXT_BUDGET,
             memo: BTreeMap::new(),
             skip: BTreeSet::new(),
         }
@@ -617,12 +635,20 @@ impl<'a> Eval<'a> {
         out
     }
 
+    /// Takes `cost` from the budget; `None` (and nothing left) past it.
+    fn spend(&mut self, cost: usize) -> Option<()> {
+        let left = self.budget.checked_sub(cost);
+        self.budget = left.unwrap_or(0);
+        left.map(|_| ())
+    }
+
     /// The text `s..e` evaluates to: literals, steps and parameters that
     /// hold one, joined with `&`.
     fn text(&mut self, s: usize, e: usize) -> Option<String> {
         if s >= e {
             return None;
         }
+        self.spend(e - s)?;
         // `"x" meta [IsParameterQuery=true…]`: the value before `meta`.
         let e = (s..e).find(|&k| self.p.word(k, "meta")).unwrap_or(e);
         let mut out = String::new();
@@ -635,10 +661,21 @@ impl<'a> Eval<'a> {
                 return None;
             }
             let t = self.tok(from)?;
-            match t.kind {
-                Kind::Str => out.push_str(&t.text),
-                Kind::Ident => out.push_str(&self.literal(&t.text)?),
+            let piece = match t.kind {
+                Kind::Str => {
+                    self.spend(t.text.len())?;
+                    out.push_str(&t.text);
+                    None
+                }
+                Kind::Ident => Some(self.literal(&t.text)?),
                 _ => return None,
+            };
+            if let Some(piece) = piece {
+                self.spend(piece.len())?;
+                out.push_str(&piece);
+            }
+            if out.len() > MAX_TEXT {
+                return None;
             }
             from = k + 1;
         }
@@ -660,9 +697,13 @@ impl<'a> Eval<'a> {
             return None;
         }
         let m = self.env.get(name)?;
+        self.spend(m.len())?;
         let p = parse(m);
         let mut ev = Eval::new(&p, self.env, self.depth + 1);
-        ev.text(p.result.0, p.result.1)
+        ev.budget = self.budget;
+        let v = ev.text(p.result.0, p.result.1);
+        self.budget = ev.budget;
+        v
     }
 
     /// The source a step or a shared expression holds.
@@ -675,10 +716,15 @@ impl<'a> Eval<'a> {
             self.atom(b.start).filter(|a| a.end == b.end).map(|a| a.src)
         } else if self.depth < MAX_DEPTH {
             self.env.get(name).and_then(|m| {
+                self.spend(m.len())?;
                 let p = parse(m);
                 let mut ev = Eval::new(&p, self.env, self.depth + 1);
+                ev.nesting = self.nesting;
+                ev.budget = self.budget;
                 let (s, e) = p.result;
-                ev.atom(s).filter(|a| a.end == e).map(|a| Src {
+                let atom = ev.atom(s);
+                self.budget = ev.budget;
+                atom.filter(|a| a.end == e).map(|a| Src {
                     // Offsets in another expression mean nothing here.
                     at: Vec::new(),
                     ..a.src
@@ -693,8 +739,18 @@ impl<'a> Eval<'a> {
 
     /// The value written at `i`: a source call, `Value.NativeQuery`, or a
     /// step or shared expression holding a source, with the navigation
-    /// after it.
+    /// after it. `None` too past [`MAX_NESTING`].
     fn atom(&mut self, i: usize) -> Option<Atom> {
+        if self.nesting >= MAX_NESTING {
+            return None;
+        }
+        self.nesting += 1;
+        let atom = self.atom_within(i);
+        self.nesting -= 1;
+        atom
+    }
+
+    fn atom_within(&mut self, i: usize) -> Option<Atom> {
         let t = self.tok(i)?;
         if t.kind != Kind::Ident || (!t.quoted && KEYWORDS.contains(&t.text.as_str())) {
             return None;
@@ -1248,6 +1304,59 @@ in
             one("let Source = Json.Document(Web.Contents(\"https://api.contoso.com/v1/ventas?api_key=***\", [RelativePath=\"oeste\"])) in Source", &[]),
             x("Web", Some("https://api.contoso.com/v1/ventas?api_key=***"), None, None, Some("oeste"), None)
         );
+    }
+
+    /// A model's author writes this text, and it's read without anyone
+    /// opening the model: no chain of steps or calls may run the stack out.
+    #[test]
+    fn a_long_chain_of_aliases_does_not_overflow_the_stack() {
+        let steps: String = (0..20_000)
+            .map(|i| format!("a{i} = a{}, ", i + 1))
+            .collect();
+        let m = format!("let {steps}a20000 = Sql.Database(\"srv\", \"db\") in a0");
+        let found = sources(&m, &Env { shared: &[] });
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].external.server.as_deref(), Some("srv"));
+    }
+
+    #[test]
+    fn deeply_nested_native_queries_do_not_overflow_the_stack() {
+        let n = 20_000;
+        let m = format!(
+            "{}Sql.Database(\"srv\", \"db\"){}",
+            "Value.NativeQuery(".repeat(n),
+            ", \"select 1\")".repeat(n)
+        );
+        let found = sources(&m, &Env { shared: &[] });
+        assert!(!found.is_empty());
+    }
+
+    /// Steps that join each other many times over grow without end: past a
+    /// limit the value isn't evaluated.
+    #[test]
+    fn a_text_that_expands_without_limit_is_not_evaluated() {
+        let join = |name: &str, n: usize| vec![name; n].join("&");
+        let m = format!(
+            "let d = \"{}\", c = {}, b = {}, a = {}, s = Sql.Database(a, \"x\") in s",
+            "k".repeat(1024),
+            join("d", 100),
+            join("c", 10),
+            join("b", 10),
+        );
+        let found = sources(&m, &Env { shared: &[] });
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].external.server, None);
+
+        // Empty pieces cost work too, though they add no text.
+        let m = format!(
+            "let d = \"\", c = {}, b = {}, a = {}, s = Sql.Database(a & \"tail\", \"x\") in s",
+            join("d", 300),
+            join("c", 300),
+            join("b", 300),
+        );
+        let found = sources(&m, &Env { shared: &[] });
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].external.server, None);
     }
 
     #[test]

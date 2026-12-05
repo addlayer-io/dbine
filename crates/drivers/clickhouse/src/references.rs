@@ -686,11 +686,12 @@ pub(crate) fn settings(src: &str, dialect: &ScriptDialect) -> Vec<(String, Strin
     out
 }
 
+/// One argument of a call or one setting. A `key = value`'s value is read
+/// as a single value, never as another pair: the server's text can chain
+/// `=` without end.
 fn arg(src: &str, toks: &[NameToken<'_>]) -> Arg {
     let quoted = |t: &NameToken<'_>| matches!(src.as_bytes().get(t.start), Some(b'`' | b'"'));
     match toks {
-        [t] if t.kind == TokenKind::String => Arg::Str(unquote(t.text)),
-        [t] if t.kind == TokenKind::Name => Arg::Name(t.text.to_string()),
         [k, eq, rest @ ..]
             if k.kind == TokenKind::Name
                 && !quoted(k)
@@ -700,9 +701,18 @@ fn arg(src: &str, toks: &[NameToken<'_>]) -> Arg {
         {
             Arg::Key(
                 k.text.to_ascii_lowercase(),
-                arg(src, rest).value().to_string(),
+                single(src, rest).value().to_string(),
             )
         }
+        _ => single(src, toks),
+    }
+}
+
+/// An argument that isn't a `key = value`.
+fn single(src: &str, toks: &[NameToken<'_>]) -> Arg {
+    match toks {
+        [t] if t.kind == TokenKind::String => Arg::Str(unquote(t.text)),
+        [t] if t.kind == TokenKind::Name => Arg::Name(t.text.to_string()),
         [] => Arg::Expr(String::new()),
         [t] => Arg::Expr(src[t.start..t.end].to_string()),
         [first, .., last] => Arg::Expr(src[first.start..last.end].to_string()),
@@ -1433,6 +1443,18 @@ mod tests {
             schema: schema.map(str::to_string),
             name: name.into(),
         }
+    }
+
+    /// The server's text, however long its `key = key = …` chain, is read
+    /// without running the stack out.
+    #[test]
+    fn a_long_chain_of_keys_does_not_overflow_the_stack() {
+        let chain = format!("{}a", "a=".repeat(100_000));
+        engine(&format!("MergeTree ORDER BY id SETTINGS {chain}"));
+        found_in(
+            &format!("CREATE VIEW v AS SELECT * FROM remote({chain}, db, t)"),
+            "shop",
+        );
     }
 
     #[test]

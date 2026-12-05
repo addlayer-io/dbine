@@ -64,7 +64,7 @@ rustls-platform-verifier = "0.7"
 url = "2"
 # The end-to-end channel to DBine Bastion (Noise IK, as dbine-link) and its
 # compression of big frames.
-snow = { version = "0.9", default-features = false, features = ["default-resolver"] }
+snow = { version = "0.10", default-features = false, features = ["default-resolver-crypto"] }
 zstd = "0.13"
 hostname = "0.4"
 # DBine Enterprise's notices (access approved, about to end…) as system

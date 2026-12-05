@@ -101,8 +101,12 @@ pub fn refuse_if_managed(store: &StateStore, id: &str) -> CommandResult<()> {
 /// The company decides whether the AI may read its connections
 /// (`allow_ai`): every path that sends a connection's content to a model
 /// (the assistant, the optimizer, the compares' AI) asks here first.
+/// An `ent-` id without its row (purged: the access ended) is refused too:
+/// its SQL and errors can still be on screen.
 pub fn refuse_ai_if_not_allowed(store: &StateStore, id: &str) -> CommandResult<()> {
-    if store.is_managed_connection(id)? && !get().is_ok_and(|e| e.allows("allow_ai")) {
+    let managed = store.is_managed_connection(id)?;
+    let company = managed || id.starts_with(dbine_core::purge::COMPANY_PREFIX);
+    if company && !(managed && get().is_ok_and(|e| e.allows("allow_ai"))) {
         return Err(CommandError::BadRequest(
             "la empresa no permite usar el asistente de IA con sus conexiones".into(),
         ));
@@ -357,8 +361,11 @@ pub fn init(app: AppHandle, store: Arc<StateStore>) {
             tauri::async_runtime::spawn(async move {
                 e.end_access(Why::Leftovers).await;
             });
-        } else {
-            purge::purge_stores(&e.store, state.as_ref().and_then(|s| s.cache.get()));
+        } else if !purge::purge_stores(&e.store, state.as_ref().and_then(|s| s.cache.get()))
+            .is_empty()
+        {
+            // No event here: the window takes it when it starts.
+            purge::record_loss(&e.store, true, &[], &[]);
         }
     }
 }
@@ -978,9 +985,30 @@ fn managed_rows(c: &Catalog) -> Vec<SavedConnection> {
 
 // ---- commands ----
 
-#[tauri::command]
-pub async fn enterprise_status() -> CommandResult<Status> {
-    Ok(get()?.status())
+#[derive(Deserialize)]
+pub struct StatusArgs {
+    /// The window forgot the pending loss with this id.
+    pub ack_loss: String,
+}
+
+#[derive(Serialize)]
+pub struct StatusOut {
+    #[serde(flatten)]
+    pub status: Status,
+    /// What the window still has to forget (see [`purge::PendingLoss`]).
+    pub pending_loss: Option<purge::PendingLoss>,
+}
+
+#[tauri::command(rename_all = "camelCase")]
+pub async fn enterprise_status(args: Option<StatusArgs>) -> CommandResult<StatusOut> {
+    let e = get()?;
+    if let Some(a) = args {
+        purge::ack_loss(&e.store, &a.ack_loss);
+    }
+    Ok(StatusOut {
+        status: e.status(),
+        pending_loss: purge::pending_loss(&e.store),
+    })
 }
 
 #[derive(Deserialize)]

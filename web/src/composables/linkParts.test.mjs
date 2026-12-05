@@ -43,6 +43,20 @@ test('only http and https are links', () => {
   assert.deepEqual(urls('HTTPS://W.EXAMPLE.COM/a'), ['HTTPS://W.EXAMPLE.COM/a']);
 });
 
+test('a long run of trailing punctuation does not freeze the window', () => {
+  for (const [text, url] of [
+    [`http://x${')'.repeat(200_000)}`, 'http://x'],
+    [`http://x${'.'.repeat(200_000)}a`, `http://x${'.'.repeat(200_000)}a`],
+    [`http://x${').'.repeat(100_000)}`, 'http://x'],
+  ]) {
+    const started = performance.now();
+    const found = urls(text);
+    assert.ok(performance.now() - started < 1000, 'linear, not quadratic');
+    assert.deepEqual(found, [url]);
+  }
+  assert.deepEqual(urls('(http://w/a_(b)).'), ['http://w/a_(b)']);
+});
+
 test('the lineage panels show details through LinkText', () => {
   // Regression guard: a detail printed as plain text can't be clicked.
   const detail = readFileSync(new URL('../components/LineageDetail.vue', import.meta.url), 'utf8');

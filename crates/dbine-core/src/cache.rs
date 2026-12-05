@@ -26,6 +26,25 @@ pub mod kinds {
     pub const LINEAGE_SCAN: &str = "lineage_scan";
 }
 
+/// Lineage stored before version 1 may hold credentials written in server
+/// code (it is redacted since): it goes, once, out of the file and its WAL
+/// too. It fills again.
+fn redact_upgrade(conn: &Connection) -> rusqlite::Result<()> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version >= 1 {
+        return Ok(());
+    }
+    conn.execute_batch("PRAGMA secure_delete = ON")?;
+    conn.execute(
+        "DELETE FROM explorer WHERE kind IN (?1, ?2, ?3)",
+        params![kinds::LINEAGE, kinds::LINEAGE_SOURCES, kinds::LINEAGE_SCAN],
+    )?;
+    conn.execute_batch(
+        "PRAGMA user_version = 1;
+         PRAGMA wal_checkpoint(TRUNCATE);",
+    )
+}
+
 pub struct ExplorerCache {
     conn: Mutex<Connection>,
 }
@@ -58,6 +77,7 @@ impl ExplorerCache {
              );",
         )
         .map_err(db_err)?;
+        redact_upgrade(&conn).map_err(db_err)?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -274,6 +294,41 @@ impl ExplorerCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lineage_cached_before_redaction_goes_once_from_the_file() {
+        let dir = std::env::temp_dir().join(format!("dbine-cache-redact-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cache.db");
+        {
+            let c = ExplorerCache::open(&path).unwrap();
+            for kind in [kinds::LINEAGE, kinds::LINEAGE_SOURCES, kinds::LINEAGE_SCAN] {
+                c.put("c1", "db", kind, "k", "PWD=old-secret").unwrap();
+            }
+            c.put("c1", "db", kinds::OBJECTS, "", "[]").unwrap();
+            c.conn
+                .lock()
+                .unwrap()
+                .execute_batch("PRAGMA user_version = 0")
+                .unwrap();
+        }
+        let c = ExplorerCache::open(&path).unwrap();
+        for kind in [kinds::LINEAGE, kinds::LINEAGE_SOURCES, kinds::LINEAGE_SCAN] {
+            assert_eq!(c.get("c1", "db", kind, "k").unwrap(), None);
+        }
+        assert!(c.get("c1", "db", kinds::OBJECTS, "").unwrap().is_some());
+        for file in std::fs::read_dir(&dir).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            assert!(!bytes.windows(10).any(|w| w == b"old-secret"));
+        }
+        // Once only: what is cached from now on stays.
+        c.put("c1", "db", kinds::LINEAGE, "k", "{}").unwrap();
+        drop(c);
+        let c = ExplorerCache::open(&path).unwrap();
+        assert!(c.get("c1", "db", kinds::LINEAGE, "k").unwrap().is_some());
+        drop(c);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn keeps_the_last_answer_per_entry() {

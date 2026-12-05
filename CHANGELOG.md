@@ -48,6 +48,18 @@
 - **Read-only checks see every statement:** the read-only check of MCP clients, read-only connections, charts and scheduled tasks reads a script exactly as the connection's engine does right now (its quotes, escapes and comments, PostgreSQL's `standard_conforming_strings`, MySQL's `sql_mode`), so a statement hidden behind `\'`, `$$`, `#`, a comment or a similar construct is refused, and ordinary reads such as `SHOW`, `EXPLAIN` or a Windows path in a string are no longer refused The confirmation before a run on a production connection and the command line's `--atomic` read a script the same way.
 - **Confirmations wait for a deliberate answer:** pressing Enter (or Cmd/Ctrl+Enter, or Space) to start an action no longer also confirms the warning it opens, not even when the key is held down. A confirmation now opens with no button selected and waits for a new key press or a click.
 
+### Security
+
+- **Imports of spreadsheets:** a crafted .xls, .xlsb or .ods file could crash DBine or make it take all the memory (calamine 0.39).
+- **Phone and gateway channel:** updated the encryption libraries (snow 0.10, curve25519-dalek 5.1); phones already paired keep working.
+- **Lineage from another source:** DBine no longer connects by itself to a server named by a database's or a model's metadata: it shows the server and waits for your click, rejects addresses that hide another host, and offers no direct connection from a company connection.
+- **Secrets in lineage:** passwords, keys and tokens written in queries, job steps or Power BI expressions are masked in the lineage and dependency views and never reach the local cache; the lineage cache is cleared once on upgrade.
+- **Company data after access ends:** chats with company data are removed even when the window wasn't listening yet, and also when only the assistant's tools had read the database; a connection that was withdrawn can't use the assistant.
+- **AI "fix this error":** error text and the failed statement can't pose as instructions, and only the code of the answer is offered to run.
+- **SQL Server rename:** a module whose stored text hides its real statement behind unusual line breaks is left for you to rename by hand.
+- **Power BI and ClickHouse:** the admin consent of another account is refused, and crafted expressions can no longer crash the driver or exhaust its memory.
+- **Long links** in lineage notes can no longer freeze the window.
+
 ## [1.8.0] - 2026-12-02
 
 ### New

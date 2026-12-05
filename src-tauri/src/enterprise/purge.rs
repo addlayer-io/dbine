@@ -18,7 +18,7 @@
 //! | the cross-lineage index and what it resolved to company connections | memory | `cross::forget_company` |
 //! | the gateway's drivers and their streams | memory | `gateway::forget_drivers` |
 //! | the token and the sign-in | keychain, `local.enterprise` | `Enterprise::end_access` |
-//! | the UI's open tabs, drafts and AI chats about company connections | the window | the `enterprise-purged` event |
+//! | the UI's open tabs, drafts and AI chats about company connections | the window | the `enterprise-purged` event, and [`PendingLoss`] until the window acknowledges it |
 //!
 //! When the person loses only part of the access (one connection, or some
 //! databases of one: the server's `access.narrowed` event, or the catalog
@@ -30,9 +30,11 @@
 use chrono::{DateTime, Utc};
 use dbine_core::purge::Databases;
 use dbine_core::{ExplorerCache, StateStore};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 use std::time::Duration;
 
 use crate::state::AppState;
@@ -165,6 +167,7 @@ pub fn purge_stores(store: &StateStore, cache: Option<&ExplorerCache>) -> Vec<St
 /// Idempotent; without an app state (tests, early start) only the store goes.
 pub async fn purge_company_data(store: &StateStore, state: Option<&AppState>) -> Vec<String> {
     GENERATION.fetch_add(1, Ordering::SeqCst);
+    record_loss(store, true, &[], &[]);
     // The ids before the rows go: the managed ones, to close their sessions.
     let managed: Vec<String> = store
         .list_managed_connections()
@@ -347,9 +350,89 @@ pub fn purge_databases(
     );
 }
 
+/// Where [`PendingLoss`] is kept (machine-local, never backed up).
+const PENDING_LOSS: &str = "local.enterprise_window_loss";
+
+/// One change of the pending loss at a time.
+static PENDING: Mutex<()> = Mutex::new(());
+
+/// What the window still has to forget (its AI chats and tabs). The events
+/// are sent once, and a purge at startup can send them before any window
+/// listens: this stays until a window says it forgot it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PendingLoss {
+    /// Changes with every loss added, so acknowledging an older one keeps it.
+    pub id: String,
+    /// The whole access ended.
+    pub all: bool,
+    /// As in the `enterprise-narrowed` event.
+    #[serde(default)]
+    pub connections: Vec<String>,
+    #[serde(default)]
+    pub databases: Vec<Value>,
+}
+
+pub fn pending_loss(store: &StateStore) -> Option<PendingLoss> {
+    store
+        .get_setting(PENDING_LOSS)
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_value(v).ok())
+}
+
+/// Adds a loss to what is pending: several are merged, none replaces another.
+pub fn record_loss(store: &StateStore, all: bool, connections: &[String], databases: &[Value]) {
+    if !all && connections.is_empty() && databases.is_empty() {
+        return;
+    }
+    let _g = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut p = pending_loss(store).unwrap_or_default();
+    p.id = uuid::Uuid::new_v4().to_string();
+    p.all |= all;
+    p.connections.extend_from_slice(connections);
+    p.databases.extend_from_slice(databases);
+    let saved = serde_json::to_value(&p)
+        .map_err(|e| e.to_string())
+        .and_then(|v| {
+            store
+                .set_setting(PENDING_LOSS, Some(&v))
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = saved {
+        tracing::warn!("keeping what the window has to forget: {e}");
+    }
+}
+
+/// A window forgot loss `id`. A newer one (another `id`) stays.
+pub fn ack_loss(store: &StateStore, id: &str) {
+    let _g = PENDING.lock().unwrap_or_else(|e| e.into_inner());
+    if pending_loss(store).is_some_and(|p| p.id == id) {
+        if let Err(e) = store.set_setting(PENDING_LOSS, None) {
+            tracing::warn!("clearing what the window had to forget: {e}");
+        }
+    }
+}
+
 /// Applies each loss. Returns what the window has to forget too (see the
-/// `enterprise-narrowed` event).
+/// `enterprise-narrowed` event), also kept as [`PendingLoss`].
 pub async fn apply_losses(store: &StateStore, state: Option<&AppState>, losses: &[Loss]) -> Value {
+    // Recorded before anything goes: once the rows are updated the loss
+    // can't be computed again.
+    let mut gone = Vec::new();
+    let mut parts = Vec::new();
+    for l in losses {
+        match l {
+            Loss::Whole(id) => gone.push(id.clone()),
+            Loss::Databases {
+                connection_id,
+                named,
+                keep,
+            } => parts.push(serde_json::json!({
+                "connection_id": connection_id, "databases": named, "keep": keep,
+            })),
+        }
+    }
+    record_loss(store, false, &gone, &parts);
     let mut connections = Vec::new();
     let mut databases = Vec::new();
     for l in losses {
@@ -649,6 +732,42 @@ mod tests {
             ]
         );
         assert!(losses_from_catalogs(&before, &before, &[]).is_empty());
+    }
+
+    /// The events are one-time and a startup purge can send them before the
+    /// window listens: what was lost stays until a window acknowledges it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_loss_nobody_heard_stays_until_the_window_acknowledges_it() {
+        let store = StateStore::open_in_memory().unwrap();
+        assert!(pending_loss(&store).is_none());
+        apply_losses(&store, None, &[]).await;
+        assert!(pending_loss(&store).is_none(), "nothing lost, nothing kept");
+
+        apply_losses(&store, None, &[Loss::Whole("ent-a".into())]).await;
+        let first = pending_loss(&store).unwrap();
+        apply_losses(
+            &store,
+            None,
+            &[Loss::Databases {
+                connection_id: "ent-b".into(),
+                named: strings(&["d1"]),
+                keep: None,
+            }],
+        )
+        .await;
+        let both = pending_loss(&store).unwrap();
+        assert_eq!(both.connections, strings(&["ent-a"]));
+        assert_eq!(both.databases[0]["connection_id"], "ent-b");
+        assert!(!both.all);
+        // The window forgot only the first one: the newer one stays.
+        ack_loss(&store, &first.id);
+        assert!(pending_loss(&store).is_some());
+
+        purge_company_data(&store, None).await;
+        let all = pending_loss(&store).unwrap();
+        assert!(all.all, "kept through the purge of the state");
+        ack_loss(&store, &all.id);
+        assert!(pending_loss(&store).is_none());
     }
 
     #[tokio::test(flavor = "multi_thread")]

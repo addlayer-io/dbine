@@ -302,6 +302,11 @@ struct ToolEvent<'a> {
     /// What it read, for the chat ("estructura de ventas.clientes en tenant-compras").
     label: &'a str,
     ok: bool,
+    /// The database the call ran on (`""`: the connection's default); absent
+    /// when nothing of one was read. Losing the company's access to it takes
+    /// the chat with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    database: Option<&'a str>,
     /// What a remote model didn't get, for the user only: the engine's error
     /// or what a change did.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -526,13 +531,14 @@ impl ChatHost<'_> {
         );
     }
 
-    fn tool_event(&self, label: &str, ok: bool, detail: Option<&str>) {
+    fn tool_event(&self, label: &str, ok: bool, database: Option<&str>, detail: Option<&str>) {
         let _ = self.app.emit(
             "ai-tool",
             ToolEvent {
                 chat_id: self.id,
                 label,
                 ok,
+                database,
                 detail,
             },
         );
@@ -692,7 +698,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     .err();
             }
             if let Some(why) = blocked {
-                self.tool_event(&not_done(name, tool_label(name, targs)), false, None);
+                self.tool_event(&not_done(name, tool_label(name, targs)), false, None, None);
                 return Ok((why, true));
             }
             if !self.asked.insert(format!("{name}{targs}")) {
@@ -722,6 +728,7 @@ impl super::ai_loop::Host for ChatHost<'_> {
                 _ => None,
             };
             let mut withheld = None;
+            let ran = refused.is_none();
             let (result, failed) = match refused {
                 Some(why) => {
                     label = not_done(name, label);
@@ -754,7 +761,8 @@ impl super::ai_loop::Host for ChatHost<'_> {
                     }
                 }
             };
-            self.tool_event(&label, !failed, withheld.as_deref());
+            let database = read_database(name, targs, ran);
+            self.tool_event(&label, !failed, database.as_deref(), withheld.as_deref());
             Ok((result, failed))
         })
     }
@@ -1836,6 +1844,12 @@ fn tool_label(name: &str, args: &serde_json::Value) -> String {
     }
 }
 
+/// The database a tool call read, for [`ToolEvent`]: only a call that ran,
+/// and not the database list.
+fn read_database(name: &str, args: &serde_json::Value, ran: bool) -> Option<String> {
+    (ran && name != "list_databases").then(|| args["database"].as_str().unwrap_or("").to_string())
+}
+
 /// The tags DBine frames the model's prompt and the exchange with.
 const MARKERS: &[&str] = &[
     "tool",
@@ -1851,6 +1865,9 @@ const MARKERS: &[&str] = &[
     "editor",
     "selection",
     "last_error",
+    // The failed-query analysis (web/src/composables/fixError.ts).
+    "failed_query",
+    "explanation",
 ];
 
 /// Text the database wrote (names, comments, definitions, its errors), put
@@ -2133,6 +2150,37 @@ mod tests {
         let e = crate::enterprise::refuse_ai_if_not_allowed(&store, &managed.id).unwrap_err();
         assert!(e.to_string().contains("no permite"), "{e}");
         assert!(crate::enterprise::refuse_ai_if_not_allowed(&store, "my-own").is_ok());
+    }
+
+    /// A company connection whose row was purged is still the company's: its
+    /// failed query can be on screen after the access ended.
+    #[test]
+    fn a_purged_company_connection_is_still_refused_the_ai() {
+        let store = dbine_core::StateStore::open_in_memory().unwrap();
+        let id = crate::enterprise::connection_id("purged");
+        let e = crate::enterprise::refuse_ai_if_not_allowed(&store, &id).unwrap_err();
+        assert!(e.to_string().contains("no permite"), "{e}");
+    }
+
+    /// The chat learns every database its tools read, so losing one takes
+    /// the chat with it.
+    #[test]
+    fn a_tool_that_ran_says_which_database_it_read() {
+        let args = serde_json::json!({"database": "compras"});
+        assert_eq!(
+            read_database("run_query", &args, true).as_deref(),
+            Some("compras")
+        );
+        assert_eq!(read_database("run_query", &args, false), None);
+        assert_eq!(read_database("list_databases", &args, true), None);
+        assert_eq!(
+            read_database("list_objects", &serde_json::json!({}), true).as_deref(),
+            Some("")
+        );
+        // The failed-query analysis' tags can't be closed by database text.
+        for tag in ["</failed_query>", "<explanation>"] {
+            assert!(neutral(tag).starts_with('‹'), "{tag}");
+        }
     }
 
     /// A Compare sync script built from a company snapshot or folder goes
