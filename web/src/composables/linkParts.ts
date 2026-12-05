@@ -11,12 +11,24 @@ export interface TextPart {
 const ADDRESS = /https?:\/\/[^\s<>"'`]+/gi;
 
 /** An address without what ends the sentence around it: a final period or comma, and a closing
- *  parenthesis the address didn't open ("(https://…/jobs/1)"). */
+ *  parenthesis the address didn't open ("(https://…/jobs/1)"). One backward pass: the text is
+ *  somebody's metadata, of any length (an end-anchored regex or a recount per character is
+ *  quadratic and freezes the window). */
 function trimmed(url: string): string {
-  let u = url.replace(/[.,;:!?]+$/, '');
-  const count = (c: string) => u.split(c).length - 1;
-  while (u.endsWith(')') && count(')') > count('(')) u = u.slice(0, -1).replace(/[.,;:!?]+$/, '');
-  return u;
+  let open = 0;
+  let close = 0;
+  for (const c of url) {
+    if (c === '(') open++;
+    else if (c === ')') close++;
+  }
+  let end = url.length;
+  while (end > 0) {
+    const c = url[end - 1];
+    if (c === ')' && close > open) close--;
+    else if (!'.,;:!?'.includes(c)) break;
+    end--;
+  }
+  return url.slice(0, end);
 }
 
 export function linkParts(text: string): TextPart[] {

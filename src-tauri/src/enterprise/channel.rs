@@ -160,7 +160,7 @@ pub fn accept(
 ) -> Result<(Channel, Vec<u8>), ChannelError> {
     use base64::Engine;
     let mut hs = snow::Builder::new(PATTERN.parse().expect("pattern"))
-        .local_private_key(private)
+        .local_private_key(private)?
         .build_responder()?;
     let mut payload = vec![0u8; MAX_MSG];
     let n = hs.read_message(first, &mut payload)?;
@@ -194,8 +194,8 @@ pub fn initiate(
     bastion_public: &[u8],
 ) -> Result<(Vec<u8>, snow::HandshakeState), ChannelError> {
     let mut hs = snow::Builder::new(PATTERN.parse().expect("pattern"))
-        .local_private_key(private)
-        .remote_public_key(bastion_public)
+        .local_private_key(private)?
+        .remote_public_key(bastion_public)?
         .build_initiator()?;
     let mut out = vec![0u8; MAX_MSG];
     let hello = serde_json::json!({ "v": VERSION, "compress": ["zstd"] });

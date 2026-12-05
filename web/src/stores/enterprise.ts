@@ -9,7 +9,7 @@ import {
 } from '../api/enterprise';
 import { useConnectionsStore } from './connections';
 import { runningStatements, useTabsStore } from './tabs';
-import { useAiStore } from './ai';
+import { pendingLoss, useAiStore } from './ai';
 import { databaseLost, isCompanyId, type Lost } from './companyData';
 import type { SavedConnection } from '../api/types';
 
@@ -67,6 +67,10 @@ export const useEnterpriseStore = defineStore('enterprise', {
       // Only part of it ended (a connection or some databases): the backend
       // already forgot exactly that; the window forgets the same.
       await listen<Lost>('enterprise-narrowed', (e) => void this.narrowed(e.payload));
+      // Sent before these listened (a purge at startup): the backend kept it.
+      // Asked only now, so none falls between the two.
+      const missed = await pendingLoss();
+      if (missed) await (missed.all ? this.purged() : this.narrowed(missed));
       // Back in front: the server confirms the access now, not at the next check.
       let lastCheck = 0;
       window.addEventListener('focus', () => {

@@ -587,6 +587,36 @@ mod tests {
     /// Regression: the panel looked the cache up without the jobs it reads with, so on every engine
     /// that has jobs (Power BI, SQL Server, Oracle…) each opening read the whole lineage again, a
     /// half-read one started over, and the precompute was never shown.
+    /// Credentials written in model or object code never reach cache.db.
+    #[test]
+    fn a_cached_lineage_holds_no_credentials() {
+        let state = state_with_cache();
+        let line = |text: &str| serde_json::json!([{"line": 1, "text": text}]);
+        let table = serde_json::json!({"kind": "table", "schema": null, "name": "t"});
+        let graph: LineageGraph = serde_json::from_value(serde_json::json!({
+            "objects": [table],
+            "edges": [{"from": table, "to": table, "relation": "code", "confidence": "probable",
+                       "mentions": line("EXEC p; CREATE LOGIN a WITH PASSWORD = 'secreto'")}],
+            "external": [{"to": table, "source": {
+                "system": "Web",
+                "server": "https://ana:secreto@host/api",
+                "detail": "https://host/f?sig=secreto",
+                "mentions": line("Odbc.Query(\"dsn=x;PWD=secreto\", \"select 1\")"),
+            }}],
+        }))
+        .unwrap();
+        state.cache_put("c1", "db", kinds::LINEAGE, "k", &graph);
+        state.cache_put("c1", "", kinds::LINEAGE_SOURCES, "m", &graph.external);
+        let cache = state.cache.get().unwrap();
+        for (db, kind, item) in [
+            ("db", kinds::LINEAGE, "k"),
+            ("", kinds::LINEAGE_SOURCES, "m"),
+        ] {
+            let raw = cache.get("c1", db, kind, item).unwrap().unwrap();
+            assert!(raw.contains("***") && !raw.contains("secreto"), "{raw}");
+        }
+    }
+
     #[test]
     fn the_panel_finds_what_the_precompute_stored() {
         let state = state_with_cache();

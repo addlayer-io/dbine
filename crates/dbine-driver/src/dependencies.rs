@@ -17,6 +17,7 @@
 
 mod graph;
 mod job_scan;
+mod redact;
 pub use graph::{
     graph_scan, merge_edge, LineageConsumer, LineageEdge, LineageExternal, LineageGraph,
     LineageJob, LineageScope, LineageStep, GRAPH_DEFINITIONS, GRAPH_OBJECTS,
@@ -24,6 +25,7 @@ pub use graph::{
 pub use job_scan::{
     job_dependents_scan, job_hit, job_references_scan, merge_jobs, with_databases, JOBS_READ,
 };
+pub use redact::redact_secrets;
 
 use crate::info::DriverInfo;
 use crate::model::{DbObject, ObjectRef};
@@ -139,17 +141,17 @@ pub struct ExternalRef {
     #[serde(default)]
     pub system: Option<String>,
     /// Its server, host or URL.
-    #[serde(default)]
+    #[serde(default, serialize_with = "redact::optional")]
     pub server: Option<String>,
     #[serde(default)]
     pub database: Option<String>,
     #[serde(default)]
     pub schema: Option<String>,
     /// The table, file or object read there.
-    #[serde(default)]
+    #[serde(default, serialize_with = "redact::optional")]
     pub name: Option<String>,
     /// What the UI shows besides (the partition, the link's name…).
-    #[serde(default)]
+    #[serde(default, serialize_with = "redact::optional")]
     pub detail: Option<String>,
     /// Where the target's source names it.
     #[serde(default)]
@@ -205,7 +207,8 @@ pub enum Confidence {
 pub struct Mention {
     /// 1-based.
     pub line: u32,
-    /// The line, trimmed and cut at [`LINE_CHARS`].
+    /// The line, trimmed and cut at [`LINE_CHARS`]; serialized without credentials.
+    #[serde(serialize_with = "redact::text")]
     pub text: String,
     /// Inside a string: dynamic SQL.
     #[serde(default)]

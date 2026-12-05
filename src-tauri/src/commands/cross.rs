@@ -630,7 +630,11 @@ async fn resolve_source_of(
     };
     let candidates = decide_candidates(link, auto, enterprise, internal);
     let status = status_of(&candidates).to_string();
-    let prefill = (status == "none")
+    // What a company connection reads from is the company's: no direct connection of the
+    // person's own is made from it (it would outlive the access).
+    let company = args.connection_id.starts_with("ent-")
+        || state.store.is_managed_connection(&args.connection_id)?;
+    let prefill = (status == "none" && !company)
         .then(|| new_connection_from_source(&args.source))
         .flatten()
         .map(with_tls_defaults);
@@ -2174,5 +2178,38 @@ mod tests {
         let none = source_key_of_external(&ext("srv-x", "d", None, "t")).unwrap();
         assert!(internal_for(&list, &none.signature()).is_none());
         assert_eq!(internal_name(&list[1].config), "indicadores · srv-dw01");
+    }
+
+    /// A company source never becomes a direct connection of the person's own: it would
+    /// outlive the access, with the company's server and perhaps a password in the keychain.
+    #[tokio::test]
+    async fn no_direct_connection_is_offered_from_a_company_source() {
+        let state = AppState::new(dbine_core::state::StateStore::open_in_memory().unwrap());
+        state
+            .store
+            .set_managed_connections(&[conn("ent-p1", "sqlserver", "bastion", "")])
+            .unwrap();
+        state
+            .store
+            .add_lineage_connection(&conn("own", "sqlserver", "mine.corp.com", ""))
+            .unwrap();
+        for (from, offered) in [("ent-p1", false), ("own", true)] {
+            let found = resolve_source_of(
+                &state,
+                ResolveSourceArgs {
+                    connection_id: from.into(),
+                    source: ExternalRef {
+                        system: Some("ClickHouse".into()),
+                        server: Some("ch.corp.com".into()),
+                        database: Some("dw".into()),
+                        ..Default::default()
+                    },
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(found.status, "none", "{from}");
+            assert_eq!(found.prefill.is_some(), offered, "{from}");
+        }
     }
 }
