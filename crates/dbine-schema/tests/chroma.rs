@@ -289,30 +289,26 @@ fn pgvector_table_into_a_chroma_collection() {
         "invertido"
     ));
 
-    // The Chroma driver's script: the sparse vector's index makes it the
-    // schema form, with the embedding's index in it.
+    // The Chroma driver's script: no sparse vector index (only Chroma
+    // Cloud had one, and it is shutting down), said; the configuration form
+    // with the embedding's index.
     let script = ddl("chroma", &c.tables);
     let body = create_body(&script);
     assert_eq!(body["name"], "docs");
-    let keys = &body["schema"]["keys"];
-    assert_eq!(
-        keys["#embedding"]["float_list"]["vector_index"]["config"],
-        json!({"space": "cosine", "hnsw": {"ef_construction": 64, "max_neighbors": 16}}),
-        "{script}"
-    );
-    assert_eq!(
-        keys["sp"]["sparse_vector"]["sparse_vector_index"]["enabled"],
-        json!(true),
-        "{script}"
-    );
-    // Without it, the configuration form.
-    let mut plain = c.tables.clone();
-    plain[0].columns.retain(|c| c.name != "sp");
-    let body = create_body(&ddl("chroma", &plain));
+    assert!(body.get("schema").is_none(), "{script}");
+    assert!(!script.contains("sparse_vector"), "{script}");
+    assert!(script.contains("«sp» es un vector disperso"), "{script}");
     assert_eq!(
         body["configuration"]["hnsw"],
-        json!({"space": "cosine", "ef_construction": 64, "max_neighbors": 16})
+        json!({"space": "cosine", "ef_construction": 64, "max_neighbors": 16}),
+        "{script}"
     );
+    // Without it, the same request, and nothing to say about it.
+    let mut plain = c.tables.clone();
+    plain[0].columns.retain(|c| c.name != "sp");
+    let script = ddl("chroma", &plain);
+    assert_eq!(create_body(&script), body);
+    assert!(!script.contains("vector disperso"), "{script}");
 }
 
 /// A vector without an index gets l2, which keeps the values as they come;
