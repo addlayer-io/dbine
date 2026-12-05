@@ -13,6 +13,7 @@ test('units', () => {
   assert.deepEqual(unitFactor('MB'), { dim: 'B', factor: 1024 ** 2 });
   assert.deepEqual(unitFactor('ms'), { dim: 'ms', factor: 1 });
   assert.deepEqual(unitFactor('min'), { dim: 'ms', factor: 60_000 });
+  assert.deepEqual(unitFactor('MiB'), { dim: 'B', factor: 1024 ** 2 });
   assert.equal(unitFactor('widgets'), null);
 });
 

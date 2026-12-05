@@ -49,6 +49,7 @@ export interface ConfigDiff {
 /** Bytes per memory unit. Block units (`8kB`, `16MB`) are a number times a unit. */
 const BYTES: Record<string, number> = {
   b: 1, byte: 1, bytes: 1, kb: 1024, k: 1024, mb: 1024 ** 2, m: 1024 ** 2, gb: 1024 ** 3, g: 1024 ** 3, tb: 1024 ** 4, t: 1024 ** 4,
+  kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4,
 };
 /** Milliseconds per time unit. */
 const MS: Record<string, number> = {
