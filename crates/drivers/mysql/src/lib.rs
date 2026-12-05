@@ -35,6 +35,7 @@ mod rename_db;
 mod scheduler;
 mod security;
 mod session;
+mod settings;
 mod sql_mode;
 mod stats;
 mod structure;
@@ -590,6 +591,18 @@ impl Driver for MySqlDriver {
 
     fn refresh_statistics_script(&self, objects: &[String]) -> Result<dbine_driver::SyncScript> {
         plan::refresh_statistics_script(self.variant, objects)
+    }
+
+    /// "Comparar configuración" on every variant (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        settings::supported(self.variant)
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.product, changes)
     }
 
     fn script_dialect(&self) -> ScriptDialect {

@@ -2842,6 +2842,15 @@ impl Session for MySqlSession {
         crate::eta::stats(self, sql).await
     }
 
+    /// The server's variables and configuration, plugins and the
+    /// database's options (see `settings`): catalog reads only.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        crate::settings::read(self, database).await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {
         crate::jobs::list(self).await
     }
