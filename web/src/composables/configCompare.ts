@@ -66,6 +66,8 @@ export function unitFactor(unit: string | null | undefined): { dim: 'B' | 'ms'; 
   const u = m[2];
   // `MB` and `ms` differ only in case: memory units keep theirs.
   const lower = u.toLowerCase();
+  // A bare `m` is a minute (Elasticsearch's `1m`); `M` is a megabyte.
+  if (u === 'm') return { dim: 'ms', factor: n * 60_000 };
   if (lower === 'ms' || lower === 'us' || u === 'µs') return { dim: 'ms', factor: n * MS[lower === 'µs' ? 'µs' : lower] };
   if (lower in BYTES) return { dim: 'B', factor: n * BYTES[lower] };
   if (lower in MS) return { dim: 'ms', factor: n * MS[lower] };

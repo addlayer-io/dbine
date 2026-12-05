@@ -14,12 +14,17 @@ test('units', () => {
   assert.deepEqual(unitFactor('ms'), { dim: 'ms', factor: 1 });
   assert.deepEqual(unitFactor('min'), { dim: 'ms', factor: 60_000 });
   assert.deepEqual(unitFactor('MiB'), { dim: 'B', factor: 1024 ** 2 });
+  assert.deepEqual(unitFactor('m'), { dim: 'ms', factor: 60_000 });
+  assert.deepEqual(unitFactor('M'), { dim: 'B', factor: 1024 ** 2 });
   assert.equal(unitFactor('widgets'), null);
 });
 
 test('the same meaning normalizes the same', () => {
   // 4096 kB = 4MB written with its own suffix.
   assert.equal(normalized(s('work_mem', '4096', { unit: 'kB', kind: 'integer' })), normalized(s('work_mem', '4MB', { kind: 'string' })));
+  // IEC suffixes with decimals (Neo4j's `512.00MiB`); Elasticsearch's minutes.
+  assert.equal(normalized(s('heap', '512.00MiB')), normalized(s('heap', '536870912', { unit: 'B' })));
+  assert.equal(normalized(s('ttl', '1m')), normalized(s('ttl', '60s')));
   // Block units.
   assert.equal(normalized(s('shared_buffers', '16384', { unit: '8kB' })), normalized(s('shared_buffers', '128', { unit: 'MB' })));
   assert.equal(normalized(s('fsync', 'on', { kind: 'bool' })), normalized(s('fsync', 'TRUE', { kind: 'bool' })));
