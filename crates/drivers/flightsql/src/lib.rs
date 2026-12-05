@@ -15,10 +15,14 @@
 //! InfluxDB 3 system tables for the monitor, plus the server's `SqlInfo`.
 
 mod cells;
+/// DuckDB's configuration reader and script, shared with the DuckDB driver.
+#[path = "../../duckdb/src/settings.rs"]
+mod duckdb_settings;
 mod functions;
 mod index_usage;
 mod objects_page;
 mod plan;
+mod settings;
 mod stats;
 mod transfer;
 /// DuckDB's vector search SQL, shared with the DuckDB driver.
@@ -225,8 +229,22 @@ impl Driver for FlightSqlDriver {
         Capabilities {
             monitor: true,
             vectors: true,
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// The engine behind's own statements, told by the settings' names (see
+    /// [`settings`]): DuckDB's `SET GLOBAL`, Dremio's `ALTER SYSTEM`.
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// DuckDB's (`array_cosine_distance(col, [ … ]::FLOAT[n])`…), the engine
@@ -1579,6 +1597,18 @@ impl Session for FlightSession {
 
     async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
         stats::object_comments(self).await
+    }
+
+    /// `GetSqlInfo` and the engine behind's own settings (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        let database = database
+            .map(str::to_string)
+            .or_else(|| self.catalog.clone());
+        settings::read(self, database.as_deref()).await
     }
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {

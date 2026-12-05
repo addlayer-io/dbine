@@ -18,6 +18,7 @@ mod plan;
 mod properties;
 mod rename;
 mod schema;
+mod settings;
 mod stats;
 mod transfer;
 mod vector;
@@ -185,6 +186,7 @@ impl Driver for DuckDbDriver {
             foreign_keys: true,
             monitor: true,
             database_properties: true,
+            server_settings: true,
             // FLOAT[n] / DOUBLE[n] and vss's HNSW indexes; the files preset
             // reads vectors (Parquet's fixed-size lists) but creates nothing.
             vectors: !self.files,
@@ -194,6 +196,18 @@ impl Driver for DuckDbDriver {
 
     fn designer(&self) -> Option<DesignerSpec> {
         Some(schema::designer())
+    }
+
+    /// `SET GLOBAL`, `INSTALL` + `LOAD`, `UPDATE EXTENSIONS` (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// The contract's scripts, with a vector as `'[1,2.5]'` (cast to the
@@ -1372,6 +1386,54 @@ impl Session for DuckDbSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.properties(database).await
+    }
+
+    /// The instance's `duckdb_settings()` and extensions, and the attached
+    /// database's own facts (see [`settings`]). Catalog reads only.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let mut out = dbine_driver::ServerSettings::default();
+        if let Some(r) = self
+            .strings(settings::VERSION_SQL, Vec::new(), 3)
+            .await?
+            .first()
+        {
+            out.version = settings::version(r);
+        }
+        let rows = match self.strings(settings::SETTINGS_SQL, Vec::new(), 5).await {
+            Ok(rows) => rows,
+            Err(_) => {
+                self.strings(settings::SETTINGS_SQL_OLD, Vec::new(), 5)
+                    .await?
+            }
+        };
+        out.settings = rows.iter().filter_map(|r| settings::setting(r)).collect();
+        let rows = match self.strings(settings::EXTENSIONS_SQL, Vec::new(), 4).await {
+            Ok(rows) => rows,
+            Err(_) => {
+                self.strings(settings::EXTENSIONS_SQL_OLD, Vec::new(), 4)
+                    .await?
+            }
+        };
+        out.extensions = rows.iter().filter_map(|r| settings::extension(r)).collect();
+        if let Some(db) = database.filter(|d| !d.is_empty()) {
+            match self
+                .strings(settings::database_sql(db), Vec::new(), 4)
+                .await
+            {
+                Ok(rows) => {
+                    if let Some(r) = rows.first() {
+                        out.settings.extend(settings::database(r));
+                    }
+                }
+                Err(e) => out
+                    .notes
+                    .push(format!("No se pudieron leer las opciones de la base: {e}")),
+            }
+        }
+        Ok(out)
     }
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {

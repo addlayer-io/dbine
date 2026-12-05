@@ -20,6 +20,7 @@ mod profiler;
 mod properties;
 mod scheduler;
 mod security;
+mod settings;
 mod tls_http;
 mod transfer;
 mod v1;
@@ -156,8 +157,22 @@ impl Driver for InfluxDriver {
             jobs: true,
             // The same, managed whole; see `scheduler`.
             scheduler: true,
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// The database's options and, as warnings, the server's
+    /// configuration lines (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.api, changes)
     }
 
     /// Users and privileges: InfluxQL only (see [`security`]).

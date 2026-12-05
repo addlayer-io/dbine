@@ -17,6 +17,7 @@ mod monitor;
 mod objects_page;
 mod plan;
 mod proto;
+mod settings;
 mod stats;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
@@ -180,6 +181,9 @@ impl Driver for PhoenixDriver {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             monitor: !self.generic,
+            // Read only: no SQL changes HBase's or Avatica's configuration
+            // (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -1243,6 +1247,15 @@ impl Session for PhoenixSession {
     fn tls_pin_seen(&self) -> Option<String> {
         self.tls_pin.clone()
     }
+    /// The JDBC metadata and, on Phoenix, HBase's configuration from its
+    /// Master's web UI (see [`settings`]). Reads only.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self).await
+    }
+
     async fn server_version(&mut self) -> Result<String> {
         if self.generic {
             return self.avatica_version().await;
