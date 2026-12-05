@@ -40,6 +40,7 @@ pub mod properties;
 pub mod query;
 pub mod rename;
 mod schema;
+pub mod settings;
 pub mod stmt;
 pub mod sync;
 pub mod table;
@@ -124,8 +125,23 @@ impl Driver for LanceDb {
             // Each table's facts, configuration and metadata (see
             // `properties`).
             database_properties: true,
+            // The connection's options and each table's configuration (see
+            // `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// `ALTER TABLE … SET / UNSET CONFIG` (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// DataFusion's plans, and LanceDB's for a vector search (see `plan`).
@@ -321,6 +337,11 @@ CREATE INDEX texto_idx ON \"{name}\" (texto) USING FTS;\n"
             && cfg
                 .option("sql_host_override")
                 .is_some_and(|h| !h.trim().is_empty());
+        let enterprise = place == config::Place::Remote
+            && cfg
+                .option("host_override")
+                .is_some_and(|h| !h.trim().is_empty());
+        let connection = settings::connection_settings(cfg, &place);
         Ok(Box::new(LanceSession {
             db,
             ns,
@@ -328,6 +349,8 @@ CREATE INDEX texto_idx ON \"{name}\" (texto) USING FTS;\n"
             uri,
             read_only: cfg.read_only,
             server_sql,
+            enterprise,
+            connection,
         }))
     }
 }
@@ -341,6 +364,11 @@ pub struct LanceSession {
     pub(crate) read_only: bool,
     /// LanceDB Enterprise with its Flight SQL endpoint: queries run there.
     pub(crate) server_sql: bool,
+    /// LanceDB Enterprise (its own API URL), not LanceDB Cloud.
+    pub(crate) enterprise: bool,
+    /// What the connection's form sets, as settings, secrets sealed (see
+    /// `settings`).
+    pub(crate) connection: Vec<dbine_driver::settings::Setting>,
 }
 
 impl LanceSession {
@@ -646,6 +674,15 @@ impl Session for LanceSession {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
         self.alter_properties(changes).await
+    }
+
+    /// The connection's options and the namespace's tables' configuration
+    /// (see `settings`).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::settings::ServerSettings> {
+        self.settings(database).await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {

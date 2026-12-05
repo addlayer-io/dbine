@@ -43,6 +43,7 @@ mod proto;
 mod readonly;
 mod rows;
 mod schema;
+mod settings;
 mod steps;
 mod store;
 mod sync;
@@ -331,6 +332,8 @@ impl Driver for Ahnlich {
             processes: true,
             // What the server says about itself, read-only (see `properties`).
             database_properties: true,
+            // Its version, address, memory limit and cluster (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -373,6 +376,13 @@ impl Driver for Ahnlich {
 
     fn security_script(&self, _: &dbine_driver::SecurityAction) -> Result<String> {
         unsupported::err(unsupported::USERS)
+    }
+
+    fn settings_script(
+        &self,
+        _: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::SETTINGS)
     }
 
     async fn connect(
@@ -848,6 +858,15 @@ impl Session for AhnlichSession {
         _changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
         properties::alter(database)
+    }
+
+    /// What `INFOSERVER` and `ClusterInfo` report (see `settings`): the
+    /// server is its one database, so `_database` changes nothing.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::settings::ServerSettings> {
+        settings::settings(&self.client, true).await
     }
 
     /// The commands of its language and the words they take (see
