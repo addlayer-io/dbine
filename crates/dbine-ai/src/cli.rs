@@ -188,6 +188,7 @@ fn codex_mcp_off(list: &str) -> Option<Vec<String>> {
 
 /// Every override that leaves Codex without tools.
 async fn codex_isolation(bin: &std::path::Path, cwd: &std::path::Path) -> Result<Vec<String>> {
+    let name = "Codex";
     let mut args = codex_features_off();
     let out = Command::new(bin)
         .args(&args)
@@ -198,16 +199,18 @@ async fn codex_isolation(bin: &std::path::Path, cwd: &std::path::Path) -> Result
         .kill_on_drop(true)
         .output()
         .await
-        .map_err(|e| AiError::NotAvailable(format!("no se pudo ejecutar Codex: {e}")))?;
+        .map_err(|e| AiError::NotAvailable(format!("no se pudo ejecutar {name}: {e}")))?;
     let off = out
         .status
         .success()
         .then(|| codex_mcp_off(&String::from_utf8_lossy(&out.stdout)))
         .flatten()
         .ok_or_else(|| {
+            let tail = "codex mcp list --json";
             AiError::Provider(format!(
-                "Codex terminó con error ({}): {}",
-                out.status, "codex mcp list --json"
+                "{name} terminó con error ({}): {}",
+                out.status,
+                tail.trim()
             ))
         })?;
     args.extend(off);
