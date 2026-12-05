@@ -35,6 +35,37 @@ mod tests {
         assert!(super::drivers().iter().all(|d| d.capabilities().jobs));
     }
 
+    /// "Comparar configuración" reads and scripts like the regular host
+    /// (see the sqlserver driver's `settings`; tests/settings.rs runs it).
+    #[test]
+    fn compares_configuration() {
+        use dbine_driver::settings::{SettingChange, SettingsChanges, SCOPE_SERVER};
+        for d in super::drivers() {
+            assert!(d.capabilities().server_settings);
+            assert!(d.supports_settings_script());
+            let script = d
+                .settings_script(&SettingsChanges {
+                    database: None,
+                    settings: vec![SettingChange {
+                        scope: SCOPE_SERVER.into(),
+                        name: "remote query timeout (s)".into(),
+                        value: Some("300".into()),
+                        unit: Some("s".into()),
+                        restart: Some(false),
+                    }],
+                    extensions: vec![],
+                })
+                .unwrap();
+            assert_eq!(
+                script.statements,
+                [
+                    "EXEC sys.sp_configure N'remote query timeout (s)', 300",
+                    "RECONFIGURE"
+                ]
+            );
+        }
+    }
+
     #[test]
     fn negotiates_legacy_tls() {
         const { assert!(dbine_driver_sqlserver::LEGACY_TLS_BUILT_IN) };

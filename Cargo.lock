@@ -4421,6 +4421,7 @@ version = "0.1.27"
 dependencies = [
  "dbine-driver",
  "dbine-driver-sqlserver",
+ "tokio",
 ]
 
 [[package]]

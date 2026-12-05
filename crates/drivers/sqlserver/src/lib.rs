@@ -28,6 +28,7 @@ mod schema;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod structure;
 mod syntax;
@@ -379,7 +380,10 @@ impl Driver for SqlServerDriver {
             // sys.dm_exec_requests and sys.dm_exec_query_stats (see `eta`).
             statement_progress: eta::supported(self.variant),
             statement_stats: eta::supported(self.variant),
-            server_settings: false,
+            // sp_configure, trace flags and SERVERPROPERTY; the database's
+            // scoped configurations and options; Babelfish's pg_settings
+            // (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
     }
@@ -621,6 +625,19 @@ impl Driver for SqlServerDriver {
     }
     fn supports_map_login(&self) -> bool {
         security::supports_map_login(self.variant)
+    }
+
+    /// sp_configure, trace flags, ALTER DATABASE (SCOPED CONFIGURATION);
+    /// Babelfish's own options (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.variant, changes)
     }
     fn map_login_script(
         &self,
@@ -2112,6 +2129,13 @@ impl Session for SqlServerSession {
 
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         eta::stats(self, sql).await
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
