@@ -122,14 +122,17 @@ fn server_setting(name: String, v: &J, category: Option<String>, source: &str) -
         host_specific: host_specific(&name),
         ..Setting::server(name, text(v))
     };
-    let masked = s
-        .value
-        .as_deref()
-        .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c == '*'));
-    if secret(&s.name) || masked {
+    if secret(&s.name) {
         s.seal();
     }
     s
+}
+
+/// A value the server hides (`*******`): its hash would be the same on
+/// every server, so it isn't compared at all.
+fn masked(v: &J) -> bool {
+    v.as_str()
+        .is_some_and(|v| !v.is_empty() && v.chars().all(|c| c == '*'))
 }
 
 /// `influxdb.conf`'s section of a `SHOW DIAGNOSTICS` series.
@@ -211,20 +214,28 @@ pub(crate) fn v2_config(v: &J) -> Vec<Setting> {
     out
 }
 
-/// `system.nodes`' `cli_params` (a JSON object as text).
-pub(crate) fn v3_cli_params(params: &str) -> Vec<Setting> {
+/// `system.nodes`' `cli_params` (a JSON object as text), and the names of
+/// the options the server hides (left out: see [`masked`]).
+pub(crate) fn v3_cli_params(params: &str) -> (Vec<Setting>, Vec<String>) {
     let v: J = serde_json::from_str(params).unwrap_or_default();
-    let mut out: Vec<Setting> = v
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, v)| {
-            let category = Some("influxdb3 serve".to_string());
-            server_setting(k.clone(), v, category, "system.nodes (cli_params)")
-        })
-        .collect();
+    let mut hidden = Vec::new();
+    let mut out: Vec<Setting> = Vec::new();
+    for (k, v) in v.as_object().into_iter().flatten() {
+        if masked(v) {
+            hidden.push(k.clone());
+            continue;
+        }
+        let category = Some("influxdb3 serve".to_string());
+        out.push(server_setting(
+            k.clone(),
+            v,
+            category,
+            "system.nodes (cli_params)",
+        ));
+    }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    hidden.sort();
+    (out, hidden)
 }
 
 /// `information_schema.df_settings` rows (name, value, description).
@@ -510,7 +521,14 @@ pub(crate) fn v3(f: V3Facts) -> ServerSettings {
         Ok(nodes) => {
             if let Some(n) = nodes.first() {
                 let params = n.get("cli_params").and_then(text).unwrap_or_default();
-                out.settings = v3_cli_params(&params);
+                let (settings, hidden) = v3_cli_params(&params);
+                out.settings = settings;
+                if !hidden.is_empty() {
+                    out.notes.push(format!(
+                        "InfluxDB 3 oculta el valor de estas opciones, así que no se comparan: {}.",
+                        hidden.join(", ")
+                    ));
+                }
             }
             if nodes.len() > 1 {
                 out.notes.push(format!(
@@ -623,10 +641,12 @@ mod tests {
         assert_eq!(get(&s, "secret-store").value.as_deref(), Some("bolt"));
         assert_eq!(get(&s, "log-level").category.as_deref(), Some("log"));
 
-        let p = v3_cli_params(
+        let (p, hidden) = v3_cli_params(
             r#"{"log-filter":"info","without-auth":"*******","data-dir":"/d","node-id":"n1","gen1-duration":"10m"}"#,
         );
-        assert!(get(&p, "without-auth").hash.is_some());
+        // A hidden value isn't compared: its hash would match any server's.
+        assert!(!p.iter().any(|s| s.name == "without-auth"));
+        assert_eq!(hidden, ["without-auth"]);
         assert!(get(&p, "data-dir").host_specific && get(&p, "node-id").host_specific);
         assert_eq!(get(&p, "gen1-duration").value.as_deref(), Some("10m"));
         let row = |n: &str, v: J, d: &str| -> BTreeMap<String, J> {

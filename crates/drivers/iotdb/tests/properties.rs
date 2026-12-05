@@ -38,11 +38,7 @@ async fn check(env: &str, v1: bool) {
     let db = "dbine_props";
     let _ = s.drop_database(db).await;
     if !v1 {
-        // IoTDB 2 keeps the TTL rules of a dropped database.
-        let mut out = QueryOutcome::default();
-        let _ = s
-            .execute("UNSET TTL TO root.dbine_props", 10, &mut out)
-            .await;
+        drop_ttl_rules(&mut s).await;
     }
     s.create_database_with(db, &c(&[("ttl", "1h")]))
         .await
@@ -78,6 +74,20 @@ async fn check(env: &str, v1: bool) {
     assert_eq!(s.database_properties(db).await.unwrap().values["ttl"], "");
 
     s.drop_database(db).await.unwrap();
+    if !v1 {
+        drop_ttl_rules(&mut s).await;
+    }
+}
+
+/// IoTDB 2 keeps the TTL rules of a dropped database, and unsetting
+/// `root.x` leaves `root.x.**` behind: both go.
+async fn drop_ttl_rules(s: &mut Box<dyn dbine_driver::Session>) {
+    let mut out = QueryOutcome::default();
+    for rule in ["root.dbine_props", "root.dbine_props.**"] {
+        let _ = s
+            .execute(&format!("UNSET TTL TO {rule}"), 10, &mut out)
+            .await;
+    }
 }
 
 #[tokio::test]
