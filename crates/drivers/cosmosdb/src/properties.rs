@@ -146,6 +146,44 @@ pub(crate) fn script(database: &str, changes: &BTreeMap<String, String>) -> Resu
         .join("\n\n"))
 }
 
+/// The requests that give an offer `manual` RU/s or an `autoscale`
+/// maximum: the switch of mode first when it has the other one.
+pub(crate) fn offer_steps(
+    is_autoscale: bool,
+    manual: Option<u64>,
+    autoscale: Option<u64>,
+) -> Result<Vec<Step>> {
+    Ok(match (manual, autoscale) {
+        (Some(_), Some(_)) => {
+            return Err(Error::Query(
+                "las RU/s son manuales o de autoescalado, no las dos".into(),
+            ))
+        }
+        (Some(n), None) => {
+            let n = manual_ru(&n.to_string())?;
+            if is_autoscale {
+                vec![
+                    Step::Migrate {
+                        to_autoscale: false,
+                    },
+                    Step::Manual(n),
+                ]
+            } else {
+                vec![Step::Manual(n)]
+            }
+        }
+        (None, Some(n)) => {
+            let n = autoscale_ru(&n.to_string())?;
+            if is_autoscale {
+                vec![Step::Autoscale(n)]
+            } else {
+                vec![Step::Migrate { to_autoscale: true }, Step::Autoscale(n)]
+            }
+        }
+        (None, None) => Vec::new(),
+    })
+}
+
 /// The offer with `step` applied to its content.
 fn apply(offer: &Value, step: Step) -> Value {
     let mut o = offer.clone();
@@ -183,7 +221,7 @@ fn fact(group: &str, label: &str, value: String) -> PropertyInfo {
 }
 
 impl CosmosSession {
-    async fn database_resource(&self, database: &str) -> Result<Value> {
+    pub(crate) async fn database_resource(&self, database: &str) -> Result<Value> {
         check_name(database)?;
         Ok(self
             .call(
@@ -200,7 +238,7 @@ impl CosmosSession {
 
     /// Every offer of the account (none on serverless accounts, which
     /// refuse the feed).
-    async fn offers(&self) -> Vec<Value> {
+    pub(crate) async fn offers(&self) -> Vec<Value> {
         self.list("/offers", "offers", "", "Offers")
             .await
             .unwrap_or_default()
@@ -336,6 +374,82 @@ impl CosmosSession {
         }
         p.info = info;
         Ok(p)
+    }
+
+    /// The offer of the resource whose `_rid` is `rid` (a database or a
+    /// container): `None` when it has none.
+    pub(crate) async fn offer_of(&self, rid: &str) -> Option<Value> {
+        self.offers()
+            .await
+            .into_iter()
+            .find(|o| o.get("offerResourceId").and_then(Value::as_str) == Some(rid))
+    }
+
+    /// ALTER CONTAINER's and ALTER DATABASE's throughput: `what` names the
+    /// resource in the messages ("El contenedor «c»").
+    pub(crate) async fn alter_offer(
+        &self,
+        rid: &str,
+        what: &str,
+        manual: Option<u64>,
+        autoscale_max: Option<u64>,
+    ) -> Result<()> {
+        let missing = || {
+            Error::Query(format!(
+                "{what} no tiene throughput propio (lo comparte, o la cuenta es serverless): \
+                 no se le puede agregar después de crearlo."
+            ))
+        };
+        let offer = self.offer_of(rid).await.ok_or_else(missing)?;
+        let steps = offer_steps(autoscale(&offer).is_some(), manual, autoscale_max)?;
+        for (i, step) in steps.iter().enumerate() {
+            // The offer as it is now (a previous step changed it).
+            let offer = if i == 0 {
+                offer.clone()
+            } else {
+                self.offer_of(rid).await.ok_or_else(missing)?
+            };
+            let orid = offer
+                .get("_rid")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let link = offer
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or(&orid)
+                .to_lowercase();
+            let mut headers = vec![("Content-Type", "application/json".to_string())];
+            if let Step::Migrate { to_autoscale } = step {
+                headers.push((
+                    if *to_autoscale {
+                        TO_AUTOSCALE
+                    } else {
+                        TO_MANUAL
+                    },
+                    "true".into(),
+                ));
+            }
+            self.call(
+                Method::PUT,
+                "offers",
+                &link,
+                &format!("/offers/{}", enc(&orid)),
+                Some(&apply(&offer, *step)),
+                &headers,
+            )
+            .await
+            .map_err(|e| {
+                if i == 0 {
+                    e
+                } else {
+                    Error::Query(format!(
+                        "{what}: se cambió el modo de throughput, pero no las RU/s: {e}"
+                    ))
+                }
+            })?;
+        }
+        Ok(())
     }
 
     pub(crate) async fn alter_database_impl(
@@ -483,5 +597,30 @@ mod tests {
             assert!(steps("v", &c(bad)).is_err(), "{bad:?}");
         }
         assert!(steps("a/b", &c(&[("throughput", "400")])).is_err());
+    }
+
+    #[test]
+    fn offer_steps_switch_mode_first() {
+        assert_eq!(
+            offer_steps(false, Some(500), None).unwrap(),
+            vec![Step::Manual(500)]
+        );
+        assert_eq!(
+            offer_steps(true, Some(500), None).unwrap(),
+            vec![
+                Step::Migrate {
+                    to_autoscale: false
+                },
+                Step::Manual(500)
+            ]
+        );
+        assert_eq!(
+            offer_steps(false, None, Some(4000)).unwrap(),
+            vec![Step::Migrate { to_autoscale: true }, Step::Autoscale(4000)]
+        );
+        assert_eq!(offer_steps(true, None, None).unwrap(), vec![]);
+        assert!(offer_steps(false, Some(450), None).is_err());
+        assert!(offer_steps(false, None, Some(1500)).is_err());
+        assert!(offer_steps(false, Some(400), Some(4000)).is_err());
     }
 }

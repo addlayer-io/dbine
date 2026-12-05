@@ -57,6 +57,7 @@ mod processes;
 mod properties;
 mod replication;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -241,8 +242,24 @@ impl Driver for CouchDriver {
             database_properties: true,
             jobs: true,
             scheduler: true,
+            // GET /, _node/_local/_config and the database's limits (see
+            // `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// The config API and the database's limits, in the HTTP console (see
+    /// `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {
@@ -1155,6 +1172,14 @@ impl Session for CouchSession {
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {
         self.snapshot().await
+    }
+
+    /// GETs only: nothing for read-only mode to refuse.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     /// `/_active_tasks`: indexers, compactions and replications.

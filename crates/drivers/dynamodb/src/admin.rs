@@ -9,6 +9,10 @@
 //! CREATE BACKUP "name" FOR TABLE "t"
 //! RESTORE TABLE "new" FROM BACKUP "arn"
 //! DROP BACKUP "arn"
+//! ALTER TABLE "t" { BillingMode?, ProvisionedThroughput?, OnDemandThroughput?,
+//!                   TableClass?, DeletionProtectionEnabled?, StreamSpecification?,
+//!                   SSESpecification?, TimeToLiveSpecification?,
+//!                   PointInTimeRecoverySpecification?, ContributorInsightsEnabled? }
 //! ```
 //!
 //! The JSON body uses the API's own names (`AttributeDefinitions`,
@@ -18,17 +22,20 @@
 //! is ACTIVE. CREATE waits (up to [`WAIT`]) until the table and its indexes
 //! are ACTIVE, and DROP until the table is gone, so a script can use them
 //! right after. `CREATE INDEX` adds a GSI (UpdateTable); LSIs only exist
-//! with their table.
+//! with their table. `ALTER TABLE` changes a table's settings: UpdateTable
+//! (one kind of change per call, each waited for), UpdateTimeToLive,
+//! UpdateContinuousBackups and UpdateContributorInsights, in that order.
 
 use crate::backup::backup_err;
 use crate::err;
 use aws_sdk_dynamodb::error::{ProvideErrorMetadata, SdkError};
 use aws_sdk_dynamodb::types::{
-    AttributeDefinition, BillingMode, CreateGlobalSecondaryIndexAction,
+    AttributeDefinition, BillingMode, ContributorInsightsAction, CreateGlobalSecondaryIndexAction,
     DeleteGlobalSecondaryIndexAction, GlobalSecondaryIndex, GlobalSecondaryIndexUpdate,
-    IndexStatus, KeySchemaElement, KeyType, LocalSecondaryIndex, Projection, ProjectionType,
-    ProvisionedThroughput, ScalarAttributeType, StreamSpecification, StreamViewType, TableClass,
-    TableStatus, Tag, TimeToLiveSpecification,
+    IndexStatus, KeySchemaElement, KeyType, LocalSecondaryIndex, OnDemandThroughput,
+    PointInTimeRecoverySpecification, Projection, ProjectionType, ProvisionedThroughput,
+    ScalarAttributeType, SseSpecification, SseType, StreamSpecification, StreamViewType,
+    TableClass, TableStatus, Tag, TimeToLiveSpecification,
 };
 use aws_sdk_dynamodb::Client;
 use dbine_driver::{Error, QueryOutcome, Result};
@@ -40,7 +47,8 @@ const WAIT: Duration = Duration::from_secs(120);
 
 const USAGE: &str = "Sintaxis: CREATE TABLE [IF NOT EXISTS] \"t\" { …JSON de CreateTable… } · DROP TABLE [IF EXISTS] \"t\" · \
                      CREATE INDEX \"i\" ON \"t\" { …JSON… } · DROP INDEX \"i\" ON \"t\" · \
-                     CREATE BACKUP \"nombre\" FOR TABLE \"t\" · RESTORE TABLE \"nueva\" FROM BACKUP \"arn\" · DROP BACKUP \"arn\"";
+                     CREATE BACKUP \"nombre\" FOR TABLE \"t\" · RESTORE TABLE \"nueva\" FROM BACKUP \"arn\" · DROP BACKUP \"arn\" · \
+                     ALTER TABLE \"t\" { …JSON de UpdateTable, TTL, PITR… }";
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Admin {
@@ -75,6 +83,12 @@ pub(crate) enum Admin {
     /// DeleteBackup.
     DropBackup {
         arn: String,
+    },
+    /// UpdateTable, UpdateTimeToLive, UpdateContinuousBackups,
+    /// UpdateContributorInsights (see [`alter_table`]).
+    AlterTable {
+        table: String,
+        spec: Json,
     },
 }
 
@@ -189,6 +203,12 @@ pub(crate) fn parse_admin(stmt: &str) -> Result<Option<Admin>> {
         let arn = c.ident()?;
         c.end()?;
         return Ok(Some(Admin::RestoreBackup { table, arn }));
+    }
+    if c.keyword("alter") {
+        c.expect("table")?;
+        let table = c.ident()?;
+        let spec = c.body()?;
+        return Ok(Some(Admin::AlterTable { table, spec }));
     }
     let create = if c.keyword("create") {
         true
@@ -355,6 +375,23 @@ fn ttl(v: &Json) -> Result<TimeToLiveSpecification> {
     )
 }
 
+fn stream(s: &Json) -> Result<StreamSpecification> {
+    build(
+        StreamSpecification::builder()
+            .stream_enabled(
+                s.get("StreamEnabled")
+                    .and_then(Json::as_bool)
+                    .unwrap_or(true),
+            )
+            .set_stream_view_type(
+                s.get("StreamViewType")
+                    .and_then(Json::as_str)
+                    .map(StreamViewType::from),
+            )
+            .build(),
+    )
+}
+
 /// A `CREATE TABLE` body, as SDK types.
 #[derive(Debug)]
 pub(crate) struct TableSpec {
@@ -414,23 +451,7 @@ pub(crate) fn table_spec(spec: &Json) -> Result<TableSpec> {
             )
         })
         .collect::<Result<_>>()?;
-    let stream = match spec.get("StreamSpecification") {
-        None => None,
-        Some(s) => Some(build(
-            StreamSpecification::builder()
-                .stream_enabled(
-                    s.get("StreamEnabled")
-                        .and_then(Json::as_bool)
-                        .unwrap_or(true),
-                )
-                .set_stream_view_type(
-                    s.get("StreamViewType")
-                        .and_then(Json::as_str)
-                        .map(StreamViewType::from),
-                )
-                .build(),
-        )?),
-    };
+    let stream = spec.get("StreamSpecification").map(stream).transpose()?;
     let tags = arr("Tags")
         .iter()
         .map(|t| {
@@ -463,6 +484,183 @@ pub(crate) fn table_spec(spec: &Json) -> Result<TableSpec> {
         tags,
         ttl: spec.get("TimeToLiveSpecification").map(ttl).transpose()?,
     })
+}
+
+/// What `ALTER TABLE` takes, besides the UpdateTable input's names:
+/// `TimeToLiveSpecification` (UpdateTimeToLive),
+/// `PointInTimeRecoverySpecification` (UpdateContinuousBackups) and
+/// `ContributorInsightsEnabled` (UpdateContributorInsights).
+const ALTER_KEYS: &[&str] = &[
+    "BillingMode",
+    "ProvisionedThroughput",
+    "OnDemandThroughput",
+    "TableClass",
+    "DeletionProtectionEnabled",
+    "StreamSpecification",
+    "SSESpecification",
+    "TimeToLiveSpecification",
+    "PointInTimeRecoverySpecification",
+    "ContributorInsightsEnabled",
+];
+
+/// An `ALTER TABLE` body, as SDK types: all of it is read before anything
+/// runs, so a bad body changes nothing.
+#[derive(Debug, Default)]
+pub(crate) struct AlterSpec {
+    billing: Option<BillingMode>,
+    throughput: Option<ProvisionedThroughput>,
+    on_demand: Option<OnDemandThroughput>,
+    class: Option<TableClass>,
+    deletion_protection: Option<bool>,
+    stream: Option<StreamSpecification>,
+    sse: Option<SseSpecification>,
+    ttl: Option<TimeToLiveSpecification>,
+    pitr: Option<PointInTimeRecoverySpecification>,
+    insights: Option<bool>,
+}
+
+fn flag(v: &Json, key: &str) -> Result<Option<bool>> {
+    v.get(key)
+        .map(|b| {
+            b.as_bool()
+                .ok_or_else(|| Error::Query(format!("\"{key}\" tiene que ser true o false")))
+        })
+        .transpose()
+}
+
+pub(crate) fn alter_spec(spec: &Json) -> Result<AlterSpec> {
+    only_keys(spec, ALTER_KEYS, "ALTER TABLE")?;
+    let word = |key: &str| -> Result<Option<String>> {
+        spec.get(key)
+            .map(|v| {
+                v.as_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| Error::Query(format!("\"{key}\" tiene que ser un texto")))
+            })
+            .transpose()
+    };
+    let on_demand = spec.get("OnDemandThroughput").map(|o| {
+        OnDemandThroughput::builder()
+            .set_max_read_request_units(o.get("MaxReadRequestUnits").and_then(Json::as_i64))
+            .set_max_write_request_units(o.get("MaxWriteRequestUnits").and_then(Json::as_i64))
+            .build()
+    });
+    let sse = spec.get("SSESpecification").map(|o| {
+        SseSpecification::builder()
+            .set_enabled(o.get("Enabled").and_then(Json::as_bool))
+            .set_sse_type(o.get("SSEType").and_then(Json::as_str).map(SseType::from))
+            .set_kms_master_key_id(
+                o.get("KMSMasterKeyId")
+                    .and_then(Json::as_str)
+                    .map(str::to_string),
+            )
+            .build()
+    });
+    let pitr = spec
+        .get("PointInTimeRecoverySpecification")
+        .map(|p| {
+            build(
+                PointInTimeRecoverySpecification::builder()
+                    .point_in_time_recovery_enabled(
+                        flag(p, "PointInTimeRecoveryEnabled")?.unwrap_or(true),
+                    )
+                    .set_recovery_period_in_days(
+                        p.get("RecoveryPeriodInDays")
+                            .and_then(Json::as_i64)
+                            .map(|d| d as i32),
+                    )
+                    .build(),
+            )
+        })
+        .transpose()?;
+    Ok(AlterSpec {
+        billing: word("BillingMode")?.map(|b| BillingMode::from(b.as_str())),
+        throughput: throughput(spec)?,
+        on_demand,
+        class: word("TableClass")?.map(|c| TableClass::from(c.as_str())),
+        deletion_protection: flag(spec, "DeletionProtectionEnabled")?,
+        stream: spec.get("StreamSpecification").map(stream).transpose()?,
+        sse,
+        ttl: spec.get("TimeToLiveSpecification").map(ttl).transpose()?,
+        pitr,
+        insights: flag(spec, "ContributorInsightsEnabled")?,
+    })
+}
+
+/// Runs an `ALTER TABLE`: UpdateTable takes one kind of change per call, so
+/// capacity, stream, class, encryption and deletion protection go one by
+/// one, each waited for; then TTL, PITR and Contributor Insights.
+async fn alter_table(
+    client: &Client,
+    table: &str,
+    a: AlterSpec,
+    out: &mut QueryOutcome,
+) -> Result<()> {
+    let capacity = a.billing.is_some() || a.throughput.is_some() || a.on_demand.is_some();
+    let mut updates = Vec::new();
+    if capacity {
+        updates.push(
+            client
+                .update_table()
+                .set_billing_mode(a.billing)
+                .set_provisioned_throughput(a.throughput)
+                .set_on_demand_throughput(a.on_demand),
+        );
+    }
+    if let Some(s) = a.stream {
+        updates.push(client.update_table().stream_specification(s));
+    }
+    if let Some(c) = a.class {
+        updates.push(client.update_table().table_class(c));
+    }
+    if let Some(s) = a.sse {
+        updates.push(client.update_table().sse_specification(s));
+    }
+    if let Some(p) = a.deletion_protection {
+        updates.push(client.update_table().deletion_protection_enabled(p));
+    }
+    for u in updates {
+        u.table_name(table).send().await.map_err(err)?;
+        if !wait_active(client, table).await? {
+            still_pending(out, table, "actualizándose");
+            out.messages
+                .push("El resto de los cambios no se aplicó: corré el ALTER TABLE de nuevo cuando esté activa.".into());
+            return Ok(());
+        }
+    }
+    if let Some(t) = a.ttl {
+        client
+            .update_time_to_live()
+            .table_name(table)
+            .time_to_live_specification(t)
+            .send()
+            .await
+            .map_err(err)?;
+    }
+    if let Some(p) = a.pitr {
+        client
+            .update_continuous_backups()
+            .table_name(table)
+            .point_in_time_recovery_specification(p)
+            .send()
+            .await
+            .map_err(err)?;
+    }
+    if let Some(on) = a.insights {
+        client
+            .update_contributor_insights()
+            .table_name(table)
+            .contributor_insights_action(if on {
+                ContributorInsightsAction::Enable
+            } else {
+                ContributorInsightsAction::Disable
+            })
+            .send()
+            .await
+            .map_err(err)?;
+    }
+    out.messages.push(format!("Tabla {table} modificada."));
+    Ok(())
 }
 
 /// A `CREATE INDEX` body: the attribute definitions and the new GSI.
@@ -689,6 +887,10 @@ pub(crate) async fn run(client: &Client, admin: Admin, out: &mut QueryOutcome) -
                 "Restaurando el backup en la tabla nueva {table}; DynamoDB la termina en segundo plano y queda ACTIVE al terminar."
             ));
         }
+        Admin::AlterTable { table, spec } => {
+            let spec = alter_spec(&spec)?;
+            alter_table(client, &table, spec, out).await?;
+        }
         Admin::DropBackup { arn } => {
             client
                 .delete_backup()
@@ -755,6 +957,41 @@ mod tests {
         assert!(parse_admin("CREATE BACKUP b1").is_err());
         assert!(parse_admin("DROP BACKUP \"a\" extra").is_err());
         assert!(parse_admin("RESTORE t FROM BACKUP \"a\"").is_err());
+        assert_eq!(
+            parse_admin("alter table \"My T\" {\"DeletionProtectionEnabled\": true}").unwrap(),
+            Some(Admin::AlterTable {
+                table: "My T".into(),
+                spec: json!({ "DeletionProtectionEnabled": true })
+            })
+        );
+        assert!(parse_admin("ALTER TABLE t").is_err());
+        assert!(parse_admin("ALTER INDEX i {}").is_err());
+    }
+
+    #[test]
+    fn alter_bodies() {
+        let a = alter_spec(&json!({
+            "BillingMode": "PROVISIONED",
+            "ProvisionedThroughput": { "ReadCapacityUnits": 2, "WriteCapacityUnits": 3 },
+            "DeletionProtectionEnabled": false,
+            "StreamSpecification": { "StreamEnabled": true, "StreamViewType": "KEYS_ONLY" },
+            "SSESpecification": { "Enabled": true, "SSEType": "KMS" },
+            "TimeToLiveSpecification": { "AttributeName": "exp", "Enabled": false },
+            "PointInTimeRecoverySpecification": { "PointInTimeRecoveryEnabled": true, "RecoveryPeriodInDays": 7 },
+            "ContributorInsightsEnabled": true
+        }))
+        .unwrap();
+        assert_eq!(a.billing, Some(BillingMode::Provisioned));
+        assert_eq!(a.throughput.map(|t| t.write_capacity_units()), Some(3));
+        assert_eq!(a.deletion_protection, Some(false));
+        assert_eq!(a.sse.and_then(|s| s.sse_type), Some(SseType::Kms));
+        assert_eq!(a.ttl.map(|t| t.enabled()), Some(false));
+        assert_eq!(a.pitr.and_then(|p| p.recovery_period_in_days), Some(7));
+        assert_eq!(a.insights, Some(true));
+        // Unknown names and wrong types change nothing.
+        let e = alter_spec(&json!({ "KeySchema": [] })).unwrap_err();
+        assert!(e.to_string().contains("KeySchema"), "{e}");
+        assert!(alter_spec(&json!({ "DeletionProtectionEnabled": "yes" })).is_err());
     }
 
     #[test]

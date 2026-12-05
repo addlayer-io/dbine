@@ -4,6 +4,8 @@
 //! ```text
 //! CREATE CONTAINER [IF NOT EXISTS] "c" { …REST body… }
 //! DROP CONTAINER [IF EXISTS] "c"
+//! ALTER CONTAINER "c" { …settings that change… }
+//! ALTER DATABASE "db" { "throughput": n } (or "autoscaleMaxThroughput")
 //! INSERT INTO "c" { …document… }
 //! UPSERT INTO "c" { …document… }
 //! UPDATE "c" SET { …fields… } WHERE { "id": …, …more fields… }
@@ -17,6 +19,14 @@
 //! document and the container's partition key paths. UPDATE reads the one
 //! document matching the WHERE fields (all of them equal), merges the SET
 //! fields into it and writes it back (upsert guarded by its `_etag`).
+//!
+//! ALTER CONTAINER replaces the container with its current body plus the
+//! given keys ([`ALTER_KEYS`]; `null` takes one out), guarded by its
+//! `_etag`; `throughput` / `autoscaleMaxThroughput` change its offer, as
+//! they do the database's in ALTER DATABASE (switching between manual and
+//! autoscale first when it has the other one). What's fixed when the
+//! container is created (partition key, unique keys, conflict resolution,
+//! vector embeddings) can't change.
 //!
 //! Also here: the designer, the templates and the scripts DBine writes.
 
@@ -614,6 +624,16 @@ pub enum Admin {
         name: String,
         if_exists: bool,
     },
+    /// Body: [`ALTER_KEYS`] (`null` takes a key out).
+    AlterContainer {
+        name: String,
+        body: Map<String, Value>,
+    },
+    /// Body: [`MANUAL_KEY`] or [`AUTOSCALE_KEY`].
+    AlterDatabase {
+        name: String,
+        body: Map<String, Value>,
+    },
     Insert {
         container: String,
         upsert: bool,
@@ -649,6 +669,7 @@ pub enum Admin {
 }
 
 const USAGE: &str = "Cosmos DB acepta consultas SELECT, `USE <contenedor>` y estas sentencias de DBine: CREATE CONTAINER [IF NOT EXISTS] \"c\" { …JSON… } · DROP CONTAINER [IF EXISTS] \"c\" · \
+                     ALTER CONTAINER \"c\" { …JSON… } · ALTER DATABASE \"b\" { \"throughput\": 400 } · \
                      INSERT INTO \"c\" { …documento… } · UPSERT INTO \"c\" { …documento… } · \
                      UPDATE \"c\" SET { …campos… } WHERE { \"id\": … } · \
                      DELETE FROM \"c\" WHERE { \"id\": … } · CREATE USER \"u\" · DROP USER \"u\" · \
@@ -656,6 +677,61 @@ const USAGE: &str = "Cosmos DB acepta consultas SELECT, `USE <contenedor>` y est
 
 fn usage() -> Error {
     Error::Query(USAGE.into())
+}
+
+/// What ALTER CONTAINER changes: the container's own keys, as the REST
+/// API names them, and its throughput.
+pub const ALTER_KEYS: &[&str] = &[
+    "indexingPolicy",
+    "defaultTtl",
+    "analyticalStorageTtl",
+    "computedProperties",
+    "geospatialConfig",
+    "fullTextPolicy",
+    "changeFeedPolicy",
+    MANUAL_KEY,
+    AUTOSCALE_KEY,
+];
+
+/// What a container keeps from its creation.
+pub const FIXED_KEYS: &[&str] = &[
+    "id",
+    "partitionKey",
+    "uniqueKeyPolicy",
+    "conflictResolutionPolicy",
+    "vectorEmbeddingPolicy",
+];
+
+/// An ALTER body's keys checked against `allowed`.
+fn alter_body(body: Value, allowed: &[&str], what: &str) -> Result<Map<String, Value>> {
+    let Value::Object(m) = body else {
+        return Err(usage());
+    };
+    if m.is_empty() {
+        return Err(Error::Query(format!("El {what} no cambia nada.")));
+    }
+    if let Some(k) = m.keys().find(|k| !allowed.contains(&k.as_str())) {
+        return Err(Error::Query(if FIXED_KEYS.contains(&k.as_str()) {
+            format!("«{k}» se fija al crear el contenedor: no se puede cambiar.")
+        } else {
+            format!(
+                "{what}: «{k}» no se reconoce. Se admiten: {}.",
+                allowed.join(", ")
+            )
+        }));
+    }
+    let ru = |k: &str| m.get(k).is_some_and(|v| !v.is_u64());
+    if ru(MANUAL_KEY) || ru(AUTOSCALE_KEY) {
+        return Err(Error::Query(
+            "Las RU/s tienen que ser un número entero.".into(),
+        ));
+    }
+    if m.contains_key(MANUAL_KEY) && m.contains_key(AUTOSCALE_KEY) {
+        return Err(Error::Query(format!(
+            "Usá \"{MANUAL_KEY}\" o \"{AUTOSCALE_KEY}\", no los dos."
+        )));
+    }
+    Ok(m)
 }
 
 struct Cursor<'a> {
@@ -809,6 +885,17 @@ pub fn parse_admin(stmt: &str) -> Result<Option<Admin>> {
             if_not_exists,
             body,
         }));
+    }
+    if c.keyword("alter") {
+        if c.keyword("database") {
+            let name = c.ident()?;
+            let body = alter_body(c.body()?, &[MANUAL_KEY, AUTOSCALE_KEY], "ALTER DATABASE")?;
+            return Ok(Some(Admin::AlterDatabase { name, body }));
+        }
+        c.expect("container")?;
+        let name = c.ident()?;
+        let body = alter_body(c.body()?, ALTER_KEYS, "ALTER CONTAINER")?;
+        return Ok(Some(Admin::AlterContainer { name, body }));
     }
     if c.keyword("drop") {
         if c.keyword("user") {

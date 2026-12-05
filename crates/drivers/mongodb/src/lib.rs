@@ -82,6 +82,7 @@ mod references;
 mod rename;
 mod search;
 mod security;
+mod settings;
 mod shell;
 mod stats;
 mod steps;
@@ -590,9 +591,24 @@ impl Driver for MongoDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
-            server_settings: false,
+            // buildInfo, getParameter, getCmdLineOpts, the profiler and the
+            // cluster parameters (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
+    }
+
+    /// setParameter, setFeatureCompatibilityVersion, setClusterParameter
+    /// and profile (MongoDB only; see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        settings::scripted(self.flavor)
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes)
     }
 
     /// The `profile` command, in mongosh form (see `properties`).
@@ -1373,6 +1389,15 @@ impl Session for MongoSession {
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {
         monitor::snapshot(&self.client, self.flavor).await
+    }
+
+    /// Only admin commands that read (buildInfo, getParameter…): nothing
+    /// for read-only mode to refuse.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {

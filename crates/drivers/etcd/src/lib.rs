@@ -17,6 +17,7 @@ mod functions;
 mod permissions;
 mod prom;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod tls;
@@ -148,8 +149,24 @@ impl Driver for EtcdDriver {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             monitor: true,
+            // Status, the command line, /metrics and auth status (see
+            // `settings`): etcd has no configuration API.
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `auth enable` / `auth disable`; flags only as warnings (see
+    /// `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// Users and roles of the Auth API (enforced only after `auth enable`).
@@ -1063,6 +1080,16 @@ impl Session for EtcdSession {
 
     async fn cancel_query(&mut self, _id: &str) -> Result<()> {
         Err(Error::Unsupported(NO_PROCESSES.into()))
+    }
+
+    /// Reads only: nothing for read-only mode to refuse. etcd has one
+    /// keyspace, no settings per database.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        settings::read(self).await
     }
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {

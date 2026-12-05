@@ -25,6 +25,7 @@ mod properties;
 mod rename;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -256,6 +257,9 @@ impl Driver for CouchbaseDriver {
             scheduler: true,
             // GSI vector indexes, hyperscale and composite (see `vector`).
             vectors: true,
+            // The cluster manager's settings endpoints and the bucket's
+            // (see `settings`); no script: they change only through REST.
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -2205,6 +2209,16 @@ impl Session for CbSession {
     /// The Backup Service's events in the cluster's event log.
     async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
         backup::logs(self).await
+    }
+
+    /// GETs to the cluster manager only: nothing for read-only mode to
+    /// refuse.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.cancel.flag.store(false, Ordering::SeqCst);
+        settings::read(self, database).await
     }
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {

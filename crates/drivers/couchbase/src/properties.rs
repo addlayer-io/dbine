@@ -348,6 +348,28 @@ fn current(s: &Setting, b: &Value) -> Option<String> {
     }
 }
 
+/// The bucket's editable settings for "Comparar configuración" (see
+/// `settings`): `(param, group, value, kind)`, switches as `true` /
+/// `false`; the ones the server doesn't report for it are left out.
+pub(crate) fn compare_values(b: &Value) -> Vec<(&'static str, &'static str, String, &'static str)> {
+    SETTINGS
+        .iter()
+        .filter_map(|s| {
+            let v = current(s, b)?;
+            Some(match s.kind {
+                Kind::Bool(..) => (
+                    s.param,
+                    s.group,
+                    (if v.is_empty() { "false" } else { "true" }).to_string(),
+                    "bool",
+                ),
+                Kind::OneOf(_) => (s.param, s.group, v, "enum"),
+                Kind::Num(..) | Kind::HistoryBytes => (s.param, s.group, v, "integer"),
+            })
+        })
+        .collect()
+}
+
 fn mb(v: Option<&Value>) -> String {
     v.and_then(Value::as_u64)
         .map(|n| format!("{:.1} MB", n as f64 / MIB as f64))
