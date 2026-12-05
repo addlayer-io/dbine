@@ -102,7 +102,20 @@ pub(crate) fn alter(
             "este motor no modifica las propiedades de una base".into(),
         ));
     }
-    let db = quote_ident(Quote::Backtick, database);
+    // GreptimeDB's ALTER DATABASE (1.2) keeps the quotes as part of the
+    // name ("Failed to find schema"): a plain name goes bare.
+    let plain = database
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && database
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let db = if v == Variant::GreptimeDb && plain {
+        database.to_string()
+    } else {
+        quote_ident(Quote::Backtick, database)
+    };
     let sql_family = matches!(
         v,
         Variant::MySql | Variant::MariaDb | Variant::TiDb | Variant::OceanBase
@@ -695,13 +708,18 @@ ALTER DATABASE `ven``tas` READ ONLY = 1;"
             script(Variant::Doris, "v", &c(&[("properties", "replication_allocation=tag.location.default: 1")])).unwrap(),
             "ALTER DATABASE `v` SET PROPERTIES (\"replication_allocation\" = \"tag.location.default: 1\");"
         );
+        // GreptimeDB takes a plain name bare (quoted, it isn't found).
         assert_eq!(
             script(Variant::GreptimeDb, "v", &c(&[("ttl", "7d")])).unwrap(),
-            "ALTER DATABASE `v` SET 'ttl' = '7d';"
+            "ALTER DATABASE v SET 'ttl' = '7d';"
         );
         assert_eq!(
             script(Variant::GreptimeDb, "v", &c(&[("ttl", " ")])).unwrap(),
-            "ALTER DATABASE `v` UNSET 'ttl';"
+            "ALTER DATABASE v UNSET 'ttl';"
+        );
+        assert_eq!(
+            script(Variant::GreptimeDb, "v-1", &c(&[("ttl", "7d")])).unwrap(),
+            "ALTER DATABASE `v-1` SET 'ttl' = '7d';"
         );
     }
 
