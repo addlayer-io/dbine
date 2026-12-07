@@ -32,15 +32,15 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-05",
+      "date": "2026-12-07",
       "revision": "7b966525d656",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 0
+      "found": 6
     },
     {
       "source": "trivy",
-      "date": "2026-12-05",
+      "date": "2026-12-07",
       "revision": "7b966525d656",
       "kind": "full",
       "scope": "whole repository",
@@ -48,7 +48,7 @@
     },
     {
       "source": "codeql",
-      "date": "2026-12-05",
+      "date": "2026-12-07",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -56,11 +56,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-05",
-      "revision": "8c249e6d6ffa",
+      "date": "2026-12-07",
+      "revision": "7b966525d656",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.4
+      "score": 7
     }
   ],
   "findings": [
@@ -4658,6 +4658,78 @@
       "status": "notice"
     },
     {
+      "id": "OSV-RUSTSEC-2026-0649-serde_json-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0649",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0649-serde_json-9761a8",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0649",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0649-serde_json-c4afe4",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0649",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0650-serde_json-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Parsing Value from untrusted input can overflow stack",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0650",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0650-serde_json-9761a8",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Parsing Value from untrusted input can overflow stack",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0650",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0650-serde_json-c4afe4",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "serde_json 1.0.154: Parsing Value from untrusted input can overflow stack",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0650",
+      "fixed_version": "1.0.157",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4680,6 +4752,17 @@
       "status": "open"
     },
     {
+      "id": "SC-CI-Tests",
+      "source": "scorecard",
+      "severity": "LOW",
+      "kind": "Repository practice",
+      "title": "CI-Tests: 1/10 — 1 out of 7 merged PRs checked by a CI test -- score normalized to 1",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
+      "found": "2026-12-07",
+      "status": "open"
+    },
+    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4695,7 +4778,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4728,7 +4811,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 6/10 — 4 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 4/10 — 6 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-11-17",
