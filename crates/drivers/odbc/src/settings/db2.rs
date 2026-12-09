@@ -319,6 +319,30 @@ fn registry(name: &str) -> bool {
     name.starts_with("DB2")
 }
 
+/// A registry variable's name as `db2set` takes it: upper-case letters,
+/// digits and `_`.
+fn registry_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// `v` as one word of a POSIX shell: as it is when no shell reads any of
+/// its characters specially, otherwise in single quotes (a `'` written as
+/// `'\''`). The values come from another server or a snapshot, and the user
+/// may paste the `db2set` commands into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
 /// A value for `UPDATE … CFG USING`: double quotes around one with blanks.
 fn cfg_value(v: &str) -> String {
     let v = shown(Some(v), None).unwrap_or_default();
@@ -344,8 +368,13 @@ pub(super) fn script_luw(changes: &SettingsChanges, out: &mut SyncScript) {
             continue;
         }
         if registry(&c.name) {
+            // The name goes into a command line: it is never quoted.
+            if !registry_name(&c.name) {
+                w.bad_name(c);
+                continue;
+            }
             regs.push(match &c.value {
-                Some(v) => format!("db2set {}={}", c.name, v),
+                Some(v) => format!("db2set {}={}", c.name, sh_quote(v)),
                 None => format!("db2set {}=", c.name),
             });
             continue;
@@ -940,6 +969,48 @@ mod tests {
     }
 
     #[test]
+    fn luw_registry_commands_are_safe_to_paste() {
+        let mut out = SyncScript::default();
+        script_luw(
+            &SettingsChanges {
+                database: None,
+                settings: vec![
+                    change(
+                        SCOPE_SERVER,
+                        "DB2COMM",
+                        Some("x'; touch /tmp/p; echo '"),
+                        None,
+                    ),
+                    change(
+                        SCOPE_SERVER,
+                        "DB2_COMPATIBILITY_VECTOR",
+                        Some("$(id)"),
+                        None,
+                    ),
+                    change(SCOPE_SERVER, "DB2AUTOSTART", Some("YES"), None),
+                    change(SCOPE_SERVER, "DB2envlist", Some("1"), None),
+                ],
+                extensions: vec![],
+            },
+            &mut out,
+        );
+        assert!(out.statements.is_empty(), "{:?}", out.statements);
+        let all = out.warnings.join("\n");
+        assert!(
+            all.contains(
+                "db2set DB2COMM='x'\\''; touch /tmp/p; echo '\\'''; \
+                 db2set DB2_COMPATIBILITY_VECTOR='$(id)'; db2set DB2AUTOSTART=YES "
+            ),
+            "{all}"
+        );
+        assert!(
+            all.contains("«DB2envlist» no es un nombre de parámetro válido: quedó afuera."),
+            "{all}"
+        );
+        assert!(!all.contains("db2set DB2envlist"), "{all}");
+    }
+
+    #[test]
     fn luw_database_settings_need_the_database() {
         let mut out = SyncScript::default();
         script_luw(
@@ -1115,6 +1186,13 @@ mod tests {
         assert_eq!(cfg_value("a b"), "\"a b\"");
         assert!(registry("DB2_COMPATIBILITY_VECTOR"));
         assert!(!registry("dft_queryopt"));
+        assert!(registry_name("DB2_COMPATIBILITY_VECTOR") && registry_name("DB2COMM"));
+        assert!(!registry_name("DB2comm") && !registry_name("DB2 X") && !registry_name(""));
+        assert_eq!(sh_quote("TCPIP,SSL"), "TCPIP,SSL");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("ORA"), "ORA");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
         assert_eq!(unit("sortheap"), Some("4kB"));
     }
 }

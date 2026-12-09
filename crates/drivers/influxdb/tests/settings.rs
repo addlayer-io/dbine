@@ -245,8 +245,14 @@ async fn influxdb3_settings() {
             .as_deref()
             .is_some_and(|e| e.starts_with("InfluxDB 3")));
         assert!(find(&got, SCOPE_SERVER, "node-id").host_specific);
-        // `--without-auth` comes masked.
-        assert!(find(&got, SCOPE_SERVER, "without-auth").hash.is_some());
+        // `--without-auth` comes masked: left out (its hash would match any
+        // server's) and named in a note.
+        assert!(!got.settings.iter().any(|x| x.name == "without-auth"));
+        assert!(
+            got.notes.iter().any(|n| n.contains("without-auth")),
+            "{:?}",
+            got.notes
+        );
         let batch = find(&got, SCOPE_SERVER, "datafusion.execution.batch_size");
         assert_eq!(batch.kind.as_deref(), Some("integer"));
         assert!(batch.description.is_some());
@@ -263,7 +269,7 @@ async fn influxdb3_settings() {
         assert!(sc
             .warnings
             .iter()
-            .any(|w| w.contains("--datafusion-config \"datafusion.execution.batch_size:4096\"")));
+            .any(|w| w.contains("--datafusion-config datafusion.execution.batch_size:4096 ")));
         let changes: BTreeMap<String, String> =
             [("retention".to_string(), "7d".to_string())].into();
         assert_eq!(

@@ -458,6 +458,33 @@ pub(crate) async fn read(s: &EsSession, _database: Option<&str>) -> Result<Serve
     Ok(out)
 }
 
+/// `v` as one word of a POSIX shell: as it is when no shell reads any of
+/// its characters specially, otherwise in single quotes (a `'` written as
+/// `'\''`). The values come from another cluster or a snapshot, and the
+/// user may paste the plugin commands into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
+/// A plugin's id as `_cat/plugins` gives it (`analysis-icu`,
+/// `opensearch-knn`): letters, digits, `.`, `_` and `-`, starting with a
+/// letter or a digit.
+fn plugin_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 /// The statements that give the cluster `changes`, in the console's syntax.
 pub(crate) fn script(flavor: Flavor, changes: &SettingsChanges) -> Result<SyncScript> {
     let file = config_file(flavor);
@@ -520,25 +547,35 @@ pub(crate) fn script(flavor: Flavor, changes: &SettingsChanges) -> Result<SyncSc
     }
     let tool = plugin_tool(flavor);
     for e in &changes.extensions {
+        // The name goes into a command line: one that isn't a plugin's id
+        // never gets there.
+        if !plugin_name(&e.name) {
+            out.warnings.push(format!(
+                "«{}» no es un nombre válido: quedó afuera.",
+                e.name
+            ));
+            continue;
+        }
         let what = match e.action.as_str() {
             EXTENSION_INSTALL => format!(
                 "Plugin «{}»: se instala en cada nodo con {tool} install {}{} y un reinicio.",
                 e.name,
-                e.name,
+                sh_quote(&e.name),
                 e.version
                     .as_deref()
-                    .map(|v| format!(" (versión {v})"))
+                    .map(|v| format!(" (versión {})", sh_quote(v)))
                     .unwrap_or_default()
             ),
             EXTENSION_UPDATE => format!(
                 "Plugin «{}»: para pasarlo a la versión {} se quita ({tool} remove {}) y se instala esa versión en cada nodo, con un reinicio; la versión de un plugin sigue a la del servidor.",
                 e.name,
                 e.version.as_deref().unwrap_or("del origen"),
-                e.name
+                sh_quote(&e.name)
             ),
             EXTENSION_REMOVE => format!(
                 "Plugin «{}»: se quita en cada nodo con {tool} remove {} y un reinicio.",
-                e.name, e.name
+                e.name,
+                sh_quote(&e.name)
             ),
             other => format!(
                 "Plugin «{}»: acción «{other}» desconocida: quedó afuera.",
@@ -657,6 +694,64 @@ mod tests {
     }
 
     #[test]
+    fn plugin_commands_are_safe_to_paste() {
+        let ext = |name: &str, version: Option<&str>, action: &str| ExtensionChange {
+            scope: SCOPE_SERVER.into(),
+            name: name.into(),
+            kind: "plugin".into(),
+            version: version.map(str::to_string),
+            action: action.into(),
+        };
+        let s = script(
+            Flavor::Elastic,
+            &SettingsChanges {
+                database: None,
+                settings: vec![],
+                extensions: vec![
+                    ext("x; touch /tmp/p", None, EXTENSION_INSTALL),
+                    ext("$(id)", None, EXTENSION_REMOVE),
+                    ext("a`id`", Some("1"), EXTENSION_UPDATE),
+                    ext(
+                        "analysis-icu",
+                        Some("x'; touch /tmp/p; echo '"),
+                        EXTENSION_INSTALL,
+                    ),
+                    ext("repository-s3", Some("$(id)"), EXTENSION_INSTALL),
+                ],
+            },
+        )
+        .unwrap();
+        let w = s.warnings.join("\n");
+        assert!(
+            w.contains("«x; touch /tmp/p» no es un nombre válido: quedó afuera."),
+            "{w}"
+        );
+        assert!(
+            w.contains("«$(id)» no es un nombre válido: quedó afuera."),
+            "{w}"
+        );
+        assert!(
+            w.contains("«a`id`» no es un nombre válido: quedó afuera."),
+            "{w}"
+        );
+        assert!(
+            !w.contains("install x;") && !w.contains("remove $(id)"),
+            "{w}"
+        );
+        assert!(!w.contains("remove a`id`"), "{w}");
+        assert!(
+            w.contains(
+                r"bin/elasticsearch-plugin install analysis-icu (versión 'x'\''; touch /tmp/p; echo '\''')"
+            ),
+            "{w}"
+        );
+        assert!(
+            w.contains("bin/elasticsearch-plugin install repository-s3 (versión '$(id)')"),
+            "{w}"
+        );
+    }
+
+    #[test]
     fn reads_cluster_and_node_settings() {
         let cluster = J::parse(
             r#"{
@@ -764,6 +859,15 @@ mod tests {
             license_edition(&J::parse(r#"{"license":{"type":"platinum"}}"#).unwrap()).as_deref(),
             Some("Platinum")
         );
+        assert_eq!(sh_quote("8.15.3"), "8.15.3");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("1.0, 1.1"), "'1.0, 1.1'");
+        assert_eq!(sh_quote("$(id)"), "'$(id)'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
+        assert!(plugin_name("analysis-icu") && plugin_name("opensearch-knn"));
+        assert!(plugin_name("repository_s3.v2"));
+        assert!(!plugin_name("-x") && !plugin_name("a b") && !plugin_name(""));
+        assert!(!plugin_name("org.x:plugin:1.0") && !plugin_name("file:///p.zip"));
         assert_eq!(
             value_of(&J::parse("\"1.5\"").unwrap()).1.as_deref(),
             Some("real")

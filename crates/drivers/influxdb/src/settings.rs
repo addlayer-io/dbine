@@ -321,18 +321,46 @@ fn env_key(name: &str) -> String {
     name.replace(['.', '-'], "_").to_ascii_uppercase()
 }
 
-/// Where a server setting goes, for the warning.
+/// `v` as one word of a POSIX shell: as it is when no shell reads any of
+/// its characters specially, otherwise in single quotes (a `'` written as
+/// `'\''`). The values come from another server or a snapshot, and the user
+/// may paste the flags and variables into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
+/// An option's name: letters, digits, `.`, `_` and `-`, starting with a
+/// letter or a digit.
+fn flag_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// Where a server setting goes, for the warning. `name` is a
+/// [`flag_name`]; the flags and variables carry `value` as one shell word.
 fn config_line(api: Api, name: &str, value: &str) -> String {
+    let word = sh_quote(value);
     match api {
         Api::InfluxQl => match name.split_once('.') {
             Some((section, key)) => format!(
-                "[{section}] {key} = {value} (o INFLUXDB_{}={value})",
+                "[{section}] {key} = {value} (o INFLUXDB_{}={word})",
                 env_key(name)
             ),
-            None => format!("{name} = {value} (o INFLUXDB_{}={value})", env_key(name)),
+            None => format!("{name} = {value} (o INFLUXDB_{}={word})", env_key(name)),
         },
-        Api::Flux => format!("--{name}={value} (o INFLUXD_{}={value})", env_key(name)),
-        Api::Sql => format!("--{name} {value} (o INFLUXDB3_{}={value})", env_key(name)),
+        Api::Flux => format!("--{name}={word} (o INFLUXD_{}={word})", env_key(name)),
+        Api::Sql => format!("--{name} {word} (o INFLUXDB3_{}={word})", env_key(name)),
     }
 }
 
@@ -360,6 +388,12 @@ pub(crate) fn script(api: Api, changes: &SettingsChanges) -> Result<SyncScript> 
             }
             continue;
         }
+        // The options go into a command line: a name is never quoted.
+        if !flag_name(name) {
+            out.warnings
+                .push(format!("«{name}» no es un nombre válido: quedó afuera."));
+            continue;
+        }
         let Some(value) = &c.value else {
             out.warnings.push(format!(
                 "«{name}»: para volver al valor por omisión, sacalo de la configuración del \
@@ -367,6 +401,13 @@ pub(crate) fn script(api: Api, changes: &SettingsChanges) -> Result<SyncScript> 
             ));
             continue;
         };
+        // A line break would start another line of the configuration file.
+        if value.chars().any(char::is_control) {
+            out.warnings.push(format!(
+                "El valor de «{name}» tiene caracteres de control: quedó afuera."
+            ));
+            continue;
+        }
         if matches!(api, Api::Sql) && name.starts_with("datafusion.") {
             datafusion.push(format!("{name}:{value}"));
         } else {
@@ -375,8 +416,8 @@ pub(crate) fn script(api: Api, changes: &SettingsChanges) -> Result<SyncScript> 
     }
     if !datafusion.is_empty() {
         lines.push(format!(
-            "--datafusion-config \"{0}\" (o INFLUXDB3_DATAFUSION_CONFIG=\"{0}\")",
-            datafusion.join(",")
+            "--datafusion-config {0} (o INFLUXDB3_DATAFUSION_CONFIG={0})",
+            sh_quote(&datafusion.join(","))
         ));
     }
     if !lines.is_empty() {
@@ -714,6 +755,95 @@ mod tests {
     }
 
     #[test]
+    fn start_options_are_safe_to_paste() {
+        let hostile = "x'; touch /tmp/p; echo '";
+        let script_of = |api: Api, settings: Vec<SettingChange>| {
+            script(
+                api,
+                &SettingsChanges {
+                    database: None,
+                    settings,
+                    extensions: vec![],
+                },
+            )
+            .unwrap()
+            .warnings
+            .join("\n")
+        };
+        let v2 = script_of(
+            Api::Flux,
+            vec![
+                change(SCOPE_SERVER, "log-level", Some(hostile)),
+                change(SCOPE_SERVER, "engine-path", Some("$(id)")),
+                change(SCOPE_SERVER, "x;touch /tmp/p", Some("1")),
+                change(SCOPE_SERVER, "-x", Some("1")),
+                change(SCOPE_SERVER, "bolt-path", Some("a\nb")),
+            ],
+        );
+        assert!(
+            v2.contains(
+                r"--log-level='x'\''; touch /tmp/p; echo '\''' (o INFLUXD_LOG_LEVEL='x'\''; touch /tmp/p; echo '\''')"
+            ),
+            "{v2}"
+        );
+        assert!(
+            v2.contains("--engine-path='$(id)' (o INFLUXD_ENGINE_PATH='$(id)')"),
+            "{v2}"
+        );
+        assert!(
+            v2.contains("«x;touch /tmp/p» no es un nombre válido: quedó afuera."),
+            "{v2}"
+        );
+        assert!(
+            v2.contains("«-x» no es un nombre válido: quedó afuera."),
+            "{v2}"
+        );
+        assert!(!v2.contains("--x;") && !v2.contains("---x"), "{v2}");
+        assert!(
+            v2.contains("El valor de «bolt-path» tiene caracteres de control: quedó afuera."),
+            "{v2}"
+        );
+        assert!(!v2.contains("--bolt-path"), "{v2}");
+
+        let v3 = script_of(
+            Api::Sql,
+            vec![
+                change(SCOPE_SERVER, "gen1-duration", Some("$(id)")),
+                change(
+                    SCOPE_SERVER,
+                    "datafusion.execution.batch_size",
+                    Some("$(id)"),
+                ),
+                change(SCOPE_SERVER, "datafusion.x\"$(id)\"", Some("1")),
+            ],
+        );
+        assert!(
+            v3.contains("--gen1-duration '$(id)' (o INFLUXDB3_GEN1_DURATION='$(id)')"),
+            "{v3}"
+        );
+        assert!(
+            v3.contains(
+                "--datafusion-config 'datafusion.execution.batch_size:$(id)' \
+                 (o INFLUXDB3_DATAFUSION_CONFIG='datafusion.execution.batch_size:$(id)')"
+            ),
+            "{v3}"
+        );
+        assert!(
+            v3.contains("«datafusion.x\"$(id)\"» no es un nombre válido: quedó afuera."),
+            "{v3}"
+        );
+
+        let v1 = script_of(
+            Api::InfluxQl,
+            vec![change(SCOPE_SERVER, "data.dir", Some(hostile))],
+        );
+        assert!(
+            v1.contains(r"(o INFLUXDB_DATA_DIR='x'\''; touch /tmp/p; echo '\''')"),
+            "{v1}"
+        );
+    }
+
+    #[test]
     fn scripts_per_api() {
         let v1 = script(
             Api::InfluxQl,
@@ -797,7 +927,21 @@ mod tests {
         ));
         assert!(has(
             &v3,
-            "--datafusion-config \"datafusion.execution.batch_size:4096,datafusion.execution.target_partitions:4\""
+            "--datafusion-config datafusion.execution.batch_size:4096,datafusion.execution.target_partitions:4 \
+             (o INFLUXDB3_DATAFUSION_CONFIG=datafusion.execution.batch_size:4096,datafusion.execution.target_partitions:4)"
         ));
+    }
+
+    #[test]
+    fn shell_words() {
+        assert_eq!(sh_quote("10m"), "10m");
+        assert_eq!(sh_quote("/var/lib/influxdb"), "/var/lib/influxdb");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("\"x\""), "'\"x\"'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
+        assert!(flag_name("data.cache-max-memory-size") && flag_name("gen1-duration"));
+        assert!(flag_name("continuous_queries.enabled"));
+        assert!(!flag_name("-x") && !flag_name("a=b") && !flag_name("a b") && !flag_name(""));
     }
 }
