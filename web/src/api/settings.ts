@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { sealedApi } from './sealed';
+import { serialUpdate } from '../composables/serialUpdate';
 
 // "Comparar configuración" (docs/config-compare.md): a server's settings,
 // extensions and version (`Session::server_settings`) and the script that
@@ -109,3 +110,14 @@ export async function loadSnapshots(): Promise<{ available: boolean; list: Confi
 export function saveSnapshots(list: ConfigSnapshot[]): Promise<boolean> {
   return sealedApi.set('config_snapshots', JSON.stringify(list));
 }
+
+/** Changes the saved snapshots: reads the store now, applies `change` and
+ *  writes the result, one change at a time, so a snapshot another tab just
+ *  saved or deleted isn't undone. `null`: no vault, nothing written. */
+export const updateSnapshots = serialUpdate<ConfigSnapshot[]>(
+  async () => {
+    const r = await loadSnapshots();
+    return r.available ? r.list : null;
+  },
+  saveSnapshots,
+);

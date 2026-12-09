@@ -3,13 +3,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
-import { loadSnapshots, saveSnapshots, settingsApi, type ConfigSnapshot, type ServerSettings } from '../api/settings';
+import { loadSnapshots, settingsApi, updateSnapshots, type ConfigSnapshot, type ServerSettings } from '../api/settings';
 import {
   changesFor, compare, display, toCsv, toHtml, type ConfigDiff, type ExportLabels, type Side, type SettingRow, type Status,
 } from '../composables/configCompare';
 import { newQuery } from '../composables/actions';
 import { confirmBox } from '../composables/confirm';
 import { saveTextFile } from '../composables/files';
+import { commentMarkers } from '../composables/resultNames';
 import { syncScriptText } from '../composables/syncScriptText';
 import { tb } from '../i18n/backend';
 import { useConnectionsStore } from '../stores/connections';
@@ -53,7 +54,8 @@ for (const s of ['a', 'b'] as Side[]) {
 
 const snapshots = ref<ConfigSnapshot[]>([]);
 const vault = ref(true);
-onMounted(async () => {
+// Read again when the list opens: another tab may have saved or deleted one.
+async function refreshSnapshots() {
   try {
     const r = await loadSnapshots();
     vault.value = r.available;
@@ -61,7 +63,8 @@ onMounted(async () => {
   } catch (e) {
     ElMessage.error(errorMessage(e));
   }
-});
+}
+onMounted(refreshSnapshots);
 
 const dbsOf = (id: string) => conns.live[id]?.databases ?? [];
 const hasDatabases = (id: string) => !!conns.driverOf(id)?.databases_label || dbsOf(id).length > 0;
@@ -196,7 +199,9 @@ async function script(target: Side) {
     const warn = [...s.warnings.map(tb), ...(notes.length ? [t('configCompare:script.skipped', { list: notes.join('; ') })] : [])];
     if (!s.statements.length && !s.warnings.length) { ElMessage.info(t('configCompare:script.nothing')); return; }
     const driver = conns.driverOf(x.connectionId);
-    const text = syncScriptText(s.statements, warn, driver?.language === 'sql' ? '--' : '//', t('designer:alter.nothingRuns'), driver?.script_separator || undefined);
+    // The engine's own line comment (`#` on Redis and etcd, `--` on SQL…).
+    const comment = commentMarkers(driver?.language, driver?.dialect)[0] ?? (driver?.language === 'sql' ? '--' : '//');
+    const text = syncScriptText(s.statements, warn, comment, t('designer:alter.nothingRuns'), driver?.script_separator || undefined);
     await newQuery(x.connectionId, x.database, text, t('configCompare:script.queryName'));
   } catch (e) {
     ElMessage.error(errorMessage(e));
@@ -227,8 +232,8 @@ async function saveSnapshot(s: Side) {
     driver: conns.driverOf(x.connectionId)?.id ?? '', database: x.database, settings: x.settings,
   };
   try {
-    const list = [snap, ...snapshots.value];
-    if (!(await saveSnapshots(list))) { vault.value = false; ElMessage.warning(t('configCompare:snapshot.noVault')); return; }
+    const list = await updateSnapshots((now) => [snap, ...now]);
+    if (!list) { vault.value = false; ElMessage.warning(t('configCompare:snapshot.noVault')); return; }
     snapshots.value = list;
     ElMessage.success(t('configCompare:snapshot.saved'));
   } catch (e) {
@@ -243,9 +248,9 @@ async function deleteSnapshot(id: string) {
   } catch {
     return;
   }
-  const list = snapshots.value.filter((n) => n.id !== id);
   try {
-    await saveSnapshots(list);
+    const list = await updateSnapshots((now) => now.filter((n) => n.id !== id));
+    if (!list) { vault.value = false; return; }
     snapshots.value = list;
     for (const s of ['a', 'b'] as Side[]) if (sides[s].snapshotId === id) { sides[s].snapshotId = ''; sides[s].settings = null; }
   } catch (e) {
@@ -306,6 +311,7 @@ const versionText = (s: Side) => {
           </template>
           <el-select
             v-else v-model="sides[s].snapshotId" class="cc-conn" size="small" filterable
+            @visible-change="(open: boolean) => open && refreshSnapshots()"
             :placeholder="snapshots.length ? $t('configCompare:source.pickSnapshot') : $t('configCompare:source.noSnapshots')"
           >
             <el-option v-for="n in snapshots" :key="n.id" :label="n.name" :value="n.id">
