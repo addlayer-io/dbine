@@ -483,6 +483,35 @@ pub async fn ai_chat(
                 .push_str(&format!("\n{}\n", p.text("assistant.after_refusal")));
             text = dbine_ai::chat(&req, &ai.endpoints, &emit, &cancel).await?;
         }
+        // A model that writes another engine's row limit (LIMIT on SQL
+        // Server, TOP on Postgres): once, the same question again naming the
+        // mistake. Small local models do it even with the dialect in the
+        // prompt, and the query then fails on the user's server.
+        let engine = conn
+            .as_ref()
+            .and_then(|c| dbine_drivers::find(&c.config.driver))
+            .map(|d| d.info());
+        if let Some((info, (used, fix))) =
+            engine.and_then(|i| wrong_dialect(&text, i.dialect).map(|w| (i, w)))
+        {
+            let _ = app.emit(
+                "ai-status",
+                StatusEvent {
+                    chat_id: &id,
+                    phase: "retry",
+                    note: None,
+                },
+            );
+            req.system.push_str(&format!(
+                "\nYour previous answer used {used}, which {} does not support. Answer again with the same query, rewritten with {fix}.\n",
+                info.name
+            ));
+            let again = dbine_ai::chat(&req, &ai.endpoints, &emit, &cancel).await?;
+            // Keep the first answer if the second still has the mistake.
+            if wrong_dialect(&again, info.dialect).is_none() {
+                text = again;
+            }
+        }
         Ok(ChatOut {
             text,
             context: summary,
@@ -1463,6 +1492,38 @@ fn dialect_hint(language: Language, dialect: &str) -> Option<&'static str> {
         "sqlite" => "assistant.dialect_sqlite",
         _ => return None,
     })
+}
+
+/// A row limit from another engine's SQL in the answer's code blocks: what
+/// it used and what this dialect writes instead. `None` when the dialect
+/// isn't one DBine knows or the code is fine.
+fn wrong_dialect(text: &str, dialect: &str) -> Option<(&'static str, &'static str)> {
+    use std::sync::OnceLock;
+    static LIMIT: OnceLock<regex::Regex> = OnceLock::new();
+    static TOP: OnceLock<regex::Regex> = OnceLock::new();
+    static NOISE: OnceLock<regex::Regex> = OnceLock::new();
+    let limit = LIMIT.get_or_init(|| regex::Regex::new(r"(?i)\blimit\s+\d+").unwrap());
+    let top = TOP.get_or_init(|| {
+        regex::Regex::new(r"(?i)\bselect\s+(?:distinct\s+)?top\s*\(?\s*\d+").unwrap()
+    });
+    // Comments and string literals can say anything.
+    let noise = NOISE.get_or_init(|| regex::Regex::new(r"--[^\n]*|'(?:[^']|'')*'").unwrap());
+    let (re, used, fix) = match dialect {
+        "mssql" => (
+            limit,
+            "LIMIT",
+            "TOP n right after SELECT (or OFFSET … FETCH NEXT)",
+        ),
+        "sybase" => (limit, "LIMIT", "TOP n right after SELECT"),
+        "oracle" => (limit, "LIMIT", "FETCH FIRST n ROWS ONLY"),
+        "postgres" | "mysql" | "sqlite" => (top, "TOP", "LIMIT n at the end"),
+        _ => return None,
+    };
+    text.split("```")
+        .skip(1)
+        .step_by(2)
+        .any(|block| re.is_match(&noise.replace_all(block, " ")))
+        .then_some((used, fix))
 }
 
 /// The model refused a legitimate request ("Lo siento, no puedo ayudarte con
@@ -2643,6 +2704,29 @@ mod tests {
             !refused(&format!("{} lo siento, no puedo", "x".repeat(700))),
             "a long answer isn't a refusal"
         );
+    }
+
+    #[test]
+    fn wrong_dialect_finds_another_engines_row_limit() {
+        let sql = |q: &str| format!("Here it is:\n```sql\n{q}\n```\n");
+        // The case that came up: LIMIT in a SQL Server answer.
+        let limit = sql("SELECT c.id FROM dbo.clientes c ORDER BY c.id\nLIMIT 10;");
+        assert_eq!(wrong_dialect(&limit, "mssql").map(|w| w.0), Some("LIMIT"));
+        assert!(wrong_dialect(&limit, "sybase").is_some());
+        assert!(wrong_dialect(&limit, "oracle").is_some());
+        assert!(wrong_dialect(&limit, "postgres").is_none());
+        assert!(wrong_dialect(&limit, "mysql").is_none());
+        let top = sql("SELECT TOP 10 id FROM t");
+        assert_eq!(wrong_dialect(&top, "postgres").map(|w| w.0), Some("TOP"));
+        assert!(wrong_dialect(&top, "sqlite").is_some());
+        assert!(wrong_dialect(&top, "mssql").is_none());
+        assert!(wrong_dialect(&sql("SELECT TOP (10) id FROM t"), "mysql").is_some());
+        // The right limit, a limit in a comment or a string, prose outside
+        // the code, an engine without a known dialect: nothing.
+        assert!(wrong_dialect(&sql("SELECT 1 -- LIMIT 10"), "mssql").is_none());
+        assert!(wrong_dialect(&sql("SELECT 'LIMIT 10' AS x"), "mssql").is_none());
+        assert!(wrong_dialect("In MySQL you write LIMIT 10 at the end.", "mssql").is_none());
+        assert!(wrong_dialect(&limit, "standard").is_none());
     }
 
     #[test]
