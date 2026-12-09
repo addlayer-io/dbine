@@ -12,6 +12,7 @@ mod monitor;
 mod objects_page;
 mod permissions;
 mod plan;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -184,8 +185,22 @@ impl Driver for DynamoDriver {
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             monitor: true,
+            // Account quotas and each table's settings (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `ALTER TABLE "t" {…}` per table (see `settings` and `admin`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     fn designer(&self) -> Option<DesignerSpec> {
@@ -700,6 +715,15 @@ impl Session for DynamoSession {
     /// DynamoDB is a stateless HTTP API: no sessions or running requests.
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         Err(Error::Unsupported("DynamoDB es un servicio HTTP sin estado: no tiene sesiones ni consultas en curso que listar o cancelar".into()))
+    }
+
+    /// Describe* calls only: nothing for read-only mode to refuse.
+    /// DynamoDB has one database: its tables' settings come with it.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self).await
     }
 
     /// `DescribeTable` of the tables (a few in parallel, at most

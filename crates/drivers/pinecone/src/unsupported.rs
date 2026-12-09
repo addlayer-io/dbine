@@ -14,6 +14,8 @@ pub const PROFILER: &str = "Pinecone no guarda los pedidos que recibe para leerl
 pub const INDEX_USAGE: &str = "Pinecone no cuenta cuántas veces se usa cada índice ni cada campo de la metadata: su API no tiene esos contadores (los totales del proyecto están en sus métricas de Prometheus).";
 pub const ALTER_DATABASE: &str =
     "Pinecone no cambia un namespace después de crearlo: no tiene propiedades que modificar.";
+/// "Comparar configuración": nothing at the project's level to read or set.
+pub const SETTINGS: &str = "Pinecone es un servicio administrado sin configuración de servidor que su API muestre con una clave de API: lo del proyecto (cuotas de pods, cifrado con CMEK) está en la consola y en la Admin API, que pide el token OAuth de una cuenta de servicio, y lo de cada índice (despliegue, pods, réplicas, capacidad de lectura, protección contra borrado, etiquetas, modelo) se compara y se iguala con Comparar esquemas.";
 pub const CREATE_DATABASE_SCRIPT: &str = "DBine crea el namespace en cada índice serverless del proyecto con POST /indexes/<índice>/namespaces y {\"name\": …}, un pedido por índice: el script depende de los índices que haya.";
 
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {

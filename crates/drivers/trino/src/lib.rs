@@ -16,6 +16,7 @@ mod profiler;
 mod rename;
 mod script;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod tls;
@@ -199,8 +200,22 @@ impl Driver for TrinoDriver {
             monitor: true,
             processes: true,
             cancel_query: true,
+            // `SHOW SESSION` and the catalogs (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `SET SESSION`, `RESET SESSION`, `DROP CATALOG` (see [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes).map(dbine_driver::settings::terminated)
     }
 
     fn supports_profiler(&self) -> bool {
@@ -1421,6 +1436,15 @@ impl Session for TrinoSession {
 
     async fn permissions(&mut self, _database: Option<&str>) -> Result<dbine_driver::Permissions> {
         permissions::check(self).await
+    }
+
+    /// The session properties (system and catalogs) and the catalogs (see
+    /// [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 }
 

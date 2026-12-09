@@ -67,8 +67,18 @@ fn known(key: &str) -> Option<Kind> {
         .map(|(_, _, kind, _)| *kind)
 }
 
+/// A documented property's kind, as "Comparar configuración" names it.
+pub(crate) fn kind_text(key: &str) -> Option<&'static str> {
+    Some(match known(key)? {
+        Kind::Count => "integer",
+        Kind::Number => "real",
+        Kind::Bool => "bool",
+        Kind::Text => "string",
+    })
+}
+
 /// The value of `key`, checked.
-fn checked(key: &str, value: &str) -> Result<String> {
+pub(crate) fn checked(key: &str, value: &str) -> Result<String> {
     let v = value.trim();
     let ok = match known(key) {
         Some(Kind::Count) => v.parse::<u64>().is_ok(),
@@ -127,13 +137,13 @@ fn plan(changes: &BTreeMap<String, String>) -> Result<(Obj, Vec<String>)> {
     Ok((set, drop))
 }
 
-fn db_body(database: &str, rest: Vec<(&str, J)>) -> J {
+pub(crate) fn db_body(database: &str, rest: Vec<(&str, J)>) -> J {
     let mut o: Obj = vec![("dbName".into(), J::Str(database.into()))];
     o.extend(rest.into_iter().map(|(k, v)| (k.to_string(), v)));
     J::Obj(o)
 }
 
-fn request(endpoint: &str, body: &J) -> String {
+pub(crate) fn request(endpoint: &str, body: &J) -> String {
     format!("POST {PREFIX}/{endpoint}\n{}", body.pretty())
 }
 

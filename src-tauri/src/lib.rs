@@ -463,6 +463,8 @@ pub fn run() {
             commands::cross::get_cross_users,
             commands::explorer::index_toggle_script,
             commands::explorer::refresh_statistics_script,
+            commands::config_compare::server_settings,
+            commands::config_compare::settings_script,
             commands::rename::rename_impact,
             commands::rename::rename_script,
             commands::rename::rename_database_impact,

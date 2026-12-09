@@ -504,7 +504,7 @@ fn slow(scanning: bool) -> Error {
     ))
 }
 
-fn license(sku: &str) -> String {
+pub(crate) fn license(sku: &str) -> String {
     let u = sku.trim().to_ascii_uppercase();
     if u.starts_with("PP") {
         "Premium por usuario".into()

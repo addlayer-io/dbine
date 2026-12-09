@@ -413,6 +413,7 @@ impl Call {
             | OwnProcessId { session }
             | StatementProgress { session, .. }
             | StatementStats { session, .. }
+            | ServerSettings { session, .. }
             | CheckSyntax { session, .. }
             | EffectiveScriptDialect { session }
             | CreateDatabaseChoices { session }
@@ -646,6 +647,9 @@ impl State {
             ),
             Call::RefreshStatisticsScript { driver, objects } => {
                 Reply::Sync(self.driver(&driver)?.refresh_statistics_script(&objects)?)
+            }
+            Call::SettingsScript { driver, changes } => {
+                Reply::Sync(self.driver(&driver)?.settings_script(&changes)?)
             }
             Call::TableDdl {
                 driver,
@@ -1353,6 +1357,14 @@ impl State {
                     .statement_stats(&sql)
                     .await?,
             ),
+            Call::ServerSettings { session, database } => Reply::ServerSettings(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .server_settings(database.as_deref())
+                    .await?,
+            ),
             Call::CheckSyntax { session, sql } => Reply::SyntaxIssues(
                 self.slot(session)?
                     .session
@@ -1968,6 +1980,19 @@ mod tests {
                 warnings: vec![],
             })
         }
+        fn settings_script(
+            &self,
+            changes: &dbine_driver::SettingsChanges,
+        ) -> Result<SyncScript, Error> {
+            Ok(SyncScript {
+                statements: changes
+                    .settings
+                    .iter()
+                    .map(|c| format!("set {}", c.name))
+                    .collect(),
+                warnings: vec![],
+            })
+        }
         fn param_literal(&self, value: &dbine_driver::ParamValue) -> Result<String, Error> {
             Ok(format!("lit {value:?}"))
         }
@@ -2211,6 +2236,10 @@ mod tests {
                 "analyze a, b",
             ),
             (
+                json!({"SettingsScript": {"driver": d, "changes": {"settings": [{"scope": "server", "name": "work_mem", "value": "8MB"}]}}}),
+                "set work_mem",
+            ),
+            (
                 json!({"ParamLiteral": {"driver": d, "value": {"type": "bool", "value": true}}}),
                 "lit Bool(true)",
             ),
@@ -2345,6 +2374,10 @@ mod tests {
             (
                 json!({"StatementStats": {"session": s, "sql": "SELECT 1"}}),
                 "Ok(StatementStats(None))",
+            ),
+            (
+                json!({"ServerSettings": {"session": s, "database": "db"}}),
+                "Err(Unsupported(\"este motor no informa su configuración\"))",
             ),
             (
                 json!({"SetAutocommit": {"session": s, "on": false}}),

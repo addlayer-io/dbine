@@ -14,6 +14,7 @@ pub mod properties;
 mod read_only;
 pub mod rename;
 pub mod schema;
+pub mod settings;
 pub mod stats;
 pub mod syntax;
 pub mod transfer;
@@ -158,8 +159,23 @@ impl Driver for SqliteDriver {
             foreign_keys: true,
             monitor: true,
             database_properties: true,
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `PRAGMA x = v` and the `VACUUM` the file's page size and auto vacuum
+    /// need (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(properties::Flavor::Sqlite, changes)
+            .map(dbine_driver::settings::terminated)
     }
 
     fn alter_database_script(
@@ -846,6 +862,23 @@ impl Session for SqliteSession {
             Ok(properties::read(
                 &mut |sql| schema::query_rows(c, sql),
                 &database,
+                properties::Flavor::Sqlite,
+            ))
+        })
+        .await
+    }
+
+    /// The PRAGMAs, the build's options and modules (see [`settings`]):
+    /// reads only, so a read-only file answers too.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let database = database.map(str::to_string);
+        self.with(move |c| {
+            Ok(settings::read(
+                &mut |sql| schema::query_rows(c, sql),
+                database.as_deref(),
                 properties::Flavor::Sqlite,
             ))
         })

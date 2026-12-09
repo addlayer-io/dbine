@@ -22,6 +22,8 @@ pub const BLOCKING: &str =
     "Ahnlich no informa bloqueos entre clientes: su protocolo no tiene esa llamada.";
 pub const ALTER: &str = "La configuración de Ahnlich (el límite de memoria, la persistencia, la autenticación, los clientes que acepta) son opciones de ahnlich-db al arrancar: su protocolo no las cambia.";
 
+pub const SETTINGS: &str = "Ahnlich no cambia su configuración por su protocolo: el límite de memoria (--allocator-size) y lo demás (la persistencia, la autenticación, los clientes que acepta, los modelos del proxy) son opciones de ahnlich-db o ahnlich-ai al arrancar, y se cambian reiniciando el servidor con otro valor.";
+
 pub const KEY_RANGE: &str = "Las claves de Ahnlich son vectores, sin un menor ni un mayor: la sincronización agrupa las entradas por un hash de su vector";
 
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {

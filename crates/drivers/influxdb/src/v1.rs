@@ -1282,6 +1282,34 @@ impl Session for InfluxQlSession {
         Ok(())
     }
 
+    /// `SHOW DIAGNOSTICS`, the build from `/ping` and the retention
+    /// policies (see [`crate::settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let ping = self
+            .http
+            .get(format!("{}/ping", self.base))
+            .send()
+            .await
+            .map_err(send_err)?;
+        let header = |k: &str| {
+            ping.headers()
+                .get(k)
+                .and_then(|v| v.to_str().ok())
+                .map(str::to_string)
+        };
+        let (version, build) = (header("X-Influxdb-Version"), header("X-Influxdb-Build"));
+        let diagnostics = self.query("SHOW DIAGNOSTICS").await;
+        let database = database.map(str::to_string).or_else(|| self.db.clone());
+        let props = match database.filter(|d| !d.is_empty()) {
+            Some(db) => Some(self.properties(&db).await),
+            None => None,
+        };
+        Ok(crate::settings::v1(version, build, diagnostics, props))
+    }
+
     /// Admin or not, from `SHOW USERS` (see `permissions`).
     /// "Propiedades" (see [`crate::properties`]).
     async fn database_properties(

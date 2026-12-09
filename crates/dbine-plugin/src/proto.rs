@@ -475,6 +475,15 @@ pub enum Call {
         session: u64,
         sql: String,
     },
+    /// The server's configuration for "Comparar configuración"
+    /// (`Session::server_settings`). A host published before it answers
+    /// `Unsupported`; the app only asks drivers whose capabilities say
+    /// `server_settings`.
+    ServerSettings {
+        session: u64,
+        #[serde(default)]
+        database: Option<String>,
+    },
     /// "Nueva base de datos" with options: the script, the server's
     /// suggestions, and the creation. A host published before them
     /// answers `Unsupported`; the app only asks drivers whose manifest
@@ -558,6 +567,13 @@ pub enum Call {
     RefreshStatisticsScript {
         driver: String,
         objects: Vec<String>,
+    },
+    /// "Comparar configuración"'s "Generar script para igualar…"
+    /// (`Driver::settings_script`). A host published before it answers
+    /// `Unsupported` (and its manifest doesn't offer it).
+    SettingsScript {
+        driver: String,
+        changes: dbine_driver::SettingsChanges,
     },
     /// "Asignar login…": the server's logins with no user in the session's
     /// database. A host published before it answers `Unsupported`, and the
@@ -895,6 +911,7 @@ pub enum Reply {
     OwnProcessId(Option<String>),
     StatementProgress(Option<dbine_driver::StatementProgress>),
     StatementStats(Option<dbine_driver::StatementStats>),
+    ServerSettings(dbine_driver::ServerSettings),
     Choices(Vec<dbine_driver::FieldChoices>),
     DatabaseProperties(dbine_driver::DatabaseProperties),
     CodeSearch(Option<dbine_driver::search::CodeSearchReport>),
@@ -1026,6 +1043,10 @@ pub struct DriverMeta {
     /// offered).
     #[serde(default)]
     pub supports_refresh_statistics: bool,
+    /// "Comparar configuración"'s script (`Driver::settings_script`; absent
+    /// in older manifests: not offered).
+    #[serde(default)]
+    pub supports_settings_script: bool,
     /// "Renombrar…" (`Driver::rename_spec`; absent in older manifests: not
     /// offered).
     #[serde(default)]
@@ -1102,6 +1123,7 @@ impl DriverMeta {
             cross_database: d.cross_database(),
             supports_index_toggle: d.supports_index_toggle(),
             supports_refresh_statistics: d.supports_refresh_statistics(),
+            supports_settings_script: d.supports_settings_script(),
             rename: d.rename_spec(),
             create_database_fields: d.create_database_fields(),
             supports_map_login: d.supports_map_login(),
@@ -2205,6 +2227,22 @@ mod tests {
                 "SearchValues",
             ),
             (
+                66,
+                Call::ServerSettings {
+                    session: 3,
+                    database: Some("db".into()),
+                },
+                "ServerSettings",
+            ),
+            (
+                67,
+                Call::SettingsScript {
+                    driver: "postgres".into(),
+                    changes: Default::default(),
+                },
+                "SettingsScript",
+            ),
+            (
                 70,
                 Call::CheckSyntax {
                     session: 3,
@@ -2234,6 +2272,49 @@ mod tests {
         .unwrap();
         let p: dbine_driver::Permissions = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(p.create_schema, dbine_driver::Access::Unknown);
+    }
+
+    #[test]
+    fn server_settings_reply_round_trips() {
+        let mut secret =
+            dbine_driver::Setting::server("primary_conninfo", Some("password=x".into()));
+        secret.seal();
+        let settings = dbine_driver::ServerSettings {
+            version: "16.4".into(),
+            edition: None,
+            settings: vec![
+                dbine_driver::Setting {
+                    unit: Some("kB".into()),
+                    kind: Some("integer".into()),
+                    restart: Some(false),
+                    ..dbine_driver::Setting::server("work_mem", Some("4096".into()))
+                },
+                secret,
+            ],
+            extensions: vec![dbine_driver::Extension {
+                scope: dbine_driver::settings::SCOPE_DATABASE.into(),
+                name: "vector".into(),
+                version: Some("0.8.0".into()),
+                kind: "extension".into(),
+                status: None,
+            }],
+            notes: vec![],
+        };
+        let body = rmp_serde::to_vec_named(&FromHost::Reply {
+            id: 9,
+            result: Ok(Reply::ServerSettings(settings.clone())),
+        })
+        .unwrap();
+        match rmp_serde::from_slice::<FromHost>(&body).unwrap() {
+            FromHost::Reply {
+                id: 9,
+                result: Ok(Reply::ServerSettings(back)),
+            } => {
+                assert_eq!(back, settings);
+                assert_eq!(back.settings[1].value, None);
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

@@ -28,6 +28,7 @@ mod scheduler;
 mod schema;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod tls;
@@ -276,8 +277,23 @@ impl Driver for ClickHouseDriver {
             // Array(Float32) / Array(BFloat16) and vector_similarity indexes;
             // Timeplus has array(float32) and the distances, no vector index.
             vectors: true,
+            // `system.settings`, `system.server_settings`, `system.merge_tree_settings`.
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER SETTINGS PROFILE`, `ALTER DATABASE … MODIFY SETTING`, and the
+    /// `config.d/` snippet for the server's file (see [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes).map(dbine_driver::settings::terminated)
     }
 
     fn supports_profiler(&self) -> bool {
@@ -1934,6 +1950,16 @@ impl Session for ClickHouseSession {
     /// `CHECK GRANT` per action (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         permissions::check(self, database).await
+    }
+
+    /// The profile's settings, the configuration file's and the database's
+    /// (see [`settings`]). Read-only mode needs nothing more: every request
+    /// already carries `readonly = 1`.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 }
 

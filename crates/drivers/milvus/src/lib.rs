@@ -53,6 +53,7 @@ mod rename;
 pub mod rows;
 pub mod schema;
 mod security;
+mod settings;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -317,8 +318,24 @@ impl Driver for Milvus {
             // Loads, index builds, imports, compactions and the connected
             // clients; nothing can be cancelled (see `processes`).
             processes: true,
+            // The management port's parameters and the database's
+            // properties (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// The database's properties; the server's parameters only warn (see
+    /// `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes)
     }
 
     /// A database's properties (see `properties`).
@@ -1223,6 +1240,13 @@ impl Session for MilvusSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.database_properties_of(database).await
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.settings(database).await
     }
 
     async fn alter_database(

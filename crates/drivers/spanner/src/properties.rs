@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 const QUERIES: &str = "Versiones y consultas";
 
 /// Field key and option name (the same), in the order they're written.
-const OPTIONS: &[&str] = &[
+pub(crate) const OPTIONS: &[&str] = &[
     "version_retention_period",
     "default_leader",
     "default_time_zone",
@@ -36,7 +36,7 @@ fn bad(what: &str, v: &str) -> Error {
 }
 
 /// An option's value as GoogleSQL: `NULL` when emptied.
-fn option_value(key: &str, v: &str) -> Result<String> {
+pub(crate) fn option_value(key: &str, v: &str) -> Result<String> {
     if v.is_empty() {
         return Ok("NULL".into());
     }

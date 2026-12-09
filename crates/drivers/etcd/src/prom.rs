@@ -67,11 +67,48 @@ impl Samples {
         }
         any.then_some(total)
     }
+
+    /// Every sample of a metric with its labels' text (`a="x",b="y"`).
+    pub fn labeled(&self, name: &str) -> Vec<(&str, f64)> {
+        self.0
+            .iter()
+            .filter(|(n, _, _)| n == name)
+            .map(|(_, l, v)| (l.as_str(), *v))
+            .collect()
+    }
+}
+
+/// One label's value in a sample's labels (`name="x",stage="Beta"`).
+pub fn label(labels: &str, key: &str) -> Option<String> {
+    let mut rest = labels;
+    while let Some((k, after)) = rest.split_once("=\"") {
+        let end = after.find('"')?;
+        if k.trim_start_matches(',').trim() == key {
+            return Some(after[..end].to_string());
+        }
+        rest = &after[end + 1..];
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_by_name() {
+        let s = Samples::parse(
+            "f{name=\"StopGRPCServiceOnDefrag\",stage=\"Alpha\"} 0\nf{name=\"TxnModeWriteWithSharedBuffer\",stage=\"Beta\"} 1\n",
+        );
+        let l = s.labeled("f");
+        assert_eq!(l.len(), 2);
+        assert_eq!(
+            label(l[1].0, "name").as_deref(),
+            Some("TxnModeWriteWithSharedBuffer")
+        );
+        assert_eq!(label(l[1].0, "stage").as_deref(), Some("Beta"));
+        assert_eq!(label(l[1].0, "x"), None);
+    }
 
     #[test]
     fn samples_sum_over_labels() {

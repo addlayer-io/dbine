@@ -41,6 +41,7 @@ mod plan;
 mod readonly;
 mod rows;
 mod schema;
+mod settings;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -383,6 +384,13 @@ impl Driver for HelixDb {
         unsupported::err(unsupported::BACKUPS)
     }
 
+    fn settings_script(
+        &self,
+        _changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::ALTER_DATABASE)
+    }
+
     fn capabilities(&self) -> dbine_driver::Capabilities {
         dbine_driver::Capabilities {
             vectors: true,
@@ -390,6 +398,9 @@ impl Driver for HelixDb {
             monitor: true,
             // The server's facts, read-only (see `ops`).
             database_properties: true,
+            // What /healthz and /v2/diagnostics tell of its setup (see
+            // `settings`); no script: it's configured at startup.
+            server_settings: true,
             // An edge label that always joins the same two labels: `$from`
             // and `$to` point at their `$id` (see `schema::table_schema`).
             foreign_keys: true,
@@ -1171,6 +1182,23 @@ impl Session for HelixSession {
             health.as_ref(),
             diagnostics.as_ref(),
             &counts,
+            self.cypher,
+        ))
+    }
+
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let (health, diagnostics) = self.server_state().await;
+        if self.local && health.is_none() {
+            // A lost connection is an error; an answer that isn't JSON, a note.
+            self.api.send("GET", "/healthz", None).await?;
+        }
+        Ok(settings::read(
+            self.local,
+            health.as_ref(),
+            diagnostics.as_ref(),
             self.cypher,
         ))
     }

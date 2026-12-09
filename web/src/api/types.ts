@@ -217,6 +217,8 @@ export interface DriverInfo {
   supports_index_toggle?: boolean;
   /** The plan's "Actualizar estadísticas…" (`Driver::refresh_statistics_script`). */
   supports_refresh_statistics?: boolean;
+  /** "Comparar configuración"'s "Generar script para igualar…" (`Driver::settings_script`). */
+  supports_settings_script?: boolean;
   /** "Renombrar…" (`Driver::rename_spec`); absent or null: not offered. */
   rename?: RenameSpec | null;
   /** "Asignar login…" in Users and permissions (`Driver::supports_map_login`). */

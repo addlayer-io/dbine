@@ -947,6 +947,7 @@ function dbItems(cid: string, db: string, items: MenuItem[]) {
   items.push({ label: t('explorer:menu.compareSchemas'), action: () => tabs.openCompare(cid, db) });
   items.push({ label: t('explorer:menu.saveSnapshot'), action: () => saveLiveSnapshot(cid, db) });
   items.push({ label: t('dataCompare:menu'), action: () => tabs.openDataCompare(cid, db, null) });
+  if (d.capabilities.server_settings && d.databases_label) items.push({ label: t('configCompare:menu'), action: () => tabs.openConfigCompare(cid, db) });
   if (d.security) items.push({ label: t('security:menu'), action: () => tabs.openSecurity(cid, db) });
   items.push({ label: t('backups:menu'), action: () => tabs.openBackups(cid, db) });
   items.push({ label: t('explorer:menu.importData'), divided: true, action: () => ui.openDbDialog('import', cid, db) });
@@ -1060,6 +1061,7 @@ async function onContext(e: MouseEvent, n: TNode) {
         if (conns.live[cid!]) items.push({ label: t('common:disconnect'), action: () => disconnect(cid!) });
       }
       if (d?.capabilities.monitor) items.push({ label: t('explorer:menu.monitor'), action: () => tabs.openMonitor(cid!) });
+      if (d?.capabilities.server_settings) items.push({ label: t('configCompare:menu'), action: () => tabs.openConfigCompare(cid!, '') });
       if (d?.capabilities.jobs) items.push({ label: t('explorer:menu.serverJobs'), action: () => useServerJobsStore().reveal(cid!) });
       // Backups of the whole server (Redis, a snapshot of every index…).
       if (connected && d?.backup?.server_wide && d.databases_label) items.push({ label: t('backups:menu'), action: () => tabs.openBackups(cid!, '') });

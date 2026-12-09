@@ -168,6 +168,7 @@ impl Driver for AhnlichAi {
             monitor: true,
             processes: true,
             database_properties: true,
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -190,6 +191,13 @@ impl Driver for AhnlichAi {
 
     fn security_script(&self, _: &dbine_driver::SecurityAction) -> Result<String> {
         not_here(u::USERS)
+    }
+
+    fn settings_script(
+        &self,
+        _: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        not_here(u::SETTINGS)
     }
 
     /// Batched `SET`s of raw inputs, embedded by the store's model (see
@@ -403,6 +411,14 @@ impl Session for AiSession {
         _: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
         crate::properties::alter(database)
+    }
+
+    /// Its version, address and memory limit (see `crate::settings`).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::settings::ServerSettings> {
+        crate::settings::settings(&self.client, false).await
     }
 
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {

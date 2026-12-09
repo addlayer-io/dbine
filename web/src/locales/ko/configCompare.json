@@ -1,0 +1,100 @@
+{
+  "menu": "구성 비교…",
+  "tab": "구성",
+  "title": "구성 비교",
+  "intro": "두 서버 또는 서버와 저장된 스냅샷의 매개변수, 확장 기능, 버전을 비교합니다. 한 환경에서는 되고 다른 환경에서는 안 되는 문제는 대개 서로 달라진 매개변수에서 비롯됩니다.",
+  "source": {
+    "live": "연결",
+    "snapshot": "스냅샷",
+    "connection": "연결",
+    "database": "데이터베이스",
+    "pickSnapshot": "스냅샷 선택",
+    "noSnapshots": "저장된 스냅샷이 아직 없습니다",
+    "deleteSnapshot": "스냅샷 삭제",
+    "deleteConfirm": "스냅샷 «{{name}}»을(를) 삭제하시겠습니까?"
+  },
+  "compare": "비교",
+  "swap": "양쪽 바꾸기",
+  "notSupported": "{{engine}}은(는) 구성을 제공하지 않습니다.",
+  "pickBoth": "각 쪽에서 비교할 대상을 선택하십시오.",
+  "loading": "구성을 읽는 중…",
+  "notes": "읽지 못한 항목",
+  "version": "버전",
+  "versionSame": "같은 버전",
+  "status": {
+    "same": "동일",
+    "changed": "다름",
+    "onlyA": "{{side}}에만 있음",
+    "onlyB": "{{side}}에만 있음"
+  },
+  "statusOne": {
+    "same": "동일",
+    "changed": "다름",
+    "onlyA": "{{side}}에만 있음",
+    "onlyB": "{{side}}에만 있음"
+  },
+  "scope": {
+    "all": "서버 및 데이터베이스",
+    "server": "서버",
+    "database": "데이터베이스"
+  },
+  "filter": {
+    "search": "매개변수 검색…",
+    "showHost": "호스트별 항목 표시",
+    "hostHint": "경로, 포트, 주소, 식별자는 서버마다 다른 것이 당연하므로 숨겨집니다."
+  },
+  "tabs": {
+    "settings": "매개변수",
+    "extensions": "확장 기능 및 플러그인"
+  },
+  "col": {
+    "name": "매개변수",
+    "extension": "확장",
+    "scope": "범위",
+    "default": "기본값",
+    "source": "출처",
+    "restart": "재시작",
+    "kind": "유형",
+    "status": "상태"
+  },
+  "badge": {
+    "restart": "변경하려면 서버를 재시작해야 합니다",
+    "pending": "변경됨: 적용하려면 재시작이 필요합니다",
+    "readOnly": "변경할 수 없음",
+    "sealed": "비밀: 해시로 비교하며 표시되지 않습니다",
+    "host": "이 호스트 전용"
+  },
+  "noDescription": "엔진이 설명을 제공하지 않습니다.",
+  "empty": "이 필터에는 차이가 없습니다.",
+  "script": {
+    "button": "맞추는 스크립트 생성…",
+    "match": "“{{target}}”을(를) “{{source}}”에 맞추기",
+    "hint": "엔진의 명령을 쿼리 탭에서 엽니다. DBine은 실행하지 않습니다.",
+    "noSelection": "맞추려는 서로 다른 매개변수 또는 확장 기능을 선택하십시오.",
+    "notLive": "대상은 스냅샷이 아니라 연결이어야 합니다.",
+    "notSupported": "{{engine}}은(는) 구성 스크립트를 생성하지 않습니다.",
+    "nothing": "변경할 항목이 남아 있지 않습니다.",
+    "queryName": "구성 맞추기",
+    "skipped": "제외됨: {{list}}",
+    "why": {
+      "readOnly": "변경할 수 없음",
+      "sealed": "비밀 값이므로 직접 입력해야 함",
+      "missingOnTarget": "대상에 없음",
+      "unit": "단위를 정확히 변환할 수 없음"
+    }
+  },
+  "snapshot": {
+    "save": "스냅샷 저장…",
+    "namePrompt": "스냅샷 이름",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "스냅샷을 저장했으며 이 컴퓨터에서 암호화되었습니다.",
+    "noVault": "이 시스템에는 보안 저장소가 없어 스냅샷을 저장할 수 없습니다."
+  },
+  "export": {
+    "button": "내보내기",
+    "html": "HTML 보고서",
+    "csv": "CSV",
+    "fileName": "configuration"
+  },
+  "yes": "예"
+}

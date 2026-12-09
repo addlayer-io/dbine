@@ -60,6 +60,7 @@ mod properties;
 mod scheduler;
 mod script;
 mod security;
+mod settings;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
@@ -185,8 +186,21 @@ impl Driver for IotDbDriver {
             database_properties: true,
             jobs: true,
             scheduler: true,
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `SET CONFIGURATION`, the TTL and `ALTER DATABASE` (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// "Propiedades": the TTL and the region groups (see [`properties`]).
@@ -1627,6 +1641,16 @@ impl Session for IotDbSession {
             }
         }
         Ok(())
+    }
+
+    /// The cluster's parameters, the database's options and the UDFs and
+    /// pipe plugins (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let database = database.map(str::to_string).or_else(|| self.db.clone());
+        settings::read(self, database.as_deref()).await
     }
 
     /// "Propiedades" (see [`properties`]).

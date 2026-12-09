@@ -119,7 +119,7 @@ fn merge(source: &mut Value, patch: Value) {
 }
 
 impl DremioSession {
-    async fn entity(&self, database: &str) -> Result<Value> {
+    pub(crate) async fn entity(&self, database: &str) -> Result<Value> {
         self.conn
             .send(
                 reqwest::Method::GET,

@@ -46,6 +46,7 @@ mod rename;
 mod rows;
 mod schema;
 mod server;
+mod settings;
 mod sync;
 mod transfer;
 mod unsupported;
@@ -270,8 +271,18 @@ impl Driver for Chroma {
             monitor: true,
             // Read-only facts of a database and the key (see `properties`).
             database_properties: true,
+            // The API's version and the server's limits (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
+    }
+
+    /// Nothing in Chroma's API changes its configuration (see `settings`).
+    fn settings_script(
+        &self,
+        _changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        Err(Error::Unsupported(settings::NO_SCRIPT.into()))
     }
 
     /// The record id, the document's full-text index, each metadata key's
@@ -983,6 +994,14 @@ impl Session for ChromaSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.database_props(database).await
+    }
+
+    /// The server's limits; a database has no settings (see `settings`).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.settings(database).await
     }
 
     async fn index_usage(

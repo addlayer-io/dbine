@@ -1,0 +1,100 @@
+{
+  "menu": "Confronta configurazione…",
+  "tab": "Configurazione",
+  "title": "Confronta configurazione",
+  "intro": "Confronta i parametri, le estensioni e la versione di due server, o di un server e di uno snapshot salvato: ciò che funziona in un ambiente e non in un altro spesso dipende da un parametro rimasto diverso.",
+  "source": {
+    "live": "Connessione",
+    "snapshot": "Snapshot",
+    "connection": "Connessione",
+    "database": "Database",
+    "pickSnapshot": "Scegli uno snapshot",
+    "noSnapshots": "Non ci sono ancora snapshot salvati",
+    "deleteSnapshot": "Elimina lo snapshot",
+    "deleteConfirm": "Eliminare lo snapshot «{{name}}»?"
+  },
+  "compare": "Confronta",
+  "swap": "Scambia i lati",
+  "notSupported": "{{engine}} non fornisce la sua configurazione.",
+  "pickBoth": "Scegli cosa confrontare da ogni lato.",
+  "loading": "Lettura della configurazione…",
+  "notes": "Cosa non è stato possibile leggere",
+  "version": "Versione",
+  "versionSame": "Stessa versione",
+  "status": {
+    "same": "Uguali",
+    "changed": "Diversi",
+    "onlyA": "Solo in {{side}}",
+    "onlyB": "Solo in {{side}}"
+  },
+  "statusOne": {
+    "same": "uguale",
+    "changed": "diverso",
+    "onlyA": "solo in {{side}}",
+    "onlyB": "solo in {{side}}"
+  },
+  "scope": {
+    "all": "Server e database",
+    "server": "Server",
+    "database": "Database"
+  },
+  "filter": {
+    "search": "Cerca parametro…",
+    "showHost": "Mostra quelli propri di ogni host",
+    "hostHint": "Percorsi, porte, indirizzi e identificatori: per natura cambiano da un server all'altro, quindi vengono nascosti."
+  },
+  "tabs": {
+    "settings": "Parametri",
+    "extensions": "Estensioni e plugin"
+  },
+  "col": {
+    "name": "Parametro",
+    "extension": "Estensione",
+    "scope": "Ambito",
+    "default": "Predefinito",
+    "source": "Origine",
+    "restart": "Riavvio",
+    "kind": "Tipo",
+    "status": "Stato"
+  },
+  "badge": {
+    "restart": "Modificarlo richiede di riavviare il server",
+    "pending": "Modificato: attende un riavvio per avere effetto",
+    "readOnly": "Non può essere modificato",
+    "sealed": "Segreto: viene confrontato tramite il suo hash e non viene mai mostrato",
+    "host": "Specifico di questo host"
+  },
+  "noDescription": "Il motore non fornisce una descrizione.",
+  "empty": "Nessuna differenza con questi filtri.",
+  "script": {
+    "button": "Genera script per allineare…",
+    "match": "Allinea «{{target}}» a «{{source}}»",
+    "hint": "Apre i comandi del motore in una scheda di query. DBine non li esegue.",
+    "noSelection": "Seleziona i parametri o le estensioni diversi che vuoi allineare.",
+    "notLive": "La destinazione deve essere una connessione, non uno snapshot.",
+    "notSupported": "{{engine}} non genera script di configurazione.",
+    "nothing": "Non è rimasto nulla da modificare.",
+    "queryName": "Allinea configurazione",
+    "skipped": "Esclusi: {{list}}",
+    "why": {
+      "readOnly": "non può essere modificato",
+      "sealed": "è segreto: va inserito a mano",
+      "missingOnTarget": "la destinazione non lo ha",
+      "unit": "le unità non si convertono esattamente"
+    }
+  },
+  "snapshot": {
+    "save": "Salva snapshot…",
+    "namePrompt": "Nome dello snapshot",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot salvato, cifrato su questa macchina.",
+    "noVault": "Questo sistema non ha un archivio sicuro: lo snapshot non può essere salvato."
+  },
+  "export": {
+    "button": "Esporta",
+    "html": "Report HTML",
+    "csv": "CSV",
+    "fileName": "configurazione"
+  },
+  "yes": "sì"
+}

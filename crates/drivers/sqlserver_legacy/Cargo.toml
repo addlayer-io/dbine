@@ -13,3 +13,7 @@ dbine-driver = { path = "../../dbine-driver" }
 # statically, so every platform gets the same TLS 1.0/1.1 support whatever
 # its own TLS stack allows.
 dbine-driver-sqlserver = { path = "../sqlserver", features = ["legacy-tls"] }
+
+[dev-dependencies]
+# The live tests (tests/settings.rs) run the driver on tokio, as the host does.
+tokio.workspace = true

@@ -70,6 +70,8 @@ import ResultsPane from '../components/ResultsPane.vue';
 import ResultGrid from '../components/ResultGrid.vue';
 import CompareView from '../views/CompareView.vue';
 import DataCompareView from '../views/DataCompareView.vue';
+import ConfigCompareView from '../views/ConfigCompareView.vue';
+import { configCompareMock } from './configcompare-samples';
 import SupportReminder from '../components/SupportReminder.vue';
 import FeedbackDialog from '../components/FeedbackDialog.vue';
 import { compareMock } from './compare-samples';
@@ -652,6 +654,7 @@ const app = createApp({
       }) :
       view === 'dependencies' ? h(DependenciesView, { tab: { id: 'dep', kind: 'dependencies', connectionId: 'c1', database: 'ventas', object: { kind: 'table', schema: 'dbo', name: 'Clientes' }, column: 'Pepe', preview: false } }) :
       view === 'compare' ? h(CompareView, { tab: { id: 'cmp', kind: 'compare', connectionId: 'c1', database: 'ventas', preview: false } }) :
+      view === 'configcompare' ? h(ConfigCompareView, { tab: { id: 'cfg', kind: 'configCompare', connectionId: 'c1', database: 'ventas', preview: false } }) :
       view === 'datacompare' ? h(DataCompareView, { tab: {
         id: 'dc', kind: 'dataCompare', connectionId: 'c1', database: 'ventas', object: null, preview: false,
         picks: { left: { connectionId: 'c1', database: 'ventas', table: '' }, right: { connectionId: 'c1', database: 'ventas', table: '' }, mode: 'queries',
@@ -728,19 +731,24 @@ if (view === 'settings') {
   useSyncStore().refresh();
   useUiStore().openSettings((params.get('section') as 'general' | 'sync') ?? 'sync');
 }
-if (view === 'connection' || view === 'monitor' || view === 'profiler' || view === 'compare' || view === 'datacompare' || view === 'dependencies' || view === 'query') {
+if (view === 'connection' || view === 'monitor' || view === 'profiler' || view === 'compare' || view === 'configcompare' || view === 'datacompare' || view === 'dependencies' || view === 'query') {
   const conns = useConnectionsStore();
   // Compare reads index usage and checks dependents before a drop (both faked in compare-samples).
   conns.drivers = view === 'compare' ? sampleDrivers.map((d) => ({ ...d, supports_index_usage: true, supports_dependencies: true }))
     : view === 'query' ? sampleDrivers.map((d) => ({ ...d, supports_manual_transactions: true }))
       // The monitor's "Procesos" with ending and cancelling.
       : view === 'monitor' ? sampleDrivers.map((d) => ({ ...d, capabilities: { ...d.capabilities, processes: true, kill_session: true, cancel_query: true } }))
-        : sampleDrivers;
+        : view === 'configcompare' ? sampleDrivers.map((d) => ({ ...d, supports_settings_script: true, capabilities: { ...d.capabilities, server_settings: true } }))
+          : sampleDrivers;
   conns.list = [{
     id: 'c1', name: 'Producción · ventas', color: '#3794ff', folder_id: null, tags: ['prod'], save_password: true, updated_at: '',
     config: { driver: 'postgres', host: 'db-prod-01', port: 5432, database: 'ventas', username: 'app', password: null,
       encrypt: true, trust_server_certificate: false, read_only: false, options: {} },
   }];
+  if (view === 'configcompare') {
+    conns.list.push({ ...conns.list[0], id: 'c2', name: 'Desarrollo · ventas', tags: [], config: { ...conns.list[0].config, host: 'db-dev-01', database: 'ventas_dev' } });
+    conns.live.c2 = { status: 'connected', serverVersion: 'PostgreSQL 16.6', databases: ['ventas_dev'], defaultDatabase: 'ventas_dev', error: null };
+  }
   if (view === 'query') {
     // A second connection for the status bar's connection picker.
     conns.list.push({ ...conns.list[0], id: 'c2', name: 'Desarrollo · ventas', tags: [], config: { ...conns.list[0].config, host: 'db-dev-01', database: 'ventas_dev' } });
@@ -753,6 +761,10 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
     transformCallback: () => 0,
     invoke: async (cmd: string, a?: { args?: Record<string, unknown> }) => {
       if (cmd === 'monitor_snapshot') return sampleSnapshot();
+      if (view === 'configcompare') {
+        const r = configCompareMock(cmd, a);
+        if (r !== undefined) return r;
+      }
       // view=monitor: 30 sessions, so the list scrolls (the selected one's panel stays in view).
       if (cmd === 'monitor_processes') {
         return Array.from({ length: 30 }, (_, i) => ({

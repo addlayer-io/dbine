@@ -16,7 +16,7 @@ pub const SHOW_FUNCTIONS: &str = "SHOW FUNCTIONS";
 
 /// Test UDFs that Confluent's ksqlDB image carries on its classpath next to
 /// the built-ins: undocumented, and some throw on purpose.
-const FIXTURES: &[&str] = &[
+pub(crate) const FIXTURES: &[&str] = &[
     "BAD_TEST_UDAF",
     "BAD_TEST_UDF",
     "BAD_TEST_UDTF",

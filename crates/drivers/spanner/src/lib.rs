@@ -21,6 +21,7 @@ mod rename;
 mod scheduler;
 mod script;
 mod security;
+mod settings;
 mod structure;
 mod sync;
 mod transfer;
@@ -223,8 +224,25 @@ impl Driver for SpannerDriver {
             scheduler: true,
             // ARRAY<FLOAT32 | FLOAT64>(vector_length=>n) and vector indexes.
             vectors: true,
+            // The instance and the database's options (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `ALTER DATABASE … SET OPTIONS`; the instance's `gcloud` commands as
+    /// warnings (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        Ok(dbine_driver::settings::terminated(settings::script(
+            changes,
+        )))
     }
 
     fn supports_profiler(&self) -> bool {
@@ -2128,6 +2146,13 @@ impl Session for SpannerSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         self.properties(database).await
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        self.server_settings_impl(database).await
     }
 
     async fn alter_database(

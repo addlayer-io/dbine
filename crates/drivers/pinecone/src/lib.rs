@@ -325,6 +325,14 @@ impl Driver for Pinecone {
         unsupported::err(unsupported::ALTER_DATABASE)
     }
 
+    /// No project configuration to set (see `unsupported::SETTINGS`).
+    fn settings_script(
+        &self,
+        _changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        unsupported::err(unsupported::SETTINGS)
+    }
+
     /// The vector, the metric, where it runs and the metadata indexed for
     /// filtering (see [`ddl`]).
     fn designer(&self) -> Option<dbine_driver::DesignerSpec> {
@@ -1284,6 +1292,14 @@ impl Session for PineconeSession {
         self.backup_list().await
     }
 
+    /// No project configuration to read (see `unsupported::SETTINGS`).
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        unsupported::err(unsupported::SETTINGS)
+    }
+
     /// The filter operators and the requests' keys (see `functions`).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         Ok(functions::catalog())
@@ -1426,11 +1442,13 @@ mod tests {
         assert!(!c.blocking && !c.kill_session && !c.scheduler && !c.foreign_keys);
         assert!(d.supports_dependencies() && d.backup().is_some());
         assert!(!d.supports_profiler() && !d.supports_explain() && !d.supports_index_usage());
+        assert!(!c.server_settings && !d.supports_settings_script());
         for e in [
             d.create_database_script("x", &Default::default())
                 .unwrap_err(),
             d.alter_database_script("x", &Default::default())
                 .unwrap_err(),
+            d.settings_script(&Default::default()).unwrap_err(),
         ] {
             assert!(
                 matches!(e, Error::Unsupported(ref m) if m.contains("Pinecone") || m.contains("namespace")),
@@ -1476,6 +1494,7 @@ mod tests {
             s.alter_database("en", &Default::default())
                 .await
                 .unwrap_err(),
+            s.server_settings(None).await.map(|_| ()).unwrap_err(),
         ];
         for e in reasons {
             assert!(

@@ -32,7 +32,8 @@
 //! # Administration and writes
 //!
 //! Cosmos SQL only queries, so `execute` also takes `CREATE CONTAINER`,
-//! `DROP CONTAINER`, `INSERT INTO`, `UPSERT INTO`, `UPDATE` and `DELETE` with JSON bodies
+//! `DROP CONTAINER`, `ALTER CONTAINER`, `ALTER DATABASE`, `INSERT INTO`,
+//! `UPSERT INTO`, `UPDATE` and `DELETE` with JSON bodies
 //! (see [`ddl`]); the designer and the script generator write them. Also
 //! `CREATE USER`, `DROP USER`, `GRANT ALL|READ ON "c" TO "u"` and `REVOKE`,
 //! for the database's resource-token users (see `security`).
@@ -51,6 +52,7 @@ mod plan;
 mod properties;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -92,6 +94,8 @@ CREATE CONTAINER [IF NOT EXISTS] \"productos\" {\n\
   \"indexingPolicy\": {…}, \"uniqueKeyPolicy\": { \"uniqueKeys\": [{ \"paths\": [\"/sku\"] }] },\n\
   \"defaultTtl\": 3600, \"throughput\": 400 }   (o \"autoscaleMaxThroughput\": 4000)\n\
 DROP CONTAINER [IF EXISTS] \"productos\"\n\
+ALTER CONTAINER \"productos\" { \"defaultTtl\": 3600, \"indexingPolicy\": {…}, \"throughput\": 800 }   (null quita una opción)\n\
+ALTER DATABASE \"ventas\" { \"autoscaleMaxThroughput\": 4000 }   (el throughput compartido de la base)\n\
 INSERT INTO \"productos\" { \"id\": \"1\", \"categoria\": \"a\", \"precio\": 10 }\n\
 UPSERT INTO \"productos\" { … }   (inserta o reemplaza por id y clave de partición)\n\
 UPDATE \"productos\" SET { \"precio\": 12 } WHERE { \"id\": \"1\" }   (cambia esos campos del documento)\n\
@@ -299,8 +303,22 @@ impl Driver for CosmosDriver {
             database_properties: true,
             // The vector embedding policy and vector indexes (see `vector`).
             vectors: true,
+            // The account's and the containers' settings (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `ALTER CONTAINER` / `ALTER DATABASE` (see `settings` and `ddl`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// The offer requests (see [`properties`]).
@@ -472,6 +490,8 @@ struct Reply {
     /// `x-ms-resource-usage` / `x-ms-resource-quota` (`k=v;…`).
     usage: Option<String>,
     quota: Option<String>,
+    /// `x-ms-gatewayversion` (`version=2.14.0`).
+    gateway: Option<String>,
 }
 
 /// A query's items and, when asked for, its metrics.
@@ -538,6 +558,7 @@ impl CosmosSession {
         let index_metrics = hv("x-ms-cosmos-index-utilization");
         let usage = hv("x-ms-resource-usage");
         let quota = hv("x-ms-resource-quota");
+        let gateway = hv("x-ms-gatewayversion");
         let substatus = h
             .get("x-ms-substatus")
             .and_then(|v| v.to_str().ok())
@@ -557,6 +578,7 @@ impl CosmosSession {
                 index_metrics,
                 usage,
                 quota,
+                gateway,
             });
         }
         let msg = error_message(&body);
@@ -945,6 +967,72 @@ impl CosmosSession {
                     self.container = None;
                 }
                 out.info(format!("Contenedor {name} borrado."));
+            }
+            Admin::AlterContainer { name, mut body } => {
+                let link = format!("{db_link}/colls/{name}");
+                let path = format!("{db_path}/colls/{}", enc(&name));
+                let ru = |v: Option<Value>| v.and_then(|v| v.as_u64());
+                let manual = ru(body.remove(ddl::MANUAL_KEY));
+                let auto = ru(body.remove(ddl::AUTOSCALE_KEY));
+                let current = self
+                    .call(Method::GET, "colls", &link, &path, None, &[])
+                    .await?
+                    .body;
+                let rid = current
+                    .get("_rid")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if !body.is_empty() {
+                    let mut c = current.as_object().cloned().unwrap_or_default();
+                    let etag = c
+                        .get("_etag")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string();
+                    // The system properties aren't the container's to set.
+                    c.retain(|k, _| !k.starts_with('_'));
+                    for (k, v) in body {
+                        if v.is_null() {
+                            c.remove(&k);
+                        } else {
+                            c.insert(k, v);
+                        }
+                    }
+                    let mut headers = vec![json_body];
+                    if !etag.is_empty() {
+                        headers.push(("If-Match", etag));
+                    }
+                    self.call(
+                        Method::PUT,
+                        "colls",
+                        &link,
+                        &path,
+                        Some(&Value::Object(c)),
+                        &headers,
+                    )
+                    .await?;
+                    self.vector_fields.remove(&name);
+                }
+                if manual.is_some() || auto.is_some() {
+                    self.alter_offer(&rid, &format!("El contenedor {name}"), manual, auto)
+                        .await?;
+                }
+                out.info(format!("Contenedor {name} modificado."));
+            }
+            Admin::AlterDatabase { name, mut body } => {
+                let ru = |v: Option<Value>| v.and_then(|v| v.as_u64());
+                let manual = ru(body.remove(ddl::MANUAL_KEY));
+                let auto = ru(body.remove(ddl::AUTOSCALE_KEY));
+                let db = self.database_resource(&name).await?;
+                let rid = db
+                    .get("_rid")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                self.alter_offer(&rid, &format!("La base {name}"), manual, auto)
+                    .await?;
+                out.info(format!("Base {name} modificada."));
             }
             Admin::Insert {
                 container,
@@ -1912,6 +2000,15 @@ impl Session for CosmosSession {
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
         self.alter_database_impl(database, changes).await
+    }
+
+    /// GETs only (the account, the database, its containers and the
+    /// offers): nothing for read-only mode to refuse.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn drop_database(&mut self, name: &str) -> Result<()> {

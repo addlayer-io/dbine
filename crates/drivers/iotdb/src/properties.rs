@@ -64,7 +64,7 @@ pub(crate) fn script(database: &str, changes: &BTreeMap<String, String>) -> Resu
 }
 
 /// Milliseconds in the largest unit that divides them (`7d`, `90m`).
-fn human_ms(ms: u64) -> String {
+pub(crate) fn human_ms(ms: u64) -> String {
     for (unit, size) in [
         ("w", 604_800_000),
         ("d", 86_400_000),
@@ -116,8 +116,12 @@ fn ttl_value(v: &str) -> String {
 }
 
 impl IotDbSession {
-    pub(crate) async fn properties(&mut self, database: &str) -> Result<DatabaseProperties> {
-        let path = database_path(database);
+    /// The database's row of `SHOW DATABASES DETAILS` (column → value) and
+    /// its TTL as [`ttl_value`] shows it.
+    pub(crate) async fn database_details(
+        &self,
+        path: &str,
+    ) -> Result<(BTreeMap<String, String>, String)> {
         let d = first_row(
             &self
                 .query(&format!("SHOW DATABASES DETAILS {path}"), 10)
@@ -126,7 +130,6 @@ impl IotDbSession {
         if d.is_empty() {
             return Err(Error::Query(format!("no existe la base {path}")));
         }
-        let mut values = BTreeMap::new();
         // 1.x: a column; 2.x: the rule on `root.x.**` (or `root.x`).
         let ttl = match d.get("TTL") {
             Some(t) => ttl_value(t),
@@ -140,6 +143,13 @@ impl IotDbSession {
                 rule.map(|r| ttl_value(&text(r.get(1)))).unwrap_or_default()
             }
         };
+        Ok((d, ttl))
+    }
+
+    pub(crate) async fn properties(&mut self, database: &str) -> Result<DatabaseProperties> {
+        let path = database_path(database);
+        let (d, ttl) = self.database_details(&path).await?;
+        let mut values = BTreeMap::new();
         values.insert("ttl".to_string(), ttl);
         for (key, col) in [
             ("schema_region_group_num", "MinSchemaRegionGroupNum"),

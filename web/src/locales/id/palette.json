@@ -60,6 +60,7 @@
       "connect": "Hubungkan",
       "disconnect": "Putuskan",
       "monitor": "Monitor server",
+      "compareConfig": "Bandingkan konfigurasi…",
       "serverJobs": "Job server",
       "serverBackups": "Cadangan server…",
       "newDatabase": "Basis data baru…",

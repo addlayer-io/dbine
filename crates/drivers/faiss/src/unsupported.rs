@@ -21,6 +21,8 @@ pub const FILTERS: &str = "Faiss no filtra por valores: busca por vectores y lee
 pub const SORT: &str = "Faiss no ordena por columnas: una búsqueda ordena por distancia.\nLa grilla ordena las filas que cargó.";
 pub const AGGREGATE: &str = "Faiss no agrupa ni suma: DBine agrupa las filas que leyó.";
 
+pub const SETTINGS: &str = "Faiss es un formato de archivo, no un servidor: DBine lee y escribe sus índices por su cuenta, sin la biblioteca de Faiss, así que no hay configuración, versión de biblioteca ni opciones de compilación que comparar, y la conexión es solo una carpeta.\nLo que cada índice tiene para ajustar (nprobe, efSearch, efConstruction) se compara y se iguala con Comparar esquemas.";
+
 pub fn err<T>(reason: &str) -> dbine_driver::Result<T> {
     Err(Error::Unsupported(reason.into()))
 }

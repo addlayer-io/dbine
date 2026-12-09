@@ -33,6 +33,7 @@ mod scheduler;
 mod schemas;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod structure;
@@ -324,6 +325,25 @@ impl Driver for OdbcDriver {
 
     fn supports_explain(&self) -> bool {
         explain::preset_supports_explain(self.preset.id)
+    }
+
+    /// "Comparar configuración" (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        settings::scripts(self.preset)
+    }
+
+    /// Each statement ends with `;` where the app joins them with blank
+    /// lines; SAP ASE and SQL Anywhere get `GO` between them instead.
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        let script = settings::script(self.preset, changes)?;
+        Ok(if self.script_separator().is_empty() {
+            dbine_driver::settings::terminated(script)
+        } else {
+            script
+        })
     }
 
     /// The generic preset on SQL Server: `UPDATE STATISTICS` per table (see
@@ -2110,6 +2130,26 @@ impl Session for OdbcSession {
     }
 
     /// Each engine's scheduler (see [`jobs`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let preset = self.preset;
+        let ctx = settings::Ctx {
+            version: self.version.clone(),
+        };
+        let database = database.map(str::to_string);
+        self.run(move |c, slot| {
+            settings::read(
+                preset,
+                &mut ConnSource { c, slot },
+                &ctx,
+                database.as_deref(),
+            )
+        })
+        .await
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         let (preset, ctx) = (self.preset, self.jobs_ctx());
         self.run(move |c, slot| jobs::list(preset, &mut ConnSource { c, slot }, &ctx))

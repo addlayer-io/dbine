@@ -26,6 +26,7 @@ mod profiler;
 mod rename;
 mod scheduler;
 mod security;
+mod settings;
 mod stats;
 pub mod steps;
 mod sync;
@@ -487,6 +488,8 @@ impl Driver for Es {
             // dense_vector / knn_vector fields and their ANN indexes (see
             // `vectors`).
             vectors: true,
+            // Cluster and node settings, plugins (see `settings`).
+            server_settings: true,
             ..Capabilities::default()
         }
     }
@@ -516,6 +519,18 @@ impl Driver for Es {
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {
         security::script(self.security_api(), action)
+    }
+
+    /// `PUT /_cluster/settings` per setting (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.flavor, changes)
     }
 
     /// Snapshots in a registered repository (the same API in all three).
@@ -1960,6 +1975,14 @@ impl Session for EsSession {
             ))),
             None => Ok(()),
         }
+    }
+
+    /// Cluster and node settings, plugins and version (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     /// Transforms and watches (Elasticsearch), transforms and alerting

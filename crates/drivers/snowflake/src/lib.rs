@@ -31,6 +31,7 @@ mod scheduler;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod transfer;
@@ -424,8 +425,22 @@ impl Driver for SnowflakeDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            // `SHOW PARAMETERS IN ACCOUNT / DATABASE` (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
+    }
+
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER ACCOUNT` / `ALTER DATABASE … SET / UNSET` (see [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     fn supports_profiler(&self) -> bool {
@@ -1651,6 +1666,16 @@ impl Session for SnowflakeSession {
         database: &str,
     ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
         self.health_checks_impl(database).await
+    }
+
+    /// The account's and the database's parameters, and the Native Apps
+    /// (see [`settings`]). Only SHOW commands: nothing for read-only mode
+    /// to stop.
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {

@@ -3720,6 +3720,7 @@ dependencies = [
  "async-trait",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 1.0.69",
 ]
 
@@ -3886,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-drill"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -4069,7 +4070,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-iotdb"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4429,6 +4430,7 @@ version = "0.1.27"
 dependencies = [
  "dbine-driver",
  "dbine-driver-sqlserver",
+ "tokio",
 ]
 
 [[package]]

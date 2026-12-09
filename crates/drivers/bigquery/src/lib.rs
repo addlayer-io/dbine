@@ -27,6 +27,7 @@ mod scheduler;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod stats;
 mod sync;
 mod transfer;
@@ -313,6 +314,19 @@ impl Driver for BigQueryDriver {
         true
     }
 
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    /// `ALTER PROJECT SET OPTIONS` and `ALTER SCHEMA … SET OPTIONS` (see
+    /// [`settings`]).
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
+    }
+
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             database_properties: true,
@@ -329,6 +343,8 @@ impl Driver for BigQueryDriver {
             vectors: true,
             // Folders, searches and lookups are INFORMATION_SCHEMA query jobs.
             billed_metadata: true,
+            // Project options, reservations and the dataset (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
     }
@@ -1111,6 +1127,14 @@ impl Session for BigQuerySession {
         } else {
             format!("Google BigQuery (proyecto {})", self.api.project)
         })
+    }
+
+    /// "Comparar configuración" (see [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn list_databases(&mut self) -> Result<Vec<String>> {

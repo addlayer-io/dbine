@@ -266,6 +266,30 @@ impl SqlSession {
             .db
             .as_deref()
             .ok_or_else(|| Error::Query("No hay una base de datos seleccionada.".into()))?;
+        self.sql_on(db, q, params).await
+    }
+
+    /// [`Self::sql_on`]'s rows as column → value.
+    pub(crate) async fn records_on(
+        &self,
+        db: Option<&str>,
+        q: &str,
+    ) -> Result<Vec<std::collections::BTreeMap<String, J>>> {
+        let db = db.ok_or_else(|| Error::Query("No hay bases de datos.".into()))?;
+        let (columns, rows) = self.sql_on(db, q, serde_json::Map::new()).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| columns.iter().cloned().zip(r).collect())
+            .collect())
+    }
+
+    /// [`Self::sql_with`] in `db`, whatever database the session uses.
+    pub(crate) async fn sql_on(
+        &self,
+        db: &str,
+        q: &str,
+        params: serde_json::Map<String, J>,
+    ) -> Result<(Vec<String>, Vec<Vec<J>>)> {
         let mut body = json!({ "db": db, "q": q, "format": "jsonl" });
         if !params.is_empty() {
             body["params"] = J::Object(params);
@@ -941,6 +965,60 @@ impl Session for SqlSession {
             });
         }
         Ok(())
+    }
+
+    /// The serve options, DataFusion's settings, the plugin files and
+    /// the database's retention (see [`crate::settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let req = self.http.get(format!("{}/ping", self.base));
+        let resp = self.auth(req).send().await.map_err(send_err)?;
+        let ping: J = serde_json::from_str(&http::text(resp).await?).unwrap_or_default();
+        let field = |k: &str| ping.get(k).and_then(J::as_str).map(str::to_string);
+        let version = match (field("version"), field("revision")) {
+            (Some(v), Some(r)) => format!("{v} ({r})"),
+            (v, _) => v.unwrap_or_default(),
+        };
+        let database = database
+            .filter(|d| !d.is_empty())
+            .map(str::to_string)
+            .or_else(|| self.db.clone());
+        // DataFusion's settings answer in any database; the server-wide
+        // system tables (nodes, plugin files) only in `_internal`.
+        let any = match &database {
+            Some(db) => Some(db.clone()),
+            None => self.databases().await?.into_iter().next(),
+        };
+        let any = any.as_deref();
+        let this: &Self = self;
+        let server_wide = |q: &'static str| async move {
+            match this.records_on(Some("_internal"), q).await {
+                Ok(rows) => Ok(rows),
+                Err(_) => this.records_on(any, q).await,
+            }
+        };
+        let nodes = server_wide("SELECT * FROM system.nodes").await;
+        let plugins = server_wide("SELECT * FROM system.plugin_files").await;
+        let datafusion = self
+            .records_on(
+                any,
+                "SELECT name, value, description FROM information_schema.df_settings",
+            )
+            .await;
+        let props = match database {
+            Some(db) => Some(self.properties(&db).await),
+            None => None,
+        };
+        Ok(crate::settings::v3(crate::settings::V3Facts {
+            product: field("product_name"),
+            version,
+            nodes,
+            datafusion,
+            plugins,
+            database: props,
+        }))
     }
 
     /// Admin token or not, from the admin-only `system.tokens` (see

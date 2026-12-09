@@ -1,0 +1,100 @@
+{
+  "menu": "Konfiguration vergleichen…",
+  "tab": "Konfiguration",
+  "title": "Konfiguration vergleichen",
+  "intro": "Vergleichen Sie die Parameter, Erweiterungen und die Version zweier Server oder eines Servers mit einem gespeicherten Snapshot: Was in einer Umgebung funktioniert und in einer anderen nicht, liegt oft an einem Parameter, der abweicht.",
+  "source": {
+    "live": "Verbindung",
+    "snapshot": "Snapshot",
+    "connection": "Verbindung",
+    "database": "Datenbank",
+    "pickSnapshot": "Snapshot auswählen",
+    "noSnapshots": "Noch keine Snapshots gespeichert",
+    "deleteSnapshot": "Snapshot löschen",
+    "deleteConfirm": "Snapshot „{{name}}“ löschen?"
+  },
+  "compare": "Vergleichen",
+  "swap": "Seiten tauschen",
+  "notSupported": "{{engine}} liefert seine Konfiguration nicht.",
+  "pickBoth": "Wählen Sie für jede Seite, was verglichen werden soll.",
+  "loading": "Konfiguration wird gelesen…",
+  "notes": "Was nicht gelesen werden konnte",
+  "version": "Version",
+  "versionSame": "Gleiche Version",
+  "status": {
+    "same": "Gleich",
+    "changed": "Unterschiedlich",
+    "onlyA": "Nur in {{side}}",
+    "onlyB": "Nur in {{side}}"
+  },
+  "statusOne": {
+    "same": "gleich",
+    "changed": "unterschiedlich",
+    "onlyA": "nur in {{side}}",
+    "onlyB": "nur in {{side}}"
+  },
+  "scope": {
+    "all": "Server und Datenbank",
+    "server": "Server",
+    "database": "Datenbank"
+  },
+  "filter": {
+    "search": "Parameter suchen…",
+    "showHost": "Hostspezifische anzeigen",
+    "hostHint": "Pfade, Ports, Adressen und Kennungen: Sie unterscheiden sich naturgemäß von Server zu Server und werden daher ausgeblendet."
+  },
+  "tabs": {
+    "settings": "Parameter",
+    "extensions": "Erweiterungen und Plugins"
+  },
+  "col": {
+    "name": "Parameter",
+    "extension": "Erweiterung",
+    "scope": "Geltungsbereich",
+    "default": "Standard",
+    "source": "Quelle",
+    "restart": "Neustart",
+    "kind": "Typ",
+    "status": "Status"
+  },
+  "badge": {
+    "restart": "Eine Änderung erfordert einen Neustart des Servers",
+    "pending": "Geändert: wartet auf einen Neustart, um wirksam zu werden",
+    "readOnly": "Kann nicht geändert werden",
+    "sealed": "Geheim: wird über den Hash verglichen und nie angezeigt",
+    "host": "Spezifisch für diesen Host"
+  },
+  "noDescription": "Die Engine liefert keine Beschreibung.",
+  "empty": "Keine Unterschiede mit diesen Filtern.",
+  "script": {
+    "button": "Skript zum Angleichen erzeugen…",
+    "match": "„{{target}}“ an „{{source}}“ angleichen",
+    "hint": "Öffnet die Befehle der Engine in einem Abfrage-Tab. DBine führt sie nicht aus.",
+    "noSelection": "Markieren Sie die abweichenden Parameter oder Erweiterungen, die Sie angleichen möchten.",
+    "notLive": "Das Ziel muss eine Verbindung sein, kein Snapshot.",
+    "notSupported": "{{engine}} erzeugt keine Konfigurationsskripte.",
+    "nothing": "Es bleibt nichts zu ändern.",
+    "queryName": "Konfiguration angleichen",
+    "skipped": "Ausgelassen: {{list}}",
+    "why": {
+      "readOnly": "kann nicht geändert werden",
+      "sealed": "ist geheim: muss von Hand eingetragen werden",
+      "missingOnTarget": "das Ziel hat es nicht",
+      "unit": "Einheiten lassen sich nicht exakt umrechnen"
+    }
+  },
+  "snapshot": {
+    "save": "Snapshot speichern…",
+    "namePrompt": "Name des Snapshots",
+    "nameDefault": "{{connection}} {{date}}",
+    "saved": "Snapshot gespeichert, auf diesem Rechner verschlüsselt.",
+    "noVault": "Dieses System hat keinen sicheren Speicher: Der Snapshot kann nicht gespeichert werden."
+  },
+  "export": {
+    "button": "Exportieren",
+    "html": "HTML-Bericht",
+    "csv": "CSV",
+    "fileName": "konfiguration"
+  },
+  "yes": "ja"
+}

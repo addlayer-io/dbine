@@ -60,6 +60,7 @@
       "connect": "Se connecter",
       "disconnect": "Se déconnecter",
       "monitor": "Moniteur du serveur",
+      "compareConfig": "Comparer la configuration…",
       "serverJobs": "Jobs du serveur",
       "serverBackups": "Sauvegardes du serveur…",
       "newDatabase": "Nouvelle base de données…",

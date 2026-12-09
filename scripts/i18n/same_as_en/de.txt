@@ -500,3 +500,8 @@ search.json:kindJson
 search.json:kindText
 diagram.json:relation.name
 backend:Revisión: {0}
+configCompare.json:source.snapshot
+configCompare.json:version
+configCompare.json:scope.server
+configCompare.json:col.name
+configCompare.json:col.status

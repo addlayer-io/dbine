@@ -41,6 +41,7 @@ mod properties;
 mod rename;
 mod scheduler;
 mod security;
+mod settings;
 mod stats;
 mod steps;
 mod sync;
@@ -225,11 +226,26 @@ impl Driver for OrientDriver {
             cancel_query: true,
             kill_session: true,
             database_properties: true,
+            // GET /server and the database's attributes (see `settings`).
+            server_settings: true,
             jobs: true,
             // The OSchedule events managed whole (see `scheduler`).
             scheduler: true,
             ..Default::default()
         }
+    }
+
+    /// `ALTER DATABASE` for the database; the global configuration only
+    /// gets warnings (see [`settings`]).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::settings::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// `ALTER DATABASE …` statements (see [`properties`]).
@@ -1547,6 +1563,15 @@ impl Session for OrientSession {
         options: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
         self.create_database_with_impl(name, options).await
+    }
+
+    /// The global configuration and the database's attributes (see
+    /// [`settings`]).
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self, database).await
     }
 
     async fn database_properties(

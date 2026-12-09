@@ -19,6 +19,7 @@ mod properties;
 mod rename;
 mod search;
 mod security;
+mod settings;
 mod shape;
 mod stats;
 mod steps;
@@ -271,8 +272,22 @@ impl Driver for RedisDriver {
             database_properties: true,
             // Vector fields of search indexes (all three), vector sets (Redis 8).
             vectors: true,
+            // INFO server, CONFIG GET *, MODULE LIST (see `settings`).
+            server_settings: true,
             ..Default::default()
         }
+    }
+
+    /// `CONFIG SET` + `CONFIG REWRITE`, `MODULE UNLOAD` (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(self.info.id == "dragonfly", changes)
     }
 
     fn supports_profiler(&self) -> bool {
@@ -1325,6 +1340,15 @@ impl Session for RedisSession {
 
     async fn monitor(&mut self) -> Result<MonitorSnapshot> {
         self.snapshot().await
+    }
+
+    /// Reads only (INFO, CONFIG GET, MODULE LIST): nothing for read-only
+    /// mode to refuse. Redis has no settings per database.
+    async fn server_settings(
+        &mut self,
+        _database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        settings::read(self).await
     }
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {

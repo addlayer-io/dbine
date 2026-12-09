@@ -2067,6 +2067,17 @@ impl Session for PgSession {
         crate::eta::stats(self, sql).await
     }
 
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let risk = self.at_risk().await?;
+        let entered = self.enter_read(risk).await?;
+        let result = crate::settings::read(self, database).await;
+        self.leave_read(entered).await;
+        result
+    }
+
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         let risk = self.at_risk().await?;
         let entered = self.enter_read(risk).await?;

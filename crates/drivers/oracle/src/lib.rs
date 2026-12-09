@@ -41,6 +41,7 @@ mod scheduler;
 mod script;
 mod search;
 mod security;
+mod settings;
 mod spatial;
 mod stats;
 mod structure;
@@ -656,6 +657,18 @@ impl Driver for OracleDriver {
         true
     }
 
+    /// `ALTER SYSTEM SET … SCOPE=` and `ALTER DATABASE` (see `settings`).
+    fn supports_settings_script(&self) -> bool {
+        true
+    }
+
+    fn settings_script(
+        &self,
+        changes: &dbine_driver::SettingsChanges,
+    ) -> Result<dbine_driver::SyncScript> {
+        settings::script(changes).map(dbine_driver::settings::terminated)
+    }
+
     /// Array DML (see `transfer`).
     fn supports_bulk_load(&self) -> bool {
         true
@@ -748,6 +761,8 @@ impl Driver for OracleDriver {
             // V$SESSION_LONGOPS and V$SQL (see `eta`).
             statement_progress: true,
             statement_stats: true,
+            // V$SYSTEM_PARAMETER, V$OPTION, DBA_REGISTRY (see `settings`).
+            server_settings: true,
             billed_metadata: false,
         }
     }
@@ -1858,6 +1873,15 @@ impl Session for OracleSession {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         let sql = sql.to_string();
         self.run(move |c| eta::stats(c, &sql)).await
+    }
+
+    async fn server_settings(
+        &mut self,
+        database: Option<&str>,
+    ) -> Result<dbine_driver::ServerSettings> {
+        let by_database = database.is_some();
+        self.run(move |c| settings::read_settings(c, by_database))
+            .await
     }
 
     async fn jobs(&mut self) -> Result<dbine_driver::jobs::JobList> {
