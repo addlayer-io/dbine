@@ -8,11 +8,12 @@
 //!
 //! Every driver that offers the script is covered: with realistic changes
 //! that yield at least two statements, or in [`FEWER_THAN_TWO`] with the
-//! reason it can't.
+//! reason it can't. The hostile test also covers those of
+//! [`FEWER_THAN_TWO`] listed in [`one_statement_for`].
 
 use dbine_driver::settings::{
-    ExtensionChange, SettingChange, SettingsChanges, EXTENSION_INSTALL, SCOPE_DATABASE,
-    SCOPE_SERVER,
+    ExtensionChange, SettingChange, SettingsChanges, EXTENSION_INSTALL, EXTENSION_REMOVE,
+    EXTENSION_UPDATE, SCOPE_DATABASE, SCOPE_SERVER,
 };
 use dbine_driver::Driver;
 
@@ -694,44 +695,143 @@ fn drivers_listed_without_two_statements_still_offer_the_script() {
     }
 }
 
+/// Changes that make a driver of [`FEWER_THAN_TWO`] write its one
+/// statement, so the hostile test covers it too.
+fn one_statement_for(id: &str) -> Option<SettingsChanges> {
+    Some(match id {
+        // Every database option goes in one ALTER DATABASE … SET OPTIONS;
+        // `read_lease_regions` isn't one of the options Spanner's
+        // properties know, so it's written as a plain string.
+        "spanner" => changes(
+            Some("ventas"),
+            vec![
+                database("version_retention_period", Some("3d")),
+                database("read_lease_regions", Some("us-east1")),
+            ],
+        ),
+        // A database's properties go in one ALTER DATABASE … SET
+        // DBPROPERTIES.
+        "athena" => changes(
+            Some("ventas"),
+            vec![
+                database("owner", Some("ana")),
+                database("tier", Some("gold")),
+            ],
+        ),
+        _ => return None,
+    })
+}
+
+/// Values a hostile server or snapshot may hold.
+const HOSTILE: &[&str] = &[
+    "\"x\"; DROP TABLE t; SELECT \"y\"",
+    "x'; DROP TABLE t; --",
+    "x\\'; DROP TABLE t; --",
+    "x`; DROP TABLE t; --",
+    "x\n; DROP TABLE t",
+    // Comment openers without `;`: the `;` after them is commented out and
+    // the next statement is glued on.
+    "1--",
+    "x --",
+    "x /*",
+    "x #",
+    // A lone trailing backslash escapes the closing quote where backslashes
+    // escape.
+    "x\\",
+];
+
+/// `base` with every value, and extensions installed, updated and removed
+/// with `hostile` as their name and version.
+fn hostile_changes(base: &SettingsChanges, hostile: &str) -> SettingsChanges {
+    let mut changes = base.clone();
+    for c in changes.settings.iter_mut().filter(|c| c.value.is_some()) {
+        c.value = Some(hostile.to_string());
+    }
+    for scope in [SCOPE_SERVER, SCOPE_DATABASE] {
+        for kind in ["extension", "plugin", "component", "module"] {
+            for action in [EXTENSION_INSTALL, EXTENSION_UPDATE, EXTENSION_REMOVE] {
+                changes.extensions.push(ExtensionChange {
+                    scope: scope.into(),
+                    name: hostile.into(),
+                    kind: kind.into(),
+                    version: Some(hostile.into()),
+                    action: action.into(),
+                });
+                // A plain name with a hostile version.
+                changes.extensions.push(ExtensionChange {
+                    scope: scope.into(),
+                    name: "vector".into(),
+                    kind: kind.into(),
+                    version: Some(hostile.into()),
+                    action: action.into(),
+                });
+            }
+        }
+    }
+    changes
+}
+
+/// `base` with `hostile` at the end of every setting's name (a name the
+/// driver doesn't know is still written by some, after a check).
+fn hostile_names(base: &SettingsChanges, hostile: &str) -> SettingsChanges {
+    let mut changes = base.clone();
+    for c in &mut changes.settings {
+        c.name.push_str(hostile);
+    }
+    changes
+}
+
 #[test]
 fn a_hostile_value_never_adds_a_statement() {
-    // Values come from another server or a snapshot: whatever they hold,
-    // each statement still comes back as one unit.
-    let hostile = [
-        "\"x\"; DROP TABLE t; SELECT \"y\"",
-        "x'; DROP TABLE t; --",
-        "x\\'; DROP TABLE t; --",
-        "x`; DROP TABLE t; --",
-        "x\n; DROP TABLE t",
-    ];
+    // Values, setting names, extension names and versions come from another
+    // server or a snapshot: whatever they hold, each statement still comes
+    // back as one unit, with its own text. The script goes twice, so a
+    // statement that swallows what follows it shows even when the script
+    // has only one.
     let mut failures = Vec::new();
+    let mut tested = Vec::new();
     for d in dbine_drivers::all()
         .iter()
         .filter(|d| d.supports_settings_script())
     {
         let id = d.info().id;
-        let Some(base) = changes_for(id) else {
+        let Some(base) = changes_for(id).or_else(|| one_statement_for(id)) else {
             continue;
         };
-        for value in hostile {
-            let mut changes = base.clone();
-            for c in changes.settings.iter_mut().filter(|c| c.value.is_some()) {
-                c.value = Some(value.to_string());
-            }
-            let Ok(s) = d.settings_script(&changes) else {
-                continue;
-            };
-            let units = d.split_script(&tab_text(d.as_ref(), &s.statements));
-            if units.len() != s.statements.len() {
-                failures.push(format!(
-                    "{id} with {value:?}: {} statements came back as {} units: {:?}",
-                    s.statements.len(),
-                    units.len(),
-                    s.statements
-                ));
+        tested.push(id);
+        for value in HOSTILE {
+            for (what, changes) in [
+                ("values", hostile_changes(&base, value)),
+                ("names", hostile_names(&base, value)),
+            ] {
+                let Ok(s) = d.settings_script(&changes) else {
+                    continue;
+                };
+                let twice: Vec<String> =
+                    s.statements.iter().chain(&s.statements).cloned().collect();
+                let units = d.split_script(&tab_text(d.as_ref(), &twice));
+                if units.len() != twice.len() {
+                    failures.push(format!(
+                        "{id} with {value:?} in the {what}: {} statements came back as {} \
+                         units: {:?}",
+                        twice.len(),
+                        units.len(),
+                        s.statements
+                    ));
+                } else if let Some((st, u)) = twice
+                    .iter()
+                    .zip(&units)
+                    .find(|(st, u)| st.trim_end().trim_end_matches(';').trim_end() != u.text)
+                {
+                    failures.push(format!(
+                        "{id} with {value:?} in the {what}: «{st}» came back as «{}»",
+                        u.text
+                    ));
+                }
             }
         }
     }
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+    assert!(tested.contains(&"spanner"), "{tested:?}");
+    assert!(tested.contains(&"athena"), "{tested:?}");
 }

@@ -450,13 +450,24 @@ fn find(list: &'static [Pragma], name: &str) -> Option<&'static Pragma> {
     list.iter().find(|p| p.name == name)
 }
 
-/// A PRAGMA value: numbers and words bare, anything else quoted.
+/// A PRAGMA value: numbers (`-2000`, `2.5`) and words (`WAL`, `NORMAL`)
+/// bare, anything else quoted. Values come from another server or a
+/// snapshot: a bare `1--` or `x /*` would open a comment that swallows the
+/// script's `;` and glues the next statement on.
 fn value_sql(value: &str) -> String {
     let v = value.trim();
-    let bare = !v.is_empty()
-        && v.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
-    if bare {
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let unsigned = v.strip_prefix('-').unwrap_or(v);
+    let number = match unsigned.split_once('.') {
+        Some((int, frac)) => digits(int) && digits(frac),
+        None => digits(unsigned),
+    };
+    let word = v
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if number || word {
         v.to_string()
     } else {
         dbine_driver::settings::quote(v)
@@ -750,10 +761,47 @@ mod tests {
     }
 
     #[test]
+    fn a_value_never_opens_a_comment() {
+        // `1--` bare would comment out the `;` the script adds and glue the
+        // next statement on; `x /*` would swallow the rest of the script.
+        let s = script(
+            Flavor::Sqlite,
+            &SettingsChanges {
+                database: Some("main".into()),
+                settings: vec![
+                    change(SCOPE_DATABASE, "user_version", Some("1--")),
+                    change(SCOPE_DATABASE, "application_id", Some("x /*")),
+                    change(SCOPE_SERVER, "synchronous", Some("--x")),
+                    change(SCOPE_SERVER, "cache_size", Some("-4000")),
+                ],
+                extensions: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            s.statements,
+            vec![
+                "PRAGMA main.user_version = '1--'",
+                "PRAGMA main.application_id = 'x /*'",
+                "PRAGMA synchronous = '--x'",
+                "PRAGMA cache_size = -4000",
+            ]
+        );
+    }
+
+    #[test]
     fn values_and_names() {
         assert_eq!(value_sql("WAL"), "WAL");
         assert_eq!(value_sql("-2000"), "-2000");
+        assert_eq!(value_sql("2.5"), "2.5");
         assert_eq!(value_sql("a b"), "'a b'");
+        assert_eq!(value_sql("1--"), "'1--'");
+        assert_eq!(value_sql("-"), "'-'");
+        assert_eq!(value_sql("1-2"), "'1-2'");
+        assert_eq!(value_sql("1."), "'1.'");
+        assert_eq!(value_sql("a.b"), "'a.b'");
+        assert_eq!(value_sql("x\\"), "'x\\'");
+        assert_eq!(value_sql("it's"), "'it''s'");
         assert_eq!(schema("my db"), "\"my db\"");
         assert_eq!(shown("secure_delete", "2"), "FAST");
     }

@@ -19,7 +19,7 @@
 use crate::properties::{ddl_options, option_value, OPTIONS};
 use crate::{bq, SpannerSession, API};
 use dbine_driver::settings::{
-    quote, ServerSettings, Setting, SettingsChanges, SCOPE_DATABASE, SCOPE_SERVER,
+    ServerSettings, Setting, SettingsChanges, SCOPE_DATABASE, SCOPE_SERVER,
 };
 use dbine_driver::{Error, Result, SyncScript};
 use serde_json::Value as Json;
@@ -305,8 +305,64 @@ fn value_sql(name: &str, value: Option<&str>) -> Result<String> {
     match value {
         None => Ok("NULL".into()),
         Some(v) if OPTIONS.contains(&name) => option_value(name, v),
-        Some(v) => Ok(quote(v)),
+        Some(v) => Ok(lit(v)),
     }
+}
+
+/// A GoogleSQL string literal: a backslash before `\` and `'`, and line
+/// breaks and tabs as escapes. GoogleSQL takes no doubled `''`, and both it
+/// and Spanner's splitter ([`crate::script::dialect`]) read `\'` as an
+/// escaped quote, so a value from another server can't close the string.
+fn lit(v: &str) -> String {
+    let mut out = String::with_capacity(v.len() + 2);
+    out.push('\'');
+    for c in v.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("\\'"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// An option's name: a GoogleSQL identifier (letters, digits and `_`, not
+/// starting with a digit). The name comes from another server or a
+/// snapshot and is written bare.
+fn option_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// A word for a POSIX shell: bare when it's only characters no shell treats
+/// specially, otherwise in single quotes (a `'` written as `'\''`). The
+/// values come from another server or a snapshot, and the user may paste
+/// the `gcloud` command into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
+/// A `gcloud` flag: `--` and then letters, digits, `-` and `_`, starting
+/// with a letter.
+fn flag_name(flag: &str) -> bool {
+    flag.strip_prefix("--").is_some_and(|f| {
+        f.starts_with(|c: char| c.is_ascii_alphabetic())
+            && f.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    })
 }
 
 pub(crate) fn script(changes: &SettingsChanges) -> SyncScript {
@@ -322,9 +378,10 @@ pub(crate) fn script(changes: &SettingsChanges) -> SyncScript {
                     .find(|(n, ..)| *n == name)
                     .and_then(|(.., f)| *f);
                 match (flag, c.value.as_deref()) {
-                    (Some(flag), Some(v)) => out.warnings.push(format!(
+                    (Some(flag), Some(v)) if flag_name(flag) => out.warnings.push(format!(
                         "«{name}» es de la instancia y no se cambia por SQL: gcloud spanner \
-                         instances update INSTANCIA {flag}={v}"
+                         instances update INSTANCIA {flag}={}",
+                        sh_quote(v)
                     )),
                     _ => out.warnings.push(format!(
                         "«{name}» es de la instancia y no se cambia por SQL: quedó afuera."
@@ -340,9 +397,16 @@ pub(crate) fn script(changes: &SettingsChanges) -> SyncScript {
                 };
                 if name == "enable_drop_protection" {
                     let on = c.value.as_deref() == Some("true");
+                    // A Spanner database id starts with a letter: anything
+                    // else (`--flag=…`) would reach gcloud as a flag.
+                    let arg = if db.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                        sh_quote(db)
+                    } else {
+                        "BASE".into()
+                    };
                     out.warnings.push(format!(
                         "La protección contra borrado no se cambia por SQL: gcloud spanner \
-                         databases update {db} --instance=INSTANCIA --{}enable-drop-protection",
+                         databases update {arg} --instance=INSTANCIA --{}enable-drop-protection",
                         if on { "" } else { "no-" }
                     ));
                     continue;
@@ -350,6 +414,12 @@ pub(crate) fn script(changes: &SettingsChanges) -> SyncScript {
                 if matches!(name, "database_dialect" | "kms_key_name") {
                     out.warnings
                         .push(format!("«{name}» se fija al crear la base: quedó afuera."));
+                    continue;
+                }
+                if !option_name(name) {
+                    out.warnings.push(format!(
+                        "«{name}» no es un nombre de opción válido: quedó afuera."
+                    ));
                     continue;
                 }
                 match value_sql(name, c.value.as_deref()) {
@@ -429,6 +499,116 @@ mod tests {
         assert!(w.contains("databases update ventas --instance=INSTANCIA --enable-drop-protection"));
         assert!(w.contains("«config»"));
         assert!(w.contains("«database_dialect»"));
+    }
+
+    #[test]
+    fn an_unknown_option_is_a_googlesql_string() {
+        // GoogleSQL (and Spanner's splitter) read `\'` as an escaped quote
+        // and take no doubled `''`: a backslash goes before `\` and `'`.
+        let one = |v: &str| {
+            script(&SettingsChanges {
+                database: Some("ventas".into()),
+                settings: vec![change(SCOPE_DATABASE, "read_lease_regions", Some(v))],
+                extensions: vec![],
+            })
+            .statements
+        };
+        assert_eq!(
+            one("it's"),
+            vec!["ALTER DATABASE `ventas` SET OPTIONS (read_lease_regions = 'it\\'s')"]
+        );
+        assert_eq!(
+            one("x\\'; DROP TABLE t; --"),
+            vec![
+                "ALTER DATABASE `ventas` SET OPTIONS \
+                 (read_lease_regions = 'x\\\\\\'; DROP TABLE t; --')"
+            ]
+        );
+        assert_eq!(
+            one("x\\"),
+            vec!["ALTER DATABASE `ventas` SET OPTIONS (read_lease_regions = 'x\\\\')"]
+        );
+        assert_eq!(
+            one("a\nb"),
+            vec!["ALTER DATABASE `ventas` SET OPTIONS (read_lease_regions = 'a\\nb')"]
+        );
+    }
+
+    #[test]
+    fn an_option_name_is_checked() {
+        let s = script(&SettingsChanges {
+            database: Some("ventas".into()),
+            settings: vec![
+                change(SCOPE_DATABASE, "x = 1); DROP TABLE t; --", Some("1")),
+                change(SCOPE_DATABASE, "read_lease_regions--", Some("1")),
+                change(SCOPE_DATABASE, "", Some("1")),
+                change(SCOPE_DATABASE, "new_option_2", Some("v")),
+            ],
+            extensions: vec![],
+        });
+        assert_eq!(
+            s.statements,
+            vec!["ALTER DATABASE `ventas` SET OPTIONS (new_option_2 = 'v')"]
+        );
+        let w = s.warnings.join("\n");
+        assert!(
+            w.contains("«x = 1); DROP TABLE t; --» no es un nombre de opción válido"),
+            "{w}"
+        );
+        assert!(w.contains("«read_lease_regions--» no es un nombre de opción válido"));
+        assert!(w.contains("«» no es un nombre de opción válido"));
+    }
+
+    #[test]
+    fn gcloud_commands_quote_their_values() {
+        let s = script(&SettingsChanges {
+            database: Some("ventas; rm -rf ~".into()),
+            settings: vec![
+                change(SCOPE_SERVER, "node_count", Some("3; touch /tmp/p")),
+                change(SCOPE_SERVER, "edition", Some("$(id)")),
+                change(SCOPE_SERVER, "processing_units", Some("it's")),
+                change(SCOPE_SERVER, "autoscaling.max_nodes", Some("10")),
+                change(SCOPE_DATABASE, "enable_drop_protection", Some("true")),
+            ],
+            extensions: vec![],
+        });
+        let w = s.warnings.join("\n");
+        assert!(w.contains("INSTANCIA --nodes='3; touch /tmp/p'"), "{w}");
+        assert!(w.contains("INSTANCIA --edition='$(id)'"), "{w}");
+        assert!(w.contains(r"INSTANCIA --processing-units='it'\''s'"), "{w}");
+        assert!(w.contains("INSTANCIA --autoscaling-max-nodes=10"), "{w}");
+        assert!(
+            w.contains("databases update 'ventas; rm -rf ~' --instance=INSTANCIA"),
+            "{w}"
+        );
+        // A name that starts like a flag isn't written as the database.
+        let s = script(&SettingsChanges {
+            database: Some("--impersonate-service-account=x".into()),
+            settings: vec![change(SCOPE_DATABASE, "enable_drop_protection", None)],
+            extensions: vec![],
+        });
+        let w = s.warnings.join("\n");
+        assert!(
+            w.contains("databases update BASE --instance=INSTANCIA --no-enable-drop-protection"),
+            "{w}"
+        );
+        assert!(!w.contains("impersonate"), "{w}");
+    }
+
+    #[test]
+    fn shell_words() {
+        assert_eq!(sh_quote("3"), "3");
+        assert_eq!(sh_quote("ENTERPRISE_PLUS"), "ENTERPRISE_PLUS");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("$(id)"), "'$(id)'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
+        assert!(flag_name("--nodes") && flag_name("--autoscaling-high-priority-cpu-target"));
+        for bad in [
+            "nodes", "--", "---x", "--1x", "--a=b", "--a b", "--a;b", "-x",
+        ] {
+            assert!(!flag_name(bad), "{bad}");
+        }
     }
 
     #[test]

@@ -154,6 +154,37 @@ async fn sqlite_settings() {
             value(SCOPE_SERVER, "synchronous").as_deref(),
             Some("NORMAL")
         );
+
+        // A value from another server that would open a comment (`1--`)
+        // goes quoted: it doesn't swallow the `;` and the next statement
+        // still runs on its own.
+        let script = d
+            .settings_script(&SettingsChanges {
+                database: Some("main".into()),
+                settings: vec![
+                    change(SCOPE_DATABASE, "user_version", "1--"),
+                    change(SCOPE_DATABASE, "application_id", "77"),
+                ],
+                extensions: vec![],
+            })
+            .unwrap();
+        let units = tab_units(d.as_ref(), &script);
+        assert_eq!(units.len(), 2, "{script:?}");
+        for sql in &units {
+            let mut out = QueryOutcome::default();
+            s.execute(sql, 10, &mut out)
+                .await
+                .unwrap_or_else(|e| panic!("{sql}: {e}"));
+            assert!(out.error.is_none(), "{sql}: {:?}", out.error);
+        }
+        let last = s.server_settings(Some("main")).await.unwrap();
+        assert_eq!(
+            last.settings
+                .iter()
+                .find(|x| x.scope == SCOPE_DATABASE && x.name == "application_id")
+                .and_then(|x| x.value.as_deref()),
+            Some("77")
+        );
     }
 }
 

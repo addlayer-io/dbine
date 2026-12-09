@@ -213,17 +213,21 @@ pub fn quote(value: &str) -> String {
 }
 
 /// `text` is one well-formed double-quoted identifier (`"My Schema"`,
-/// `"a""b"`): it opens and closes with `"` and holds a `"` only doubled.
-/// Values come from another server or a snapshot, so a value written as an
+/// `"a""b"`): it opens and closes with `"`, holds a `"` only doubled, and
+/// isn't empty or holding a NUL, which no engine takes as a name. Values
+/// come from another server or a snapshot, so a value written as an
 /// identifier must be exactly one: `"x"; DROP TABLE t; SELECT "y"` starts
-/// and ends with `"` too.
+/// and ends with `"` too. What isn't one goes as a literal instead.
 pub fn quoted_ident(text: &str) -> bool {
     let Some(inner) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
         return false;
     };
+    if inner.is_empty() {
+        return false;
+    }
     let mut chars = inner.chars();
     while let Some(c) = chars.next() {
-        if c == '"' && chars.next() != Some('"') {
+        if c == '\0' || (c == '"' && chars.next() != Some('"')) {
             return false;
         }
     }
@@ -286,13 +290,7 @@ mod tests {
 
     #[test]
     fn only_a_whole_quoted_identifier_is_one() {
-        for ok in [
-            "\"My Schema\"",
-            "\"$user\"",
-            "\"a\"\"b\"",
-            "\"\"\"\"",
-            "\"\"",
-        ] {
+        for ok in ["\"My Schema\"", "\"$user\"", "\"a\"\"b\"", "\"\"\"\""] {
             assert!(quoted_ident(ok), "{ok}");
         }
         for bad in [
@@ -305,6 +303,10 @@ mod tests {
             "plain",
             "'lit'",
             "",
+            // Empty, or with a NUL: no engine takes them as a name.
+            "\"\"",
+            "\"a\0b\"",
+            "\"\0\"",
         ] {
             assert!(!quoted_ident(bad), "{bad}");
         }

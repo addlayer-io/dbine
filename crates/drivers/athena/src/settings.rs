@@ -522,6 +522,12 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
                     _ if !valid => out.warnings.push(format!(
                         "«{name}» no es un nombre de propiedad: quedó afuera."
                     )),
+                    // Athena's DDL writes a quote as `\'`, which the editor's
+                    // splitter (Trino's dialect) reads as the string's end:
+                    // a value with either can't be written safely.
+                    Some(v) if v.contains(['\'', '\\']) => out.warnings.push(format!(
+                        "El valor de «{name}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera."
+                    )),
                     Some(v) if !v.chars().any(char::is_control) => {
                         props.push(format!("{} = {}", lit(name), lit(v)))
                     }
@@ -646,7 +652,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             s.statements,
-            vec!["ALTER DATABASE `ventas` SET DBPROPERTIES ('owner' = 'ana o\\'neil', 'tier' = 'gold')"]
+            vec!["ALTER DATABASE `ventas` SET DBPROPERTIES ('tier' = 'gold')"]
         );
         let has = |needle: &str| {
             assert!(
@@ -656,6 +662,8 @@ mod tests {
             )
         };
         has("«viejo» quedó afuera");
+        // A quote or a backslash would end the string early in the editor.
+        has("El valor de «owner» tiene «'» o «\\»");
         has("«x'); DROP» no es un nombre de propiedad");
         has("aws athena update-work-group --work-group <workgroup> --state DISABLED --configuration-updates '{");
         // The JSON's key order depends on serde_json's features.

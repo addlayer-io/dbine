@@ -129,6 +129,40 @@ async fn spanner_settings() {
                 Some("Europe/Madrid")
             );
         }
+
+        // An option the driver doesn't know is written as a GoogleSQL
+        // string, a backslash before `\` and `'`: a value with a quote and
+        // a trailing backslash stays one statement that parses (the
+        // emulator may still refuse the option itself), and the escapes
+        // read back as the value.
+        let hostile = "it's; DROP TABLE t; --\\";
+        let script = d
+            .settings_script(&SettingsChanges {
+                database: Some(DB.into()),
+                settings: vec![change("read_lease_regions", hostile)],
+                extensions: vec![],
+            })
+            .unwrap();
+        let units = tab_units(d.as_ref(), &script);
+        assert_eq!(units.len(), 1, "{script:?}");
+        let mut out = QueryOutcome::default();
+        let error = match s.execute(&units[0], 10, &mut out).await {
+            Err(e) => e.to_string(),
+            Ok(_) => out.error.unwrap_or_default(),
+        };
+        eprintln!("unknown option: {error}");
+        assert!(!error.to_lowercase().contains("syntax error"), "{error}");
+        let literal = units[0]
+            .split_once("read_lease_regions = ")
+            .unwrap()
+            .1
+            .trim_end_matches(')');
+        let mut out = QueryOutcome::default();
+        s.execute(&format!("SELECT {literal} AS v"), 10, &mut out)
+            .await
+            .unwrap();
+        assert!(out.error.is_none(), "{:?}", out.error);
+        assert_eq!(out.results[0].rows[0], vec![json!(hostile)]);
     })
     .await;
     admin.drop_database(DB).await.unwrap();

@@ -146,10 +146,31 @@ pub(super) fn read(r: &mut Reader, f: Flavor) -> Result<()> {
     Ok(())
 }
 
+/// A setting's name as SET writes it bare: letters, digits, `_`, `.`, `-`
+/// and `:`, starting with a letter or a digit (`-v` is SET's own flag), and
+/// no `--`, which opens a comment.
+fn set_name(name: &str) -> bool {
+    plain(name, &['.', '-', ':'])
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && !name.contains("--")
+}
+
+/// A number (`-1`, `0.5`) or a word (`2g`, `NONE`): what Impala's SET
+/// takes without quotes.
+fn bare_impala(v: &str) -> bool {
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let unsigned = v.strip_prefix('-').unwrap_or(v);
+    let number = match unsigned.split_once('.') {
+        Some((int, frac)) => digits(int) && digits(frac),
+        None => digits(unsigned),
+    };
+    number || plain(v, &[])
+}
+
 pub(super) fn script(f: Flavor, changes: &SettingsChanges, out: &mut SyncScript) {
     let mut w = Warn::new(out);
     for c in super::server_changes(changes, &mut w) {
-        if !plain(&c.name, &['.', '-', ':']) {
+        if !set_name(&c.name) {
             w.bad_name(c);
             continue;
         }
@@ -158,8 +179,29 @@ pub(super) fn script(f: Flavor, changes: &SettingsChanges, out: &mut SyncScript)
                 "«{}»: el valor tiene saltos de línea o «;», que SET no acepta: quedó afuera.",
                 c.name
             )),
-            Some(v) if f == Flavor::Impala && v.chars().any(char::is_whitespace) => {
-                w.stmt(format!("SET {}=\"{}\"", c.name, v.replace('"', "")))
+            // Impala's SET takes a string literal. Its escapes (`\"`, `\\`)
+            // may reach the option as written, so a value that needs them
+            // stays out.
+            Some(v) if f == Flavor::Impala && v.contains(['"', '\\']) => w.push(format!(
+                "«{}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin \
+                 cambiarlo: quedó afuera.",
+                c.name
+            )),
+            Some(v) if f == Flavor::Impala && !bare_impala(v) => {
+                w.stmt(format!("SET {}=\"{v}\"", c.name))
+            }
+            // Hive's and Spark's SET take the rest of the line as the value,
+            // quotes included: nothing can quote it, and a `--`, a `/*` or a
+            // lone quote would cut the script where the value is.
+            Some(v)
+                if f != Flavor::Impala
+                    && (v.contains(['\'', '"', '`']) || v.contains("--") || v.contains("/*")) =>
+            {
+                w.push(format!(
+                    "«{}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas \
+                     cortarían el script: quedó afuera.",
+                    c.name
+                ))
             }
             Some(v) => w.stmt(format!("SET {}={v}", c.name)),
             None if f == Flavor::Impala => w.stmt(format!("UNSET {}", c.name)),
@@ -193,7 +235,7 @@ pub(super) fn script(f: Flavor, changes: &SettingsChanges, out: &mut SyncScript)
 mod tests {
     use super::super::testing::*;
     use super::*;
-    use dbine_driver::settings::SCOPE_SERVER;
+    use dbine_driver::settings::{SettingChange, SCOPE_SERVER};
 
     #[test]
     fn hive_set_v_lines() {
@@ -329,6 +371,109 @@ mod tests {
                 "SET DEBUG_ACTION=\"a b\"",
                 "UNSET MT_DOP"
             ]
+        );
+    }
+
+    #[test]
+    fn a_value_or_name_never_opens_a_comment_or_a_quote() {
+        // Hive's and Spark's SET take the value as written, quotes included:
+        // a `--` or `/*` would comment out the script's `;` and glue the next
+        // statement on, and a lone quote would open a string.
+        let hostile = [
+            ("a", "x --"),
+            ("b", "1--"),
+            ("c", "x /*"),
+            ("d", "it's"),
+            ("e", "say \"hi\""),
+            ("f", "x`"),
+            ("g--x", "1"),
+            ("-v", "1"),
+        ];
+        let settings = |extra: Vec<SettingChange>| SettingsChanges {
+            database: None,
+            settings: hostile
+                .iter()
+                .map(|(n, v)| change(SCOPE_SERVER, n, Some(*v), None))
+                .chain(extra)
+                .collect(),
+            extensions: vec![],
+        };
+        for f in [Flavor::Hive, Flavor::Spark] {
+            let mut out = SyncScript::default();
+            script(
+                f,
+                &settings(vec![
+                    change(SCOPE_SERVER, "ok.path", Some("C:\\tmp\\"), None),
+                    change(SCOPE_SERVER, "ok.size", Some("-1"), None),
+                    change(SCOPE_SERVER, "g--x", None, None),
+                ]),
+                &mut out,
+            );
+            assert_eq!(
+                out.statements,
+                vec!["SET ok.path=C:\\tmp\\", "SET ok.size=-1"],
+                "{f:?}"
+            );
+            let w = out.warnings.join("\n");
+            for n in ["a", "b", "c", "d", "e", "f"] {
+                assert!(
+                    w.contains(&format!(
+                        "«{n}»: el valor tiene comillas, «--» o «/*», que en un SET sin \
+                         comillas cortarían el script: quedó afuera."
+                    )),
+                    "{f:?} {n}: {w}"
+                );
+            }
+            assert!(
+                w.contains("«g--x» no es un nombre de parámetro válido"),
+                "{w}"
+            );
+            assert!(
+                w.contains("«-v» no es un nombre de parámetro válido"),
+                "{w}"
+            );
+        }
+
+        // Impala's SET takes a string literal: anything but a number or a
+        // word goes in double quotes; a `"` or `\` would need escapes SET
+        // may keep, so it stays out.
+        let mut out = SyncScript::default();
+        script(
+            Flavor::Impala,
+            &settings(vec![
+                change(SCOPE_SERVER, "h", Some("x\\"), None),
+                change(SCOPE_SERVER, "i", Some("-1"), None),
+                change(SCOPE_SERVER, "j", Some("0.5"), None),
+                change(SCOPE_SERVER, "k", Some("x#"), None),
+            ]),
+            &mut out,
+        );
+        assert_eq!(
+            out.statements,
+            vec![
+                "SET a=\"x --\"",
+                "SET b=\"1--\"",
+                "SET c=\"x /*\"",
+                "SET d=\"it's\"",
+                "SET f=\"x`\"",
+                "SET i=-1",
+                "SET j=0.5",
+                "SET k=\"x#\"",
+            ]
+        );
+        let w = out.warnings.join("\n");
+        for n in ["e", "h"] {
+            assert!(
+                w.contains(&format!(
+                    "«{n}»: el valor tiene comillas dobles o «\\», que SET no puede escribir \
+                     sin cambiarlo: quedó afuera."
+                )),
+                "{n}: {w}"
+            );
+        }
+        assert!(
+            w.contains("«g--x» no es un nombre de parámetro válido"),
+            "{w}"
         );
     }
 }
