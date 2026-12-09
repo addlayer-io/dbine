@@ -16677,6 +16677,9 @@
  "El estado del cluster (/clusterStatus) requiere ksql.heartbeat.enable=true en los servidores.": [
   "crates/drivers/ksqldb/src/monitor.rs"
  ],
+ "El estado del workgroup tiene que ser ENABLED o DISABLED: quedó afuera.": [
+  "crates/drivers/athena/src/settings.rs"
+ ],
  "El estado en que empiezan los índices; tiene que ser uno de los estados.": [
   "crates/drivers/elasticsearch/src/scheduler/lifecycle.rs"
  ],
@@ -77063,8 +77066,14 @@
  "«read_duckdb» necesita la tabla: read_duckdb('archivo.duckdb', 'tabla')": [
   "src-tauri/src/notebook/files.rs"
  ],
+ "«replication»: no es un mapa de CQL con su 'class': quedó afuera.": [
+  "crates/drivers/cassandra/src/settings.rs"
+ ],
  "«select into/bulkcopy/pllsort» está activo": [
   "crates/drivers/odbc/src/health.rs"
+ ],
+ "«sql_dialect»: gfix necesita 1 o 3: quedó afuera.": [
+  "crates/drivers/firebird/src/settings.rs"
  ],
  "«sqlite_scan» lleva el archivo y el nombre de la tabla: sqlite_scan('archivo.db', 'tabla')": [
   "src-tauri/src/notebook/files.rs"
@@ -79027,6 +79036,9 @@
  "«{0}» no es una opción de aviso.": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
  ],
+ "«{0}» no es una opción de etcd: quedó afuera.": [
+  "crates/drivers/etcd/src/settings.rs"
+ ],
  "«{0}» no es una opción de históricos.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
  ],
@@ -80017,6 +80029,9 @@
  ],
  "«{0}»: etcd no tiene extensiones: quedó afuera.": [
   "crates/drivers/etcd/src/settings.rs"
+ ],
+ "«{0}»: gfix necesita un número entero: quedó afuera.": [
+  "crates/drivers/firebird/src/settings.rs"
  ],
  "«{0}»: hay valores de hasta {1} caracteres y «{2}» es {3}: el motor los rechaza o los corta": [
   "src-tauri/src/notebook/write.rs"
