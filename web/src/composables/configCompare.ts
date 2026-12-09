@@ -274,7 +274,12 @@ export interface ExportLabels {
   version: string;
 }
 
-function csvCell(s: string): string {
+// A cell a spreadsheet would read as a formula (=, +, -, @, tab, CR) gets a
+// leading ': names and values come from the other server. Numbers stay.
+const FORMULA = /^[=+\-@\t\r]/;
+const NUMBER = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
+function csvCell(raw: string): string {
+  const s = FORMULA.test(raw) && !NUMBER.test(raw) ? `'${raw}` : raw;
   return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

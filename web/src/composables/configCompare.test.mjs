@@ -137,4 +137,10 @@ test('exports escape their cells', () => {
   assert.match(html, /<th>dev &lt;1&gt;<\/th><th>prod<\/th>/);
   assert.match(html, /&lt;z&gt;/);
   assert.doesNotMatch(html, /<z>|<1>/);
+  // What a spreadsheet would run as a formula goes as text; numbers stay.
+  const f = compare(server([s('f', '=HYPERLINK("x")'), s('n', '-1'), s('t', '@SUM(A1)')]), server([s('f', '+1+1'), s('n', '-1'), s('t', 'ok')]));
+  const fcsv = toCsv(f.settings, labels);
+  assert.match(fcsv, /,"'=HYPERLINK\(""x""\)",'\+1\+1,/);
+  assert.match(fcsv, /,-1,-1,/);
+  assert.match(fcsv, /,'@SUM\(A1\),ok,/);
 });
