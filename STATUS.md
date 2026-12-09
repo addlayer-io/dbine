@@ -2,14 +2,14 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-07._
+_Updated 2026-12-09._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 6 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 9 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -24,16 +24,19 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | OSV-RUSTSEC-2026-0650-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `Cargo.lock` | upgrade to 1.0.157 |
 | OSV-RUSTSEC-2026-0650-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.157 |
 | OSV-RUSTSEC-2026-0650-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `fuzz/Cargo.lock` | upgrade to 1.0.157 |
+| OSV-RUSTSEC-2026-0659-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `Cargo.lock` | upgrade to 1.0.156 |
+| OSV-RUSTSEC-2026-0659-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.156 |
+| OSV-RUSTSEC-2026-0659-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `fuzz/Cargo.lock` | upgrade to 1.0.156 |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 1 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-12-07 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-07 | every lockfile (Cargo, npm) at [`7b966525d`](https://github.com/addlayer-io/dbine/commit/7b966525d656) | 6 open | — |
-| scorecard | 2026-12-07 | repository settings and workflows at [`7b966525d`](https://github.com/addlayer-io/dbine/commit/7b966525d656) | score 7/10 | — |
-| trivy | 2026-12-07 | whole repository at [`7b966525d`](https://github.com/addlayer-io/dbine/commit/7b966525d656) | 0 open | — |
+| codeql | 2026-12-09 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-09 | every lockfile (Cargo, npm) at [`63d20b6a2`](https://github.com/addlayer-io/dbine/commit/63d20b6a24a4) | 9 open | — |
+| scorecard | 2026-12-09 | repository settings and workflows at [`63d20b6a2`](https://github.com/addlayer-io/dbine/commit/63d20b6a24a4) | score 7/10 | — |
+| trivy | 2026-12-09 | whole repository at [`63d20b6a2`](https://github.com/addlayer-io/dbine/commit/63d20b6a24a4) | 0 open | — |
 
 ## Not counted, and why
 
@@ -416,7 +419,7 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **7/10** (2026-12-07). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **7/10** (2026-12-09). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
@@ -424,7 +427,7 @@ OpenSSF Scorecard: **7/10** (2026-12-07). The checks below 10, with Scorecard's 
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
 | Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
-| Vulnerabilities: 4/10 — 6 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 1/10 — 1 out of 7 merged PRs checked by a CI test -- score normalized to 1 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| CI-Tests: 3/10 — 3 out of 9 merged PRs checked by a CI test -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
