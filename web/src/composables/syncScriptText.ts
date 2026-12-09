@@ -12,8 +12,14 @@ export function syncScriptText(statements: string[], warnings: string[], comment
   // Warnings carry server text (names, CHECK expressions). A warning of
   // several lines (a configuration file's XML to paste) stays readable: each
   // of its lines is a comment of its own, so none can end the comment early.
+  // Its blank lines are left out: a marker alone is no line comment
+  // everywhere (q reads a bare `/` as the start of a block comment, which
+  // would hide every statement after it).
   const warn = warnings
-    .map((w) => w.split(LINE_BREAK).map((l, i) => lineComment(comment, i ? `  ${l}` : `⚠ ${l}`)).join('\n'))
+    .map((w) => w.split(LINE_BREAK)
+      .filter((l, i) => i === 0 || l.trim() !== '')
+      .map((l, i) => lineComment(comment, i ? `  ${l}` : `⚠ ${l}`))
+      .join('\n'))
     .join('\n');
   const head = warn ? `${warn}\n\n` : '';
   if (!statements.length) return `${head}${comment} ${empty}`;

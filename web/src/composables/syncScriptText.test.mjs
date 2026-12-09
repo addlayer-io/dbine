@@ -32,3 +32,12 @@ test('a warning of several lines is a comment on every line', () => {
   for (const line of out.split('\n').slice(0, 4)) assert.match(line, /^# /);
   assert.match(out, /# {3}c\?d/);
 });
+
+test("a warning's blank lines never leave a marker alone", () => {
+  // kdb+: a bare `/` opens a block comment that would hide the statements.
+  const out = syncScriptText(['a:1', 'b:2'], ['no se acepta «x\n\n  \n\ty»'], '/', 'x');
+  for (const line of out.split('\n')) assert.notEqual(line.trimEnd(), '/', JSON.stringify(out));
+  assert.equal(out, '/ ⚠ no se acepta «x\n/   ?y»\n\na:1\n\nb:2');
+  // A warning that is only a blank line still says something.
+  assert.equal(syncScriptText([], [''], '/', 'nada'), '/ ⚠ \n\n/ nada');
+});
