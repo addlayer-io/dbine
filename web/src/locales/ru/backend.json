@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "«{0}»: «{1}» — недопустимое значение: пропущено.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "«{0}»: «{1}» — не правила сортировки: пропущено.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "«{0}»: «{1}» — не истина и не ложь: пропущено.",
-  "Índices automáticos transitorios para las consultas.": "Временные автоматические индексы для запросов."
+  "Índices automáticos transitorios para las consultas.": "Временные автоматические индексы для запросов.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Значение «{0}» содержит «'» или «\\», которые скрипт не может безопасно записать: пропущено.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» — недопустимое имя параметра: пропущено.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: значение содержит двойные кавычки или «\\», которые SET не может записать без изменения: пропущено.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: значение содержит кавычки, «--» или «/*», которые в SET без кавычек оборвали бы скрипт: пропущено."
 }

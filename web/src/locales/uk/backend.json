@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "«{0}»: «{1}» — недійсне значення: пропущено.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "«{0}»: «{1}» — не параметри сортування: пропущено.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "«{0}»: «{1}» — не true і не false: пропущено.",
-  "Índices automáticos transitorios para las consultas.": "Тимчасові автоматичні індекси для запитів."
+  "Índices automáticos transitorios para las consultas.": "Тимчасові автоматичні індекси для запитів.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Значення «{0}» містить «'» або «\\», які скрипт не може безпечно записати: пропущено.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» — недійсна назва параметра: пропущено.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: значення містить подвійні лапки або «\\», які SET не може записати без зміни: пропущено.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: значення містить лапки, «--» або «/*», які в SET без лапок обірвали б скрипт: пропущено."
 }

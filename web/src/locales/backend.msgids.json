@@ -18333,6 +18333,10 @@
   "crates/drivers/redis/src/ddl.rs"
  ],
  "El valor de «{0}» tiene caracteres de control: quedó afuera.": [
+  "crates/drivers/athena/src/settings.rs",
+  "crates/drivers/influxdb/src/settings.rs"
+ ],
+ "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": [
   "crates/drivers/athena/src/settings.rs"
  ],
  "El valor del parámetro {0} es demasiado largo.": [
@@ -78269,6 +78273,9 @@
  "«{0}» no es un nombre de objeto: en q, un nombre que empieza con : es un archivo.": [
   "crates/drivers/kdb/src/names.rs"
  ],
+ "«{0}» no es un nombre de opción válido: quedó afuera.": [
+  "crates/drivers/spanner/src/settings.rs"
+ ],
  "«{0}» no es un nombre de parámetro de RisingWave: quedó afuera.": [
   "crates/drivers/postgres/src/settings/risingwave.rs"
  ],
@@ -78362,7 +78369,9 @@
  "«{0}» no es un nombre válido: quedó afuera.": [
   "crates/drivers/clickhouse/src/settings.rs",
   "crates/drivers/dremio/src/settings.rs",
-  "crates/drivers/drill/src/settings.rs"
+  "crates/drivers/drill/src/settings.rs",
+  "crates/drivers/elasticsearch/src/settings.rs",
+  "crates/drivers/influxdb/src/settings.rs"
  ],
  "«{0}» no es un nombre válido: una línea de hasta 256 caracteres.": [
   "crates/drivers/iotdb/src/scheduler/mod.rs"
@@ -79979,8 +79988,14 @@
  "«{0}»: el valor por defecto «{1}» no es un {2}.": [
   "crates/drivers/milvus/src/ddl.rs"
  ],
+ "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": [
+  "crates/drivers/odbc/src/settings/hadoop.rs"
+ ],
  "«{0}»: el valor tiene comillas o caracteres de control: quedó afuera.": [
   "crates/drivers/iotdb/src/settings.rs"
+ ],
+ "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": [
+  "crates/drivers/odbc/src/settings/hadoop.rs"
  ],
  "«{0}»: el valor tiene saltos de línea o «;», que SET no acepta: quedó afuera.": [
   "crates/drivers/odbc/src/settings/hadoop.rs"

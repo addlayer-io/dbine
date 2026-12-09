@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "«{0}»: «{1}» bukan nilai yang valid: dilewati.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "«{0}»: «{1}» bukan kolasi: dilewati.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "«{0}»: «{1}» bukan true maupun false: dilewati.",
-  "Índices automáticos transitorios para las consultas.": "Indeks otomatis sementara untuk kueri."
+  "Índices automáticos transitorios para las consultas.": "Indeks otomatis sementara untuk kueri.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Nilai «{0}» mengandung «'» atau «\\», yang tidak dapat ditulis skrip dengan aman: dilewati.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» bukan nama opsi yang valid: dilewati.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: nilai mengandung tanda kutip ganda atau «\\», yang tidak dapat ditulis SET tanpa mengubahnya: dilewati.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: nilai mengandung tanda kutip, «--» atau «/*», yang pada SET tanpa tanda kutip akan memotong skrip: dilewati."
 }

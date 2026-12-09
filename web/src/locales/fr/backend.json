@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "« {0} » : « {1} » n'est pas une valeur valide : écarté.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "« {0} » : « {1} » n'est pas un classement : écarté.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "« {0} » : « {1} » n'est ni vrai ni faux : écarté.",
-  "Índices automáticos transitorios para las consultas.": "Index automatiques transitoires pour les requêtes."
+  "Índices automáticos transitorios para las consultas.": "Index automatiques transitoires pour les requêtes.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "La valeur de « {0} » contient « ' » ou « \\ », que le script ne peut pas écrire sans risque : écartée.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "« {0} » n'est pas un nom d'option valide : écarté.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "« {0} » : la valeur contient des guillemets doubles ou « \\ », que SET ne peut pas écrire sans la modifier : écarté.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "« {0} » : la valeur contient des guillemets, « -- » ou « /* », qui dans un SET sans guillemets couperaient le script : écarté."
 }

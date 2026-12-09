@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "「{0}」: 「{1}」は有効な値ではありません: 対象外にしました。",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "「{0}」: 「{1}」は照合順序ではありません: 対象外にしました。",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "「{0}」: 「{1}」は true でも false でもありません: 対象外にしました。",
-  "Índices automáticos transitorios para las consultas.": "クエリのための一時的な自動インデックス。"
+  "Índices automáticos transitorios para las consultas.": "クエリのための一時的な自動インデックス。",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "「{0}」の値に「'」または「\\」が含まれており、スクリプトで安全に書き込めません: 対象外にしました。",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "「{0}」は有効なオプション名ではありません: 対象外にしました。",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "「{0}」: 値に二重引用符または「\\」が含まれており、SET では変更せずに書き込めません: 対象外にしました。",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "「{0}」: 値に引用符、「--」または「/*」が含まれており、引用符なしの SET ではスクリプトが途中で切れてしまいます: 対象外にしました。"
 }

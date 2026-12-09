@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "“{0}”: “{1}” is not a valid value: left out.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "“{0}”: “{1}” is not a collation: left out.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "“{0}”: “{1}” is neither true nor false: left out.",
-  "Índices automáticos transitorios para las consultas.": "Transient automatic indexes for queries."
+  "Índices automáticos transitorios para las consultas.": "Transient automatic indexes for queries.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "The value of “{0}” contains “'” or “\\”, which the script cannot write safely: left out.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}” is not a valid option name: left out.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”: the value contains double quotes or “\\”, which SET cannot write without changing it: left out.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: the value contains quotes, “--” or “/*”, which would cut the script short in an unquoted SET: left out."
 }

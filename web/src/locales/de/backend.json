@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "«{0}»: «{1}» ist kein gültiger Wert: ausgelassen.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "«{0}»: «{1}» ist keine Collation: ausgelassen.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "«{0}»: «{1}» ist weder wahr noch falsch: ausgelassen.",
-  "Índices automáticos transitorios para las consultas.": "Vorübergehende automatische Indizes für Abfragen."
+  "Índices automáticos transitorios para las consultas.": "Vorübergehende automatische Indizes für Abfragen.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Der Wert von «{0}» enthält «'» oder «\\», was das Skript nicht sicher schreiben kann: wurde ausgelassen.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» ist kein gültiger Optionsname: wurde ausgelassen.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: Der Wert enthält doppelte Anführungszeichen oder «\\», die SET nicht unverändert schreiben kann: wurde ausgelassen.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: Der Wert enthält Anführungszeichen, «--» oder «/*», die in einem SET ohne Anführungszeichen das Skript abschneiden würden: wurde ausgelassen."
 }

@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "「{0}」: 「{1}」은(는) 올바른 값이 아닙니다: 제외되었습니다.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "「{0}」: 「{1}」은(는) 콜레이션이 아닙니다: 제외되었습니다.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "「{0}」: 「{1}」은(는) true도 false도 아닙니다: 제외되었습니다.",
-  "Índices automáticos transitorios para las consultas.": "쿼리를 위한 일시적 자동 인덱스."
+  "Índices automáticos transitorios para las consultas.": "쿼리를 위한 일시적 자동 인덱스.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "「{0}」의 값에 「'」 또는 「\\」가 있어 스크립트에 안전하게 쓸 수 없습니다. 제외되었습니다.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "「{0}」은(는) 올바른 옵션 이름이 아닙니다. 제외되었습니다.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "「{0}」: 값에 큰따옴표 또는 「\\」가 있어 SET이 값을 바꾸지 않고는 쓸 수 없습니다. 제외되었습니다.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "「{0}」: 값에 따옴표, 「--」 또는 「/*」가 있어 따옴표 없는 SET에서는 스크립트가 잘립니다. 제외되었습니다."
 }

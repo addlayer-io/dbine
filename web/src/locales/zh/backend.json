@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "“{0}”：“{1}”不是有效值：已跳过。",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "“{0}”：“{1}”不是排序规则：已跳过。",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "“{0}”：“{1}”不是真也不是假：已跳过。",
-  "Índices automáticos transitorios para las consultas.": "供查询使用的临时自动索引。"
+  "Índices automáticos transitorios para las consultas.": "供查询使用的临时自动索引。",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "“{0}”的值包含“'”或“\\”，脚本无法安全写入：已跳过。",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}”不是有效的选项名称：已跳过。",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”：值包含双引号或“\\”，SET 无法在不修改的情况下写入：已跳过。",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”：值包含引号、“--”或“/*”，在不带引号的 SET 中会截断脚本：已跳过。"
 }

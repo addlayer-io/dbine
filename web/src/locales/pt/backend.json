@@ -23330,5 +23330,9 @@
   "«{0}»: «{1}» no es un valor válido: quedó afuera.": "“{0}”: “{1}” não é um valor válido: ficou de fora.",
   "«{0}»: «{1}» no es una intercalación: quedó afuera.": "“{0}”: “{1}” não é uma collation: ficou de fora.",
   "«{0}»: «{1}» no es verdadero ni falso: quedó afuera.": "“{0}”: “{1}” não é verdadeiro nem falso: ficou de fora.",
-  "Índices automáticos transitorios para las consultas.": "Índices automáticos transitórios para as consultas."
+  "Índices automáticos transitorios para las consultas.": "Índices automáticos transitórios para as consultas.",
+  "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "O valor de “{0}” contém “'” ou “\\”, que o script não consegue escrever com segurança: ficou de fora.",
+  "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}” não é um nome de opção válido: ficou de fora.",
+  "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”: o valor contém aspas duplas ou “\\”, que o SET não consegue escrever sem alterá-lo: ficou de fora.",
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: o valor contém aspas, “--” ou “/*”, que em um SET sem aspas cortariam o script: ficou de fora."
 }
