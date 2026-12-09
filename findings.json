@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-09",
-      "revision": "e6fa69644f72",
+      "revision": "1bf44e86f37f",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 9
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-09",
-      "revision": "e6fa69644f72",
+      "revision": "1bf44e86f37f",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
