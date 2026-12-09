@@ -36,6 +36,7 @@ pub fn tls_config(cfg: &ConnectionConfig, fields: &[Field]) -> Result<Option<Cli
         return Ok(None);
     }
     // The one the app and the driver host install; already there, it stays.
+    #[allow(deprecated)] // ring, as dbine-tls::provider explains
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut tls = ClientTlsConfig::new()
         .with_native_roots()

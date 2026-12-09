@@ -1109,6 +1109,7 @@ fn cell(ty: &str, v: Option<String>) -> Json {
 /// Install the TLS crypto provider the AWS client uses, once per process
 /// (a second install is a harmless no-op error).
 pub(crate) fn tls_provider() {
+    #[allow(deprecated)] // ring, as dbine-tls::provider explains
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 

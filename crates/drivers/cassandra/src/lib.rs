@@ -653,7 +653,7 @@ fn node_host(h: &str) -> &str {
 
 fn tls_config(t: &TlsSettings, watch: &dbine_tls::PinWatch) -> Result<Arc<rustls::ClientConfig>> {
     use rustls::pki_types::{pem::PemObject, CertificateDer};
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = dbine_tls::provider();
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(|e| Error::Connect(format!("TLS: {e}")))?;
@@ -2482,12 +2482,7 @@ mod tests {
             roots.add(c).unwrap();
         }
         let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
-        let v = NodeOrName::new(
-            roots,
-            &names,
-            Arc::new(rustls::crypto::ring::default_provider()),
-        )
-        .unwrap();
+        let v = NodeOrName::new(roots, &names, dbine_tls::provider()).unwrap();
         let server = pem("server.pem");
         let node = rustls::pki_types::ServerName::try_from(node.to_string()).unwrap();
         v.verify_server_cert(

@@ -2643,7 +2643,7 @@ esac
     #[ignore]
     async fn live_accounts() {
         use dbine_core::secret_sources::SecretSources;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let dir = super::super::tests::temp_dir("accounts-live");
         let store = StateStore::open(&dir.join("s.sqlite")).unwrap();
         let pg = || dbine_driver::ConnectionConfig {

@@ -491,7 +491,7 @@ impl Driver for RedisDriver {
         let server_id = format!("{host}:{port}");
         // redis' rustls needs a process-wide crypto provider when more
         // than one is compiled in; a second install is a no-op error.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let (mut addr, ca) = address(cfg, host.clone(), port)?;
         let mut redis_info = RedisConnectionInfo::default().set_db(db);
         if let Some(u) = cfg.username.as_deref().filter(|u| !u.is_empty()) {

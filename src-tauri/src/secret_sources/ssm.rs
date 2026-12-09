@@ -445,7 +445,7 @@ mod tests {
         let Ok(url) = std::env::var("DBINE_TEST_LOCALSTACK") else {
             return;
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let creds = AwsCreds {
             access_key_id: "test".into(),
             secret_access_key: "test".into(),

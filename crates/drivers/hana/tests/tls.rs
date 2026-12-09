@@ -41,6 +41,7 @@ fn cfg(host: &str, port: u16, options: &[(&str, &str)]) -> ConnectionConfig {
 }
 
 async fn connect(cfg: &ConnectionConfig) -> (ConnectFailureKind, String) {
+    #[allow(deprecated)] // ring, as dbine-tls::provider explains
     let _ = rustls::crypto::ring::default_provider().install_default();
     let driver = dbine_driver_hana::drivers().remove(0);
     match driver.connect(cfg, None).await {

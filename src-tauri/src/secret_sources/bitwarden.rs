@@ -2249,7 +2249,7 @@ mod tests {
         let Ok(path) = std::env::var("DBINE_TEST_BITWARDEN") else {
             return;
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let live: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let dir = super::super::tests::temp_dir("bw-live");
         let store = dbine_core::StateStore::open(&dir.join("s.sqlite")).unwrap();

@@ -730,7 +730,7 @@ async fn tls(tcp: TcpStream, t: &Target) -> Result<tokio_rustls::client::TlsStre
 /// roots plus `trustedCertificates`.
 fn client_config(t: &Target) -> Result<rustls::ClientConfig> {
     use rustls::pki_types::{pem::PemObject, CertificateDer};
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = dbine_tls::provider();
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .map_err(Error::connect)?;

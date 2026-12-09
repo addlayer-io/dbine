@@ -123,7 +123,7 @@ fn append_app_log_raw(line: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Before any driver opens a TLS connection (see Cargo.toml).
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    dbine_tls::install_default_provider();
     let context = tauri::generate_context!();
     // The folders named after the old identifier are copied before Tauri
     // or a webview creates the new ones (identifier.rs); the old ones are

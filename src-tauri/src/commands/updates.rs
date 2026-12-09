@@ -1613,7 +1613,7 @@ mod tests {
     #[test]
     #[ignore = "network"]
     fn live_latest_release() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let release = tauri::async_runtime::block_on(fetch_latest()).unwrap();
         println!(
             "latest release: {} {} {:?}",

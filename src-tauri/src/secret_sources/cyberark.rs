@@ -710,7 +710,7 @@ mod tests {
     /// by the test CA and answers the Accounts API.
     fn ccp_tls_mock(p: &Pki) -> String {
         use std::io::{Read, Write};
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let mut roots = rustls::RootCertStore::empty();
         for c in rustls_pki_types_from_pem(&p.ca_pem) {
             roots.add(c).unwrap();
