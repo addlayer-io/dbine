@@ -126,9 +126,17 @@ pub fn refuse_ai_for_company_snapshot(managed: bool, file_side: bool) -> Command
 /// DBine Enterprise here, as (signed in, the company allows the AI); `None`
 /// before it starts.
 pub(crate) fn ai_session() -> Option<(bool, bool)> {
-    get()
-        .ok()
-        .map(|e| (e.status.lock().unwrap().signed_in, e.allows("allow_ai")))
+    get().ok().map(|e| ai_view(&e.status))
+}
+
+/// (signed in, the company allows the AI) under ONE lock of the status. The
+/// two used to be read in one expression, `(lock().signed_in, allows(..))`:
+/// the first guard lived to the end of the expression and `allows` locked
+/// again, so the thread waited for itself and every AI chat (and anything
+/// else that reads the status) hung.
+fn ai_view(status: &Mutex<Status>) -> (bool, bool) {
+    let st = status.lock().unwrap();
+    (st.signed_in, st.allows("allow_ai"))
 }
 
 /// [`refuse_ai_for_company_snapshot`] with the session given.
@@ -288,6 +296,16 @@ pub struct Status {
     /// Why it didn't, in that case.
     pub error: Option<String>,
     pub catalog: Option<Catalog>,
+}
+
+impl Status {
+    /// A setting the company's catalog turns on (false without a catalog).
+    fn allows(&self, what: &str) -> bool {
+        self.catalog
+            .as_ref()
+            .and_then(|c| c.settings[what].as_bool())
+            .unwrap_or(false)
+    }
 }
 
 pub struct Enterprise {
@@ -837,13 +855,7 @@ impl Enterprise {
     /// Whether the company lets the AI assistant, MCP or the explorer cache
     /// use its connections (`allow_ai`, `allow_mcp`, `explorer_cache`).
     pub fn allows(&self, what: &str) -> bool {
-        self.status
-            .lock()
-            .unwrap()
-            .catalog
-            .as_ref()
-            .and_then(|c| c.settings[what].as_bool())
-            .unwrap_or(false)
+        self.status.lock().unwrap().allows(what)
     }
 
     /// The driver crate a managed connection's profile goes through.
@@ -1218,6 +1230,36 @@ mod tests {
         let rows = managed_rows(&cat);
         assert_eq!(rows[0].tags, vec!["prod".to_string()]);
         assert!(rows[1].tags.is_empty());
+    }
+
+    /// The AI's view of the session reads the status under one lock: with
+    /// two (the old `(lock().signed_in, allows(..))`) the thread waited for
+    /// itself and the assistant never answered.
+    #[test]
+    fn the_ai_session_view_does_not_deadlock_on_the_status() {
+        let status = Mutex::new(Status::default());
+        assert_eq!(ai_view(&status), (false, false));
+        {
+            let mut st = status.lock().unwrap();
+            st.signed_in = true;
+            st.catalog = Some(
+                serde_json::from_value(serde_json::json!({
+                    "organization": "ACME", "settings": {"allow_ai": true},
+                    "last_event": 1, "connections": []
+                }))
+                .unwrap(),
+            );
+        }
+        let status = std::sync::Arc::new(status);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let s = status.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(ai_view(&s));
+        });
+        let got = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("ai_view hung on the status lock");
+        assert_eq!(got, (true, true));
     }
 
     #[test]
