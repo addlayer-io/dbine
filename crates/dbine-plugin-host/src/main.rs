@@ -10,7 +10,9 @@
 //!   runs it before building the app with it.
 
 fn main() {
-    // Before any driver opens a TLS connection (see Cargo.toml).
+    // Before any driver opens a TLS connection (see Cargo.toml). ring, as
+    // dbine-tls::provider explains (deprecated since rustls 0.23.48).
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
     if let Some(path) = args

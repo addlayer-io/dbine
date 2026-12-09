@@ -2159,7 +2159,7 @@ pub(crate) mod tests {
         if std::env::var("DBINE_TEST_PG_SECRETS").is_err() {
             return;
         }
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let dir = temp_dir("e2e");
         let store = StateStore::open(&dir.join("s.sqlite")).unwrap();
         let base = ConnectionConfig {
@@ -2263,7 +2263,7 @@ pub(crate) mod tests {
         let Ok(addr) = std::env::var("DBINE_TEST_VAULT_DB") else {
             return;
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let dir = temp_dir("vault-db-live");
         let store = StateStore::open(&dir.join("s.sqlite")).unwrap();
         // Asked to the server itself, as its superuser, in the container.
@@ -2414,7 +2414,7 @@ pub(crate) mod tests {
         ) else {
             return;
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let dir = temp_dir("conjur-live");
         let store = StateStore::open(&dir.join("s.sqlite")).unwrap();
         let src = |variable: &str| SecretSource::Conjur {

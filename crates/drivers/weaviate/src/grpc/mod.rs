@@ -295,7 +295,7 @@ fn grpc_tls(
         _ => {
             // tonic builds its config with the process's provider: ring,
             // as the app and the driver host install it.
-            let _ = dbine_tls::rustls::crypto::ring::default_provider().install_default();
+            dbine_tls::install_default_provider();
             let mut tls = ClientTlsConfig::new().domain_name(host.to_string());
             match ca_file(cfg, fields) {
                 Some((key, path)) => {

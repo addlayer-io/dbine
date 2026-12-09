@@ -33,8 +33,20 @@ use std::sync::{Arc, Mutex};
 pub use rustls;
 
 /// The crypto provider every config here uses.
+///
+/// rustls 0.23.48 deprecates ring's provider because it has no post-quantum
+/// key exchange. Moving to aws-lc-rs would add that key share to every
+/// database handshake, which some older servers and proxies reject; that's a
+/// decision of its own, so ring stays until it's made.
+#[allow(deprecated)]
 pub fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// Installs [`provider`]'s provider as the process default, for libraries
+/// that build their TLS config from it (a second install is a no-op error).
+pub fn install_default_provider() {
+    let _ = (*provider()).clone().install_default();
 }
 
 /// A certificate's fingerprint: the SHA-256 of its DER, in lowercase hex.

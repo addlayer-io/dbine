@@ -485,7 +485,7 @@ mod tests {
         let Ok(base) = std::env::var("DBINE_TEST_LOWKEY") else {
             return;
         };
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let client = reqwest::Client::builder()
             .tls_danger_accept_invalid_certs(true)
             .build()

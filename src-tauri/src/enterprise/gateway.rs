@@ -364,7 +364,7 @@ async fn connect(
 /// The server's certificate checked like the OS does (a company CA works).
 pub(super) fn tls() -> Arc<rustls::ClientConfig> {
     use rustls_platform_verifier::BuilderVerifierExt;
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = dbine_tls::provider();
     Arc::new(
         rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
@@ -473,7 +473,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn a_session_through_a_real_gateway() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
         let driver = driver_for(
             &e2e_target(),
@@ -596,7 +596,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     #[ignore]
     async fn bench_exports_direct_and_through_the_gateway() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let all = "SELECT * FROM t";
         // Directly.
         let direct = ConnectionConfig {
@@ -759,7 +759,7 @@ mod tests {
     #[test]
     fn calls_that_block_every_worker_still_get_their_replies() {
         use dbine_plugin::proto::Reply;
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        dbine_tls::install_default_provider();
         let b64 = base64::engine::general_purpose::STANDARD;
         let (device_private, device_public) = channel::keypair();
         let (port, bastion_key) = fake_bastion(b64.encode(&device_public));
