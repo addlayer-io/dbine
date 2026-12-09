@@ -141,8 +141,19 @@ pub(crate) fn properties(entity: &Value) -> Vec<Setting> {
     out
 }
 
+/// A function name as ksqlDB writes one: a letter or `_`, then letters,
+/// digits and `_`.
+fn identifier(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// The names `SHOW FUNCTIONS` lists that the built-in catalog doesn't
-/// know (the user's functions, or built-ins newer than the catalog).
+/// know (the user's functions, or built-ins newer than the catalog). Each
+/// goes into a `DESCRIBE FUNCTION` of its own: a name that isn't an
+/// identifier is left out, so the server's text never adds a statement.
 pub(crate) fn unknown_functions(entity: &Value) -> Vec<String> {
     let known: HashSet<String> = functions::static_catalog()
         .into_iter()
@@ -154,6 +165,7 @@ pub(crate) fn unknown_functions(entity: &Value) -> Vec<String> {
         .into_iter()
         .flatten()
         .filter_map(|f| text(f.get("name")))
+        .filter(|n| identifier(n))
         .filter(|n| {
             let u = n.to_ascii_uppercase();
             !known.contains(&u) && !functions::FIXTURES.contains(&u.as_str())
@@ -382,6 +394,16 @@ mod tests {
             edition("7.7.1").as_deref(),
             Some("ksqlDB (Confluent Platform)")
         );
+    }
+
+    /// Each name goes into a `DESCRIBE FUNCTION` statement of its own.
+    #[test]
+    fn only_identifiers_are_described() {
+        let f = json!({"functions": [
+            {"name": "MY_UDF"}, {"name": "X; DROP STREAM s"}, {"name": "a b"},
+            {"name": "1X"}, {"name": ""}, {"name": "_u2"},
+        ]});
+        assert_eq!(unknown_functions(&f), vec!["MY_UDF", "_u2"]);
     }
 
     #[test]

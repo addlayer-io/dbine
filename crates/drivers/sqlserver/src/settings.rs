@@ -1811,6 +1811,18 @@ fn pg_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+/// A PostgreSQL literal that reads the same whatever
+/// `standard_conforming_strings` is (with it off, `\'` ends a plain
+/// literal): with a backslash, `E'…'` with backslashes and quotes doubled;
+/// otherwise plain quotes with quotes doubled.
+fn pg_literal(value: &str) -> String {
+    if value.contains('\\') {
+        format!("E'{}'", value.replace('\\', "\\\\").replace('\'', "''"))
+    } else {
+        quote(value)
+    }
+}
+
 /// Babelfish: its own options through `sp_babelfish_configure … 'server'`
 /// (it keeps them with `ALTER DATABASE` on its PostgreSQL database, for
 /// every T-SQL session); PostgreSQL's are set from PostgreSQL's port, so
@@ -1854,7 +1866,7 @@ fn babelfish_script(changes: &SettingsChanges, out: &mut SyncScript) {
             continue;
         }
         pg.push(match &c.value {
-            Some(v) => format!("ALTER SYSTEM SET {} = {};", pg_ident(name), quote(v)),
+            Some(v) => format!("ALTER SYSTEM SET {} = {};", pg_ident(name), pg_literal(v)),
             None => format!("ALTER SYSTEM RESET {};", pg_ident(name)),
         });
         if c.restart == Some(true) {
@@ -1883,7 +1895,7 @@ fn babelfish_script(changes: &SettingsChanges, out: &mut SyncScript) {
                 (EXTENSION_INSTALL, Some(v)) => format!(
                     "CREATE EXTENSION IF NOT EXISTS {} VERSION {};",
                     pg_ident(&e.name),
-                    quote(v)
+                    pg_literal(v)
                 ),
                 (EXTENSION_INSTALL, None) => {
                     format!("CREATE EXTENSION IF NOT EXISTS {};", pg_ident(&e.name))
@@ -1892,7 +1904,7 @@ fn babelfish_script(changes: &SettingsChanges, out: &mut SyncScript) {
                 (_, Some(v)) => format!(
                     "ALTER EXTENSION {} UPDATE TO {};",
                     pg_ident(&e.name),
-                    quote(v)
+                    pg_literal(v)
                 ),
                 (_, None) => format!("ALTER EXTENSION {} UPDATE;", pg_ident(&e.name)),
             })
@@ -2364,6 +2376,44 @@ mod tests {
             all.contains("CREATE EXTENSION IF NOT EXISTS \"pg_trgm\" VERSION '1.6';"),
             "{all}"
         );
+    }
+
+    /// With `standard_conforming_strings` off, `\'` ends a plain literal.
+    #[test]
+    fn babelfish_postgres_literals_hold_backslashes() {
+        let s = script(
+            Variant::Babelfish,
+            &SettingsChanges {
+                database: None,
+                settings: vec![
+                    change(
+                        SCOPE_SERVER,
+                        "application_name",
+                        Some(r"x\'; SELECT 1; --"),
+                        Some(false),
+                    ),
+                    change(SCOPE_SERVER, "work_mem", Some("it's"), Some(false)),
+                ],
+                extensions: vec![ExtensionChange {
+                    scope: SCOPE_SERVER.into(),
+                    name: "pg_trgm".into(),
+                    kind: "extension".into(),
+                    version: Some(r"1\'6".into()),
+                    action: EXTENSION_INSTALL.into(),
+                }],
+            },
+        )
+        .unwrap();
+        let all = s.warnings.join("\n");
+        assert!(
+            all.contains(r#"ALTER SYSTEM SET "application_name" = E'x\\''; SELECT 1; --';"#),
+            "{all}"
+        );
+        assert!(
+            all.contains(r#"ALTER SYSTEM SET "work_mem" = 'it''s';"#),
+            "{all}"
+        );
+        assert!(all.contains(r#"VERSION E'1\\''6';"#), "{all}");
     }
 
     #[test]

@@ -236,6 +236,60 @@ pub(crate) fn replication_literal(map: &BTreeMap<String, String>) -> String {
     format!("{{{}}}", parts.join(", "))
 }
 
+/// A CQL map literal of quoted strings (`{'class': 'SimpleStrategy',
+/// 'replication_factor': '3'}`; a value may also be a bare integer), or
+/// `None` for anything else, a repeated key included. The text comes from
+/// another server or a snapshot: only its pairs reach a statement, written
+/// again by [`replication_literal`].
+fn cql_map(v: &str) -> Option<BTreeMap<String, String>> {
+    let mut rest = v.trim().strip_prefix('{')?.trim_start();
+    let mut map = BTreeMap::new();
+    if let Some(r) = rest.strip_prefix('}') {
+        return r.trim().is_empty().then_some(map);
+    }
+    loop {
+        let (key, r) = cql_string(rest)?;
+        let r = r.trim_start().strip_prefix(':')?.trim_start();
+        let (value, r) = match cql_string(r) {
+            Some(x) => x,
+            None => {
+                let end = r.find(|c: char| !c.is_ascii_digit()).unwrap_or(r.len());
+                if end == 0 {
+                    return None;
+                }
+                (r[..end].to_string(), &r[end..])
+            }
+        };
+        if map.insert(key, value).is_some() {
+            return None;
+        }
+        let r = r.trim_start();
+        match r.strip_prefix(',') {
+            Some(r) => rest = r.trim_start(),
+            None => return r.strip_prefix('}')?.trim().is_empty().then_some(map),
+        }
+    }
+}
+
+/// The single-quoted CQL string `s` starts with (`''` inside is one quote)
+/// and what follows it.
+fn cql_string(s: &str) -> Option<(String, &str)> {
+    let mut rest = s.strip_prefix('\'')?;
+    let mut out = String::new();
+    loop {
+        let i = rest.find('\'')?;
+        out.push_str(&rest[..i]);
+        rest = &rest[i + 1..];
+        match rest.strip_prefix('\'') {
+            Some(r) => {
+                out.push('\'');
+                rest = r;
+            }
+            None => return Some((out, rest)),
+        }
+    }
+}
+
 /// A setting of the keyspace asked.
 fn keyspace_setting(name: &str, value: Option<String>, kind: &str, read_only: bool) -> Setting {
     Setting {
@@ -451,10 +505,17 @@ pub(crate) fn script(flavor: Flavor, changes: &SettingsChanges) -> Result<SyncSc
                     continue;
                 }
                 match (name, c.value.as_deref()) {
-                    ("replication", Some(v))
-                        if v.starts_with('{') && v.ends_with('}') && !v.contains(';') =>
-                    {
-                        replication = Some(v.to_string())
+                    // Re-written from its pairs: the text can't carry more
+                    // options (`AND tablets = …`) into the ALTER.
+                    ("replication", Some(v)) => {
+                        match cql_map(v).filter(|m| m.contains_key("class")) {
+                            Some(m) => replication = Some(replication_literal(&m)),
+                            None => out.warnings.push(
+                                "«replication»: no es un mapa de CQL con su 'class': quedó \
+                                 afuera."
+                                    .into(),
+                            ),
+                        }
                     }
                     ("durable_writes", Some(v @ ("true" | "false"))) => durable = Some(v),
                     ("tablets", _) => out.warnings.push(
@@ -622,7 +683,7 @@ mod tests {
         let w = s.warnings.join("\n");
         assert!(w.contains("cassandra.yaml"));
         assert!(w.contains("concurrent_reads, read_request_timeout"));
-        assert!(w.contains("no es un valor válido"));
+        assert!(w.contains("«replication»: no es un mapa de CQL"));
 
         let sys = script(
             Flavor::Cassandra,
@@ -645,6 +706,52 @@ mod tests {
         .unwrap();
         assert!(k.statements.is_empty());
         assert!(k.warnings[0].contains("Amazon Keyspaces"));
+    }
+
+    #[test]
+    fn replication_is_a_map_or_nothing() {
+        let run = |flavor: Flavor, v: &str| {
+            script(
+                flavor,
+                &SettingsChanges {
+                    database: Some("app".into()),
+                    settings: vec![change(SCOPE_DATABASE, "replication", Some(v))],
+                    extensions: vec![],
+                },
+            )
+            .unwrap()
+        };
+        for bad in [
+            "{'class': 'NetworkTopologyStrategy', 'dc1': '3'} AND tablets = {'enabled': 'false'}",
+            "{'class': 'SimpleStrategy'} AND durable_writes = false AND x = {}",
+            "{'class' 'SimpleStrategy'}",
+            "{'class': 'SimpleStrategy',}",
+            "{class: 'SimpleStrategy'}",
+            "{'class': 'SimpleStrategy'",
+            "{'class': 'Simple'Strategy'}",
+            "{'dc1': '3'}",
+            "{}",
+        ] {
+            let s = run(Flavor::Scylla, bad);
+            assert!(s.statements.is_empty(), "{bad}: {:?}", s.statements);
+            assert!(
+                s.warnings
+                    .iter()
+                    .any(|w| w.starts_with("«replication»: no es un mapa de CQL")),
+                "{bad}: {:?}",
+                s.warnings
+            );
+        }
+        let s = run(
+            Flavor::Cassandra,
+            " { 'class' : 'org.apache.cassandra.locator.NetworkTopologyStrategy', 'dc''1': 3 ,'dc2':'2'} ",
+        );
+        assert_eq!(
+            s.statements,
+            vec![
+                "ALTER KEYSPACE app WITH replication = {'class': 'NetworkTopologyStrategy', 'dc''1': '3', 'dc2': '2'};"
+            ]
+        );
     }
 
     #[test]

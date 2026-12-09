@@ -303,6 +303,32 @@ pub(crate) async fn read(s: &EtcdSession) -> Result<ServerSettings> {
     Ok(out)
 }
 
+/// `v` as one word of a POSIX shell: as it is when no shell reads any of
+/// its characters specially, otherwise in single quotes (a `'` written as
+/// `'\''`). The values come from another server or a snapshot, and the user
+/// may paste the flags into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
+/// A flag's or a feature gate's name: letters, digits, `.`, `_` and `-`,
+/// starting with a letter or a digit.
+fn flag_name(name: &str) -> bool {
+    name.chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
 /// The statements that give the cluster `changes`: `auth enable` /
 /// `auth disable`; every flag goes to the warnings.
 pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
@@ -334,15 +360,19 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
             CLUSTER_VERSION | STORAGE_VERSION => out.warnings.push(format!(
                 "«{name}» la fija etcd según las versiones de sus miembros: quedó afuera."
             )),
+            // The flags go into a command line: a name is never quoted.
+            _ if !flag_name(name) => out
+                .warnings
+                .push(format!("«{name}» no es una opción de etcd: quedó afuera.")),
             // Feature gates are CamelCase (`StopGRPCServiceOnDefrag`).
             _ if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => {
                 start.push(match &c.value {
-                    Some(v) => format!("--feature-gates={name}={v}"),
+                    Some(v) => format!("--feature-gates={name}={}", sh_quote(v)),
                     None => format!("--feature-gates sin {name}"),
                 });
             }
             _ => start.push(match &c.value {
-                Some(v) => format!("--{name}={v}"),
+                Some(v) => format!("--{name}={}", sh_quote(v)),
                 None => format!("sin --{name}"),
             }),
         }
@@ -423,6 +453,49 @@ mod tests {
         assert_eq!(g("initial-cluster-token").value, None);
         assert!(g("initial-cluster-token").hash.is_some());
         assert_eq!(whole(2.147483648e9), "2147483648");
+    }
+
+    #[test]
+    fn start_flags_are_safe_to_paste() {
+        let s = script(&SettingsChanges {
+            database: None,
+            settings: vec![
+                change("log-outputs", Some("stderr; touch /tmp/p")),
+                change("name", Some("it's")),
+                change("x;touch /tmp/p", Some("1")),
+                change("StopGRPCServiceOnDefrag", Some("$(id)")),
+            ],
+            extensions: vec![],
+        })
+        .unwrap();
+        let all = s.warnings.join("\n");
+        assert!(
+            all.contains(
+                "--log-outputs='stderr; touch /tmp/p' --name='it'\\''s' \
+                 --feature-gates=StopGRPCServiceOnDefrag='$(id)'."
+            ),
+            "{all}"
+        );
+        assert!(
+            all.contains("«x;touch /tmp/p» no es una opción de etcd: quedó afuera."),
+            "{all}"
+        );
+        assert!(!all.contains("--x;"), "{all}");
+    }
+
+    #[test]
+    fn shell_words() {
+        assert_eq!(sh_quote("50000"), "50000");
+        assert_eq!(
+            sh_quote("http://0.0.0.0:2379,http://h:2379"),
+            "http://0.0.0.0:2379,http://h:2379"
+        );
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("`id`"), "'`id`'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
+        assert!(flag_name("snapshot-count") && flag_name("StopGRPCServiceOnDefrag"));
+        assert!(!flag_name("-x") && !flag_name("a=b") && !flag_name(""));
     }
 
     #[test]

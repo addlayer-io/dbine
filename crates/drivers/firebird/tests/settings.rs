@@ -180,8 +180,13 @@ async fn server_settings() {
                 .warnings
                 .iter()
                 .any(|w| w.contains("gfix -buffers 4096")));
-            for sql in &script.statements {
-                run(&mut s, sql).await;
+            // As the app's query tab runs it: the statements joined with
+            // blank lines, split on `;`, each unit on its own.
+            let text = script.statements.join("\n\n");
+            let units = d.split_script(&text);
+            assert_eq!(units.len(), script.statements.len(), "{text}");
+            for u in &units {
+                run(&mut s, &u.text).await;
             }
             run(&mut s, "COMMIT").await;
             drop(s);

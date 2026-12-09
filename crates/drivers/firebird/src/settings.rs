@@ -559,16 +559,33 @@ fn database(out: &mut ServerSettings, rows: DatabaseRows) {
 
 // --------------------------------------------------------------------- script
 
-/// The `gfix` switch that sets a database property.
-fn gfix(name: &str, value: &str) -> Option<String> {
+/// The `gfix` switch that sets a database property: `None` when gfix
+/// doesn't set it, `Some(Err(warning))` when the value isn't one it takes.
+/// The command is for a terminal and the value comes from another server:
+/// only numbers and fixed words go in.
+fn gfix(name: &str, value: &str) -> Option<std::result::Result<String, String>> {
+    let value = value.trim();
     let yes = matches!(
-        value.trim().to_ascii_lowercase().as_str(),
+        value.to_ascii_lowercase().as_str(),
         "true" | "1" | "on" | "yes"
     );
-    Some(match name {
-        "sql_dialect" => format!("gfix -sql_dialect {value}"),
-        "page_buffers" => format!("gfix -buffers {value}"),
-        "sweep_interval" => format!("gfix -housekeeping {value}"),
+    let number = |switch: &str| match value.parse::<u32>() {
+        Ok(n) => Ok(format!("gfix -{switch} {n}")),
+        Err(_) => Err(format!(
+            "«{name}»: gfix necesita un número entero: quedó afuera."
+        )),
+    };
+    Some(Ok(match name {
+        "sql_dialect" => match value {
+            "1" | "3" => format!("gfix -sql_dialect {value}"),
+            _ => {
+                return Some(Err(
+                    "«sql_dialect»: gfix necesita 1 o 3: quedó afuera.".into()
+                ))
+            }
+        },
+        "page_buffers" => return Some(number("buffers")),
+        "sweep_interval" => return Some(number("housekeeping")),
         "forced_writes" => format!("gfix -write {}", if yes { "sync" } else { "async" }),
         "read_only" => format!(
             "gfix -mode {}",
@@ -577,14 +594,14 @@ fn gfix(name: &str, value: &str) -> Option<String> {
         "reserve_space" => format!("gfix -use {}", if yes { "reserve" } else { "full" }),
         "replica_mode" => format!(
             "gfix -replica {}",
-            match value.trim() {
+            match value {
                 "read-only" => "read_only",
                 "read-write" => "read_write",
                 _ => "none",
             }
         ),
         _ => return None,
-    })
+    }))
 }
 
 /// The statements that give the server and the database `changes`.
@@ -621,7 +638,11 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
                     });
                     let one = BTreeMap::from([(key.to_string(), value)]);
                     match crate::properties::alter(&one) {
-                        Ok(statements) => out.statements.extend(statements),
+                        // The app joins the statements with blank lines and
+                        // splits the tab on `;`.
+                        Ok(statements) => out
+                            .statements
+                            .extend(statements.into_iter().map(|s| format!("{s};"))),
                         Err(e) => {
                             let why = match e {
                                 dbine_driver::Error::Query(m) => m,
@@ -643,7 +664,8 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
                             .into(),
                     ),
                     (_, Some(v)) => match gfix(name, v) {
-                        Some(cmd) => gfixes.push(cmd),
+                        Some(Ok(cmd)) => gfixes.push(cmd),
+                        Some(Err(warning)) => out.warnings.push(warning),
                         None => out.warnings.push(format!(
                             "«{name}» no es una propiedad de la base que Firebird cambie: quedó \
                              afuera."
@@ -739,12 +761,12 @@ mod tests {
         assert_eq!(
             s.statements,
             vec![
-                "ALTER DATABASE SET DEFAULT CHARACTER SET UTF8",
-                "ALTER DATABASE SET LINGER TO 60",
-                "ALTER DATABASE DROP LINGER",
-                "ALTER DATABASE SET DEFAULT SQL SECURITY DEFINER",
-                "ALTER DATABASE ENABLE PUBLICATION",
-                "ALTER DATABASE EXCLUDE ALL FROM PUBLICATION",
+                "ALTER DATABASE SET DEFAULT CHARACTER SET UTF8;",
+                "ALTER DATABASE SET LINGER TO 60;",
+                "ALTER DATABASE DROP LINGER;",
+                "ALTER DATABASE SET DEFAULT SQL SECURITY DEFINER;",
+                "ALTER DATABASE ENABLE PUBLICATION;",
+                "ALTER DATABASE EXCLUDE ALL FROM PUBLICATION;",
             ]
         );
         let has = |needle: &str| s.warnings.iter().any(|w| w.contains(needle));
@@ -754,6 +776,73 @@ mod tests {
         assert!(has("ENCRYPT"));
         assert!(has("firebird.conf") && has("DefaultDbCachePages = 4096; WireCrypt (comentada"));
         assert!(has("«cluster»"));
+    }
+
+    #[test]
+    fn gfix_takes_only_numbers_and_fixed_words() {
+        let s = script(&SettingsChanges {
+            settings: vec![
+                change(SCOPE_DATABASE, "page_buffers", Some("4096; touch /tmp/p")),
+                change(SCOPE_DATABASE, "sweep_interval", Some("$(id)")),
+                change(SCOPE_DATABASE, "sql_dialect", Some("3 `id`")),
+                change(SCOPE_DATABASE, "sql_dialect", Some("1")),
+                change(SCOPE_DATABASE, "sweep_interval", Some(" 20000 ")),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+        let all = s.warnings.join("\n");
+        assert!(
+            !all.contains("touch") && !all.contains("$(id)") && !all.contains("`id`"),
+            "{all}"
+        );
+        assert!(
+            all.contains("gfix -sql_dialect 1; gfix -housekeeping 20000."),
+            "{all}"
+        );
+        assert!(
+            all.contains("«page_buffers»: gfix necesita un número entero: quedó afuera."),
+            "{all}"
+        );
+        assert!(
+            all.contains("«sweep_interval»: gfix necesita un número entero: quedó afuera."),
+            "{all}"
+        );
+        assert!(
+            all.contains("«sql_dialect»: gfix necesita 1 o 3: quedó afuera."),
+            "{all}"
+        );
+    }
+
+    /// The app joins the statements with blank lines and splits the tab on
+    /// `;`: each one has to come back as its own unit.
+    #[test]
+    fn statements_split_as_the_app_runs_them() {
+        let s = script(&SettingsChanges {
+            settings: vec![
+                change(SCOPE_DATABASE, "default_character_set", Some("UTF8")),
+                change(SCOPE_DATABASE, "linger", Some("30")),
+                change(SCOPE_DATABASE, "default_sql_security", Some("DEFINER")),
+            ],
+            ..Default::default()
+        })
+        .unwrap();
+        let text = s.statements.join("\n\n");
+        let units: Vec<String> =
+            dbine_driver::sql::split_script(&text, &dbine_driver::sql::ScriptDialect::firebird())
+                .into_iter()
+                .map(|u| u.text)
+                .collect();
+        assert_eq!(
+            units,
+            vec![
+                "ALTER DATABASE SET DEFAULT CHARACTER SET UTF8",
+                "ALTER DATABASE SET LINGER TO 30",
+                "ALTER DATABASE SET DEFAULT SQL SECURITY DEFINER",
+            ]
+        );
+        // The driver runs a `Whole` script with its own splitter.
+        assert_eq!(crate::script::split(&text), units);
     }
 
     #[test]
@@ -821,12 +910,22 @@ mod tests {
             "databases.conf"
         );
         assert_eq!(
-            gfix("read_only", "true").as_deref(),
-            Some("gfix -mode read_only")
+            gfix("read_only", "true"),
+            Some(Ok("gfix -mode read_only".into()))
         );
         assert_eq!(
-            gfix("replica_mode", "read-write").as_deref(),
-            Some("gfix -replica read_write")
+            gfix("replica_mode", "read-write"),
+            Some(Ok("gfix -replica read_write".into()))
+        );
+        assert_eq!(
+            gfix("page_buffers", "+8"),
+            Some(Ok("gfix -buffers 8".into()))
+        );
+        assert_eq!(
+            gfix("page_buffers", "-1"),
+            Some(Err(
+                "«page_buffers»: gfix necesita un número entero: quedó afuera.".into()
+            ))
         );
         assert_eq!(gfix("linger", "1"), None);
     }

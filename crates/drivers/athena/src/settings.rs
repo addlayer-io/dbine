@@ -459,6 +459,21 @@ fn update(updates: &mut Map<String, Json>, field: &str, value: Option<&str>) -> 
     Some(())
 }
 
+/// `v` as one word of a POSIX shell: as it is when no shell reads any of
+/// its characters specially, otherwise in single quotes (a `'` written as
+/// `'\''`). The values come from another server or a snapshot, and the user
+/// may paste the command into a terminal.
+fn sh_quote(v: &str) -> String {
+    if !v.is_empty()
+        && v.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+        })
+    {
+        return v.to_string();
+    }
+    format!("'{}'", v.replace('\'', r"'\''"))
+}
+
 /// The statements that give the database `changes`; the workgroup's as a
 /// warning with the `aws athena update-work-group` command.
 pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
@@ -482,7 +497,12 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
                     ("name", _) => out.warnings.push(
                         "El nombre del workgroup es propio de cada uno: quedó afuera.".into(),
                     ),
-                    ("state", Some(v)) => state = Some(v.to_string()),
+                    // It reaches a shell command: only the API's two words.
+                    ("state", Some(v @ ("ENABLED" | "DISABLED"))) => state = Some(v),
+                    ("state", _) => out.warnings.push(
+                        "El estado del workgroup tiene que ser ENABLED o DISABLED: quedó afuera."
+                            .into(),
+                    ),
                     _ => {
                         if update(&mut updates, field, value).is_none() {
                             by_hand.push(match value {
@@ -533,13 +553,13 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
     }
     if !updates.is_empty() || state.is_some() {
         let mut cmd = String::from("aws athena update-work-group --work-group <workgroup>");
-        if let Some(st) = &state {
+        if let Some(st) = state {
             cmd.push_str(&format!(" --state {st}"));
         }
         if !updates.is_empty() {
             cmd.push_str(&format!(
-                " --configuration-updates '{}'",
-                Json::Object(updates)
+                " --configuration-updates {}",
+                sh_quote(&Json::Object(updates).to_string())
             ));
         }
         out.warnings.push(format!(
@@ -652,6 +672,56 @@ mod tests {
         has("engine.max_concurrent_dpus = 20");
         has("El nombre del workgroup");
         has("Catálogo de datos «ddb»");
+    }
+
+    #[test]
+    fn workgroup_command_is_safe_to_paste() {
+        let s = script(&SettingsChanges {
+            database: None,
+            settings: vec![
+                change(
+                    SCOPE_SERVER,
+                    "workgroup.output_location",
+                    Some("s3://b/x'; touch /tmp/p; echo '"),
+                ),
+                change(
+                    SCOPE_SERVER,
+                    "workgroup.state",
+                    Some("DISABLED; touch /tmp/p"),
+                ),
+            ],
+            extensions: vec![],
+        })
+        .unwrap();
+        let cmd = s
+            .warnings
+            .iter()
+            .find(|w| w.contains("aws athena"))
+            .unwrap();
+        assert!(
+            cmd.ends_with(
+                r#"--work-group <workgroup> --configuration-updates '{"ResultConfigurationUpdates":{"OutputLocation":"s3://b/x'\''; touch /tmp/p; echo '\''"}}'"#
+            ),
+            "{cmd}"
+        );
+        assert!(
+            s.warnings
+                .iter()
+                .any(|w| w.contains("ENABLED o DISABLED") && !w.contains("touch")),
+            "{:#?}",
+            s.warnings
+        );
+    }
+
+    #[test]
+    fn shell_words() {
+        assert_eq!(sh_quote("DISABLED"), "DISABLED");
+        assert_eq!(sh_quote("s3://b/r/"), "s3://b/r/");
+        assert_eq!(sh_quote(""), "''");
+        assert_eq!(sh_quote("a b"), "'a b'");
+        assert_eq!(sh_quote("$(id)"), "'$(id)'");
+        assert_eq!(sh_quote("~/x"), "'~/x'");
+        assert_eq!(sh_quote("a'b"), r"'a'\''b'");
     }
 
     #[tokio::test]
