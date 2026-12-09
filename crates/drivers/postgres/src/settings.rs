@@ -416,9 +416,11 @@ fn literal(v: Variant, value: &str) -> String {
     }
 }
 
-/// A value for `SET … =`: a list's elements one by one (identifiers and
-/// double-quoted names as they are, the rest as literals), any other value
-/// as one literal.
+/// A value for `SET … =`: a list's elements one by one (plain identifiers
+/// and well-formed double-quoted names as they are, the rest as literals),
+/// any other value as one literal. The value comes from another server or
+/// a snapshot: an element that only looks quoted (`"x"; DROP TABLE t;
+/// SELECT "y"`) is a literal, never SQL.
 fn value_sql(v: Variant, value: &str, list: bool) -> String {
     if !list {
         return literal(v, value);
@@ -434,7 +436,7 @@ fn value_sql(v: Variant, value: &str, list: bool) -> String {
                 .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
                 && i.chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
-            if plain || (i.len() > 1 && i.starts_with('"') && i.ends_with('"')) {
+            if plain || dbine_driver::settings::quoted_ident(i) {
                 i.to_string()
             } else {
                 literal(v, i)
@@ -661,6 +663,57 @@ mod tests {
             .iter()
             .any(|w| w.contains("shared_buffers, shared_preload_libraries")));
         assert!(s.warnings.iter().any(|w| w.contains("lc_collate")));
+    }
+
+    #[test]
+    fn a_list_item_that_only_looks_quoted_is_a_literal() {
+        let evil = "\"x\"; DROP TABLE t; SELECT \"y\"";
+        assert_eq!(
+            value_sql(Variant::Postgres, evil, true),
+            "'\"x\"; DROP TABLE t; SELECT \"y\"'"
+        );
+        assert_eq!(
+            value_sql(Variant::Postgres, "\"a\"b\", public", true),
+            "'\"a\"b\"', public"
+        );
+        // Well-formed quoted names stay names.
+        assert_eq!(
+            value_sql(Variant::Postgres, "\"My Schema\", \"a\"\"b\", public", true),
+            "\"My Schema\", \"a\"\"b\", public"
+        );
+        let s = script(
+            Variant::Postgres,
+            &SettingsChanges {
+                database: Some("ventas".into()),
+                settings: vec![
+                    change(SCOPE_SERVER, "search_path", Some(evil), Some(false)),
+                    change(SCOPE_DATABASE, "temp_tablespaces", Some(evil), None),
+                ],
+                extensions: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            s.statements[..2],
+            [
+                "ALTER SYSTEM SET \"search_path\" = '\"x\"; DROP TABLE t; SELECT \"y\"'",
+                "ALTER DATABASE \"ventas\" SET \"temp_tablespaces\" = '\"x\"; DROP TABLE t; SELECT \"y\"'",
+            ]
+        );
+        // CockroachDB's database settings write lists the same way.
+        let s = script(
+            Variant::Cockroach,
+            &SettingsChanges {
+                database: Some("ventas".into()),
+                settings: vec![change(SCOPE_DATABASE, "search_path", Some(evil), None)],
+                extensions: vec![],
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            s.statements,
+            vec!["ALTER DATABASE \"ventas\" SET \"search_path\" = '\"x\"; DROP TABLE t; SELECT \"y\"'"]
+        );
     }
 
     #[test]

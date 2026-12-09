@@ -100,7 +100,7 @@ async fn snowflake() {
             })
             .unwrap();
         let mut out = QueryOutcome::default();
-        for sql in &script.statements {
+        for sql in &tab_units(d.as_ref(), &script) {
             s.execute(sql, 10, &mut out)
                 .await
                 .unwrap_or_else(|e| panic!("{sql}: {e}"));
@@ -122,4 +122,14 @@ async fn snowflake() {
     if let Err(e) = outcome {
         std::panic::resume_unwind(e.into_panic());
     }
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

@@ -488,7 +488,7 @@ impl Driver for GraphDriver {
         &self,
         changes: &dbine_driver::settings::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.flavor, changes)
+        settings::script(self.flavor, changes).map(dbine_driver::settings::terminated)
     }
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {

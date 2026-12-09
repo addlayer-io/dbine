@@ -755,7 +755,7 @@ impl Driver for HanaDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     fn security_script(&self, action: &dbine_driver::SecurityAction) -> Result<String> {

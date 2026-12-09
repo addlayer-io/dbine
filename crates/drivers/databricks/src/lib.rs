@@ -497,7 +497,7 @@ impl Driver for DatabricksDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// Catalogs are the databases: `CREATE CATALOG` / `DROP CATALOG … CASCADE`.

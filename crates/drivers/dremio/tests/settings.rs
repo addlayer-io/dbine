@@ -171,7 +171,7 @@ async fn dremio() {
             }],
             extensions: vec![],
         };
-        for sql in d.settings_script(&set(Some("3"))).unwrap().statements {
+        for sql in tab_units(d.as_ref(), &d.settings_script(&set(Some("3"))).unwrap()) {
             run(&mut s, &sql).await;
         }
         let after = find(
@@ -181,7 +181,7 @@ async fn dremio() {
         );
         assert_eq!(after.value.as_deref(), Some("3"));
         assert_eq!(after.source.as_deref(), Some("ALTER SYSTEM"));
-        for sql in d.settings_script(&set(None)).unwrap().statements {
+        for sql in tab_units(d.as_ref(), &d.settings_script(&set(None)).unwrap()) {
             run(&mut s, &sql).await;
         }
         let back = find(
@@ -198,4 +198,14 @@ async fn dremio() {
     if let Err(e) = outcome {
         std::panic::resume_unwind(e.into_panic());
     }
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

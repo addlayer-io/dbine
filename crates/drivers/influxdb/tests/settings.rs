@@ -119,7 +119,7 @@ async fn influxdb1_settings() {
             .iter()
             .any(|w| w.contains("INFLUXDB_DATA_MAX_SERIES_PER_DATABASE=0")));
         assert_eq!(sc.statements.len(), 1, "{:?}", sc.statements);
-        for q in &sc.statements {
+        for q in &tab_units(d2.as_ref(), &sc) {
             let mut out = QueryOutcome::default();
             s.execute(q, 10, &mut out)
                 .await
@@ -279,4 +279,14 @@ async fn influxdb3_settings() {
     };
     let outcome = tokio::spawn(check).await;
     finish(&d, &cfg, outcome).await;
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

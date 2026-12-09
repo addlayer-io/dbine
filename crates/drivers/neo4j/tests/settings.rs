@@ -145,23 +145,23 @@ async fn neo4j_body(c: ConnectionConfig) {
         .unwrap();
     assert_eq!(
         set.statements,
-        [format!("CALL dbms.setConfigValue('{TIMEOUT}', '42s')")]
+        [format!("CALL dbms.setConfigValue('{TIMEOUT}', '42s');")]
     );
     if got.edition.as_deref() != Some("Enterprise") {
         return;
     }
-    for st in set.statements {
+    for st in tab_units(d.as_ref(), &set) {
         run(&mut s, &st).await;
     }
     let after = s.server_settings(None).await.unwrap();
     let t = find(&after, SCOPE_SERVER, TIMEOUT);
     assert_eq!(t.value.as_deref(), Some("42s"));
     assert_eq!(t.source.as_deref(), Some("dbms.setConfigValue"));
-    for st in d
-        .settings_script(&one(SCOPE_SERVER, TIMEOUT, None))
-        .unwrap()
-        .statements
-    {
+    for st in tab_units(
+        d.as_ref(),
+        &d.settings_script(&one(SCOPE_SERVER, TIMEOUT, None))
+            .unwrap(),
+    ) {
         run(&mut s, &st).await;
     }
     let back = s.server_settings(None).await.unwrap();
@@ -204,7 +204,7 @@ async fn enterprise_body(c: ConnectionConfig) {
     changes.database = Some(DB.into());
     let script = d.settings_script(&changes).unwrap();
     let mut sys = d.connect(&c, Some("system")).await.unwrap();
-    for st in &script.statements {
+    for st in &tab_units(d.as_ref(), &script) {
         run(&mut sys, st).await;
     }
     let after = s.server_settings(Some(DB)).await.unwrap();
@@ -264,15 +264,15 @@ async fn memgraph_body(c: ConnectionConfig, got: ServerSettings, original: Strin
 
     let mut s = d.connect(&c, None).await.unwrap();
     let n: i64 = original.parse().unwrap();
-    for st in d
-        .settings_script(&one(
+    for st in tab_units(
+        d.as_ref(),
+        &d.settings_script(&one(
             SCOPE_SERVER,
             QUERY_TIMEOUT,
             Some(&(n + 1).to_string()),
         ))
-        .unwrap()
-        .statements
-    {
+        .unwrap(),
+    ) {
         run(&mut s, &st).await;
     }
     let after = s.server_settings(None).await.unwrap();
@@ -280,11 +280,11 @@ async fn memgraph_body(c: ConnectionConfig, got: ServerSettings, original: Strin
         find(&after, SCOPE_SERVER, QUERY_TIMEOUT).value,
         Some((n + 1).to_string())
     );
-    for st in d
-        .settings_script(&one(SCOPE_SERVER, QUERY_TIMEOUT, Some(&original)))
-        .unwrap()
-        .statements
-    {
+    for st in tab_units(
+        d.as_ref(),
+        &d.settings_script(&one(SCOPE_SERVER, QUERY_TIMEOUT, Some(&original)))
+            .unwrap(),
+    ) {
         run(&mut s, &st).await;
     }
     let back = s.server_settings(None).await.unwrap();
@@ -292,4 +292,14 @@ async fn memgraph_body(c: ConnectionConfig, got: ServerSettings, original: Strin
         find(&back, SCOPE_SERVER, QUERY_TIMEOUT).value,
         Some(original)
     );
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

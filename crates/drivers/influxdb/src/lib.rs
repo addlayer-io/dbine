@@ -168,11 +168,17 @@ impl Driver for InfluxDriver {
         true
     }
 
+    /// InfluxQL's statements end with `;`, as `v1::units` splits them; the
+    /// HTTP requests of v2 and v3 go as they are.
     fn settings_script(
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.api, changes)
+        let script = settings::script(self.api, changes)?;
+        Ok(match self.api {
+            Api::InfluxQl => dbine_driver::settings::terminated(script),
+            Api::Flux | Api::Sql => script,
+        })
     }
 
     /// Users and privileges: InfluxQL only (see [`security`]).

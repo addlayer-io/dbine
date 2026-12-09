@@ -142,9 +142,14 @@ async fn apply(
     database: Option<&str>,
     script: &SyncScript,
 ) {
+    // Joined as the tab opens them (a blank line), cut by the driver's
+    // splitter, each unit on its own.
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
     let mut s = d.connect(c, database).await.unwrap();
-    for sql in &script.statements {
-        run(&mut s, sql).await;
+    for u in &units {
+        run(&mut s, &u.text).await;
     }
 }
 
@@ -257,7 +262,7 @@ async fn mysql(id: &str, env: &str) {
                     lqt.restart,
                 )],
             );
-            assert_eq!(sc.statements, vec!["SET PERSIST long_query_time = 7"]);
+            assert_eq!(sc.statements, vec!["SET PERSIST long_query_time = 7;"]);
             apply(&d, &c, None, &sc).await;
             let after = read(&d, &c, None).await;
             let set = server(&after, "long_query_time");
@@ -286,7 +291,7 @@ async fn mysql(id: &str, env: &str) {
             );
             assert_eq!(
                 sc.statements,
-                vec!["SET PERSIST_ONLY ft_query_expansion_limit = 21"]
+                vec!["SET PERSIST_ONLY ft_query_expansion_limit = 21;"]
             );
             apply(&d, &c, None, &sc).await;
             let after = read(&d, &c, None).await;
@@ -379,7 +384,7 @@ async fn mariadb() {
                     lqt.restart,
                 )],
             );
-            assert_eq!(sc.statements, vec!["SET GLOBAL long_query_time = 7"]);
+            assert_eq!(sc.statements, vec!["SET GLOBAL long_query_time = 7;"]);
             apply(&d, &c, None, &sc).await;
             let after = read(&d, &c, None).await;
             assert_eq!(

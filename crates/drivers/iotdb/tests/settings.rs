@@ -132,7 +132,7 @@ async fn check(env: &str, v1: bool) {
             script.statements
         );
         let mut s = d2.connect(&cfg2, None).await.unwrap();
-        for sql in &script.statements {
+        for sql in &tab_units(d2.as_ref(), &script) {
             run(&mut s, sql).await;
         }
         let after = s.server_settings(Some(DB)).await.unwrap();
@@ -168,4 +168,14 @@ async fn iotdb1_settings() {
 #[ignore]
 async fn iotdb2_settings() {
     check("DBINE_TEST_IOTDB2_URL", false).await;
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

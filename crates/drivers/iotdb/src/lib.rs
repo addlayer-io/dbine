@@ -200,7 +200,7 @@ impl Driver for IotDbDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// "Propiedades": the TTL and the region groups (see [`properties`]).

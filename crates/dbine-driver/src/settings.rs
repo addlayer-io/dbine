@@ -16,6 +16,7 @@
 //! On the wire every kind is a plain string (`scope`, `kind`, `unit`), so an
 //! older app reads a newer host's reply.
 
+use crate::SyncScript;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -211,6 +212,41 @@ pub fn quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// `text` is one well-formed double-quoted identifier (`"My Schema"`,
+/// `"a""b"`): it opens and closes with `"` and holds a `"` only doubled.
+/// Values come from another server or a snapshot, so a value written as an
+/// identifier must be exactly one: `"x"; DROP TABLE t; SELECT "y"` starts
+/// and ends with `"` too.
+pub fn quoted_ident(text: &str) -> bool {
+    let Some(inner) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"')) else {
+        return false;
+    };
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c == '"' && chars.next() != Some('"') {
+            return false;
+        }
+    }
+    true
+}
+
+/// `script` with each statement ended by `;` (unless it already is). The
+/// app opens a settings script with its statements joined by a blank line
+/// (or the driver's [`crate::Driver::script_separator`]), and the query tab
+/// runs what [`crate::Driver::split_script`] cuts: on an engine whose
+/// splitter cuts at `;`, statements without one would reach the server as
+/// a single statement. For drivers whose statements are SQL-like and whose
+/// splitter cuts at `;`; not for HTTP requests or line commands.
+pub fn terminated(mut script: SyncScript) -> SyncScript {
+    for s in &mut script.statements {
+        s.truncate(s.trim_end().len());
+        if !s.ends_with(';') {
+            s.push(';');
+        }
+    }
+    script
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,5 +282,52 @@ mod tests {
     #[test]
     fn quotes_double() {
         assert_eq!(quote("it's"), "'it''s'");
+    }
+
+    #[test]
+    fn only_a_whole_quoted_identifier_is_one() {
+        for ok in [
+            "\"My Schema\"",
+            "\"$user\"",
+            "\"a\"\"b\"",
+            "\"\"\"\"",
+            "\"\"",
+        ] {
+            assert!(quoted_ident(ok), "{ok}");
+        }
+        for bad in [
+            "\"x\"; DROP TABLE t; SELECT \"y\"",
+            "\"a\"b\"",
+            "\"a\"\"\"b\"",
+            "\"",
+            "\"open",
+            "close\"",
+            "plain",
+            "'lit'",
+            "",
+        ] {
+            assert!(!quoted_ident(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn every_statement_ends_with_one_semicolon() {
+        let s = terminated(SyncScript {
+            statements: vec![
+                "ALTER SYSTEM SET \"work_mem\" = '64MB'".into(),
+                "ALTER KEYSPACE app WITH durable_writes = true;".into(),
+                "SELECT pg_catalog.pg_reload_conf()  \n".into(),
+            ],
+            warnings: vec!["w".into()],
+        });
+        assert_eq!(
+            s.statements,
+            vec![
+                "ALTER SYSTEM SET \"work_mem\" = '64MB';",
+                "ALTER KEYSPACE app WITH durable_writes = true;",
+                "SELECT pg_catalog.pg_reload_conf();",
+            ]
+        );
+        assert_eq!(s.warnings, vec!["w"]);
     }
 }

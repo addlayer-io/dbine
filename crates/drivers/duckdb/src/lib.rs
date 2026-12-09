@@ -207,7 +207,7 @@ impl Driver for DuckDbDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// The contract's scripts, with a vector as `'[1,2.5]'` (cast to the

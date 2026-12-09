@@ -175,6 +175,7 @@ impl Driver for SqliteDriver {
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
         settings::script(properties::Flavor::Sqlite, changes)
+            .map(dbine_driver::settings::terminated)
     }
 
     fn alter_database_script(

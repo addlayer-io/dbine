@@ -803,7 +803,7 @@ impl Driver for PgDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.variant, changes)
+        settings::script(self.variant, changes).map(dbine_driver::settings::terminated)
     }
 
     fn capabilities(&self) -> Capabilities {

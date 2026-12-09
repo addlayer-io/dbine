@@ -332,11 +332,18 @@ impl Driver for OdbcDriver {
         settings::scripts(self.preset)
     }
 
+    /// Each statement ends with `;` where the app joins them with blank
+    /// lines; SAP ASE and SQL Anywhere get `GO` between them instead.
     fn settings_script(
         &self,
         changes: &dbine_driver::settings::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.preset, changes)
+        let script = settings::script(self.preset, changes)?;
+        Ok(if self.script_separator().is_empty() {
+            dbine_driver::settings::terminated(script)
+        } else {
+            script
+        })
     }
 
     /// The generic preset on SQL Server: `UPDATE STATISTICS` per table (see

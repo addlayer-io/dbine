@@ -193,8 +193,9 @@ fn literal(value: &str) -> String {
     }
 }
 
-/// A list's elements one by one, as PostgreSQL's driver writes them:
-/// identifiers and double-quoted names as they are, the rest as literals.
+/// A list's elements one by one, as PostgreSQL's driver writes them: plain
+/// identifiers and well-formed double-quoted names as they are, the rest as
+/// literals (an element that only looks quoted is never SQL).
 fn list_sql(value: &str) -> String {
     let items: Vec<String> = value
         .split(',')
@@ -207,7 +208,7 @@ fn list_sql(value: &str) -> String {
                 .is_some_and(|c| c.is_ascii_lowercase() || c == '_')
                 && i.chars()
                     .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
-            if plain || (i.len() > 1 && i.starts_with('"') && i.ends_with('"')) {
+            if plain || dbine_driver::settings::quoted_ident(i) {
                 i.to_string()
             } else {
                 literal(i)
@@ -304,6 +305,35 @@ mod tests {
         assert!(s.warnings.iter().any(|w| w.contains("«work_mem»")));
         assert!(s.warnings.iter().any(|w| w.contains("«vector»")));
         assert!(s.warnings.iter().any(|w| w.contains("administra")));
+    }
+
+    #[test]
+    fn a_list_item_that_only_looks_quoted_is_a_literal() {
+        let s = script(&SettingsChanges {
+            database: None,
+            settings: vec![
+                change(
+                    SCOPE_SERVER,
+                    "search_path",
+                    Some("\"x\"; DROP TABLE t; SELECT \"y\""),
+                ),
+                change(SCOPE_SERVER, "temp_tablespaces", Some("\"a\"b\", fast")),
+                change(
+                    SCOPE_SERVER,
+                    "search_path",
+                    Some("\"My Schema\", \"a\"\"b\", public"),
+                ),
+            ],
+            extensions: vec![],
+        });
+        assert_eq!(
+            s.statements,
+            vec![
+                "ALTER SYSTEM SET \"search_path\" = '\"x\"; DROP TABLE t; SELECT \"y\"'",
+                "ALTER SYSTEM SET \"temp_tablespaces\" = '\"a\"b\"', fast",
+                "ALTER SYSTEM SET \"search_path\" = \"My Schema\", \"a\"\"b\", public",
+            ]
+        );
     }
 
     #[test]

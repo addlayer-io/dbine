@@ -208,7 +208,7 @@ impl Driver for DrillDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     fn create_templates(&self) -> Vec<CreateTemplate> {

@@ -171,6 +171,7 @@ impl Driver for LibsqlDriver {
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
         dbine_driver_sqlite::settings::script(Flavor::Libsql, changes)
+            .map(dbine_driver::settings::terminated)
     }
 
     /// Only `user_version`: sqld refuses the other PRAGMAs that write and

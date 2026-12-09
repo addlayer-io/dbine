@@ -94,8 +94,8 @@ async fn libsql_settings() {
     assert_eq!(
         script.statements,
         vec![
-            format!("PRAGMA main.user_version = {next}"),
-            "PRAGMA defer_foreign_keys = 1".to_string(),
+            format!("PRAGMA main.user_version = {next};"),
+            "PRAGMA defer_foreign_keys = 1;".to_string(),
         ]
     );
     // What sqld refuses is left out with a warning.
@@ -105,8 +105,9 @@ async fn libsql_settings() {
         .any(|w| w.contains("page_size, cache_size")));
     // On its own task, so a failed assertion still puts it back below.
     let expected = next.clone();
+    let units = tab_units(d.as_ref(), &script);
     let result = async move {
-        for sql in &script.statements {
+        for sql in &units {
             run(&mut s, sql).await;
         }
         let after = s.server_settings(Some("main")).await.unwrap();
@@ -123,4 +124,14 @@ async fn libsql_settings() {
     if let Err(e) = outcome {
         std::panic::resume_unwind(e.into_panic());
     }
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

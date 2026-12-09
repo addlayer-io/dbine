@@ -114,10 +114,11 @@ async fn flightsql_settings() {
         .unwrap();
     assert_eq!(
         script.statements,
-        vec![format!("SET GLOBAL {PROBE} = 'dbine_settings_test'")]
+        vec![format!("SET GLOBAL {PROBE} = 'dbine_settings_test';")]
     );
+    let units = tab_units(d.as_ref(), &script);
     let result = async move {
-        for sql in &script.statements {
+        for sql in &units {
             run(&mut s, sql).await;
         }
         let after = s.server_settings(None).await.unwrap();
@@ -197,4 +198,14 @@ async fn datafusion_settings() {
         .warnings
         .iter()
         .any(|w| w.contains("datafusion.execution.batch_size")));
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

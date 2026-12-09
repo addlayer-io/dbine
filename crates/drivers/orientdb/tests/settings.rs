@@ -112,7 +112,7 @@ async fn body(cfg: ConnectionConfig) {
             extensions: vec![],
         })
         .unwrap();
-    for st in &script.statements {
+    for st in &tab_units(d.as_ref(), &script) {
         let mut out = QueryOutcome::default();
         s.execute(st, 10, &mut out)
             .await
@@ -127,4 +127,14 @@ async fn body(cfg: ConnectionConfig) {
     assert_eq!(db("minimum_clusters").as_deref(), Some("2"));
     assert_eq!(db("validation").as_deref(), Some("false"));
     assert_eq!(db("custom:dbineNota").as_deref(), Some("it's ok"));
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

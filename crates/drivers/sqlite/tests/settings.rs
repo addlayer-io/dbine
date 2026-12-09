@@ -102,7 +102,7 @@ async fn sqlite_settings() {
                 extensions: vec![],
             })
             .unwrap();
-        for sql in &script.statements {
+        for sql in &tab_units(d.as_ref(), &script) {
             let mut out = QueryOutcome::default();
             s.execute(sql, 10, &mut out)
                 .await
@@ -155,4 +155,14 @@ async fn sqlite_settings() {
             Some("NORMAL")
         );
     }
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

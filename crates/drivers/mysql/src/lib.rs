@@ -602,7 +602,7 @@ impl Driver for MySqlDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.product, changes)
+        settings::script(self.product, changes).map(dbine_driver::settings::terminated)
     }
 
     fn script_dialect(&self) -> ScriptDialect {

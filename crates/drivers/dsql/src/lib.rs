@@ -382,7 +382,9 @@ impl Driver for DsqlDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        Ok(settings::script(changes))
+        Ok(dbine_driver::settings::terminated(settings::script(
+            changes,
+        )))
     }
 
     fn table_ddl(&self, table: &TableSchema, parts: DdlParts) -> Result<String> {

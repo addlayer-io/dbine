@@ -205,7 +205,7 @@ async fn clickhouse() {
             .iter()
             .any(|w| w.contains("<max_concurrent_queries>150</max_concurrent_queries>")));
         let mut s = d.connect(&admin_cfg, None).await.unwrap();
-        for sql in &script.statements {
+        for sql in &tab_units(d.as_ref(), &script) {
             run(&mut s, &sql.replace("`default`", PROFILE)).await;
         }
         drop(s);
@@ -318,4 +318,14 @@ async fn timeplus() {
         .unwrap();
     assert!(script.statements.is_empty());
     assert!(script.warnings.iter().any(|w| w.contains("users.d/")));
+}
+
+/// What the app's query tab runs of `script`: the statements joined with a
+/// blank line, cut by the driver's splitter, one unit per statement (each
+/// without its `;`).
+fn tab_units(d: &dyn dbine_driver::Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
 }

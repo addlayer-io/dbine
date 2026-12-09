@@ -141,8 +141,8 @@ async fn check(id: &str, env: &str) {
             })
             .unwrap();
         let mut s = d.connect(&admin_cfg, Some(DB)).await.unwrap();
-        for sql in &script.statements {
-            run(&mut s, sql).await;
+        for sql in tab_units(d.as_ref(), &script) {
+            run(&mut s, &sql).await;
         }
         drop(s);
         let mut s = d.connect(&admin_cfg, Some(DB)).await.unwrap();
@@ -183,7 +183,7 @@ async fn timescaledb() {
 #[tokio::test]
 #[ignore]
 async fn yugabyte() {
-    check("yugabyte", "DBINE_TEST_YUGABYTE_URL").await;
+    check("yugabytedb", "DBINE_TEST_YUGABYTE_URL").await;
 }
 
 /// The setting named `name` of `scope` in `got`.
@@ -195,12 +195,22 @@ fn find(got: &dbine_driver::ServerSettings, scope: &str, name: &str) -> dbine_dr
         .unwrap_or_else(|| panic!("{scope} {name} missing"))
 }
 
-/// Runs the script `d` writes for `changes`, statement by statement.
+/// What the app's query tab runs of `script`: its statements joined as the
+/// tab opens them (a blank line), cut by the driver's splitter, one unit
+/// per statement.
+fn tab_units(d: &dyn Driver, script: &dbine_driver::SyncScript) -> Vec<String> {
+    let text = script.statements.join("\n\n");
+    let units = d.split_script(&text);
+    assert_eq!(units.len(), script.statements.len(), "{text}");
+    units.into_iter().map(|u| u.text).collect()
+}
+
+/// Runs the script `d` writes for `changes` as the app's query tab does.
 async fn run_script(d: &Arc<dyn Driver>, s: &mut Box<dyn Session>, changes: SettingsChanges) {
     let script = d.settings_script(&changes).unwrap();
     assert!(!script.statements.is_empty(), "{script:?}");
-    for sql in &script.statements {
-        run(s, sql).await;
+    for sql in tab_units(d.as_ref(), &script) {
+        run(s, &sql).await;
     }
 }
 

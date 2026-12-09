@@ -194,8 +194,14 @@ async fn server_settings() {
                 })
                 .unwrap();
             eprintln!("{:#?}", script);
-            for sql in &script.statements {
-                run(&mut s, sql).await;
+            // As the app's query tab runs it: the statements joined with
+            // blank lines, cut by SQL*Plus's rules, each unit on its own (a
+            // statement sent with its `;` fails with ORA-00933/ORA-00922).
+            let text = script.statements.join("\n\n");
+            let units = d.split_script(&text);
+            assert_eq!(units.len(), script.statements.len(), "{text}");
+            for u in &units {
+                run(&mut s, &u.text).await;
             }
             let after = s.server_settings(Some(&schema)).await.unwrap();
             let c = find(&after, SCOPE_DATABASE, "open_cursors");

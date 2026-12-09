@@ -245,7 +245,7 @@ impl Driver for OrientDriver {
         &self,
         changes: &dbine_driver::settings::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// `ALTER DATABASE …` statements (see [`properties`]).

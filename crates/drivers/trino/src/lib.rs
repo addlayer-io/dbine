@@ -215,7 +215,7 @@ impl Driver for TrinoDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(self.flavor, changes)
+        settings::script(self.flavor, changes).map(dbine_driver::settings::terminated)
     }
 
     fn supports_profiler(&self) -> bool {

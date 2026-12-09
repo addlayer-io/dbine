@@ -240,7 +240,9 @@ impl Driver for SpannerDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        Ok(settings::script(changes))
+        Ok(dbine_driver::settings::terminated(settings::script(
+            changes,
+        )))
     }
 
     fn supports_profiler(&self) -> bool {

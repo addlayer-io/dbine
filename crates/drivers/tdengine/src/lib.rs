@@ -196,7 +196,7 @@ impl Driver for TdDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// "Propiedades": the parameters `ALTER DATABASE` changes (see

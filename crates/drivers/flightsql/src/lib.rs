@@ -244,7 +244,7 @@ impl Driver for FlightSqlDriver {
         &self,
         changes: &dbine_driver::SettingsChanges,
     ) -> Result<dbine_driver::SyncScript> {
-        settings::script(changes)
+        settings::script(changes).map(dbine_driver::settings::terminated)
     }
 
     /// DuckDB's (`array_cosine_distance(col, [ … ]::FLOAT[n])`…), the engine
