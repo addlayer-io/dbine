@@ -94,6 +94,9 @@ mimalloc = { version = "0.1", default-features = false }
 # The local MCP server (src/mcp): HTTP on 127.0.0.1, token hashes, its activity log.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 sha2 = "0.10"
+# The drivers build blake2 with its default features (datafusion); the
+# release app, without them, did not (scripts/check-app-features.py).
+blake2 = "0.10"
 # "Buscar en archivos" (commands/find_in_files.rs): text or regular
 # expressions over the project files, the Library and the saved queries.
 regex = "1"
@@ -192,6 +195,8 @@ webkit2gtk = "2.0"
 # The Dock menu's "Nueva ventana" (src/dock_macos.rs): the same versions tao
 # already uses, so nothing new is compiled in.
 [target.'cfg(target_os = "macos")'.dependencies]
+# netdev's, as the drivers build it (scripts/check-app-features.py).
+objc2-system-configuration = { version = "0.3", default-features = false, features = ["SCDynamicStoreCopySpecific"] }
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder"] }
