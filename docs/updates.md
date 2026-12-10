@@ -286,6 +286,11 @@ uses the secrets `TAURI_SIGNING_PRIVATE_KEY` and
 the installer; the app still checks how it was installed before installing (a
 `.deb`, `.rpm` or `.msi` offers the page), so both manifests are valid.
 
+A release can also be built once and promoted, instead of built again at the
+tag: `release.yml` run by hand with a `version` stages it (everything built
+and signed, into a draft, nothing published) and `release-promote.yml`
+publishes that build ([release-promotion.md](release-promotion.md)).
+
 A version is published through one path or the other, never both: if they
 were mixed, CI would replace the hand-uploaded packages and the local
 `latest.json` would be left with signatures of other files. The workflow avoids

@@ -13,11 +13,25 @@ name: release
 # doesn't compile or runs out of memory fails again there, before the app.
 # If the release already exists (created locally with `gh release create`,
 # which pushes the tag too), the tag run builds without publishing.
+#
+# Build once, promote that build: a manual run with a `version` (the stage)
+# builds and signs everything from the branch's commit, as a tag run would,
+# but publishes nothing users can see. The installers and latest.json go to a
+# draft release `vX.Y.Z` (a draft has no tag and is not offered to anyone),
+# the new driver hosts stay as workflow artifacts, and nothing touches the
+# `drivers` release or its indexes. When the stage is green, release-promote.yml
+# publishes exactly that build (docs/release-promotion.md). The tag path above
+# keeps working.
 
 on:
   push:
     tags: ["v*"]
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "X.Y.Z: stage this version (build and sign everything, publish nothing). Empty: a plain dry run."
+        required: false
+        type: string
 
 # Read-only by default; the jobs that publish to a release ask for write.
 permissions:
@@ -36,7 +50,16 @@ jobs:
   route:
     runs-on: ubuntu-latest
     outputs:
+      # A tag run that publishes (the release doesn't exist yet).
       publish: ${{ steps.route.outputs.publish }}
+      # A manual run with a version: everything is built into a draft release.
+      stage: ${{ steps.route.outputs.stage }}
+      # The run fills a draft release (publish or stage): the draft, the
+      # Android upload and strict driver shards belong to both.
+      draft: ${{ steps.route.outputs.draft }}
+      # The version being built and its tag; empty in a plain dry run.
+      version: ${{ steps.route.outputs.version }}
+      tag: ${{ steps.route.outputs.tag }}
       notes: ${{ steps.notes.outputs.notes }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +67,55 @@ jobs:
       # building: how the app jobs get the new drivers' manifests.
       - name: Tests of the driver build script
         run: python3 scripts/test_build_driver_hosts.py
+      - name: Tests of the promotion checks
+        run: python3 scripts/test_release_promote.py
+      - id: route
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          publish=false
+          stage=false
+          version=""
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            # A draft left by an earlier run of this tag is CI's own: it gets
+            # filled in again. Only a published release means a local one.
+            if [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]]; then
+              echo "::notice::Release $GITHUB_REF_NAME already exists (published locally): building without publishing."
+            else
+              publish=true
+            fi
+          elif [ -n "$INPUT_VERSION" ]; then
+            # The stage: a version by hand, from a branch. A published release
+            # or an existing tag of that version means it isn't to be staged.
+            if ! [[ "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::'$INPUT_VERSION' is not a version (X.Y.Z)."; exit 1
+            fi
+            if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+              echo "::error::Stage a version from a branch, not from $GITHUB_REF."; exit 1
+            fi
+            # Only a 404 means "no such tag"; any other answer stops the stage.
+            if [ -n "$(python3 scripts/release_promote.py tag-sha --repo "$GITHUB_REPOSITORY" --tag "v$INPUT_VERSION")" ]; then
+              echo "::error::The tag v$INPUT_VERSION already exists: a tag never moves, so that version can't be staged."; exit 1
+            fi
+            if [[ "$(gh release view "v$INPUT_VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]]; then
+              echo "::error::Release v$INPUT_VERSION is already published."; exit 1
+            fi
+            version="$INPUT_VERSION"
+            stage=true
+          fi
+          draft=false
+          if [ "$publish" = true ] || [ "$stage" = true ]; then draft=true; fi
+          {
+            echo "publish=$publish"
+            echo "stage=$stage"
+            echo "draft=$draft"
+            echo "version=$version"
+            if [ -n "$version" ]; then echo "tag=v$version"; else echo "tag="; fi
+          } >> "$GITHUB_OUTPUT"
+
       # What's new, from CHANGELOG.md (English, the source): this version
       # and the four before it, each under "## Version x.y.z". It becomes
       # latest.json's notes, and the update dialog keeps the versions newer
@@ -52,31 +124,37 @@ jobs:
       # these). A tag without its section in the changelog doesn't publish.
       - id: notes
         shell: bash
+        env:
+          VERSION: ${{ steps.route.outputs.version }}
         run: |
           notes=""
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            notes="$(python3 scripts/changelog.py recent "${GITHUB_REF_NAME#v}" --count 5 --lang en)"
+          if [ -n "$VERSION" ]; then
+            notes="$(python3 scripts/changelog.py recent "$VERSION" --count 5 --lang en)"
           fi
           {
             echo "notes<<DBINE_NOTES_EOF"
             echo "$notes"
             echo "DBINE_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
-      - id: route
+
+      # What release-promote.yml checks before it publishes this build: the
+      # version and the exact commit, and this run's id.
+      - name: Stage record
+        if: steps.route.outputs.stage == 'true'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.route.outputs.version }}
         run: |
-          if [[ "$GITHUB_REF" != refs/tags/v* ]]; then
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          # A draft left by an earlier run of this tag is CI's own: it gets
-          # filled in again. Only a published release means a local one.
-          elif [[ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]]; then
-            echo "::notice::Release $GITHUB_REF_NAME already exists (published locally): building without publishing."
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          fi
+          mkdir stage-info
+          printf '{"version": "%s", "sha": "%s", "run_id": "%s"}\n' "$VERSION" "$GITHUB_SHA" "$GITHUB_RUN_ID" > stage-info/stage-info.json
+          cat stage-info/stage-info.json
+      - name: Keep the stage record
+        if: steps.route.outputs.stage == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stage-info
+          path: stage-info/stage-info.json
+          if-no-files-found: error
 
   # The driver hosts that need building (a new version), spread over
   # shards per target: each host is a full release build of its own, so one
@@ -117,11 +195,13 @@ jobs:
           target: ${{ matrix.target }}
           save-cache: "false"
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      # A tag run or a stage: the app version the hosts' min_app is computed for.
+      - name: Set version
+        if: needs.route.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ needs.route.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           sed -i.bak -E '/^\[workspace\.package\]/,/^\[/ s/^(version[[:space:]]*=[[:space:]]*)"[^"]*"/\1"'"$VERSION"'"/' Cargo.toml
 
       - name: Build this shard's driver hosts
@@ -151,12 +231,13 @@ jobs:
     permissions:
       contents: write
     needs: [route, driver-shards]
-    # A run that publishes needs every shard. One that doesn't (the dry run)
-    # goes on anyway and builds here the drivers a failed shard didn't leave.
+    # A run that fills a draft release (a tag run, or a stage) needs every
+    # shard. A plain dry run goes on anyway and builds here the drivers a
+    # failed shard didn't leave.
     # That only gets it past a passing failure (a lost runner): a driver that
     # doesn't compile or runs out of memory fails again in "Build new driver
     # versions", before the app build.
-    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.publish != 'true') }}
+    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.draft != 'true') }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     environment: ${{ matrix.environment }}
@@ -205,11 +286,12 @@ jobs:
       - name: Install web dependencies
         run: npm ci --prefix web
 
-      - name: Set version from tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Set version
+        if: needs.route.outputs.version != ''
         shell: bash
+        env:
+          VERSION: ${{ needs.route.outputs.version }}
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
           node -e '
             const fs = require("fs");
             const v = process.argv[1];
@@ -379,8 +461,9 @@ jobs:
           # After `--`, cargo's: without the default features only the
           # built-in drivers are compiled (the rest are downloaded).
           args: --target ${{ matrix.target }} --features plugins --config src-tauri/tauri.updater.conf.json -- --no-default-features
-          tagName: ${{ needs.route.outputs.publish == 'true' && github.ref_name || '' }}
-          releaseName: DBine ${{ github.ref_name }}
+          # A stage names the tag its draft will get when it's promoted.
+          tagName: ${{ needs.route.outputs.draft == 'true' && needs.route.outputs.tag || '' }}
+          releaseName: DBine ${{ needs.route.outputs.tag || github.ref_name }}
           # The changelog only: it's also latest.json's notes, which the
           # update dialog shows. The release page gets the downloads and the
           # signing notes added afterwards (release-page).
@@ -443,7 +526,8 @@ jobs:
             if ($s.Status -ne 'Valid' -or $null -eq $s.TimeStamperCertificate) { exit 1 }
           }
 
-      - name: Keep drivers as artifacts (manual runs and local releases)
+      # What release-promote.yml publishes: the new hosts and their index.
+      - name: Keep drivers as artifacts (stages, dry runs and local releases)
         if: ${{ needs.route.outputs.publish != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -451,8 +535,9 @@ jobs:
           path: driver-hosts/
           if-no-files-found: error
 
-      - name: Keep installers as artifacts (manual runs and local releases)
-        if: ${{ needs.route.outputs.publish != 'true' }}
+      # A stage's installers are in its draft release.
+      - name: Keep installers as artifacts (dry runs and local releases)
+        if: ${{ needs.route.outputs.draft != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dbine-${{ matrix.name }}
@@ -486,9 +571,11 @@ jobs:
       - name: Version
         id: version
         shell: bash
+        env:
+          ROUTE_VERSION: ${{ needs.route.outputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
+          if [ -n "$ROUTE_VERSION" ]; then
+            VERSION="$ROUTE_VERSION"
           else
             VERSION="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
           fi
@@ -618,8 +705,8 @@ jobs:
           name: dbine-android
           path: android-out/*.apk
           if-no-files-found: error
-          # Tag runs only need it until android-upload has put it in the release.
-          retention-days: ${{ needs.route.outputs.publish == 'true' && 3 || 30 }}
+          # Tag runs and stages only need it until android-upload has put it in the draft.
+          retention-days: ${{ needs.route.outputs.draft == 'true' && 3 || 30 }}
 
   # The APK into the draft the desktop builds created (the draft exists once
   # `build` is done). Separate from `android` so that build runs alongside
@@ -628,7 +715,7 @@ jobs:
     permissions:
       contents: write
     needs: [route, build, android]
-    if: needs.route.outputs.publish == 'true'
+    if: needs.route.outputs.draft == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -638,7 +725,8 @@ jobs:
       - name: Upload the APK to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" android-out/DBine-*-android.apk --clobber --repo "$GITHUB_REPOSITORY"
+          TAG: ${{ needs.route.outputs.tag }}
+        run: gh release upload "$TAG" android-out/DBine-*-android.apk --clobber --repo "$GITHUB_REPOSITORY"
 
   # The `drivers` release holds at most 1000 assets and every release adds
   # the hosts that changed. Once all four targets are published, keep only
@@ -685,27 +773,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          {
-            echo "DBine ${GITHUB_REF_NAME} installers."
-            echo
-            python3 scripts/changelog.py notes "${GITHUB_REF_NAME#v}" --lang en
-            cat <<'EOF'
-
-          ### Downloads
-
-          - **Windows**: `-setup.exe` (requires WebView2, included in Windows 10/11).
-          - **macOS**: `.dmg`; `aarch64` for Apple Silicon, `x64` for Intel.
-          - **Linux**: `.AppImage` (portable), `.deb` or `.rpm`.
-          - **Android**: the phone app that pairs with DBine on your computer. Install it from [dbine.com](https://dbine.com/download/android) or with the `-android.apk` below; the first time, Android asks to allow installing apps from that source (the browser or the files app).
-          - **Linux (Flatpak)**: `.flatpak` (`x86_64` or `aarch64`), for `flatpak install --user ./dbine-….flatpak`; it doesn't update itself. Built by the `flathub` workflow, it appears here a while after the other files.
-
-          Version 0.1.4 and later receive it through the automatic update.
-
-          - **macOS**: signed with an Apple Developer ID and notarized by Apple, so it opens without warnings.
-          - **Windows**: the `-setup.exe` installer is signed (Open Source Developer Marcos Panichella, Certum). While the certificate builds its reputation, SmartScreen may still ask for "More info" › "Run anyway".
-          - Each engine's driver (except SQLite) is downloaded the first time you connect.
-          EOF
-          } > notes.md
+          python3 scripts/release_page_notes.py "$GITHUB_REF_NAME" > notes.md
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.md --draft=false --latest
 
   # SLSA build provenance for every file on the release, signed through
