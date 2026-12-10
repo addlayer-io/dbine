@@ -33,7 +33,7 @@
     {
       "source": "osv",
       "date": "2026-12-10",
-      "revision": "c69ece75b4c8",
+      "revision": "29f1380074a9",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 9
@@ -41,7 +41,7 @@
     {
       "source": "trivy",
       "date": "2026-12-10",
-      "revision": "c69ece75b4c8",
+      "revision": "29f1380074a9",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -57,10 +57,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-10",
-      "revision": "56e3f175b923",
+      "revision": "29f1380074a9",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.1
+      "score": 7.2
     }
   ],
   "findings": [
@@ -4788,17 +4788,6 @@
       "status": "open"
     },
     {
-      "id": "SC-CI-Tests",
-      "source": "scorecard",
-      "severity": "LOW",
-      "kind": "Repository practice",
-      "title": "CI-Tests: 9/10 — 9 out of 10 merged PRs checked by a CI test -- score normalized to 9",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
-      "found": "2026-12-07",
-      "status": "open"
-    },
-    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4814,7 +4803,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
