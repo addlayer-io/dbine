@@ -2,7 +2,7 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-09._
+_Updated 2026-12-10._
 
 ## Open findings
 
@@ -33,10 +33,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 1 open | Text-only changes after e84874b5, and code the release did not change. |
-| codeql | 2026-12-09 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-09 | every lockfile (Cargo, npm) at [`aa5e11973`](https://github.com/addlayer-io/dbine/commit/aa5e119736e5) | 9 open | — |
-| scorecard | 2026-12-09 | repository settings and workflows at [`aa5e11973`](https://github.com/addlayer-io/dbine/commit/aa5e119736e5) | score 7.1/10 | — |
-| trivy | 2026-12-09 | whole repository at [`aa5e11973`](https://github.com/addlayer-io/dbine/commit/aa5e119736e5) | 0 open | — |
+| codeql | 2026-12-10 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-10 | every lockfile (Cargo, npm) at [`56e3f175b`](https://github.com/addlayer-io/dbine/commit/56e3f175b923) | 9 open | — |
+| scorecard | 2026-12-10 | repository settings and workflows at [`56e3f175b`](https://github.com/addlayer-io/dbine/commit/56e3f175b923) | score 7.1/10 | — |
+| trivy | 2026-12-10 | whole repository at [`56e3f175b`](https://github.com/addlayer-io/dbine/commit/56e3f175b923) | 0 open | — |
 
 ## Not counted, and why
 
@@ -419,15 +419,15 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **7.1/10** (2026-12-09). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **7.1/10** (2026-12-10). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 3/10 — 7 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 8/10 — 8 out of 9 merged PRs checked by a CI test -- score normalized to 8 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| CI-Tests: 9/10 — 9 out of 10 merged PRs checked by a CI test -- score normalized to 9 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
