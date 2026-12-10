@@ -191,7 +191,7 @@ fn pg_docs() -> TableSchema {
 /// pgvector → Chroma: the key is the record's id, as text; `document` is
 /// the record's document; one embedding (the indexed vector, renamed),
 /// with its index's space and parameters; the other dense vector stays in
-/// the metadata as a list of numbers, said; the sparse vector is Chroma Cloud's, said;
+/// the metadata as a list of numbers, said; the sparse vector as its text, said;
 /// metadata is flat: lists and JSON as their text, dates as text; the
 /// other indexes aren't needed. The Chroma driver's script takes it.
 #[test]
@@ -217,7 +217,7 @@ fn pgvector_table_into_a_chroma_collection() {
         ("meta", "string"),
         ("embedding", "vector(768)"),
         ("thumb", "array"),
-        ("sp", "sparse_vector"),
+        ("sp", "string"),
     ] {
         assert_eq!(ty(t, name), expected, "{name}");
     }
@@ -246,8 +246,13 @@ fn pgvector_table_into_a_chroma_collection() {
         severity_of(&c, IssueCode::TypeApproximated, "thumb"),
         Some(Severity::Warning)
     );
-    // The sparse vector is Chroma Cloud's.
-    assert!(has(&c, IssueCode::TypeChanged, Some("sp"), "Chroma Cloud"));
+    // Chroma's own server has no sparse vectors: its text, in the metadata.
+    assert!(has(
+        &c,
+        IssueCode::TypeApproximated,
+        Some("sp"),
+        "dispersos"
+    ));
 
     // The indexes: the embedding's, with its space and parameters; the
     // rest left out, each with why.
@@ -289,30 +294,24 @@ fn pgvector_table_into_a_chroma_collection() {
         "invertido"
     ));
 
-    // The Chroma driver's script: the sparse vector's index makes it the
-    // schema form, with the embedding's index in it.
+    // The Chroma driver's script: the configuration form with the
+    // embedding's index; the sparse vector is a metadata key like any other.
     let script = ddl("chroma", &c.tables);
     let body = create_body(&script);
     assert_eq!(body["name"], "docs");
-    let keys = &body["schema"]["keys"];
-    assert_eq!(
-        keys["#embedding"]["float_list"]["vector_index"]["config"],
-        json!({"space": "cosine", "hnsw": {"ef_construction": 64, "max_neighbors": 16}}),
-        "{script}"
-    );
-    assert_eq!(
-        keys["sp"]["sparse_vector"]["sparse_vector_index"]["enabled"],
-        json!(true),
-        "{script}"
-    );
-    // Without it, the configuration form.
-    let mut plain = c.tables.clone();
-    plain[0].columns.retain(|c| c.name != "sp");
-    let body = create_body(&ddl("chroma", &plain));
+    assert!(body.get("schema").is_none(), "{script}");
+    assert!(!script.contains("sparse_vector"), "{script}");
     assert_eq!(
         body["configuration"]["hnsw"],
-        json!({"space": "cosine", "ef_construction": 64, "max_neighbors": 16})
+        json!({"space": "cosine", "ef_construction": 64, "max_neighbors": 16}),
+        "{script}"
     );
+    // Without it, the same request, and nothing to say about it.
+    let mut plain = c.tables.clone();
+    plain[0].columns.retain(|c| c.name != "sp");
+    let script = ddl("chroma", &plain);
+    assert_eq!(create_body(&script), body);
+    assert!(!script.contains("vector disperso"), "{script}");
 }
 
 /// A vector without an index gets l2, which keeps the values as they come;
@@ -605,11 +604,9 @@ async fn cleanup() {
 
 async fn scenario() {
     let mut s = chroma().await.unwrap();
-    // Chroma's own server has no sparse vectors: the table without it.
+    // The whole table, its sparse vector included (a metadata key).
     let mut src = pg_docs();
     src.name = COLLECTION.into();
-    src.columns.retain(|c| c.name != "sp");
-    src.indexes.retain(|i| i.name != "docs_sp_idx");
     let c = convert(&[src], "postgres", "chroma", &Options::default()).unwrap();
     for script in common::target_ddl("chroma", &c.tables) {
         run(&mut s, &script).await;

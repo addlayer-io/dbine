@@ -483,6 +483,53 @@ async fn the_designer_s_collection_reads_back_and_copies_the_same() {
     .await;
 }
 
+/// A schema with what only Chroma Cloud had (a SPANN index, a BM25 sparse
+/// vector), as a clone or a migration of one of its collections brings:
+/// the script makes an HNSW collection with the same space and no sparse
+/// key, which Chroma's own server takes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_spann_and_sparse_schema_makes_a_collection_the_own_server_takes() {
+    let Some(url) = url() else {
+        eprintln!("DBINE_TEST_CHROMA_URL not set; skipping");
+        return;
+    };
+    let a = "dbine_it_from_cloud";
+    with_collections(&url, &[a], async {
+        let d = driver();
+        let mut s = connect(&url).await;
+        let mut index = vector_index("ip", &[("search_nprobe", "64"), ("ef_search", "70")]);
+        index.vector.as_mut().unwrap().algorithm = Some("spann".into());
+        let t = dbine_driver::TableSchema {
+            kind: "collection".into(),
+            name: a.into(),
+            columns: vec![
+                column("id", "string", &[]),
+                column("embedding", "vector(3)", &[]),
+                column("terms", "sparse_vector", &[("bm25", "true")]),
+                column("genre", "string", &[]),
+            ],
+            indexes: vec![index],
+            ..Default::default()
+        };
+        let script = d.table_ddl(&t, CREATE).unwrap();
+        assert!(
+            !script.contains("\"spann\"") && !script.contains("sparse_vector"),
+            "{script}"
+        );
+        run(&mut s, &script)
+            .await
+            .expect("the script runs on the own server");
+        let read = schema_of(&mut s, a).await;
+        let vi = read.indexes[0].vector.as_ref().unwrap();
+        assert_eq!(vi.algorithm.as_deref(), Some("hnsw"));
+        assert_eq!(vi.metric.as_deref(), Some("ip"));
+        assert_eq!(vi.params.get("ef_search").map(String::as_str), Some("70"));
+        assert!(!read.columns.iter().any(|c| c.name == "terms"), "{read:?}");
+    })
+    .await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn schema_sync_changes_in_place_and_warns_about_the_rest() {

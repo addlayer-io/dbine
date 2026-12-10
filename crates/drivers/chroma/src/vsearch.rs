@@ -2,7 +2,7 @@
 //! `POST /collections/<c>/query` with one query embedding.
 //!
 //! - **The vector:** the collection's one `embedding`, dense. The metric is
-//!   the collection's (`hnsw.space`, or its `spann`'s): a query takes none.
+//!   the collection's index's: a query takes none.
 //! - **The distance:** Chroma's `distances` (squared L2, `1 - cosine`,
 //!   `1 - dot`): lower is closer in every space, the `distance` column.
 //! - **Filters:** the grid's, as the browse's `ids`, `where` and
@@ -13,7 +13,8 @@
 //! - **Not offered:** a threshold (`query` has none), text (Chroma's
 //!   server embeds nothing: `query_texts` is the Python and JS clients'
 //!   own, run with their embedding function before the request), sparse
-//!   vectors and keywords (Chroma Cloud's `search` only).
+//!   vectors and the hybrid search with keywords (only Chroma Cloud's
+//!   `search` had them, and Chroma Cloud is shutting down).
 
 use dbine_driver::{
     Error, ObjectRef, Result, VectorQuery, VectorSearch, VectorSearchScript, VectorSearchSpec,
@@ -41,6 +42,8 @@ pub fn version_numbers(text: &str) -> Option<[u32; 3]> {
     Some(out)
 }
 
+/// A dense vector with the grid's filters: no sparse vectors, no keywords
+/// and fusions (hybrid search), no text, no threshold.
 pub fn spec() -> VectorSearchSpec {
     VectorSearchSpec {
         filters: true,

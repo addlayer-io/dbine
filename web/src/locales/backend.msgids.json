@@ -7779,18 +7779,12 @@
  "Chroma": [
   "crates/drivers/chroma/src/lib.rs"
  ],
- "Chroma Cloud (el servidor propio de Chroma no hace forks)": [
-  "crates/drivers/chroma/src/permissions.rs"
- ],
  "Chroma Cloud indexa en segundo plano: hasta que una escritura entra al índice, las búsquedas la recorren sin índice, más lento. Suele ponerse al día sola; si no baja, la colección recibe más escrituras de las que se indexan.": [
   "crates/drivers/chroma/src/health.rs"
  ],
  "Chroma Cloud la lee de X-Chroma-Token; un servidor con token propio o un proxy suele leerla de Authorization: Bearer.": [
   "crates/drivers/chroma/src/lib.rs",
   "driver chroma"
- ],
- "Chroma Cloud permite 256 forks por árbol, y cuentan también los de colecciones borradas; pasado el límite, un fork nuevo falla con NUM_FORKS. Para empezar un árbol nuevo, copiá la colección entera (Clonar tabla).": [
-  "crates/drivers/chroma/src/health.rs"
  ],
  "Chroma actualiza registros por su id: la clave tiene que ser la columna «id»": [
   "crates/drivers/chroma/src/transfer.rs"
@@ -7818,6 +7812,9 @@
  ],
  "Chroma contesta con un error a un where sobre una clave con el índice invertido apagado («indexing is disabled»). Apagarlo hace más rápidas las escrituras, y suele ser a propósito. El índice no se vuelve a encender en la misma colección: para filtrar por esas claves, creá una colección con el índice encendido y copiá los registros (Clonar tabla).": [
   "crates/drivers/chroma/src/health.rs"
+ ],
+ "Chroma crea el índice de «{0}» con HNSW, no con SPANN, y la misma distancia.": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "Chroma fija el tamaño de los embeddings ({0}) con el primero que se escribe.": [
   "crates/drivers/chroma/src/ddl.rs"
@@ -7882,7 +7879,7 @@
  "Chroma no contestó GET /api/v2/healthcheck, que dice si el servidor puede atender lecturas y escrituras: {0}": [
   "crates/drivers/chroma/src/health.rs"
  ],
- "Chroma no cuantiza los vectores de «{0}» desde su API (Chroma Cloud lo decide): «{1}» no se aplica.": [
+ "Chroma no cuantiza los vectores de «{0}» desde su API: «{1}» no se aplica.": [
   "crates/drivers/chroma/src/ddl.rs"
  ],
  "Chroma no cuantiza los vectores desde su API: la cuantización «{0}» no se aplica": [
@@ -7903,17 +7900,11 @@
  "Chroma no expone por la API su configuración (el archivo del servidor o sus variables CHROMA_…: puerto, persistencia, CORS, telemetría…): solo los límites que informa a los clientes.": [
   "crates/drivers/chroma/src/settings.rs"
  ],
- "Chroma no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
- ],
  "Chroma no filtra por el embedding (los vecinos se buscan con /query): el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
  ],
  "Chroma no filtra por uri: el filtro se aplica en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
- ],
- "Chroma no lista los forks de una colección: un fork es una colección más de la base, y la API no dice de cuál salió (solo cuántos tiene, con fork_count).": [
-  "crates/drivers/chroma/src/unsupported.rs"
  ],
  "Chroma no muestra el plan de una búsqueda: su API no tiene explain.": [
   "crates/drivers/chroma/src/unsupported.rs"
@@ -7972,7 +7963,7 @@
  "Chroma no tiene intervalos: queda como texto.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
- "Chroma no tiene jobs. Las funciones adjuntas de Chroma Cloud, que procesan los registros nuevos de una colección y escriben otra, no se pueden listar desde su API: se leen de a una con GET /collections/<colección>/functions/<nombre>.": [
+ "Chroma no tiene jobs: su API no tiene tareas programadas ni trabajos en segundo plano que listar.": [
   "crates/drivers/chroma/src/unsupported.rs"
  ],
  "Chroma no tiene la distancia «{0}» (tiene cosine, l2 e ip)": [
@@ -7998,6 +7989,12 @@
  ],
  "Chroma no tiene usuarios ni roles que administrar: su propio servidor no pide credenciales, y las claves de API de Chroma Cloud se crean y se revocan en su panel. Lo que alcanza la clave de la conexión se ve en las propiedades de la base.": [
   "crates/drivers/chroma/src/unsupported.rs"
+ ],
+ "Chroma no tiene vectores dispersos (el vector queda como texto en los metadatos)": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
+ ],
+ "Chroma no tiene vectores dispersos: queda en los metadatos como su texto, sin índice ni búsqueda por similitud.": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "Chroma no toma condiciones SQL: se filtran en la grilla": [
   "crates/drivers/chroma/src/browse.rs"
@@ -8830,7 +8827,6 @@
   "crates/drivers/qdrant/src/monitor.rs"
  ],
  "Colección": [
-  "crates/drivers/chroma/src/backup.rs",
   "crates/drivers/milvus/src/backup.rs",
   "crates/drivers/milvus/src/jobs.rs",
   "crates/drivers/qdrant/src/backup.rs",
@@ -8841,9 +8837,6 @@
  ],
  "Colección (índices de pods)": [
   "crates/drivers/pinecone/src/backup.rs"
- ],
- "Colección de destino": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "Colección de tamaño fijo (capped)": [
   "crates/drivers/mongodb/src/ddl.rs"
@@ -17140,9 +17133,6 @@
  "El nombre de la carpeta del repositorio dentro del archivo (el UUID del repositorio).": [
   "crates/drivers/couchbase/src/backup/repo.rs"
  ],
- "El nombre de la colección nueva, único en la base.": [
-  "crates/drivers/chroma/src/backup.rs"
- ],
  "El nombre de la cuenta.": [
   "crates/drivers/cosmosdb/src/settings.rs"
  ],
@@ -18812,9 +18802,6 @@
  "El índice «{0}» no hace falta sobre «{1}»: ese campo ya está indexado.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
- "El índice «{0}» no hace falta: Chroma Cloud indexa cada vector disperso por su cuenta.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
- ],
  "El índice «{0}» no hace falta: Chroma indexa cada clave de los metadatos con un índice invertido.": [
   "crates/dbine-schema/src/dialect/chroma.rs"
  ],
@@ -19028,9 +19015,6 @@
  ],
  "Elegí el índice del que hacer la copia.": [
   "crates/drivers/pinecone/src/backup.rs"
- ],
- "Elegí la colección de la que hacer el fork.": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "Elegí la colección en la que restaurar el snapshot": [
   "crates/drivers/qdrant/src/backup.rs"
@@ -20158,12 +20142,6 @@
  ],
  "Escribí al menos una tabla.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
- ],
- "Escribí el nombre del fork que querés borrar.": [
-  "crates/drivers/chroma/src/backup.rs"
- ],
- "Escribí el nombre del fork que querés restaurar.": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "Escribí el nombre del usuario.": [
   "crates/drivers/redis/src/security.rs"
@@ -21384,7 +21362,7 @@
  "Este servidor ({0}) solo acepta TLS 1.0 o 1.1, versiones inseguras que DBine no usa sin tu permiso. Para conectar igual, activá «Permitir TLS antiguo (1.0/1.1) para servidores viejos» en la conexión; mejor aún, actualizá el servidor a TLS 1.2 (SQL Server 2012 SP4 o KB3135244). Detalle: {1}": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
- "Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: {0} (HTTP {1})": [
+ "Este servidor de Chroma no implementa ese pedido. Lo que dijo el servidor: {0} (HTTP {1})": [
   "crates/drivers/chroma/src/lib.rs"
  ],
  "Este servidor de HelixDB no tiene Cypher ni SQL (llegaron con la imagen v0.0.13), y sin ellos no explica ni recibe parámetros.": [
@@ -27994,17 +27972,11 @@
  "La colección": [
   "crates/drivers/solr/src/lib.rs"
  ],
- "La colección de la que se hace el fork: Chroma Cloud la copia entera al instante, como una colección nueva de la misma base.": [
-  "crates/drivers/chroma/src/backup.rs"
- ],
  "La colección no existía; no se borró nada.": [
   "crates/drivers/mongodb/src/lib.rs"
  ],
  "La colección no tiene columna vector: Chroma necesita un embedding en cada registro.": [
   "crates/drivers/chroma/src/ddl.rs"
- ],
- "La colección que se crea con lo que tiene el fork. Chroma no reemplaza una colección: para volver al nombre original, borrá o renombrá antes la que lo tiene.": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "La colección se identifica por «id» (uniqueKey del configset): al copiar hay que llenarlo con la clave ({0}).": [
   "crates/dbine-schema/src/dialect/solr.rs"
@@ -30562,9 +30534,6 @@
  "Lo que espera a los documentos que llegan tarde; vacío: 60s.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
- "Lo que falta indexar de cada colección (indexing_status) lo informa Chroma Cloud: este servidor no lo tiene.": [
-  "crates/drivers/chroma/src/monitor.rs"
- ],
  "Lo que informa GetSqlInfo no se cambia por SQL: quedó afuera: {0}.": [
   "crates/drivers/flightsql/src/settings.rs"
  ],
@@ -30795,9 +30764,6 @@
  ],
  "Los backups con el mismo nombre son puntos incrementales del mismo backup. El historial lista los que se llaman como la colección.": [
   "crates/drivers/solr/src/backup.rs"
- ],
- "Los backups de Chroma son forks de Chroma Cloud: copias instantáneas de una colección que quedan como colecciones nuevas de la misma base (Chroma Cloud cobra cada fork y permite 256 por árbol). Para restaurar, se hace un fork del fork con el nombre que elijas; un fork se borra como cualquier colección. Un fork no dice de qué colección salió, así que no hay historial que listar. El servidor propio de Chroma no hace forks.": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "Los backups que ya hizo se conservan.": [
   "crates/drivers/spanner/src/scheduler.rs"
@@ -31150,6 +31116,9 @@
  ],
  "Los parámetros de MaxDB se cambian con dbmcli (param_directput) o Database Studio, no por SQL.": [
   "crates/drivers/odbc/src/settings/misc.rs"
+ ],
+ "Los parámetros de SPANN que HNSW no tiene no se aplican: {0}.": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "Los parámetros de alcance CLUSTER solo se cambian desde el tenant sys; los de un tenant, desde él (o desde sys, con TENANT = 'nombre').": [
   "crates/drivers/mysql/src/settings/oceanbase.rs"
@@ -37107,9 +37076,6 @@
  ],
  "Nombre del entorno": [
   "crates/drivers/databricks/src/scheduler/form.rs"
- ],
- "Nombre del fork": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "Nombre del parámetro": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
@@ -49384,9 +49350,6 @@
  "Solo valen para la conexión que corra el script: la aplicación que use la base tiene que fijarlos al conectarse: {0}.": [
   "crates/drivers/sqlite/src/settings.rs"
  ],
- "Solo vectores dispersos (Chroma Cloud): Sí, el vector es de BM25.": [
-  "crates/drivers/chroma/src/ddl.rs"
- ],
  "Solo vectores dispersos: IDF pondera cada término por su rareza en la colección, como BM25.": [
   "crates/drivers/qdrant/src/ddl.rs"
  ],
@@ -56261,9 +56224,6 @@
   "crates/dbine-schema/src/dialect/milvus.rs",
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "Vector disperso de Chroma Cloud: el servidor propio de Chroma no guarda vectores dispersos y rechaza los registros que lo traen.": [
-  "crates/dbine-schema/src/dialect/chroma.rs"
- ],
  "Vector sin dimensión fija: Elasticsearch la toma del primer documento.": [
   "crates/dbine-schema/src/dialect/elasticsearch.rs"
  ],
@@ -61671,6 +61631,9 @@
  ],
  "el warehouse {0} está suspendido: {1} no lo reanuda para no consumir créditos": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
+ ],
+ "el índice SPANN queda HNSW, con los parámetros que tienen los dos: el servidor propio de Chroma indexa con HNSW": [
+  "crates/dbine-schema/src/dialect/chroma.rs"
  ],
  "el índice _id_ no se puede deshabilitar": [
   "crates/drivers/mongodb/src/index_usage.rs"
@@ -73428,14 +73391,8 @@
  "vacío = <colección>_<snapshot>": [
   "crates/drivers/milvus/src/backup.rs"
  ],
- "vacío = <colección>_fork_<fecha y hora>": [
-  "crates/drivers/chroma/src/backup.rs"
- ],
  "vacío = <dataset>_backups": [
   "crates/drivers/bigquery/src/backup.rs"
- ],
- "vacío = <fork>_restore_<fecha y hora>": [
-  "crates/drivers/chroma/src/backup.rs"
  ],
  "vacío = ahora (2026-09-29 10:00:00 UTC)": [
   "crates/drivers/bigquery/src/backup.rs"
@@ -74099,9 +74056,6 @@
  ],
  "{0} colecciones cargándose": [
   "crates/drivers/milvus/src/health.rs"
- ],
- "{0} colecciones cerca del límite de forks de Chroma Cloud": [
-  "crates/drivers/chroma/src/health.rs"
  ],
  "{0} colecciones con escrituras sin indexar": [
   "crates/drivers/chroma/src/health.rs"
@@ -77473,6 +77427,9 @@
  ],
  "«{0}» es un vector BYTE: toma enteros de -128 a 127, no {1} (Solr lo cambiaría sin avisar).": [
   "crates/drivers/solr/src/vectors.rs"
+ ],
+ "«{0}» es un vector disperso: el servidor propio de Chroma no los guarda, y la colección se crea sin él.": [
+  "crates/drivers/chroma/src/ddl.rs"
  ],
  "«{0}» es un vector: Qdrant indexa campos del payload": [
   "crates/dbine-schema/src/dialect/qdrant.rs"

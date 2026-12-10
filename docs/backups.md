@@ -64,9 +64,10 @@ For these, use the engine's own backups (below).
 
 These are made by the engine itself (`BACKUP DATABASE` in SQL Server,
 `BACKUP … TO Disk(…)` in ClickHouse, Elasticsearch, Qdrant and Milvus 3.0 snapshots, Weaviate's
-backup modules, Chroma Cloud forks, the backups and collections of a Pinecone project, the tags
+backup modules, the backups and collections of a Pinecone project, the tags
 on a LanceDB table's versions, the file copies of Faiss…),
-where they exist (HelixDB has none: its API has no backup call, so its storage is copied
+where they exist (Chroma has none: its API has no backup call, so its own server's data directory is copied
+with the server stopped, and Chroma Cloud's forks are no longer offered, as Chroma Cloud is shutting down; HelixDB has none: its API has no backup call, so its storage is copied
 with the server stopped or with the storage provider's snapshots; Ahnlich has none: it saves its data to a file when started
 with `--enable-persistence`, and a backup is a copy of that file):
 

@@ -2,8 +2,9 @@
 //! round trip, the healthcheck (executor and log client ready), the
 //! pre-flight checks (the largest batch, base64), the key's identity, the
 //! tenant's databases and, for the connection's database, its collections
-//! with their counts and settings and, on Chroma Cloud, how much of each is
-//! still unindexed (`indexing_status`). Chroma has no `/metrics` and no
+//! with their counts and settings and, when the server reports it (Chroma
+//! Cloud), how much of each is still unindexed (`indexing_status`): the
+//! figure and its column appear only then. Chroma has no `/metrics` and no
 //! telemetry: there is no CPU, memory or connection figure to show, and a
 //! note says so.
 
@@ -202,7 +203,9 @@ pub fn build(i: &Inputs) -> MonitorSnapshot {
         );
     }
 
-    // The collections.
+    // The collections; what is left to index only where the server says.
+    // (The columns stay one literal list: the translation catalog reads
+    // them from it.)
     let mut t = MonitorTable::new(
         "collections",
         "Colecciones",
@@ -215,16 +218,22 @@ pub fn build(i: &Inputs) -> MonitorSnapshot {
             "sin indexar",
         ],
     );
+    if indexing.is_empty() {
+        t.columns.pop();
+    }
     for c in i.collections.iter().take(MAX_ROWS) {
         let (index, space) = index_of(&c.info);
-        t.rows.push(vec![
+        let mut row = vec![
             serde_json::Value::String(c.name.clone()),
             cell(c.count.map(serde_json::Value::from)),
             cell(c.dimension().map(serde_json::Value::from)),
             cell(index.map(serde_json::Value::from)),
             cell(space.map(serde_json::Value::from)),
-            cell(unindexed(&c.name).map(serde_json::Value::from)),
-        ]);
+        ];
+        if !indexing.is_empty() {
+            row.push(cell(unindexed(&c.name).map(serde_json::Value::from)));
+        }
+        t.rows.push(row);
     }
     s.tables.push(t);
 
@@ -247,12 +256,6 @@ pub fn build(i: &Inputs) -> MonitorSnapshot {
             "La tabla de colecciones muestra {MAX_ROWS} de {}.",
             i.collections.len()
         ));
-    }
-    if i.cloud.is_some_and(|c| c.local) {
-        s.notes.push(
-            "Lo que falta indexar de cada colección (indexing_status) lo informa Chroma Cloud: este servidor no lo tiene."
-                .into(),
-        );
     }
     if !i.refused.is_empty() {
         s.notes
@@ -304,7 +307,7 @@ impl ChromaSession {
         self.count_some(&self.database, &mut collections, MAX_COUNTED)
             .await;
         let cloud = self
-            .cloud_reads(&self.database, &collections, MAX_COUNTED, false)
+            .cloud_reads(&self.database, &collections, MAX_COUNTED)
             .await;
         Ok(build(&Inputs {
             version: &self.version,
@@ -398,7 +401,7 @@ mod tests {
             .metrics
             .iter()
             .all(|m| m.help.is_some() && m.source.is_some()));
-        // No unindexed figure without Chroma Cloud.
+        // No unindexed figure, column or note where the server has none.
         assert!(!s.metrics.iter().any(|m| m.key == "unindexed_ops"));
         assert_eq!(info(&s, "Versión de la API"), Some("Chroma 1.0.0"));
         assert_eq!(info(&s, "Tenant"), Some("default_tenant"));
@@ -412,14 +415,7 @@ mod tests {
         assert_eq!(t.key, "collections");
         assert_eq!(
             t.columns,
-            [
-                "colección",
-                "registros",
-                "dimensión",
-                "índice",
-                "distancia",
-                "sin indexar"
-            ]
+            ["colección", "registros", "dimensión", "índice", "distancia"]
         );
         assert_eq!(
             t.rows[0],
@@ -429,7 +425,6 @@ mod tests {
                 serde_json::json!(3),
                 serde_json::json!("hnsw"),
                 serde_json::json!("cosine"),
-                serde_json::Value::Null
             ]
         );
         assert_eq!(t.rows[1][3], "spann");
@@ -441,7 +436,8 @@ mod tests {
             "{:?}",
             s.notes
         );
-        assert!(s.notes.iter().any(|n| n.contains("indexing_status")));
+        assert!(!s.notes.iter().any(|n| n.contains("indexing_status")));
+        assert!(!s.notes.iter().any(|n| n.contains("Chroma Cloud")));
         assert!(
             s.notes.iter().any(|n| n.contains("20 de 25")),
             "{:?}",
@@ -478,6 +474,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(metric(&s, "unindexed_ops").value, Some(4.0));
+        assert_eq!(s.tables[0].columns[5], "sin indexar");
         assert_eq!(s.tables[0].rows[0][5], serde_json::json!(4));
         assert_eq!(info(&s, "Usuario de la clave"), Some("u-1"));
         assert!(!s.notes.iter().any(|n| n.contains("indexing_status")));

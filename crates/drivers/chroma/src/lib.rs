@@ -25,7 +25,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-mod backup;
 mod browse;
 mod collection;
 mod ddl;
@@ -229,17 +228,17 @@ pub fn error_text(status: u16, body: &str) -> String {
         // Chroma answers an unknown route with an empty 404.
         (true, 404) => "La API de Chroma no tiene esa ruta (HTTP 404)".into(),
         (true, _) => format!("HTTP {status}"),
-        // What only Chroma Cloud implements: a 501, or the 500 of
+        // What the server doesn't implement: a 501, or the 500 of
         // indexing_status on Chroma's own server.
         (false, 501) | (false, 500) if status == 501 || message.ends_with("is not implemented") => {
-            format!("Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: {message} (HTTP {status})")
+            format!("Este servidor de Chroma no implementa ese pedido. Lo que dijo el servidor: {message} (HTTP {status})")
         }
         (false, _) => format!("{message} (HTTP {status})"),
     }
 }
 
 /// The server answered that it doesn't implement the request: Chroma's own
-/// server, for what only Chroma Cloud has (see [`error_text`]).
+/// server, for what only Chroma Cloud had (see [`error_text`]).
 pub fn local_only(e: &Error) -> bool {
     matches!(e, Error::Query(m)
         if m.ends_with("(HTTP 501)") || m.ends_with("is not implemented (HTTP 500)"))
@@ -295,15 +294,6 @@ impl Driver for Chroma {
     /// a collection (see `deps`).
     fn supports_dependencies(&self) -> bool {
         true
-    }
-
-    /// Chroma Cloud's forks (see `backup`).
-    fn backup(&self) -> Option<dbine_driver::BackupSpec> {
-        Some(backup::spec())
-    }
-
-    fn backup_script(&self, action: &dbine_driver::BackupAction) -> Result<String> {
-        backup::script(action)
     }
 
     /// Collections, with `PUT … new_name` (see `rename`).
@@ -1272,11 +1262,6 @@ impl Session for ChromaSession {
         unsupported::err(unsupported::SCHEDULER)
     }
 
-    /// Forks are collections like any other: nothing lists them as such.
-    async fn backups(&mut self, _database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
-        unsupported::err(unsupported::BACKUP_LIST)
-    }
-
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         let cmds = console::parse_located(text).map_err(|e| {
             Error::from(
@@ -1402,6 +1387,34 @@ mod tests {
         assert!(c.create_database && c.drop_database && c.vectors);
     }
 
+    /// Chroma Cloud's forks were the only native backups, and Chroma Cloud
+    /// is shutting down: the Backups tab offers none (DBine's own copies
+    /// only), and no backup script is written.
+    #[test]
+    fn no_native_backups() {
+        assert!(Chroma.backup().is_none());
+        let action = dbine_driver::BackupAction::Backup {
+            database: Some(DEFAULT_DATABASE.into()),
+            options: [("collection".to_string(), "docs".to_string())].into(),
+        };
+        assert!(matches!(
+            Chroma.backup_script(&action),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    /// The search panel offers what Chroma's own server runs: a dense
+    /// vector with the grid's filters, never the hybrid (vectors and
+    /// keywords) or sparse search only Chroma Cloud's `search` had.
+    #[test]
+    fn the_search_panel_offers_no_hybrid_search() {
+        let spec = Chroma.vector_search_spec().expect("vector search");
+        assert!(spec.fusions.is_empty(), "{:?}", spec.fusions);
+        assert!(!spec.keyword_field && !spec.sparse && !spec.server_text);
+        assert!(!spec.threshold && spec.metrics.is_empty());
+        assert!(spec.filters);
+    }
+
     #[tokio::test]
     async fn a_read_only_connection_refuses_with_a_whole_sentence() {
         let mut s = offline(true);
@@ -1498,7 +1511,6 @@ mod tests {
                     .await,
             ),
             reason(s.key_range(&obj, "id").await),
-            reason(s.backups(None).await),
             reason(Chroma.rename_database_script("a", "b", &[])),
             reason(Chroma.alter_database_script("a", &Default::default())),
             reason(s.job_references("x", "j", &scan).await),
@@ -1536,15 +1548,16 @@ mod tests {
     }
 
     #[test]
-    fn what_only_chroma_cloud_has_says_so() {
+    fn what_the_server_doesnt_implement_says_so_without_naming_chroma_cloud() {
         let fork = error_text(
             501,
             r#"{"error":"ChromaError","message":"Collection forking is unsupported for local chroma"}"#,
         );
         assert_eq!(
             fork,
-            "Este servidor de Chroma no lo implementa: solo Chroma Cloud tiene forks, búsquedas con search, vectores dispersos, estado del índice y funciones adjuntas. Lo que dijo el servidor: Collection forking is unsupported for local chroma (HTTP 501)"
+            "Este servidor de Chroma no implementa ese pedido. Lo que dijo el servidor: Collection forking is unsupported for local chroma (HTTP 501)"
         );
+        assert!(!fork.contains("Chroma Cloud"), "{fork}");
         assert!(local_only(&Error::Query(fork)));
         // The local server's indexing_status: a 500 that says it isn't there.
         let status = error_text(

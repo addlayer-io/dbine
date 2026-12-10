@@ -33,6 +33,8 @@
 
 - **Vector databases in a family of their own:** the new connection dialog and the welcome page group Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, FAISS and Ahnlich under **Vector**, apart from the search engines (Elasticsearch, OpenSearch, Solr, Manticore).
 
+- **Chroma without what only Chroma Cloud had:** Chroma Cloud is shutting down, so Chroma connections no longer offer options only it had: backups (forks), SPANN indexes and sparse (BM25) columns in the collection designer, and its suggestions in the console. Converting a table into a Chroma collection makes its SPANN index HNSW and keeps a sparse vector as text in the metadata. Connecting to Chroma Cloud with its key still works, and existing collections still show their indexes and sparse vectors.
+
 ### Fixes
 
 - **The assistant writes the right row limit for your engine:** when an answer used another engine's limit (`LIMIT` on SQL Server, Sybase or Oracle, `TOP` on PostgreSQL, MySQL or SQLite), which fails on your server, DBine asks the model once more to rewrite it.

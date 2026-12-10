@@ -8,22 +8,27 @@
 //!   created), `uri` when records have one, the metadata keys (Chroma
 //!   declares none: they're told about in a comment), the embedding
 //!   (`vector(768)`: Chroma keeps one per record and fixes its size with the
-//!   first one written) and sparse vectors (`sparse_vector`, metadata keys
-//!   with their own index; Chroma Cloud only). Column options:
-//!   `inverted_index` (`false`: Chroma doesn't index that metadata key) and,
-//!   for a sparse vector, `bm25`.
-//! - **The vector index** ([`IndexDef::vector`]) on the embedding: `hnsw`
-//!   (Chroma's own server) or `spann` (Chroma Cloud), its space (`cosine`,
-//!   `l2`, `ip`) and parameters: `m` (`max_neighbors`), `ef_construction`,
-//!   `ef_search` and the rest by Chroma's names. Without one the collection
-//!   gets `l2` (Chroma's default, which doesn't normalize the vectors), and
-//!   the script says so.
+//!   first one written). Column option: `inverted_index` (`false`: Chroma
+//!   doesn't index that metadata key).
+//! - **The vector index** ([`IndexDef::vector`]) on the embedding: `hnsw`,
+//!   its space (`cosine`, `l2`, `ip`) and parameters: `m`
+//!   (`max_neighbors`), `ef_construction`, `ef_search` and the rest by
+//!   Chroma's names. Without one the collection gets `l2` (Chroma's
+//!   default, which doesn't normalize the vectors), and the script says so.
+//! - **What only Chroma Cloud had** (shutting down) is never offered nor
+//!   written: a SPANN index (read from an existing collection, or a clone of
+//!   one) is made HNSW with its space, as Chroma's own server does with a
+//!   SPANN configuration; a sparse vector column (`sparse_vector`, which the
+//!   own server refuses) gets no index, and the collection is made without
+//!   it. Both are said in the script. [`crate::schema`] still reads them
+//!   from an existing collection, and [`crate::sync`] still changes a SPANN
+//!   index's parameters in place.
 //! - **Table options**: `metadata` (the collection's own, a JSON object)
 //!   and `embedding_function` (what the clients use, JSON).
 //!
 //! The request is `POST /collections` with the `configuration`; or, when a
-//! key's index differs from the defaults (an inverted index off, a sparse
-//! vector index), with the `schema` (Chroma takes one or the other).
+//! key's index differs from the defaults (an inverted index off), with the
+//! `schema` (Chroma takes one or the other).
 
 use crate::collection::{metadata_value_type, without_nulls};
 use dbine_driver::vector::{metric, param};
@@ -46,7 +51,8 @@ pub const HNSW_UPDATABLE: &[&str] = &[
     "sync_threshold",
     "batch_size",
 ];
-/// SPANN parameters Chroma changes in place.
+/// SPANN parameters Chroma changes in place (an existing SPANN index, on
+/// Chroma Cloud: see [`crate::sync`]).
 pub const SPANN_UPDATABLE: &[&str] = &["ef_search", "search_nprobe"];
 
 /// Every HNSW parameter Chroma knows, by its own name.
@@ -59,7 +65,7 @@ pub const HNSW_PARAMS: &[&str] = &[
     "sync_threshold",
     "batch_size",
 ];
-/// Every SPANN parameter Chroma knows.
+/// Every SPANN parameter Chroma knows (read and changed, never made).
 pub const SPANN_PARAMS: &[&str] = &[
     "search_nprobe",
     "search_rng_factor",
@@ -107,7 +113,6 @@ pub fn designer() -> DesignerSpec {
         label: "Nueva colección",
         data_types: vec![
             "vector(768)",
-            "sparse_vector",
             "string",
             "integer",
             "float",
@@ -122,18 +127,11 @@ pub fn designer() -> DesignerSpec {
         comments: false,
         indexes: true,
         foreign_keys: false,
-        column_options: vec![
-            tri(
-                "inverted_index",
-                "Índice invertido",
-                "No: Chroma no indexa esta clave de los metadatos (no se puede filtrar por ella, y escribir es más rápido).",
-            ),
-            tri(
-                "bm25",
-                "BM25",
-                "Solo vectores dispersos (Chroma Cloud): Sí, el vector es de BM25.",
-            ),
-        ],
+        column_options: vec![tri(
+            "inverted_index",
+            "Índice invertido",
+            "No: Chroma no indexa esta clave de los metadatos (no se puede filtrar por ella, y escribir es más rápido).",
+        )],
         table_options: vec![
             json_field(
                 "metadata",
@@ -147,15 +145,16 @@ pub fn designer() -> DesignerSpec {
             ),
         ],
         columns_required: false,
+        // HNSW only. These parameters are every algorithm's (an empty list),
+        // so an existing collection's SPANN index (Chroma Cloud), which the
+        // designer still shows, keeps showing them.
         vector_indexes: Some(VectorIndexSpec {
-            algorithms: vec!["hnsw", "spann"],
+            algorithms: vec!["hnsw"],
             metrics: vec![metric::COSINE, metric::L2, metric::IP],
             params: vec![
-                p(param::M, &["hnsw", "spann"], "16"),
-                p(param::EF_CONSTRUCTION, &["hnsw", "spann"], "100"),
-                p("ef_search", &["hnsw", "spann"], "100"),
-                p("search_nprobe", &["spann"], ""),
-                p("write_nprobe", &["spann"], ""),
+                p(param::M, &[], "16"),
+                p(param::EF_CONSTRUCTION, &[], "100"),
+                p("ef_search", &[], "100"),
             ],
             filter_columns: false,
         }),
@@ -327,7 +326,7 @@ pub fn index_settings(
         }
         if key == param::QUANTIZATION {
             notes.push(format!(
-                "Chroma no cuantiza los vectores de «{column}» desde su API (Chroma Cloud lo decide): «{v}» no se aplica."
+                "Chroma no cuantiza los vectores de «{column}» desde su API: «{v}» no se aplica."
             ));
             continue;
         }
@@ -343,25 +342,10 @@ pub fn index_settings(
     Ok((algorithm.to_string(), settings))
 }
 
-/// The schema key overrides a column asks for: a metadata key's inverted
-/// index turned off, a sparse vector's index.
+/// The schema key override a column asks for: a metadata key's inverted
+/// index turned off. (A sparse vector's index is never made: see the
+/// module's docs.)
 fn key_override(c: &ColumnDef) -> Result<Option<J>> {
-    let enabled = |on: bool, config: Obj| {
-        J::Obj(vec![
-            ("enabled".into(), J::Bool(on)),
-            ("config".into(), J::Obj(config)),
-        ])
-    };
-    if is_sparse_type(&c.data_type) {
-        let mut config = Obj::new();
-        if let Some(b) = opt(&c.options, "bm25") {
-            config.push(("bm25".into(), J::Bool(b == "true")));
-        }
-        return Ok(Some(J::Obj(vec![(
-            "sparse_vector".into(),
-            J::Obj(vec![("sparse_vector_index".into(), enabled(true, config))]),
-        )])));
-    }
     if opt(&c.options, "inverted_index") != Some("false") {
         return Ok(None);
     }
@@ -375,9 +359,40 @@ fn key_override(c: &ColumnDef) -> Result<Option<J>> {
         vt.to_string(),
         J::Obj(vec![(
             format!("{vt}_inverted_index"),
-            enabled(false, Obj::new()),
+            J::Obj(vec![
+                ("enabled".into(), J::Bool(false)),
+                ("config".into(), J::Obj(Obj::new())),
+            ]),
         )]),
     )])))
+}
+
+/// The index a new collection gets for `column`: HNSW. A SPANN one (read
+/// from an existing collection of Chroma Cloud's, or a clone of one) keeps
+/// its space and the parameters HNSW takes too; the rest are said.
+fn as_hnsw(
+    column: &str,
+    algorithm: String,
+    settings: Obj,
+    notes: &mut Vec<String>,
+) -> (String, Obj) {
+    if algorithm != "spann" {
+        return (algorithm, settings);
+    }
+    let (kept, dropped): (Obj, Obj) = settings
+        .into_iter()
+        .partition(|(k, _)| k == "space" || HNSW_PARAMS.contains(&k.as_str()));
+    notes.push(format!(
+        "Chroma crea el índice de «{column}» con HNSW, no con SPANN, y la misma distancia."
+    ));
+    if !dropped.is_empty() {
+        let names: Vec<&str> = dropped.iter().map(|(k, _)| k.as_str()).collect();
+        notes.push(format!(
+            "Los parámetros de SPANN que HNSW no tiene no se aplican: {}.",
+            names.join(", ")
+        ));
+    }
+    ("hnsw".into(), kept)
 }
 
 /// What `POST /collections` takes for `t`, and the notes the script says
@@ -408,12 +423,16 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
             .strip_prefix("metadata.")
             .filter(|k| crate::rows::RESERVED.contains(k))
             .unwrap_or(col);
+        if is_sparse_type(&c.data_type) {
+            out.notes.push(format!(
+                "«{col}» es un vector disperso: el servidor propio de Chroma no los guarda, y la colección se crea sin él."
+            ));
+            continue;
+        }
         if let Some(o) = key_override(c)? {
             keys.push((key.to_string(), o));
         }
-        if !is_sparse_type(&c.data_type) {
-            metadata.push(key);
-        }
+        metadata.push(key);
     }
     if dense.len() > 1 {
         let names: Vec<&str> = dense.iter().map(|(c, _)| c.name.trim()).collect();
@@ -436,14 +455,16 @@ pub fn plan(t: &TableSchema) -> Result<Plan> {
                     "Chroma fija el tamaño de los embeddings ({d}) con el primero que se escribe."
                 ));
             }
-            index_settings(t, col, &mut out.notes)?
+            let (algorithm, settings) = index_settings(t, col, &mut out.notes)?;
+            as_hnsw(col, algorithm, settings, &mut out.notes)
         }
         None => {
             out.notes.push(
                 "La colección no tiene columna vector: Chroma necesita un embedding en cada registro."
                     .into(),
             );
-            index_settings(t, "embedding", &mut Vec::new())?
+            let (algorithm, settings) = index_settings(t, "embedding", &mut Vec::new())?;
+            as_hnsw("embedding", algorithm, settings, &mut Vec::new())
         }
     };
     for ix in t.indexes.iter().filter(|i| i.vector.is_none()) {
@@ -662,18 +683,18 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn drop_if_exists_and_spann() {
+    fn drop_if_exists() {
         let t = table(
             vec![col("embedding", "vector(3)", &[])],
-            vec![vix("embedding", "spann", "ip", &[("search_nprobe", "64")])],
+            vec![vix("embedding", "hnsw", "ip", &[("ef_search", "64")])],
         );
         let parts = DdlParts { drop: true, ..ALL };
         let reqs = requests(&table_ddl(&t, parts).unwrap());
         assert_eq!(reqs[0].0, "DELETE");
         assert_eq!(reqs[0].1, "/collections/docs?dbine_records_first=true");
         assert_eq!(
-            reqs[1].2.at(&["configuration", "spann"]).unwrap().compact(),
-            r#"{"space":"ip","search_nprobe":64}"#
+            reqs[1].2.at(&["configuration", "hnsw"]).unwrap().compact(),
+            r#"{"space":"ip","ef_search":64}"#
         );
         // "If not exists": Chroma's get_or_create.
         let parts = DdlParts {
@@ -713,12 +734,11 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_key_without_its_index_or_a_sparse_vector_makes_a_schema() {
+    fn a_key_without_its_index_makes_a_schema() {
         let t = table(
             vec![
                 col("body", "string", &[("inverted_index", "false")]),
                 col("n", "integer", &[("inverted_index", "false")]),
-                col("bm25", "sparse_vector", &[("bm25", "true")]),
                 col("embedding", "vector(3)", &[]),
             ],
             vec![vix("embedding", "hnsw", "cosine", &[("m", "20")])],
@@ -735,12 +755,68 @@ pub(crate) mod tests {
             r#"{"int":{"int_inverted_index":{"enabled":false,"config":{}}}}"#
         );
         assert_eq!(
-            keys.get("bm25").unwrap().compact(),
-            r#"{"sparse_vector":{"sparse_vector_index":{"enabled":true,"config":{"bm25":true}}}}"#
-        );
-        assert_eq!(
             keys.get("#embedding").unwrap().compact(),
             r#"{"float_list":{"vector_index":{"enabled":true,"config":{"space":"cosine","hnsw":{"max_neighbors":20}}}}}"#
+        );
+    }
+
+    /// What only Chroma Cloud had is never written, also when the schema
+    /// comes from an existing collection (a clone, a migration): SPANN is
+    /// made HNSW with its space, a sparse vector gets no index, and the
+    /// script says both.
+    #[test]
+    fn spann_and_sparse_vectors_are_never_written() {
+        let t = table(
+            vec![
+                col("embedding", "vector(3)", &[]),
+                col("bm25", "sparse_vector", &[("bm25", "true")]),
+                col("genre", "string", &[]),
+            ],
+            vec![vix(
+                "embedding",
+                "spann",
+                "ip",
+                &[("search_nprobe", "64"), ("ef_search", "90")],
+            )],
+        );
+        let script = table_ddl(&t, ALL).unwrap();
+        assert!(!script.contains("\"spann\""), "{script}");
+        assert!(!script.contains("sparse_vector"), "{script}");
+        assert!(!script.contains("bm25\""), "{script}");
+        let body = requests(&script).remove(0).2;
+        assert!(body.get("schema").is_none(), "{script}");
+        assert_eq!(
+            body.at(&["configuration", "hnsw"]).unwrap().compact(),
+            r#"{"space":"ip","ef_search":90}"#
+        );
+        assert!(
+            script.contains("# Chroma crea el índice de «embedding» con HNSW, no con SPANN"),
+            "{script}"
+        );
+        assert!(script.contains("no se aplican: search_nprobe."), "{script}");
+        assert!(
+            script.contains("# «bm25» es un vector disperso"),
+            "{script}"
+        );
+        // The metadata keys the comment lists: not the sparse vector.
+        assert!(
+            script.contains("Claves de los metadatos: genre."),
+            "{script}"
+        );
+        // Nothing to say for a SPANN index with only what HNSW has.
+        let t = table(
+            vec![col("embedding", "vector(3)", &[])],
+            vec![vix("embedding", "spann", "cosine", &[])],
+        );
+        let script = table_ddl(&t, ALL).unwrap();
+        assert!(!script.contains("no se aplican"), "{script}");
+        assert_eq!(
+            requests(&script)[0]
+                .2
+                .at(&["configuration", "hnsw"])
+                .unwrap()
+                .compact(),
+            r#"{"space":"cosine"}"#
         );
     }
 
@@ -817,11 +893,44 @@ pub(crate) mod tests {
         let d = designer();
         assert_eq!(d.kind, "collection");
         let vi = d.vector_indexes.unwrap();
-        assert_eq!(vi.algorithms, ["hnsw", "spann"]);
+        assert_eq!(vi.algorithms, ["hnsw"]);
         assert_eq!(vi.metrics, ["cosine", "l2", "ip"]);
         let t = templates();
         let script = t[0].template.replace("{name}", "dbine_x");
         let reqs = requests(&script);
         assert_eq!(reqs[0].1, "/collections");
+    }
+
+    /// Chroma Cloud is shutting down: the designer offers nothing only it
+    /// had, neither SPANN nor sparse vector (BM25) columns.
+    #[test]
+    fn the_designer_offers_nothing_only_chroma_cloud_had() {
+        let d = designer();
+        let vi = d.vector_indexes.as_ref().unwrap();
+        assert!(!vi.algorithms.contains(&"spann"), "{:?}", vi.algorithms);
+        for p in &vi.params {
+            assert!(!p.algorithms.contains(&"spann"), "{}", p.key);
+            assert!(
+                !["search_nprobe", "write_nprobe"].contains(&p.key),
+                "{}",
+                p.key
+            );
+        }
+        assert!(
+            !d.data_types.iter().any(|t| is_sparse_type(t)),
+            "{:?}",
+            d.data_types
+        );
+        let keys: Vec<&str> = d.column_options.iter().map(|f| f.key).collect();
+        assert_eq!(keys, ["inverted_index"]);
+        let texts: Vec<&str> = d
+            .column_options
+            .iter()
+            .chain(&d.table_options)
+            .flat_map(|f| [f.label, f.help, f.placeholder])
+            .collect();
+        for t in texts {
+            assert!(!t.contains("Chroma Cloud") && !t.contains("BM25"), "{t}");
+        }
     }
 }
