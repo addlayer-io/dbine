@@ -9,7 +9,7 @@ _Updated 2026-12-10._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 9 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 15 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -27,6 +27,12 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | OSV-RUSTSEC-2026-0659-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `Cargo.lock` | upgrade to 1.0.156 |
 | OSV-RUSTSEC-2026-0659-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.156 |
 | OSV-RUSTSEC-2026-0659-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `fuzz/Cargo.lock` | upgrade to 1.0.156 |
+| OSV-RUSTSEC-2026-0662-p521-13ee4b | MEDIUM | osv | p521 0.14.0: `p521` can potentially leak private keys used with digest/prehash signing APIs | `Cargo.lock` | upgrade to 0.14.1 |
+| OSV-RUSTSEC-2026-0665-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Path traversal in `FileTransport::read` allows reading emails outside of its directory | `Cargo.lock` | upgrade to 0.11.26 |
+| OSV-RUSTSEC-2026-0666-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Quadratic conversion of line endings allows denial of service | `Cargo.lock` | upgrade to 0.11.26 |
+| OSV-RUSTSEC-2026-0667-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Predictable MIME boundaries on `wasm32-unknown-unknown` allow MIME part injection | `Cargo.lock` | upgrade to 0.11.26 |
+| OSV-RUSTSEC-2026-0668-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: CR and LF in custom header names allow header injection | `Cargo.lock` | upgrade to 0.11.26 |
+| OSV-RUSTSEC-2026-0669-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Line breaks in SMTP command arguments allow SMTP command injection | `Cargo.lock` | upgrade to 0.11.26 |
 
 ## What the last scans covered
 
@@ -34,9 +40,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 1 open | Text-only changes after e84874b5, and code the release did not change. |
 | codeql | 2026-12-10 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-10 | every lockfile (Cargo, npm) at [`29f138007`](https://github.com/addlayer-io/dbine/commit/29f1380074a9) | 9 open | — |
+| osv | 2026-12-10 | every lockfile (Cargo, npm) at [`63d6017aa`](https://github.com/addlayer-io/dbine/commit/63d6017aa31f) | 15 open | — |
 | scorecard | 2026-12-10 | repository settings and workflows at [`29f138007`](https://github.com/addlayer-io/dbine/commit/29f1380074a9) | score 7.2/10 | — |
-| trivy | 2026-12-10 | whole repository at [`29f138007`](https://github.com/addlayer-io/dbine/commit/29f1380074a9) | 0 open | — |
+| trivy | 2026-12-10 | whole repository at [`63d6017aa`](https://github.com/addlayer-io/dbine/commit/63d6017aa31f) | 0 open | — |
 
 ## Not counted, and why
 

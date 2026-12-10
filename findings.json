@@ -33,15 +33,15 @@
     {
       "source": "osv",
       "date": "2026-12-10",
-      "revision": "29f1380074a9",
+      "revision": "63d6017aa31f",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 9
+      "found": 15
     },
     {
       "source": "trivy",
       "date": "2026-12-10",
-      "revision": "29f1380074a9",
+      "revision": "63d6017aa31f",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -4763,6 +4763,78 @@
       "advisory": "RUSTSEC-2026-0659",
       "fixed_version": "1.0.156",
       "found": "2026-12-09",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0662-p521-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "p521 0.14.0: `p521` can potentially leak private keys used with digest/prehash signing APIs",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0662",
+      "fixed_version": "0.14.1",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0665-lettre-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "lettre 0.11.25: Path traversal in `FileTransport::read` allows reading emails outside of its directory",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0665",
+      "fixed_version": "0.11.26",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0666-lettre-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "lettre 0.11.25: Quadratic conversion of line endings allows denial of service",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0666",
+      "fixed_version": "0.11.26",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0667-lettre-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "lettre 0.11.25: Predictable MIME boundaries on `wasm32-unknown-unknown` allow MIME part injection",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0667",
+      "fixed_version": "0.11.26",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0668-lettre-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "lettre 0.11.25: CR and LF in custom header names allow header injection",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0668",
+      "fixed_version": "0.11.26",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0669-lettre-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "lettre 0.11.25: Line breaks in SMTP command arguments allow SMTP command injection",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0669",
+      "fixed_version": "0.11.26",
+      "found": "2026-12-10",
       "status": "open"
     },
     {
