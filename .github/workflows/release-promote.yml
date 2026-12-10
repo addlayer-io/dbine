@@ -1,0 +1,254 @@
+name: release-promote
+
+# Phase 2 of a release: publish the build that release.yml made in phase 1
+# (the stage), without building anything again (docs/release-promotion.md).
+#
+#   1. Actions › release › Run workflow, on the release branch, with the
+#      `version`: builds and signs everything, into a draft release.
+#   2. When that run is green, Actions › release-promote › Run workflow, on
+#      the same branch and commit, with the version and the stage run's id.
+#
+# `verify` only reads: the stage is a finished, fully green run of release.yml
+# made by hand on this very commit for this version, and its draft has every
+# installer, signature, the phone app and latest.json. Then `promote`, which
+# asks for the `release-promotion` environment's approval, publishes in an
+# order that is safe to repeat: the new driver hosts and their signed indexes
+# (an app never points to a driver that isn't there), the tag on the staged
+# commit, the release page, and only then the pruning, the provenance and the
+# packaging workflows. A failed run is repeated as it is (Re-run failed jobs),
+# not started again: a published index can't be taken back.
+#
+# The tag is created through the API with GITHUB_TOKEN, which starts no
+# workflow: release.yml's tag run doesn't build a second time.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "X.Y.Z: the version that was staged"
+        required: true
+        type: string
+      stage_run:
+        description: "Id of the stage run: release.yml run by hand with that version, on this same commit"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-promote
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Tests of the promotion checks
+        run: python3 scripts/test_release_promote.py
+
+      - id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$VERSION' is not a version (X.Y.Z)."; exit 1
+          fi
+          if ! [[ "$STAGE_RUN" =~ ^[0-9]+$ ]]; then
+            echo "::error::'$STAGE_RUN' is not a run id."; exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
+            echo "::error::Promote from the release branch, not from $GITHUB_REF."; exit 1
+          fi
+          TAG="v$VERSION"
+          mkdir check
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN" > check/run.json
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN/jobs?filter=latest&per_page=100" --jq '.jobs[]' > check/jobs.json
+          gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" -n stage-info -D check/stage
+          python3 scripts/release_promote.py verify-stage --run check/run.json --jobs check/jobs.json \
+            --info check/stage/stage-info.json --sha "$GITHUB_SHA" --version "$VERSION"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > check/releases.json
+          python3 scripts/release_promote.py verify-draft --releases check/releases.json --version "$VERSION"
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          python3 scripts/release_promote.py tag-plan --existing "$existing" --sha "$GITHUB_SHA"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Promoting $TAG"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Stage run: https://github.com/$GITHUB_REPOSITORY/actions/runs/$STAGE_RUN"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  promote:
+    needs: verify
+    runs-on: ubuntu-latest
+    # Where the owner's approval goes: add required reviewers (and a branch
+    # policy for the release branches) to this environment.
+    environment: release-promotion
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20"
+
+      # What the stage built and kept: per target, the new host files, their
+      # list and the index that describes them (release.yml, "Keep drivers").
+      - name: The stage's driver hosts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STAGE_RUN: ${{ inputs.stage_run }}
+        run: gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" -p 'dbine-drivers-*' -D staged-drivers
+
+      # Files first, then the index that points to them, target by target. The
+      # file ids are their versions, so a repeat uploads the same bytes, and
+      # the index is merged into the published one: repeating changes nothing.
+      - name: Publish the new driver versions
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::Missing secret TAURI_SIGNING_PRIVATE_KEY: the driver index can't be signed."
+            exit 1
+          fi
+          for pair in windows-x64:x86_64-pc-windows-msvc macos-arm64:aarch64-apple-darwin macos-x64:x86_64-apple-darwin linux-x64:x86_64-unknown-linux-gnu; do
+            name="${pair%%:*}"
+            target="${pair##*:}"
+            dir="staged-drivers/dbine-drivers-$name"
+            if [ ! -f "$dir/new-files.txt" ]; then
+              echo "::error::The stage left no driver record for $name ($dir/new-files.txt)."
+              exit 1
+            fi
+            echo "== $name ($target)"
+            if [ -s "$dir/new-files.txt" ]; then
+              (cd "$dir" && tr -d '\r' < new-files.txt | xargs gh release upload drivers --clobber)
+            fi
+            python3 scripts/driver_index.py publish "$target" "$dir"
+          done
+
+      # The tag goes on the commit the stage built, never anywhere else.
+      - name: Tag the staged commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          case "$(python3 scripts/release_promote.py tag-plan --existing "$existing" --sha "$GITHUB_SHA")" in
+            create) gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null ;;
+            keep) echo "$TAG is already on $GITHUB_SHA." ;;
+          esac
+
+      # The draft becomes the latest release: installed apps start seeing
+      # its latest.json now.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_page_notes.py "$TAG" > notes.md
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md --draft=false --latest --verify-tag
+          at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)"
+          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$TAG is on $at, not on $GITHUB_SHA."; exit 1; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url -q '"\(.tagName) draft=\(.isDraft) \(.url)"' | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The `drivers` release holds at most 1000 assets (release.yml, same job).
+  prune-drivers:
+    permissions:
+      contents: write
+    needs: promote
+    runs-on: ubuntu-latest
+    # One prune at a time (drivers.yml and release.yml prune too).
+    concurrency:
+      group: drivers-prune
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Delete driver hosts older than the last five versions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python3 scripts/prune-driver-assets.py --keep 5
+
+  # SLSA build provenance for every file on the release (release.yml, same
+  # job). It attests the files as the promotion found them, signed by this
+  # workflow; the build itself is the stage run's (see docs/release-promotion.md).
+  provenance:
+    permissions:
+      contents: write # upload the provenance to the release
+      id-token: write # Sigstore signing
+      attestations: write
+    needs: [verify, promote]
+    runs-on: ubuntu-latest
+    steps:
+      - name: The release's files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        # A rerun finds the provenance already there: it isn't one of the files.
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D assets
+          rm -f assets/*.intoto.jsonl
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        id: attest
+        with:
+          subject-path: assets/*
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          out="dbine-${TAG}.intoto.jsonl"
+          jq -c '.dsseEnvelope' "$BUNDLE" > "$out"
+          test -s "$out"
+          gh release upload "$TAG" "$out" -R "$GITHUB_REPOSITORY" --clobber
+
+  # The packaging workflows: a release published by GITHUB_TOKEN starts none
+  # (flathub.yml, winget.yml and aur.yml listen to a tag run of release.yml
+  # for that case), so they are started here, as release.yml's tag run would.
+  # Each opens its PR with its own token; a failure there doesn't touch the
+  # release.
+  packaging:
+    permissions:
+      actions: write
+    needs: [verify, promote]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start flathub, winget and aur
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify.outputs.tag }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          for wf in flathub winget aur; do
+            gh workflow run "$wf.yml" --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f "tag=$TAG" -f dry_run=false
+          done
