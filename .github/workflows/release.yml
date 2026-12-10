@@ -96,7 +96,8 @@ jobs:
             if [ "$GITHUB_REF_TYPE" != "branch" ]; then
               echo "::error::Stage a version from a branch, not from $GITHUB_REF."; exit 1
             fi
-            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$INPUT_VERSION" >/dev/null 2>&1; then
+            # Only a 404 means "no such tag"; any other answer stops the stage.
+            if [ -n "$(python3 scripts/release_promote.py tag-sha --repo "$GITHUB_REPOSITORY" --tag "v$INPUT_VERSION")" ]; then
               echo "::error::The tag v$INPUT_VERSION already exists: a tag never moves, so that version can't be staged."; exit 1
             fi
             if [[ "$(gh release view "v$INPUT_VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" == "false" ]]; then

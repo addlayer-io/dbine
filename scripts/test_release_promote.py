@@ -4,6 +4,7 @@
 import json
 import os
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -114,6 +115,97 @@ class DraftTests(unittest.TestCase):
 
     def test_other_versions_are_ignored(self):
         self.assertEqual(rp.draft_problems([release(version="1.8.0", draft=False), release()], VERSION), [])
+
+
+class TagLookupTests(unittest.TestCase):
+    def api(self, table):
+        def call(repo, path):
+            return table[path]
+        return call
+
+    def test_only_a_404_means_there_is_no_tag(self):
+        self.assertEqual(rp.tag_sha("o/r", "v1.9.0", self.api({"git/ref/tags/v1.9.0": (404, None)})), "")
+
+    def test_any_other_failure_is_an_error_not_an_absent_tag(self):
+        def boom(repo, path):
+            raise RuntimeError("HTTP 502")
+        with self.assertRaises(RuntimeError):
+            rp.tag_sha("o/r", "v1.9.0", boom)
+
+    def test_a_lightweight_tag_is_its_commit(self):
+        table = {"git/ref/tags/v1.9.0": (200, {"object": {"type": "commit", "sha": SHA}})}
+        self.assertEqual(rp.tag_sha("o/r", "v1.9.0", self.api(table)), SHA)
+
+    def test_an_annotated_tag_is_followed_to_its_commit(self):
+        table = {
+            "git/ref/tags/v1.9.0": (200, {"object": {"type": "tag", "sha": "t" * 40}}),
+            f"git/tags/{'t' * 40}": (200, {"object": {"type": "commit", "sha": SHA}}),
+        }
+        self.assertEqual(rp.tag_sha("o/r", "v1.9.0", self.api(table)), SHA)
+
+    def test_an_annotated_tag_that_can_t_be_read_is_an_error(self):
+        table = {
+            "git/ref/tags/v1.9.0": (200, {"object": {"type": "tag", "sha": "t" * 40}}),
+            f"git/tags/{'t' * 40}": (404, None),
+        }
+        with self.assertRaises(RuntimeError):
+            rp.tag_sha("o/r", "v1.9.0", self.api(table))
+
+
+class SingleObjectTests(unittest.TestCase):
+    """`gh api --paginate --jq` prints one object when there is only one."""
+
+    def test_a_single_release_object_is_a_list_of_one(self):
+        self.assertEqual(rp.draft_problems(release(), VERSION), [])
+
+    def test_a_single_job_object_or_a_jobs_wrapper_both_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            def write(name, value):
+                path = os.path.join(d, name)
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(value, f)
+                return path
+            for jobs in (good_jobs(), {"total_count": 1, "jobs": good_jobs()}):
+                args = ["verify-stage", "--run", write("r.json", [good_run()]), "--jobs", write("j.json", jobs),
+                        "--info", write("i.json", [good_info()]), "--sha", SHA, "--version", VERSION]
+                self.assertEqual(rp.main(args), 0)
+            args = ["verify-stage", "--run", write("r.json", good_run()), "--jobs", write("j.json", {"name": "route", "conclusion": "success"}),
+                    "--info", write("i.json", good_info()), "--sha", SHA, "--version", VERSION]
+            self.assertEqual(rp.main(args), 1)  # one job alone isn't a green stage, and it doesn't crash
+
+
+class WorkflowTests(unittest.TestCase):
+    """What the workflows say, checked against what the script assumes."""
+
+    ROOT = HERE.parent / ".github" / "workflows"
+
+    def blocks(self, text):
+        """(job id, its text) of the top-level jobs of a workflow."""
+        body = text.split("\njobs:\n", 1)[1]
+        parts = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\s*$", body)
+        return list(zip(parts[1::2], parts[2::2]))
+
+    def test_the_jobs_a_stage_skips_are_the_ones_the_check_allows_to_be_skipped(self):
+        text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
+        gated = {name for name, block in self.blocks(text) if re.search(r"(?m)^    if: .*outputs\.publish == 'true'", block)}
+        self.assertEqual(gated, rp.PUBLISH_ONLY_JOBS)
+
+    def test_the_required_jobs_exist_in_release_yml(self):
+        text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
+        ids = {name for name, _ in self.blocks(text)}
+        for name in ("route", "android", "android-upload"):
+            self.assertIn(name, ids)
+        for target in rp.BUILD_JOBS:
+            self.assertIn(f"name: {target}", text)
+
+    def test_verify_can_see_drafts_and_promotion_is_guarded(self):
+        text = (self.ROOT / "release-promote.yml").read_text(encoding="utf-8")
+        verify = dict(self.blocks(text))["verify"]
+        # GitHub lists draft releases only to callers with push access.
+        self.assertRegex(verify, r"(?m)^      contents: write")
+        # The environment starts unprotected: the workflow checks the ref itself.
+        self.assertIn("release/*", verify)
+        self.assertRegex(dict(self.blocks(text))["promote"], r"(?m)^    needs: verify")
 
 
 class TagTests(unittest.TestCase):

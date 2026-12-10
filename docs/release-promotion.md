@@ -42,8 +42,10 @@ re-run the failed jobs of the same run: the draft is filled in again.
 Actions › release-promote › Run workflow, on **the same branch and commit**,
 with the version and the stage run's id.
 
-`verify` (read only) refuses to go on unless:
+`verify` (read only in practice; it has `contents: write` only because GitHub
+lists draft releases to callers with push access) refuses to go on unless:
 
+- the run is on a `release/*` branch;
 - the stage run is a finished, fully green run of `release.yml`, started by
   hand, on this commit (`GITHUB_SHA`), with the same version in its
   `stage-info`; the four app jobs, `android`, `android-upload` and all twenty
@@ -51,7 +53,9 @@ with the version and the stage run's id.
 - the draft `vX.Y.Z` is the only release of that version, still a draft, with
   the installer of every platform, each `.sig`, the dmgs, the `.deb`/`.rpm`,
   the APK and `latest.json`;
-- the tag doesn't exist, or already points to this commit. A tag never moves.
+- the tag doesn't exist, or already points to this commit (an annotated tag is
+  followed to its commit; only a 404 counts as "no tag", any other API failure
+  stops the run). A tag never moves.
 
 `scripts/release_promote.py` holds these checks, with tests
 (`scripts/test_release_promote.py`).
@@ -64,11 +68,11 @@ with the version and the stage run's id.
    (`driver_index.py publish`), signs it with the updater key and uploads it.
    Files go before the index that points to them, and all four targets before
    the app.
-2. **Tag:** creates `vX.Y.Z` on the staged commit through the API.
+2. **Tag:** creates `vX.Y.Z` on the staged commit through the API, reads it
+   back and stops unless it is on that commit.
 3. **Release:** writes the release page (`scripts/release_page_notes.py`, the
    same text the tag path writes) and publishes the draft as the latest
-   release, with `--verify-tag`; it checks that the tag is on the staged commit.
-   Installed apps see the update from this moment.
+   release, with `--verify-tag`. Installed apps see the update from this moment.
 
 Then, as separate jobs: pruning the `drivers` release, the build provenance,
 and the packaging workflows (`flathub`, `winget`, `aur`), which are started
@@ -103,10 +107,14 @@ artifacts and stage again. Nothing was published.
   (it did in the dry run of 1.9.0). A stage builds the Windows installer and
   signs it, so the environment needs a branch policy for the release branches
   (`release/*`) as well. Until then, a stage can't pass.
-- **`release-promotion` environment:** created by GitHub the first time the
-  workflow runs, with no protection. Add the owner as a required reviewer and
-  limit it to `release/*` branches: that approval is what stands between a
-  green stage and a published release.
+- **`release-promotion` environment (before the first promotion):** GitHub
+  creates it the first time the workflow runs, with no protection. Create it
+  first, add the owner as a **required reviewer** and limit it to `release/*`
+  branches: that approval is what stands between a green stage and a published
+  release. The workflow doesn't rely on it alone: `verify` refuses any run that
+  isn't on a `release/*` branch, and the commit has to be the stage's. It
+  can't tell whether the reviewer exists, so check the environment's settings
+  once.
 
 ## Limits and things not verified
 

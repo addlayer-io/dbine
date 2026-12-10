@@ -43,8 +43,10 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    # GitHub lists draft releases only to callers with push access: with
+    # `contents: read` the staged draft would be invisible. The job only reads.
     permissions:
-      contents: read
+      contents: write
       actions: read
     outputs:
       version: ${{ steps.check.outputs.version }}
@@ -69,8 +71,11 @@ jobs:
           if ! [[ "$STAGE_RUN" =~ ^[0-9]+$ ]]; then
             echo "::error::'$STAGE_RUN' is not a run id."; exit 1
           fi
-          if [ "$GITHUB_REF_TYPE" != "branch" ]; then
-            echo "::error::Promote from the release branch, not from $GITHUB_REF."; exit 1
+          # The `release-promotion` environment is created unprotected on its
+          # first use, so its approval can't be the only guard: only a release
+          # branch can promote (the commit is also the stage's, checked below).
+          if [ "$GITHUB_REF_TYPE" != "branch" ] || [[ "$GITHUB_REF_NAME" != release/* ]]; then
+            echo "::error::Promote from a release/* branch (this run is on $GITHUB_REF), the one the stage was built on."; exit 1
           fi
           TAG="v$VERSION"
           mkdir check
@@ -81,7 +86,7 @@ jobs:
             --info check/stage/stage-info.json --sha "$GITHUB_SHA" --version "$VERSION"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[]' > check/releases.json
           python3 scripts/release_promote.py verify-draft --releases check/releases.json --version "$VERSION"
-          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          existing="$(python3 scripts/release_promote.py tag-sha --repo "$GITHUB_REPOSITORY" --tag "$TAG")"
           python3 scripts/release_promote.py tag-plan --existing "$existing" --sha "$GITHUB_SHA"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -155,11 +160,14 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
         run: |
           set -euo pipefail
-          existing="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+          existing="$(python3 scripts/release_promote.py tag-sha --repo "$GITHUB_REPOSITORY" --tag "$TAG")"
           case "$(python3 scripts/release_promote.py tag-plan --existing "$existing" --sha "$GITHUB_SHA")" in
             create) gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$GITHUB_SHA" > /dev/null ;;
             keep) echo "$TAG is already on $GITHUB_SHA." ;;
           esac
+          # Read it back: the release is published only on the staged commit.
+          at="$(python3 scripts/release_promote.py tag-sha --repo "$GITHUB_REPOSITORY" --tag "$TAG")"
+          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$TAG is on '$at', not on $GITHUB_SHA: not publishing."; exit 1; }
 
       # The draft becomes the latest release: installed apps start seeing
       # its latest.json now.
@@ -171,8 +179,6 @@ jobs:
           set -euo pipefail
           python3 scripts/release_page_notes.py "$TAG" > notes.md
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md --draft=false --latest --verify-tag
-          at="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)"
-          [ "$at" = "$GITHUB_SHA" ] || { echo "::error::$TAG is on $at, not on $GITHUB_SHA."; exit 1; }
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,url -q '"\(.tagName) draft=\(.isDraft) \(.url)"' | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The `drivers` release holds at most 1000 assets (release.yml, same job).
