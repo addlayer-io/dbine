@@ -116,7 +116,7 @@ mod tests {
     fn every_option() {
         assert_eq!(
             script("v", &o(&[("comment", "it's \\ ok"), ("location", "s3://datos/v/"), ("properties", "creador=ana\n\n equipo = ventas, sur \n")])).unwrap(),
-            "CREATE DATABASE `v`\nCOMMENT 'it\\'s \\\\ ok'\nLOCATION 's3://datos/v/'\nWITH DBPROPERTIES ('creador' = 'ana', 'equipo' = 'ventas, sur')"
+            "CREATE DATABASE `v`\nCOMMENT 'it\\047s \\\\ ok'\nLOCATION 's3://datos/v/'\nWITH DBPROPERTIES ('creador' = 'ana', 'equipo' = 'ventas, sur')"
         );
     }
 

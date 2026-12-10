@@ -142,7 +142,7 @@ mod tests {
     fn one_statement() {
         assert_eq!(
             script("ventas", &c(&[("prop:creador", "ana o'neil"), ("prop:equipo", ""), ("properties_add", "costo=bajo\n\nnivel = 2")])).unwrap(),
-            "ALTER DATABASE `ventas` SET DBPROPERTIES ('creador' = 'ana o\\'neil', 'equipo' = '', 'costo' = 'bajo', 'nivel' = '2')"
+            "ALTER DATABASE `ventas` SET DBPROPERTIES ('creador' = 'ana o\\047neil', 'equipo' = '', 'costo' = 'bajo', 'nivel' = '2')"
         );
         assert_eq!(
             script("ventas", &c(&[("properties_add", " ")])).unwrap(),

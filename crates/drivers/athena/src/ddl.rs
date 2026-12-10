@@ -1,6 +1,6 @@
 //! Table designer and CREATE TABLE in Athena's DDL, which is Hive's
-//! (backticks, `\'` escapes), for Iceberg tables or external tables over
-//! S3 files. No keys, indexes, NOT NULL or defaults in Athena.
+//! (backticks, backslash escapes in strings), for Iceberg tables or external
+//! tables over S3 files. No keys, indexes, NOT NULL or defaults in Athena.
 
 use aws_sdk_athena::types::TableMetadata;
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
@@ -67,9 +67,12 @@ pub fn designer() -> DesignerSpec {
     }
 }
 
-/// A Hive string literal.
+/// A Hive string literal. A quote goes in as the octal escape `\047`, not `\'`:
+/// scripts are split with Trino's rules, where `\'` ends the string, so a
+/// value with a quote would move every `;` after it in or out of a string.
+/// With no quote inside, Hive and the splitter agree on where it ends.
 pub(crate) fn lit(s: &str) -> String {
-    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"))
+    format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\047"))
 }
 
 pub(crate) fn q(name: &str) -> String {
@@ -352,7 +355,7 @@ mod tests {
         let s = table_ddl(&tt, CREATE).unwrap();
         assert_eq!(
             s,
-            "CREATE TABLE `ventas` (\n    `id` bigint COMMENT 'clave',\n    `ts` timestamp,\n    `pais` string COMMENT 'o\\'k'\n)\nPARTITIONED BY (day(ts), `pais`, bucket(16, id))\nLOCATION 's3://b/ventas/'\nTBLPROPERTIES (\n    'table_type' = 'ICEBERG',\n    'format' = 'parquet'\n);"
+            "CREATE TABLE `ventas` (\n    `id` bigint COMMENT 'clave',\n    `ts` timestamp,\n    `pais` string COMMENT 'o\\047k'\n)\nPARTITIONED BY (day(ts), `pais`, bucket(16, id))\nLOCATION 's3://b/ventas/'\nTBLPROPERTIES (\n    'table_type' = 'ICEBERG',\n    'format' = 'parquet'\n);"
         );
     }
 
@@ -369,7 +372,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             s,
-            "DROP TABLE IF EXISTS `ventas`;\nCREATE EXTERNAL TABLE `ventas` (\n    `id` bigint COMMENT 'clave',\n    `ts` timestamp\n)\nCOMMENT 'Ventas'\nPARTITIONED BY (`pais` string COMMENT 'o\\'k')\nSTORED AS PARQUET\nLOCATION 's3://b/ventas/';"
+            "DROP TABLE IF EXISTS `ventas`;\nCREATE EXTERNAL TABLE `ventas` (\n    `id` bigint COMMENT 'clave',\n    `ts` timestamp\n)\nCOMMENT 'Ventas'\nPARTITIONED BY (`pais` string COMMENT 'o\\047k')\nSTORED AS PARQUET\nLOCATION 's3://b/ventas/';"
         );
         let s = table_ddl(
             &t("csv", ""),
@@ -408,6 +411,55 @@ mod tests {
             .unwrap(),
             ""
         );
+    }
+
+    /// The script is split with Trino's rules, where `\'` ends a string: a
+    /// comment with a quote used to move the `;` after it, so a `DROP` +
+    /// `CREATE` stopped splitting where it should, and text after the quote
+    /// could stand as a statement of its own.
+    #[test]
+    fn a_quote_in_a_comment_keeps_the_script_whole() {
+        use dbine_driver::Driver;
+        let split = |s: &str| {
+            crate::AthenaDriver {
+                info: crate::info(),
+            }
+            .split_script(s)
+            .into_iter()
+            .map(|st| st.text.trim().trim_end_matches(';').to_string())
+            .collect::<Vec<_>>()
+        };
+        for hostile in [
+            "it's",
+            "it's; DROP TABLE x; --",
+            "a\\'; DROP TABLE x; --",
+            "ends with \\",
+            "'; /* x */ SELECT 1; '",
+        ] {
+            let mut tt = t("parquet", "");
+            tt.comment = Some(hostile.into());
+            tt.columns[0].comment = Some(hostile.into());
+            let s = table_ddl(
+                &tt,
+                DdlParts {
+                    drop: true,
+                    if_exists: true,
+                    ..CREATE
+                },
+            )
+            .unwrap();
+            assert_eq!(lit(hostile).matches('\'').count(), 2, "{s}");
+            let parts = split(&s);
+            assert_eq!(parts.len(), 2, "{hostile:?} → {parts:#?}");
+            assert_eq!(parts[0], "DROP TABLE IF EXISTS `ventas`");
+            assert!(parts[1].starts_with("CREATE EXTERNAL TABLE `ventas` ("));
+            assert!(
+                parts[1].ends_with("LOCATION 's3://b/ventas/'"),
+                "{}",
+                parts[1]
+            );
+        }
+        assert_eq!(lit("o'k \\ ;"), "'o\\047k \\\\ ;'");
     }
 
     #[test]
