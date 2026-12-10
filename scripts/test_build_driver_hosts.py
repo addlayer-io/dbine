@@ -193,11 +193,19 @@ class ShardSplit(unittest.TestCase):
     """--shard I/N: a heavy host (lancedb's fat-LTO build swings from 30 to
     over 150 minutes) gets a shard of its own; the rest share the others."""
 
+    # The `todo` tuples of a real run hold the driver's `pkg` (crate name
+    # without the `dbine-driver-` prefix), as built from crates/drivers/<pkg>.
     def todo(self, *names):
-        return [(f"dbine-driver-{n}",) for n in names]
+        return [(n,) for n in names]
 
     def names(self, part):
-        return [t[0].removeprefix("dbine-driver-") for t in part]
+        return [t[0] for t in part]
+
+    def test_heavy_matches_the_names_a_real_run_builds(self):
+        crates = sorted(p.name for p in (HERE.parent / "crates/drivers").iterdir() if p.is_dir())
+        self.assertIn("lancedb", crates)
+        for heavy in bdh.HEAVY:
+            self.assertIn(heavy, crates, f"HEAVY names {heavy!r}, which is no driver in crates/drivers")
 
     def test_lancedb_builds_alone_and_the_rest_share_the_other_shards(self):
         todo = self.todo("a", "b", "lancedb", "c", "d", "e", "f", "g", "h")
