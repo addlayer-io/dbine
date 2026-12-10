@@ -87,7 +87,9 @@ def run(cmd, env=None, capture=False):
 # build swings from about 30 to over 150 minutes from run to run, and with
 # other hosts in its shard it was every macOS release's longest leg. Each gets
 # a shard of its own when it's being built; the rest share the other shards.
-HEAVY = ("dbine-driver-lancedb",)
+# Names are the drivers' `pkg`, the crate name without the `dbine-driver-`
+# prefix (what the `todo` tuples hold), not the crate's full name.
+HEAVY = ("lancedb",)
 
 
 def shard_part(todo, i, n):
