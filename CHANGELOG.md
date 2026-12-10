@@ -49,6 +49,7 @@
 - **Read-only checks see every statement:** the read-only check of MCP clients, read-only connections, charts and scheduled tasks reads a script exactly as the connection's engine does right now (its quotes, escapes and comments, PostgreSQL's `standard_conforming_strings`, MySQL's `sql_mode`), so a statement hidden behind `\'`, `$$`, `#`, a comment or a similar construct is refused, and ordinary reads such as `SHOW`, `EXPLAIN` or a Windows path in a string are no longer refused The confirmation before a run on a production connection and the command line's `--atomic` read a script the same way.
 - **Confirmations wait for a deliberate answer:** pressing Enter (or Cmd/Ctrl+Enter, or Space) to start an action no longer also confirms the warning it opens, not even when the key is held down. A confirmation now opens with no button selected and waits for a new key press or a click.
 - **Database properties on GreptimeDB:** saving a database's properties (such as its `ttl`) no longer fails with "Failed to find schema".
+- **Apostrophes in Athena comments and properties:** a comment, location or property with a `'` in the table designer, a new database or a database's properties no longer throws off where the script's statements end, so a `DROP` + `CREATE` runs as its two statements.
 
 ### Security
 
