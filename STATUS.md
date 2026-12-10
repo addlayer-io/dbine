@@ -8,7 +8,7 @@ _Updated 2026-12-10._
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
-| claude-security (source-code review) | 0 | 0 | 1 | 0 |
+| claude-security (source-code review) | 0 | 0 | 4 | 7 |
 | OSV-Scanner (dependency advisories) | 0 | 0 | 15 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
@@ -17,6 +17,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| CS-836789eb98 | MEDIUM | claude-security | Incorrect Authorization | `crates/drivers/influxdb` | pending |
+| CS-960f0c10ae | MEDIUM | claude-security | Incorrect Authorization | `crates/drivers/couchdb` | pending |
+| CS-d3024efffa | MEDIUM | claude-security | SQL Injection | `crates/drivers/odbc` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
 | OSV-RUSTSEC-2026-0649-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation | `Cargo.lock` | upgrade to 1.0.157 |
 | OSV-RUSTSEC-2026-0649-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.157 |
@@ -33,12 +36,19 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | OSV-RUSTSEC-2026-0667-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Predictable MIME boundaries on `wasm32-unknown-unknown` allow MIME part injection | `Cargo.lock` | upgrade to 0.11.26 |
 | OSV-RUSTSEC-2026-0668-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: CR and LF in custom header names allow header injection | `Cargo.lock` | upgrade to 0.11.26 |
 | OSV-RUSTSEC-2026-0669-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Line breaks in SMTP command arguments allow SMTP command injection | `Cargo.lock` | upgrade to 0.11.26 |
+| CS-231abba866 | LOW | claude-security | SQL Injection | `crates/drivers/iotdb` | pending |
+| CS-27705bc03b | LOW | claude-security | Incorrect Authorization | `crates/drivers/solr` | pending |
+| CS-577bcf3277 | LOW | claude-security | OS Command Injection | `crates/drivers/athena` | pending |
+| CS-70586c07ba | LOW | claude-security | Incomplete Cleanup | `src-tauri` | pending |
+| CS-756f2b6c09 | LOW | claude-security | Incomplete Cleanup | `web` | pending |
+| CS-93ef411409 | LOW | claude-security | Exposure of Sensitive Information to an Unauthorized Actor | `crates/drivers/cassandra` | pending |
+| CS-9ec0a690ea | LOW | claude-security | Incorrect Authorization | `crates/drivers/neo4j` | pending |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
-| claude-security, release v1.7.2 | 2026-11-28 | v1.7.1..e84874b5 (three reviews of what the release changed, one after another) | 1 open | Text-only changes after e84874b5, and code the release did not change. |
+| claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 11 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-10 | Rust, TypeScript/Vue and workflows | 0 open | — |
 | osv | 2026-12-10 | every lockfile (Cargo, npm) at [`0915e648d`](https://github.com/addlayer-io/dbine/commit/0915e648d5db) | 15 open | — |
 | scorecard | 2026-12-10 | repository settings and workflows at [`63d6017aa`](https://github.com/addlayer-io/dbine/commit/63d6017aa31f) | score 6.9/10 | — |

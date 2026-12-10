@@ -1,36 +1,6 @@
 {
   "scans": [
     {
-      "source": "claude-security",
-      "release": "v1.7.2",
-      "scan_id": "dadfc5c2-1eee-490e-b196-24af05805be6",
-      "date": "2026-11-28",
-      "revision": "60abc9e04675",
-      "kind": "codebase",
-      "scope": "whole repository",
-      "found": 13
-    },
-    {
-      "source": "claude-security",
-      "release": "v1.7.2",
-      "scan_id": "f262b47a-dcde-4b5e-8073-fbda52b54727",
-      "date": "2026-11-28",
-      "revision": "d1144d0f4428",
-      "kind": "codebase",
-      "scope": "whole repository",
-      "found": 9
-    },
-    {
-      "source": "claude-security",
-      "release": "v1.7.2",
-      "scan_id": "bb78df2e-3e47-4fee-add9-937839d7069a",
-      "date": "2026-11-28",
-      "revision": "e84874b5fa0c",
-      "kind": "codebase",
-      "scope": "whole repository",
-      "found": 6
-    },
-    {
       "source": "osv",
       "date": "2026-12-10",
       "revision": "0915e648d5db",
@@ -61,9 +31,119 @@
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 6.9
+    },
+    {
+      "source": "claude-security",
+      "release": "v1.9.0",
+      "scan_id": "694c3af8-71f8-4814-80fc-b75d7b8e6e7a",
+      "date": "2026-12-10",
+      "revision": "6ec111a76cf5",
+      "kind": "codebase",
+      "scope": "whole repository",
+      "found": 10
     }
   ],
   "findings": [
+    {
+      "id": "CS-231abba866",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "SQL Injection",
+      "cwe": "CWE-89",
+      "component": "crates/drivers/iotdb",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-27705bc03b",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incorrect Authorization",
+      "cwe": "CWE-863",
+      "component": "crates/drivers/solr",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-577bcf3277",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "OS Command Injection",
+      "cwe": "CWE-78",
+      "component": "crates/drivers/athena",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-70586c07ba",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "src-tauri",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-756f2b6c09",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incomplete Cleanup",
+      "cwe": "CWE-459",
+      "component": "web",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-836789eb98",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Incorrect Authorization",
+      "cwe": "CWE-863",
+      "component": "crates/drivers/influxdb",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-93ef411409",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Exposure of Sensitive Information to an Unauthorized Actor",
+      "cwe": "CWE-200",
+      "component": "crates/drivers/cassandra",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-960f0c10ae",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "Incorrect Authorization",
+      "cwe": "CWE-863",
+      "component": "crates/drivers/couchdb",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-9ec0a690ea",
+      "source": "claude-security",
+      "severity": "LOW",
+      "kind": "Incorrect Authorization",
+      "cwe": "CWE-863",
+      "component": "crates/drivers/neo4j",
+      "found": "2026-12-10",
+      "status": "open"
+    },
+    {
+      "id": "CS-d3024efffa",
+      "source": "claude-security",
+      "severity": "MEDIUM",
+      "kind": "SQL Injection",
+      "cwe": "CWE-89",
+      "component": "crates/drivers/odbc",
+      "found": "2026-12-10",
+      "status": "open"
+    },
     {
       "id": "CS-f6d123e53c",
       "source": "claude-security",
@@ -4916,8 +4996,8 @@
     }
   ],
   "claude_coverage": {
-    "release": "v1.7.2",
-    "scanned": "v1.7.1..e84874b5 (three reviews of what the release changed, one after another)",
-    "not_covered": "Text-only changes after e84874b5, and code the release did not change."
+    "release": "v1.9.0",
+    "scanned": "a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed)",
+    "not_covered": "Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed."
   }
 }
