@@ -7,9 +7,10 @@ sends an email or a message, and notifies you with a system notification.
 
 ## Where it is
 
-The alarm clock icon in the activity bar opens **Scheduled**. Its **In DBine**
-section holds the tasks described here; **On the servers** holds the jobs each
-database server runs on its own ([server jobs](server-jobs.md)).
+The alarm clock icon in the activity bar opens **Scheduled**, which holds the
+tasks described here. The jobs each database server runs on its own are in the
+explorer, under the connection's **Management** node
+([server jobs](server-jobs.md)).
 
 - **+** on **In DBine** creates a task and opens it in its own tab.
 - Right-click on a task: **Open**, **Run now**, **Enable** / **Disable** and

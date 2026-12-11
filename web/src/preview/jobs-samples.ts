@@ -8,7 +8,6 @@ import type { JobDetail, JobList, JobRun, ServerJob } from '../api/jobs';
 import ScheduledSidebar from '../components/ScheduledSidebar.vue';
 import ServerJobView from '../views/ServerJobView.vue';
 import { useConnectionsStore } from '../stores/connections';
-import { useServerJobsStore } from '../stores/serverJobs';
 
 const job = (o: Partial<ServerJob> & { id: string; name: string }): ServerJob => ({
   kind: 'SQL Server Agent', group: null, description: null, owner: 'sa', enabled: true, schedule: null,
@@ -87,8 +86,6 @@ export function setupJobs() {
   });
   conns.list = [conn('ms', 'SQL Server · Producción', 'sqlserver'), conn('pg', 'Ventas PG', 'postgres'), conn('dk', 'Depósito (DuckDB)', 'duckdb')] as never;
   conns.ensureConnected = async () => true;
-  const jobs = useServerJobsStore();
-  jobs.expanded = ['ms', 'pg'];
 }
 
 export function jobsPreview() {

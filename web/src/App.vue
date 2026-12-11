@@ -84,7 +84,7 @@ watch(() => ui.reveal?.seq, () => { sidebarOpen.value = true; ui.sidebarView = '
 const projects = useProjectsStore();
 const serverJobs = useServerJobsStore();
 watch(() => projects.focus?.seq, () => { sidebarOpen.value = true; ui.sidebarView = 'projects'; });
-watch(() => serverJobs.focus?.seq, () => { sidebarOpen.value = true; ui.sidebarView = 'scheduled'; });
+watch(() => serverJobs.focus?.seq, () => { sidebarOpen.value = true; ui.sidebarView = 'explorer'; });
 
 const sync = useSyncStore();
 // Other windows' writes to the local state: reload what this one shows.

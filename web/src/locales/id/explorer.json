@@ -61,6 +61,7 @@
     "file": "Berkas",
     "fileTitle": "Dibuka dari {{path}}. Tidak tersimpan saat DBine ditutup, kecuali Anda menulis kueri di dalamnya atau memilih klik kanan › Simpan koneksi.",
     "contexts": "Konteks",
+    "management": "Manajemen",
     "noContexts": "Tanpa konteks: klik kanan › Konteks baru",
     "diagrams": "Diagram",
     "noDiagrams": "Tidak ada diagram"

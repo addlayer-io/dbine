@@ -12409,7 +12409,7 @@
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/odbc/src/scheduler/dameng.rs"
  ],
- "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": [
+ "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": [
   "crates/drivers/powerbi/src/health.rs"
  ],
  "Código de error de la última": [

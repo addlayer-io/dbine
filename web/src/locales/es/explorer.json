@@ -65,6 +65,7 @@
     "file": "Archivo",
     "fileTitle": "Abierto desde {{path}}. No queda guardado al cerrar DBine, salvo que escribas una consulta en él o elijas clic derecho › Guardar conexión.",
     "contexts": "Contextos",
+    "management": "Administración",
     "noContexts": "Sin contextos: clic derecho › Nuevo contexto",
     "diagrams": "Diagramas",
     "noDiagrams": "Sin diagramas"

@@ -246,9 +246,7 @@
   },
   "sections": {
     "dbine": "在 DBine 中",
-    "dbineHint": "由 DBine 在这台电脑上执行的任务",
-    "servers": "在服务器上",
-    "serversHint": "每个数据库服务器自行执行的作业"
+    "dbineHint": "由 DBine 在这台电脑上执行的任务"
   },
   "server": {
     "tab": "作业",

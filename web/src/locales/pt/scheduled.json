@@ -250,9 +250,7 @@
   },
   "sections": {
     "dbine": "No DBine",
-    "dbineHint": "As tarefas que o DBine executa neste computador",
-    "servers": "Nos servidores",
-    "serversHint": "Os jobs que cada servidor de banco de dados executa por conta própria"
+    "dbineHint": "As tarefas que o DBine executa neste computador"
   },
   "server": {
     "tab": "Job",

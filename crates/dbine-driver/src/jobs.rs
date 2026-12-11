@@ -1,7 +1,7 @@
 //! Server jobs: the work a database server runs on its own, on a schedule
 //! or on demand (SQL Server Agent, Oracle's `DBMS_SCHEDULER`, Snowflake
-//! tasks, Databricks jobs, pg_cron, MySQL events…). They show in
-//! "Programadas", under "En los servidores", next to the tasks DBine runs.
+//! tasks, Databricks jobs, pg_cron, MySQL events…). They show in the
+//! explorer, under each connection's "Administración" node.
 //!
 //! Engines differ a lot in what a job is. The contract keeps what all of
 //! them have (a name, whether it's enabled, its schedule, its runs) and

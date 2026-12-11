@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-// The server's jobs: "Programadas › En los servidores" (docs/server-jobs.md).
+// The server's jobs: "Administración" (docs/server-jobs.md).
 // Copied by hand from crates/dbine-driver/src/jobs.rs.
 
 /** How a run ended, or that it's still going. */

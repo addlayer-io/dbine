@@ -5689,7 +5689,7 @@ lineage goes all the way from a table to the view that reads it, the
 procedure that reads the view and the job that runs the procedure. In the
 diagram each job is a card of its own to the right (one per job, by its id),
 with nothing further right; its **+** on the left shows what its steps use,
-and opening it shows the job in **Scheduled › On the servers**. A job's tab
+and opening it shows the job in its connection's **Management** node. A job's tab
 there has **View lineage…**, with the job in the middle.
 
 The contract is `Session::job_dependents` and `Session::job_references`
@@ -5726,7 +5726,7 @@ them, except:
 
 | Engine | What is different | Reason |
 |---|---|---|
-| Snowflake | Tasks show as objects, not as jobs | A Snowflake job is a task, which the lineage already lists as an object of its own (kind `task`, read with views and routines). A task's tab in **On the servers** still opens its lineage. |
+| Snowflake | Tasks show as objects, not as jobs | A Snowflake job is a task, which the lineage already lists as an object of its own (kind `task`, read with views and routines). A task's tab under **Management** still opens its lineage. |
 | Databricks | Jobs that write a table also show on its left | Unity Catalog's lineage lists the notebooks and jobs that wrote a table as sources outside (see above); the job scan adds, to the right, the jobs whose SQL tasks name it. A job that both reads and writes a table shows on both sides. |
 | Power BI | No jobs in the lineage | Its jobs are a model's refreshes, which run no code that names an object. |
 | Engines without server jobs ([list](#engines-without-server-jobs)) | No jobs in the lineage | There are no jobs to read. |
@@ -6403,7 +6403,7 @@ Registration in the system scheduler (LaunchAgent, Task Scheduler, systemd or cr
 
 ## Server jobs
 
-The work a server runs on its own on a schedule, listed in **Scheduled › On the servers** ([`server-jobs.md`](server-jobs.md)). Each engine contributes what its own scheduler has: DBine lists the jobs, their steps, their runs and the script that recreates them, and runs, stops, enables or disables a job where the engine allows it. The flags are decided per job (for example, from the user's privileges), so a row can offer an action that a given job refuses.
+The work a server runs on its own on a schedule, listed under each connection's **Management** node in the explorer ([`server-jobs.md`](server-jobs.md)). Each engine contributes what its own scheduler has: DBine lists the jobs, their steps, their runs and the script that recreates them, and runs, stops, enables or disables a job where the engine allows it. The flags are decided per job (for example, from the user's privileges), so a row can offer an action that a given job refuses.
 
 The contract is `Driver::supports_jobs` (the `jobs` capability) plus the session methods `jobs`, `job_detail`, `job_runs`, `job_script`, `run_job`, `stop_job` and `set_job_enabled`; the ones an engine lacks answer `Error::Unsupported`. A read-only connection never offers the three that change something.
 
@@ -6541,7 +6541,7 @@ These are limits of the engine, not missing work:
 
 ### Engines without server jobs
 
-These answer an empty list with a note (or `Unsupported`) and show no **On the servers** group.
+These answer an empty list with a note (or `Unsupported`) and show no **Management** node.
 
 | Engine | What is missing | Reason |
 |---|---|---|

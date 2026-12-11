@@ -7,26 +7,23 @@ import { scheduledApi, type TaskItem } from '../api/scheduled';
 import { tb } from '../i18n/backend';
 import { confirmNative } from '../native';
 import { useScheduledStore } from '../stores/scheduled';
-import { useServerJobsStore } from '../stores/serverJobs';
 import { readJson, writeJson } from '../stores/storage';
 import { useTabsStore } from '../stores/tabs';
 import { formatElapsed, formatEtaValue } from '../stores/tasks';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import EtaBar from './EtaBar.vue';
-import ServerJobsSection from './ServerJobsSection.vue';
 import { vKeyActivate } from '../composables/keyActivate';
 import { useNow } from '../composables/liveNow';
 import { localTime, runningAgainst } from '../composables/runEta';
 
 // "Programadas" (the ⏰ in the activity bar): "En DBine", the tasks DBine
 // runs on this computer (docs/scheduled-tasks.md), each with its schedule,
-// its last run and the next one; and "En los servidores", the jobs each
-// database server runs on its own (docs/server-jobs.md).
+// its last run and the next one. The jobs each database server runs on its
+// own are in the explorer, under the connection (docs/server-jobs.md).
 
 const { t } = useTranslation();
 const store = useScheduledStore();
 const tabs = useTabsStore();
-const serverJobs = useServerJobsStore();
 
 /** Closed sections, kept between sessions. */
 const closed = ref<string[]>(readJson<string[]>('dbine.scheduled.closed', []));
@@ -36,7 +33,6 @@ function toggleSection(name: string) {
 }
 function refreshAll() {
   store.load();
-  serverJobs.refreshOpen();
 }
 const menu = ref<{ x: number; y: number; items: MenuItem[] } | null>(null);
 
@@ -159,11 +155,6 @@ function openMenu(ev: MouseEvent, item: TaskItem) {
         <EtaBar v-if="etaOf[item.id]?.running && etaOf[item.id].fraction != null" class="ss-bar" :fraction="etaOf[item.id].fraction" :over="etaOf[item.id].over" />
       </div>
       </template>
-      <div v-key-activate class="ss-section" @click="toggleSection('servers')">
-        <el-icon class="ss-chev" :class="{ open: !closed.includes('servers') }"><ei-arrow-right /></el-icon>
-        <span class="ss-section-title" :title="$t('scheduled:sections.serversHint')">{{ $t('scheduled:sections.servers') }}</span>
-      </div>
-      <ServerJobsSection v-if="!closed.includes('servers')" />
     </div>
     <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" @close="menu = null" />
   </div>

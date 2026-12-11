@@ -1931,7 +1931,7 @@
   "Cypher, con las sentencias separadas por «;»:": "Cypher, оператори розділяються «;»:",
   "Códec": "Кодек",
   "Código de error": "Код помилки",
-  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": "Код помилки Power BI: {0}. Перевірте облікові дані джерел та історію в розділі «Заплановані › На серверах».",
+  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": "Код помилки Power BI: {0}. Перевірте облікові дані джерел даних та історію в завданнях сервера (вузол «Керування» підключення).",
   "Cómo": "Як",
   "Cómo cambiar el modo de log": "Як змінити режим журналу",
   "Cómo cambiarlos": "Як їх змінити",

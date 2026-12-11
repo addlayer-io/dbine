@@ -1931,7 +1931,7 @@
   "Cypher, con las sentencias separadas por «;»:": "Cypher, instrukcje rozdzielone „;”:",
   "Códec": "Kodek",
   "Código de error": "Kod błędu",
-  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": "Kod błędu Power BI: {0}. Sprawdź poświadczenia źródeł i historię w sekcji Zaplanowane › Na serwerach.",
+  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": "Kod błędu Power BI: {0}. Sprawdź poświadczenia źródeł danych oraz historię w zadaniach serwera (węzeł Zarządzanie połączenia).",
   "Cómo": "Jak",
   "Cómo cambiar el modo de log": "Jak zmienić tryb logu",
   "Cómo cambiarlos": "Jak je zmienić",

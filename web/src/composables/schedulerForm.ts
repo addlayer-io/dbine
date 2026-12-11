@@ -1,4 +1,4 @@
-// The scheduler designer's form logic ("Programadas › En los servidores",
+// The scheduler designer's form logic ("Administración",
 // docs/server-jobs.md): which fields, lists and tabs show, a new object's and
 // a new row's values, the checks before a script or a save, what a reference
 // offers, what goes back to the driver, and what an object of the tree
