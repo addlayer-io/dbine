@@ -1652,6 +1652,7 @@
   "Ejecución del motor (ms)": "Ausführung der Engine (ms)",
   "El $lookup recorre la colección externa sin índice": "Das $lookup durchläuft die externe Collection ohne Index",
   "El Account ID que muestra la página de descarga del driver.": "Die Account-ID, die die Download-Seite des Treibers anzeigt.",
+  "El Agente SQL Server todavía no generó su registro: no está corriendo en este servidor, o nunca corrió.": "SQL Server Agent hat noch kein Protokoll erzeugt: Er läuft auf diesem Server nicht oder wurde noch nie ausgeführt.",
   "El CPU y el almacenamiento de la instancia están en Cloud Monitoring, y esta cuenta no puede leerlos (hace falta monitoring.timeSeries.list): {0}": "CPU und Speicher der Instanz stehen in Cloud Monitoring, und dieses Konto kann sie nicht lesen (monitoring.timeSeries.list ist erforderlich): {0}",
   "El CPU y la memoria % son los que informa cada nodo en sys.nodes; Dremio no expone el disco ni la red por SQL.": "CPU und Arbeitsspeicher % sind die, die jeder Knoten in sys.nodes meldet; Dremio stellt Datenträger und Netzwerk nicht per SQL bereit.",
   "El CPU, la memoria, el disco y la red salen de la base log que llena taosKeeper; este servidor no la tiene (monitor = 0 o sin taosKeeper).": "CPU, Arbeitsspeicher, Datenträger und Netzwerk stammen aus der Datenbank log, die taosKeeper füllt; dieser Server hat sie nicht (monitor = 0 oder ohne taosKeeper).",

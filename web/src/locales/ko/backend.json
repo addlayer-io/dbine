@@ -1924,6 +1924,7 @@
   "Ejecución del motor (ms)": "엔진 실행(ms)",
   "El $lookup recorre la colección externa sin índice": "$lookup이 인덱스 없이 외부 컬렉션을 순회합니다",
   "El Account ID que muestra la página de descarga del driver.": "드라이버 다운로드 페이지에 표시되는 Account ID입니다.",
+  "El Agente SQL Server todavía no generó su registro: no está corriendo en este servidor, o nunca corrió.": "SQL Server 에이전트가 아직 로그를 생성하지 않았습니다. 이 서버에서 실행 중이 아니거나 한 번도 실행된 적이 없습니다.",
   "El CPU y el almacenamiento de la instancia están en Cloud Monitoring, y esta cuenta no puede leerlos (hace falta monitoring.timeSeries.list): {0}": "인스턴스의 CPU와 스토리지는 Cloud Monitoring에 있는데 이 계정은 읽을 수 없습니다(monitoring.timeSeries.list 필요): {0}",
   "El CPU y la memoria % son los que informa cada nodo en sys.nodes; Dremio no expone el disco ni la red por SQL.": "CPU와 메모리 %는 각 노드가 sys.nodes에 보고한 값이며 Dremio는 SQL로 디스크나 네트워크를 노출하지 않습니다.",
   "El CPU, la memoria, el disco y la red salen de la base log que llena taosKeeper; este servidor no la tiene (monitor = 0 o sin taosKeeper).": "CPU, 메모리, 디스크, 네트워크는 taosKeeper가 채우는 log 데이터베이스에서 가져오는데 이 서버에는 없습니다(monitor = 0 또는 taosKeeper 없음).",

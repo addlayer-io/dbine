@@ -1889,6 +1889,7 @@
   "Ejecución del motor (ms)": "引擎执行（毫秒）",
   "El $lookup recorre la colección externa sin índice": "$lookup 在没有索引的情况下扫描外部集合",
   "El Account ID que muestra la página de descarga del driver.": "驱动下载页面上显示的 Account ID。",
+  "El Agente SQL Server todavía no generó su registro: no está corriendo en este servidor, o nunca corrió.": "SQL Server 代理尚未生成日志：它没有在此服务器上运行，或从未运行过。",
   "El CPU y el almacenamiento de la instancia están en Cloud Monitoring, y esta cuenta no puede leerlos (hace falta monitoring.timeSeries.list): {0}": "实例的 CPU 和存储在 Cloud Monitoring 中，而此账户无法读取它们（需要 monitoring.timeSeries.list）：{0}",
   "El CPU y la memoria % son los que informa cada nodo en sys.nodes; Dremio no expone el disco ni la red por SQL.": "CPU 和内存百分比是每个节点在 sys.nodes 中报告的；Dremio 不通过 SQL 公开磁盘或网络。",
   "El CPU, la memoria, el disco y la red salen de la base log que llena taosKeeper; este servidor no la tiene (monitor = 0 o sin taosKeeper).": "CPU、内存、磁盘和网络来自 taosKeeper 填充的日志数据库；此服务器没有它（monitor = 0 或没有 taosKeeper）。",
