@@ -353,7 +353,10 @@ const READ_PROCEDURES: &[&str] = &[
 /// checked as written (Memgraph, Neptune) and as Neo4j parses it, with the
 /// unicode escapes decoded: a clause written with them is still that clause.
 pub fn write_reason(stmt: &str) -> Option<String> {
-    words_write_reason(words(stmt)).or_else(|| words_write_reason(words(&decode_escapes(stmt))))
+    words_write_reason(words(stmt), stmt).or_else(|| {
+        let decoded = decode_escapes(stmt);
+        words_write_reason(words(&decoded), &decoded)
+    })
 }
 
 /// `stmt` after Neo4j's pre-parse pass: `\uXXXX` becomes its character
@@ -392,21 +395,82 @@ fn decode_escapes(stmt: &str) -> String {
     o
 }
 
-fn words_write_reason(w: Vec<String>) -> Option<String> {
-    for (i, word) in w.iter().enumerate() {
-        // `SHOW …` and `EXPLAIN` are reads; `CALL {…} IN TRANSACTIONS` only
-        // matters when its body writes (caught by the words inside).
-        if WRITE_WORDS.contains(&word.as_str()) {
-            // `ON CREATE SET` is still a MERGE; any match is a write anyway.
-            return Some(word.clone());
+/// Commands that only a few engines have (Memgraph's `STORAGE MODE`,
+/// `LOCK DATA DIRECTORY`, coordinator commands): a statement that starts
+/// with one is not a read. Only at the start, so a variable of that name
+/// elsewhere doesn't count.
+const WRITE_FIRST_WORDS: &[&str] = &["STORAGE", "LOCK", "UNLOCK", "FORCE", "ADD"];
+
+/// The names of the procedures a statement calls (upper-cased, `None` for a
+/// subquery `CALL {` / `CALL (x) {`). A name is read from every token, so a
+/// backticked part, spaces or comments around a dot don't hide it.
+fn called_procedures(stmt: &str) -> Vec<Option<String>> {
+    let chars: Vec<char> = stmt.chars().collect();
+    let mut toks: Vec<(char, String)> = Vec::new();
+    scan(stmt, |s, e, kind| {
+        toks.push((kind, chars[s..e].iter().collect()));
+        true
+    });
+    let mut out = Vec::new();
+    for (i, (kind, text)) in toks.iter().enumerate() {
+        if *kind != 'w' || !text.eq_ignore_ascii_case("CALL") {
+            continue;
         }
-        if word == "CALL" {
-            // A subquery `CALL {` is followed by a clause, not a dotted name.
-            if let Some(p) = w.get(i + 1).filter(|p| p.contains('.')) {
-                if !READ_PROCEDURES.iter().any(|r| p.starts_with(r)) {
-                    return Some(format!("CALL {}", p.to_ascii_lowercase()));
+        let next = toks.get(i + 1);
+        if next.is_some_and(|t| t.0 == 'p' && (t.1 == "{" || t.1 == "(")) {
+            out.push(None);
+            continue;
+        }
+        let mut name = String::new();
+        let mut j = i + 1;
+        // Alternate name part, `.`; a word part may carry dots itself.
+        let mut want_part = true;
+        while let Some((k, t)) = toks.get(j) {
+            if want_part {
+                match k {
+                    'w' => {
+                        name.push_str(&t.to_ascii_uppercase());
+                        want_part = t.ends_with('.');
+                    }
+                    'q' => {
+                        let inner = t.trim_start_matches('`').trim_end_matches('`');
+                        name.push_str(&inner.replace("``", "`").to_uppercase());
+                        want_part = false;
+                    }
+                    'p' if t == "." => name.push('.'),
+                    _ => break,
                 }
+            } else if *k == 'p' && t == "." {
+                name.push('.');
+                want_part = true;
+            } else {
+                break;
             }
+            j += 1;
+        }
+        out.push(Some(name));
+    }
+    out
+}
+
+fn words_write_reason(w: Vec<String>, stmt: &str) -> Option<String> {
+    if let Some(first) = w
+        .first()
+        .filter(|f| WRITE_FIRST_WORDS.contains(&f.as_str()))
+    {
+        return Some(first.clone());
+    }
+    // `SHOW …` and `EXPLAIN` are reads; `CALL {…} IN TRANSACTIONS` only
+    // matters when its body writes (caught by the words inside).
+    if let Some(word) = w.iter().find(|word| WRITE_WORDS.contains(&word.as_str())) {
+        // `ON CREATE SET` is still a MERGE; any match is a write anyway.
+        return Some(word.clone());
+    }
+    // Any procedure not on the read list is a change, whatever way its
+    // name is written; so is a `CALL` whose name can't be read.
+    for name in called_procedures(stmt).into_iter().flatten() {
+        if !name.contains('.') || !READ_PROCEDURES.iter().any(|r| name.starts_with(r)) {
+            return Some(format!("CALL {}", name.to_ascii_lowercase()));
         }
     }
     None
@@ -934,6 +998,27 @@ mod tests {
             None
         );
         assert_eq!(write_reason("SHOW INDEXES"), None);
+        // A procedure name written with quotes, spaces or comments around
+        // the dots is still that procedure; unlisted commands are changes.
+        for w in [
+            "CALL `apoc`.`cypher`.`doIt`('MATCH (n) DETACH DELETE n', {})",
+            "CALL `dbms`.setConfigValue('k','v')",
+            "CALL apoc . create . node(['A'], {})",
+            "CALL apoc. /* x */ create.node(['A'], {})",
+            "CALL apoc /* x */ . create.node(['A'], {})",
+            "CALL `apoc.create.node`(['A'], {})",
+            "CALL doIt()",
+            "STORAGE MODE IN_MEMORY_ANALYTICAL",
+            "LOCK DATA DIRECTORY",
+            "UNLOCK DATA DIRECTORY",
+        ] {
+            assert!(write_reason(w).is_some(), "{w}");
+        }
+        assert_eq!(write_reason("CALL `db`.`labels`() YIELD label"), None);
+        assert_eq!(
+            write_reason("CALL (n) { MATCH (m) RETURN m } RETURN 1"),
+            None
+        );
         assert_eq!(
             write_reason("CALL db.labels() YIELD label RETURN label"),
             None

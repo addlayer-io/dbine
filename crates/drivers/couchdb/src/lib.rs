@@ -790,6 +790,15 @@ pub fn write_reason(stmt: &Stmt) -> Option<String> {
     let last = clean.rsplit('/').next().unwrap_or_default();
     let read = match method.as_str() {
         "GET" | "HEAD" => true,
+        // The client drops a `#` fragment and resolves dot segments and
+        // escapes before sending, so the path read here may not be the one
+        // CouchDB gets: a POST with any of them is not a read.
+        "POST"
+            if path.contains(['#', '%', '\\'])
+                || clean.split('/').any(|s| s == "." || s == "..") =>
+        {
+            false
+        }
         "POST" => {
             READ_POSTS.contains(&last)
                 || clean.contains("/_view/")
@@ -1777,6 +1786,18 @@ mod tests {
         assert_eq!(write_reason(&p("POST /db/_design/a/_view/b {}")), None);
         assert_eq!(write_reason(&p("POST /db/_all_docs {\"keys\": []}")), None);
         assert!(write_reason(&p("POST /db {}")).is_some());
+        for path in [
+            "/db/_bulk_docs#/_find",
+            "/db/_bulk_docs#/_design/a/_view/b",
+            "/db/_bulk_docs/../_find",
+            "/db/x/%2e%2e/_bulk_docs/../_find",
+            "/db/_bulk_docs\\/_find",
+        ] {
+            assert!(
+                write_reason(&p(&format!("POST {path} {{}}"))).is_some(),
+                "{path}"
+            );
+        }
         assert!(write_reason(&p("POST /db/_bulk_docs {}")).is_some());
         assert!(write_reason(&p("PUT /newdb")).is_some());
         assert!(write_reason(&p("DELETE /db/x")).is_some());
