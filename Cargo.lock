@@ -3744,7 +3744,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-athena"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3774,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cassandra"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4073,7 +4073,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-iotdb"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4213,7 +4213,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-odbc"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "dbine-driver",
  "libloading 0.8.9",

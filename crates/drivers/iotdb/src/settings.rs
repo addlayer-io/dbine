@@ -469,6 +469,18 @@ fn quotable(v: &str) -> bool {
     !v.contains('"') && !v.contains('\\') && !v.chars().any(char::is_control)
 }
 
+/// An extension's name as one identifier. [`node`] keeps a name that starts
+/// and ends with a backquote as it is (a path read from the server is
+/// already quoted), but an extension's name is the server's catalog text:
+/// one with a backquote in it is quoted whole, its own backquotes doubled.
+fn extension_name(name: &str) -> String {
+    if name.contains('`') {
+        format!("`{}`", name.replace('`', "``"))
+    } else {
+        node(name)
+    }
+}
+
 /// The statements that give the cluster and `changes.database` the
 /// settings in `changes`.
 pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
@@ -596,7 +608,8 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
         };
         match e.action.as_str() {
             EXTENSION_REMOVE => {
-                out.statements.push(format!("{drop} {}", node(&e.name)));
+                out.statements
+                    .push(format!("{drop} {}", extension_name(&e.name)));
                 out.warnings.push(format!(
                     "{drop} {}: las consultas o pipes que la usan dejan de funcionar.",
                     e.name
@@ -606,7 +619,7 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
                 "«{}»: se registra con {create} {} AS '<clase>' USING URI '<jar>' (la clase y el \
                  jar no se leen del origen); para cambiarla, primero {drop}: quedó afuera.",
                 e.name,
-                node(&e.name)
+                extension_name(&e.name)
             )),
             a => out.warnings.push(format!(
                 "«{}»: acción desconocida «{a}»: quedó afuera.",
@@ -791,5 +804,35 @@ mod tests {
         })
         .unwrap();
         assert_eq!(unset.statements, vec!["UNSET TTL TO root.p"]);
+    }
+
+    /// A name that starts and ends with a backquote can't close its own
+    /// identifier and start another statement.
+    #[test]
+    fn a_backquoted_extension_name_stays_inside_its_identifier() {
+        let hostile = "`x`;DROP DATABASE root.**;`y`";
+        let s = script(&SettingsChanges {
+            database: None,
+            settings: vec![],
+            extensions: [UDF, PIPE_PLUGIN]
+                .into_iter()
+                .map(|kind| ExtensionChange {
+                    scope: SCOPE_SERVER.into(),
+                    name: hostile.into(),
+                    kind: kind.into(),
+                    version: None,
+                    action: EXTENSION_REMOVE.into(),
+                })
+                .collect(),
+        })
+        .unwrap();
+        let q = "``x``;DROP DATABASE root.**;``y``";
+        assert_eq!(
+            s.statements,
+            vec![
+                format!("DROP FUNCTION `{q}`"),
+                format!("DROP PIPEPLUGIN `{q}`")
+            ]
+        );
     }
 }

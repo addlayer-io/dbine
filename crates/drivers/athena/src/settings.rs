@@ -474,6 +474,55 @@ fn sh_quote(v: &str) -> String {
     format!("'{}'", v.replace('\'', r"'\''"))
 }
 
+/// `v` as JSON text that no shell reads anything into: every character of a
+/// string other than letters, digits, spaces and `@+:,./_-` goes as a
+/// `\uXXXX` escape (a surrogate pair above the BMP), so the text holds no
+/// quote, `;`, `&`, `|`, `$`, backtick, `%`, `^` or `\` of its own. The
+/// command is pasted into whatever shell the user has (POSIX, PowerShell,
+/// cmd.exe), and quoting is different in each; the AWS CLI reads the escapes
+/// back to the same value.
+fn shell_safe_json(v: &Json) -> String {
+    fn string(s: &str, out: &mut String) {
+        out.push('"');
+        for c in s.chars() {
+            if c.is_ascii_alphanumeric()
+                || matches!(c, ' ' | '@' | '+' | ':' | ',' | '.' | '/' | '_' | '-')
+            {
+                out.push(c);
+            } else {
+                let mut b = [0u16; 2];
+                for u in c.encode_utf16(&mut b) {
+                    out.push_str(&format!("\\u{u:04x}"));
+                }
+            }
+        }
+        out.push('"');
+    }
+    match v {
+        Json::String(s) => {
+            let mut out = String::new();
+            string(s, &mut out);
+            out
+        }
+        Json::Array(a) => format!(
+            "[{}]",
+            a.iter().map(shell_safe_json).collect::<Vec<_>>().join(",")
+        ),
+        Json::Object(m) => format!(
+            "{{{}}}",
+            m.iter()
+                .map(|(k, v)| {
+                    let mut key = String::new();
+                    string(k, &mut key);
+                    format!("{key}:{}", shell_safe_json(v))
+                })
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        other => other.to_string(),
+    }
+}
+
 /// The statements that give the database `changes`; the workgroup's as a
 /// warning with the `aws athena update-work-group` command.
 pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
@@ -565,7 +614,7 @@ pub(crate) fn script(changes: &SettingsChanges) -> Result<SyncScript> {
         if !updates.is_empty() {
             cmd.push_str(&format!(
                 " --configuration-updates {}",
-                sh_quote(&Json::Object(updates).to_string())
+                sh_quote(&shell_safe_json(&Json::Object(updates)))
             ));
         }
         out.warnings.push(format!(
@@ -708,7 +757,7 @@ mod tests {
             .unwrap();
         assert!(
             cmd.ends_with(
-                r#"--work-group <workgroup> --configuration-updates '{"ResultConfigurationUpdates":{"OutputLocation":"s3://b/x'\''; touch /tmp/p; echo '\''"}}'"#
+                r#"--work-group <workgroup> --configuration-updates '{"ResultConfigurationUpdates":{"OutputLocation":"s3://b/x\u0027\u003b touch /tmp/p\u003b echo \u0027"}}'"#
             ),
             "{cmd}"
         );
@@ -719,6 +768,37 @@ mod tests {
             "{:#?}",
             s.warnings
         );
+    }
+
+    /// The command is pasted into PowerShell or cmd.exe as often as into a
+    /// POSIX shell: a hostile value has no character any of them reads.
+    #[test]
+    fn workgroup_command_has_no_shell_metacharacters_in_values() {
+        let hostile = "x'; calc; ' \" & calc & \" $(id) `id` %PATH% ^ | > < \\ é 😀";
+        let s = script(&SettingsChanges {
+            database: None,
+            settings: vec![change(
+                "server",
+                "workgroup.additional_configuration",
+                Some(hostile),
+            )],
+            extensions: vec![],
+        })
+        .unwrap();
+        let cmd = s
+            .warnings
+            .iter()
+            .find(|w| w.contains("aws athena"))
+            .unwrap();
+        let arg = cmd.split("--configuration-updates ").nth(1).unwrap();
+        for c in ['`', '$', '&', ';', '|', '<', '>', '%', '^'] {
+            assert!(!arg.contains(c), "{c:?} in {arg}");
+        }
+        // Only the two quotes that wrap the whole argument are single.
+        assert_eq!(arg.matches('\'').count(), 2, "{arg}");
+        // The JSON still reads back as the same value.
+        let json: Json = serde_json::from_str(arg.trim_matches('\'')).unwrap();
+        assert_eq!(json["AdditionalConfiguration"], hostile);
     }
 
     #[test]
