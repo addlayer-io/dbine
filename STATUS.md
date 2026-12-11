@@ -9,7 +9,7 @@ _Updated 2026-12-11._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 4 | 7 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 15 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -21,21 +21,6 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | CS-960f0c10ae | MEDIUM | claude-security | Incorrect Authorization | `crates/drivers/couchdb` | pending |
 | CS-d3024efffa | MEDIUM | claude-security | SQL Injection | `crates/drivers/odbc` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| OSV-RUSTSEC-2026-0649-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation | `Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0649-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0649-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Deserializing RawValue from Map skips JSON validation | `fuzz/Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0650-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0650-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0650-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Parsing Value from untrusted input can overflow stack | `fuzz/Cargo.lock` | upgrade to 1.0.157 |
-| OSV-RUSTSEC-2026-0659-serde_json-13ee4b | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `Cargo.lock` | upgrade to 1.0.156 |
-| OSV-RUSTSEC-2026-0659-serde_json-9761a8 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `mobile/src-tauri/Cargo.lock` | upgrade to 1.0.156 |
-| OSV-RUSTSEC-2026-0659-serde_json-c4afe4 | MEDIUM | osv | serde_json 1.0.154: Deserialization of `bool` in a map key can produce non-UTF-8 error message | `fuzz/Cargo.lock` | upgrade to 1.0.156 |
-| OSV-RUSTSEC-2026-0662-p521-13ee4b | MEDIUM | osv | p521 0.14.0: `p521` can potentially leak private keys used with digest/prehash signing APIs | `Cargo.lock` | upgrade to 0.14.1 |
-| OSV-RUSTSEC-2026-0665-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Path traversal in `FileTransport::read` allows reading emails outside of its directory | `Cargo.lock` | upgrade to 0.11.26 |
-| OSV-RUSTSEC-2026-0666-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Quadratic conversion of line endings allows denial of service | `Cargo.lock` | upgrade to 0.11.26 |
-| OSV-RUSTSEC-2026-0667-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Predictable MIME boundaries on `wasm32-unknown-unknown` allow MIME part injection | `Cargo.lock` | upgrade to 0.11.26 |
-| OSV-RUSTSEC-2026-0668-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: CR and LF in custom header names allow header injection | `Cargo.lock` | upgrade to 0.11.26 |
-| OSV-RUSTSEC-2026-0669-lettre-13ee4b | MEDIUM | osv | lettre 0.11.25: Line breaks in SMTP command arguments allow SMTP command injection | `Cargo.lock` | upgrade to 0.11.26 |
 | CS-231abba866 | LOW | claude-security | SQL Injection | `crates/drivers/iotdb` | pending |
 | CS-27705bc03b | LOW | claude-security | Incorrect Authorization | `crates/drivers/solr` | pending |
 | CS-577bcf3277 | LOW | claude-security | OS Command Injection | `crates/drivers/athena` | pending |
@@ -50,9 +35,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 11 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-11 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | 15 open | — |
-| scorecard | 2026-12-11 | repository settings and workflows at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | score 6.8/10 | — |
-| trivy | 2026-12-11 | whole repository at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | 0 open | — |
+| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`961656a73`](https://github.com/addlayer-io/dbine/commit/961656a7320d) | 0 open | — |
+| scorecard | 2026-12-11 | repository settings and workflows at [`961656a73`](https://github.com/addlayer-io/dbine/commit/961656a7320d) | score 7.3/10 | — |
+| trivy | 2026-12-11 | whole repository at [`961656a73`](https://github.com/addlayer-io/dbine/commit/961656a7320d) | 0 open | — |
 
 ## Not counted, and why
 
@@ -435,15 +420,15 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **6.8/10** (2026-12-11). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **7.3/10** (2026-12-11). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/9 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/10 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
-| Vulnerabilities: 0/10 — 13 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 7/10 — 7 out of 9 merged PRs checked by a CI test -- score normalized to 7 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| Vulnerabilities: 6/10 — 4 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| CI-Tests: 8/10 — 8 out of 10 merged PRs checked by a CI test -- score normalized to 8 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
