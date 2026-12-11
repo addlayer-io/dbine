@@ -1,38 +1,6 @@
 {
   "scans": [
     {
-      "source": "osv",
-      "date": "2026-12-10",
-      "revision": "0915e648d5db",
-      "kind": "full",
-      "scope": "every lockfile (Cargo, npm)",
-      "found": 15
-    },
-    {
-      "source": "trivy",
-      "date": "2026-12-10",
-      "revision": "0915e648d5db",
-      "kind": "full",
-      "scope": "whole repository",
-      "found": 0
-    },
-    {
-      "source": "codeql",
-      "date": "2026-12-10",
-      "revision": "",
-      "kind": "full",
-      "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 0
-    },
-    {
-      "source": "scorecard",
-      "date": "2026-12-10",
-      "revision": "63d6017aa31f",
-      "kind": "full",
-      "scope": "repository settings and workflows",
-      "score": 6.9
-    },
-    {
       "source": "claude-security",
       "release": "v1.9.0",
       "scan_id": "694c3af8-71f8-4814-80fc-b75d7b8e6e7a",
@@ -41,6 +9,38 @@
       "kind": "codebase",
       "scope": "whole repository",
       "found": 10
+    },
+    {
+      "source": "osv",
+      "date": "2026-12-11",
+      "revision": "48104ad72324",
+      "kind": "full",
+      "scope": "every lockfile (Cargo, npm)",
+      "found": 15
+    },
+    {
+      "source": "trivy",
+      "date": "2026-12-11",
+      "revision": "48104ad72324",
+      "kind": "full",
+      "scope": "whole repository",
+      "found": 0
+    },
+    {
+      "source": "codeql",
+      "date": "2026-12-11",
+      "revision": "",
+      "kind": "full",
+      "scope": "Rust, TypeScript/Vue and workflows",
+      "found": 0
+    },
+    {
+      "source": "scorecard",
+      "date": "2026-12-10",
+      "revision": "0915e648d5db",
+      "kind": "full",
+      "scope": "repository settings and workflows",
+      "score": 6.9
     }
   ],
   "findings": [
@@ -4955,7 +4955,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",

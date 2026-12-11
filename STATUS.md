@@ -2,7 +2,7 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-10._
+_Updated 2026-12-11._
 
 ## Open findings
 
@@ -49,10 +49,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 11 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-10 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-10 | every lockfile (Cargo, npm) at [`0915e648d`](https://github.com/addlayer-io/dbine/commit/0915e648d5db) | 15 open | — |
-| scorecard | 2026-12-10 | repository settings and workflows at [`63d6017aa`](https://github.com/addlayer-io/dbine/commit/63d6017aa31f) | score 6.9/10 | — |
-| trivy | 2026-12-10 | whole repository at [`0915e648d`](https://github.com/addlayer-io/dbine/commit/0915e648d5db) | 0 open | — |
+| codeql | 2026-12-11 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`48104ad72`](https://github.com/addlayer-io/dbine/commit/48104ad72324) | 15 open | — |
+| scorecard | 2026-12-10 | repository settings and workflows at [`0915e648d`](https://github.com/addlayer-io/dbine/commit/0915e648d5db) | score 6.9/10 | — |
+| trivy | 2026-12-11 | whole repository at [`48104ad72`](https://github.com/addlayer-io/dbine/commit/48104ad72324) | 0 open | — |
 
 ## Not counted, and why
 
@@ -441,7 +441,7 @@ OpenSSF Scorecard: **6.9/10** (2026-12-10). The checks below 10, with Scorecard'
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 0/10 — 13 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
