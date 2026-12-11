@@ -50,9 +50,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 11 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-11 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`36b367317`](https://github.com/addlayer-io/dbine/commit/36b3673173b3) | 15 open | — |
-| scorecard | 2026-12-11 | repository settings and workflows at [`36b367317`](https://github.com/addlayer-io/dbine/commit/36b3673173b3) | score 6.8/10 | — |
-| trivy | 2026-12-11 | whole repository at [`36b367317`](https://github.com/addlayer-io/dbine/commit/36b3673173b3) | 0 open | — |
+| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | 15 open | — |
+| scorecard | 2026-12-11 | repository settings and workflows at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | score 6.8/10 | — |
+| trivy | 2026-12-11 | whole repository at [`3c66d5ff2`](https://github.com/addlayer-io/dbine/commit/3c66d5ff2387) | 0 open | — |
 
 ## Not counted, and why
 
@@ -441,9 +441,9 @@ OpenSSF Scorecard: **6.8/10** (2026-12-11). The checks below 10, with Scorecard'
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Code-Review: 0/10 — Found 0/9 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 0/10 — 13 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 7/10 — 6 out of 8 merged PRs checked by a CI test -- score normalized to 7 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| CI-Tests: 7/10 — 7 out of 9 merged PRs checked by a CI test -- score normalized to 7 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
