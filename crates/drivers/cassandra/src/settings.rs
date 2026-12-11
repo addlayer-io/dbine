@@ -87,6 +87,10 @@ pub(crate) fn secret(name: &str, value: Option<&str>) -> bool {
     ]
     .iter()
     .any(|w| n.contains(w) || v.contains(w))
+        // `ldap_bind_passwd`, `*_pwd`: only by name (a value like
+        // `/etc/passwd` is not a secret).
+        || n.contains("passwd")
+        || n.contains("pwd")
         || n.ends_with("_key")
 }
 
@@ -752,6 +756,21 @@ mod tests {
                 "ALTER KEYSPACE app WITH replication = {'class': 'NetworkTopologyStrategy', 'dc''1': '3', 'dc2': '2'};"
             ]
         );
+    }
+
+    #[test]
+    fn passwd_and_pwd_names_are_secrets() {
+        assert!(secret("ldap_bind_passwd", Some("hunter2")));
+        assert!(secret("service_pwd", Some("hunter2")));
+        assert!(!secret("some_path", Some("/etc/passwd")));
+        let s = scylla_setting(
+            "ldap_bind_passwd",
+            None,
+            Some("string"),
+            Some("\"hunter2\""),
+        );
+        assert_eq!(s.value, None);
+        assert!(s.hash.is_some());
     }
 
     #[test]

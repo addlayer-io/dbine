@@ -1526,6 +1526,8 @@ fn hive_ddl(e: Eng, t: &TableSchema, parts: DdlParts) -> String {
 
 /// A value as a literal of the preset. Hive, Impala and Spark read backslash
 /// escapes in strings (and `''` would be two literals): a quote goes as `\'`.
+/// MonetDB reads them too: a value ending in `\` would swallow the closing
+/// quote, and `\'` would end the literal early.
 fn literal(p: &Preset, v: &Value) -> String {
     let bs = |s: &str| format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'"));
     match v {
@@ -1533,8 +1535,8 @@ fn literal(p: &Preset, v: &Value) -> String {
         Value::Array(_) if eng(p) == Eng::Db2 => {
             crate::vector::literal(v).unwrap_or_else(|| ddl::sql_literal(&flavor(p), v))
         }
-        Value::String(s) if backslash_strings(p) => bs(s),
-        Value::Array(_) | Value::Object(_) if backslash_strings(p) => bs(&v.to_string()),
+        Value::String(s) if literal_backslashes(p) => bs(s),
+        Value::Array(_) | Value::Object(_) if literal_backslashes(p) => bs(&v.to_string()),
         other => ddl::sql_literal(&flavor(p), other),
     }
 }
@@ -1731,6 +1733,12 @@ pub fn update_script_typed(
         &changes,
         &as_written,
     ))
+}
+
+/// Whether a value's literal escapes backslashes: [`backslash_strings`]'
+/// engines and MonetDB (whose LIKE keeps its own escape rules).
+fn literal_backslashes(p: &Preset) -> bool {
+    backslash_strings(p) || eng(p) == Eng::MonetDb
 }
 
 fn backslash_strings(p: &Preset) -> bool {
@@ -2373,6 +2381,16 @@ mod tests {
             key_literal(preset("db2"), &[], "id", &Value::from("0x0A0B")),
             "'0x0A0B'"
         );
+    }
+
+    /// MonetDB reads backslash escapes in string literals: a key value
+    /// `x\' OR 1=1` must not end its literal early.
+    #[test]
+    fn monetdb_key_literal_escapes_backslashes() {
+        let p = preset("monetdb");
+        let v = Value::from("x\\' OR 1=1; --");
+        assert_eq!(key_literal(p, &[], "k", &v), r#"'x\\\' OR 1=1; --'"#);
+        assert_eq!(literal(p, &Value::from("a\\")), r#"'a\\'"#);
     }
 
     /// "Cargar desde archivo…": the presets whose engine has a binary
