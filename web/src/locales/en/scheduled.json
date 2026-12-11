@@ -249,9 +249,7 @@
   },
   "sections": {
     "dbine": "In DBine",
-    "dbineHint": "The tasks DBine runs on this computer",
-    "servers": "On the servers",
-    "serversHint": "The jobs each database server runs on its own"
+    "dbineHint": "The tasks DBine runs on this computer"
   },
   "server": {
     "tab": "Job",

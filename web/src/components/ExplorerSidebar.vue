@@ -18,6 +18,12 @@ import { useProjectsStore } from '../stores/projects';
 import { dbKey, folderKey, objKey, useConnectionsStore, type FolderLoad, type FolderSpec, type KeyBrowse } from '../stores/connections';
 import { confirmDisconnect, useTabsStore } from '../stores/tabs';
 import { useServerJobsStore } from '../stores/serverJobs';
+import { managementNode, type JobState } from '../composables/explorerManagement';
+import { canCreate, schedulerItemMenu, schedulerKindMenu } from '../composables/schedulerActions';
+import { serverJobMenu } from '../composables/serverJobActions';
+import type { ServerJob } from '../api/jobs';
+import type { SchedulerItem, SchedulerKind } from '../api/scheduler';
+import SchedulerDialogs from './SchedulerDialogs.vue';
 import { useUiStore } from '../stores/ui';
 import { useSettingsStore } from '../stores/settings';
 import { readJson, writeJson } from '../stores/storage';
@@ -88,6 +94,9 @@ type NodeType = 'group' | 'connection' | 'database' | 'schema' | 'folder' | 'que
   | 'keysearch' | 'keyns' | 'keymore'
   // A tree folder's "Cargar más" (its next page of objects).
   | 'objmore'
+  // "Administración": what the server runs on its own (jobs, schedules,
+  // operators…), its kinds, their objects, the log and the system toggle.
+  | 'management' | 'srvkind' | 'srvjob' | 'srvitem' | 'srvlog' | 'srvsystem' | 'srvnote'
   // A table's "Índices" folder and its indexes.
   | 'indexes' | 'index'
   // "Proyectos": the linked projects whose base is this database.
@@ -110,6 +119,13 @@ interface TNode {
   migration?: SavedMigration;
   diagram?: SavedDiagram;
   context?: SavedContext;
+  /** "Administración": a job, its icon's state, a kind of scheduler object, one object. */
+  job?: ServerJob;
+  jobState?: JobState;
+  schedKind?: SchedulerKind;
+  schedItem?: SchedulerItem;
+  /** A job or object that is switched off (shown dim). */
+  off?: boolean;
   project?: ProjectInfo;
   /** A project's pending changes. */
   changes?: number;
@@ -563,6 +579,12 @@ function indexesNode(c: SavedConnection, db: string, o: DbObject, parentId: stri
   };
 }
 
+/** The connection's "Administración" node, where its engine has jobs. */
+function managementOf(c: SavedConnection): TNode[] {
+  const n = managementNode(c);
+  return n ? [n as TNode] : [];
+}
+
 function connectionNode(c: SavedConnection): TNode {
     const id = `c:${c.id}`;
     const d = conns.driver(c.config.driver);
@@ -579,7 +601,7 @@ function connectionNode(c: SavedConnection): TNode {
     else if (live.status === 'error') {
       node.children = [{ id: `x:${id}:connerr`, label: bannerText(live.error, live.detail?.kind), type: 'connerr', connectionId: c.id }];
     }
-    else if (!d.databases_label) node.children = databaseChildren(c, d, live.databases[0] ?? '', id);
+    else if (!d.databases_label) node.children = [...databaseChildren(c, d, live.databases[0] ?? '', id), ...managementOf(c)];
     else {
       node.children = live.databases.map((db) => {
         const did = `d:${c.id}:${db}`;
@@ -593,6 +615,7 @@ function connectionNode(c: SavedConnection): TNode {
       if (!node.children.length) node.children = [status(id, 'empty', t('explorer:tree.noDatabases'))];
       // What applies to every database of the connection.
       node.children.unshift(contextsNode(c, ''));
+      node.children.push(...managementOf(c));
     }
     if (live?.status === 'connecting' && node.children?.length && live.databases.length) node.hint = conns.downloadNote(d!.id) ?? t('explorer:tree.connecting');
     return node;
@@ -696,6 +719,46 @@ function accessUntil(p?: EnterpriseProfile): string | null {
 // Open folders are remembered across launches (connections aren't: opening
 // one connects).
 const expanded = ref<string[]>(readJson<string[]>('dbine.openFolders', []));
+
+// "Administración" nodes (docs/server-jobs.md): a connection's jobs are read
+// when its node is open and the connection is up (also after a restart that
+// kept it open), then every minute while it stays open. Closed nodes never
+// connect.
+const serverJobs = useServerJobsStore();
+const openManagementIds = () => expanded.value.filter((id) => id.startsWith('mg:')).map((id) => id.slice(3));
+watch(
+  [() => openManagementIds().join(), () => conns.list.map((c) => `${c.id}:${conns.live[c.id]?.status}`).join()],
+  () => {
+    for (const cid of openManagementIds()) {
+      if (conns.isConnected(cid) && !serverJobs.entries[cid]?.at && !serverJobs.entries[cid]?.loading) void serverJobs.load(cid);
+    }
+  },
+  { immediate: true },
+);
+let jobsTimer: ReturnType<typeof setInterval> | undefined;
+onMounted(() => {
+  jobsTimer = setInterval(() => {
+    for (const cid of openManagementIds()) if (conns.isConnected(cid)) void serverJobs.load(cid, { auto: true });
+  }, 60_000);
+});
+onBeforeUnmount(() => clearInterval(jobsTimer));
+// "Jobs del servidor" on a connection (its menu, the command palette): open
+// its node, with the folders above it.
+watch(() => serverJobs.focus?.seq, () => {
+  const cid = serverJobs.focus?.connectionId;
+  if (!cid) return;
+  const c = conns.byId(cid);
+  const path = [`c:${cid}`, `mg:${cid}`];
+  if (c?.folder_id) {
+    let f = conns.folders.find((x) => x.id === c.folder_id);
+    while (f) {
+      path.unshift(`g:${f.id}`);
+      f = conns.folders.find((x) => x.id === f!.parent_id);
+    }
+  }
+  expanded.value = [...new Set([...expanded.value, ...path])];
+  void conns.ensureConnected(cid, { auto: true }).then((ok) => { if (ok) void serverJobs.load(cid); });
+});
 // The company's connections open with their profiles in sight.
 watch(() => [showEnterprise.value, ent.connections.length] as const, ([on]) => {
   if (!on) return;
@@ -733,6 +796,10 @@ async function onExpand(n: TNode) {
     if (!(await connected)) return;
     conns.loadContexts(id);
     if (d && !d.databases_label) loadDatabase(id, conns.live[id]?.databases[0] ?? '');
+  } else if (n.type === 'management' && n.connectionId) {
+    void serverJobs.load(n.connectionId);
+  } else if (n.type === 'srvkind' && n.connectionId && n.schedKind && n.schedKind.key !== 'job') {
+    if (!serverJobs.scheduler[n.connectionId]?.items[n.schedKind.key]?.list) void serverJobs.loadItems(n.connectionId, n.schedKind.key);
   } else if (n.type === 'database' && n.connectionId) {
     loadDatabase(n.connectionId, n.database ?? '');
   } else if (n.type === 'schema' && n.connectionId && n.schema != null) {
@@ -851,6 +918,9 @@ function open(n: TNode, preview: boolean) {
   if (n.type === 'migration' && n.migration) openSavedMigration(n.migration);
   if (n.type === 'diagram' && n.diagram) openSavedDiagram(n.diagram);
   if (n.type === 'context' && n.context) tabs.openContext(n.context);
+  if (n.type === 'srvjob' && n.job && n.connectionId) tabs.openServerJob(n.connectionId, n.job.id, n.job.name);
+  if (n.type === 'srvitem' && n.schedItem && n.schedKind && n.connectionId) tabs.openSchedulerObject(n.connectionId, n.schedKind.key, n.schedItem.id, n.schedItem.name);
+  if (n.type === 'srvlog' && n.connectionId) tabs.openSchedulerLog(n.connectionId);
   if (n.type === 'object' && n.object && n.connectionId) {
     const kind = conns.driverOf(n.connectionId)?.object_kinds.find((k) => k.id === n.object!.kind);
     const view = kind && !kind.browsable ? (kind.has_definition ? 'definition' : 'structure') : 'data';
@@ -1169,6 +1239,22 @@ async function onContext(e: MouseEvent, n: TNode) {
       items.push({ label: t('explorer:menu.openInProjects'), action: () => projects.focusProject(n.project!.id) });
       items.push({ label: t('explorer:menu.useThisDatabase'), action: () => projects.useDatabase(n.project!.id, cid!, db) });
       break;
+    case 'management': {
+      const job = serverJobs.kind(cid!, 'job');
+      if (serverJobs.hasScheduler(cid!) && canCreate(cid!, job)) items.push({ label: t('scheduled:server.newJob'), action: () => tabs.openSchedulerObject(cid!, 'job', null) });
+      if (serverJobs.scheduler[cid!]?.info?.logs) items.push({ label: t('scheduled:server.log'), action: () => tabs.openSchedulerLog(cid!) });
+      items.push({ label: t('common:refresh'), divided: items.length > 0, action: () => void serverJobs.load(cid!) });
+      break;
+    }
+    case 'srvkind':
+      items.push(...schedulerKindMenu(cid!, n.schedKind!));
+      break;
+    case 'srvjob':
+      items.push(...serverJobMenu(cid!, n.job!));
+      break;
+    case 'srvitem':
+      items.push(...schedulerItemMenu(cid!, n.schedKind!, n.schedItem!));
+      break;
     case 'contexts':
       items.push({ label: t('ai:contexts.new'), action: () => newContext(cid!, db) });
       items.push({ label: t('common:refresh'), action: () => conns.loadContexts(cid!, true) });
@@ -1471,7 +1557,7 @@ function filterNode(q: string, n: TNode) {
     return n.type === 'connection' && tags.some((t) => (want ? t === want : true));
   }
   // Rows that aren't objects ("Cargando…", "Cargar más") never match.
-  if (n.type === 'status' || n.type === 'objmore') return false;
+  if (n.type === 'status' || n.type === 'objmore' || n.type === 'srvnote' || n.type === 'srvsystem') return false;
   // "En el código" found the text in its definition.
   if (n.codeLine) return true;
   const label = n.qualifier ? `${n.qualifier}.${n.label}` : n.label;
@@ -1862,7 +1948,11 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
     conns.moreKeys(n.connectionId!, n.database ?? '');
     return;
   }
-  if (n.type === 'keysearch' || n.type === 'connerr') return;
+  if (n.type === 'keysearch' || n.type === 'connerr' || n.type === 'srvnote') return;
+  if (n.type === 'srvsystem' && n.connectionId) {
+    serverJobs.toggleSystem(n.connectionId);
+    return;
+  }
   if (n.type === 'project' && n.project && n.connectionId) {
     void projects.useDatabase(n.project.id, n.connectionId, n.database ?? '');
     projects.focusProject(n.project.id);
@@ -1877,7 +1967,8 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
   anchor = n;
   // Objects and queries open on click (expanding them needs the arrow);
   // everything else toggles.
-  if (n.type !== 'object' && n.type !== 'query' && n.type !== 'migration' && n.type !== 'diagram' && n.type !== 'context') {
+  if (n.type !== 'object' && n.type !== 'query' && n.type !== 'migration' && n.type !== 'diagram' && n.type !== 'context'
+    && n.type !== 'srvjob' && n.type !== 'srvitem' && n.type !== 'srvlog') {
     if (!node.isLeaf) tree.value?.[node.expanded ? 'collapseNode' : 'expandNode'](node);
     return;
   }
@@ -2003,7 +2094,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
             class="ex-node"
             :class="[n.type, n.status, {
               'drop-here': isDropOn(n, 'into'), 'drop-before': isDropOn(n, 'before'), 'drop-after': isDropOn(n, 'after'),
-              picked: picked.has(n.id),
+              picked: picked.has(n.id), off: n.off,
               tinted: n.type === 'connection' && !!conns.colorOf(n.connectionId),
             }]"
             :style="n.type === 'connection' && conns.colorOf(n.connectionId) ? { '--c': conns.colorOf(n.connectionId)! } : undefined"
@@ -2037,6 +2128,20 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
             <el-icon v-else-if="n.type === 'migrations'" class="ex-ic q"><ei-switch /></el-icon>
             <el-icon v-else-if="n.type === 'diagrams' || n.type === 'diagram'" class="ex-ic q"><ei-share /></el-icon>
             <el-icon v-else-if="n.type === 'contexts'" class="ex-ic q"><ei-memo /></el-icon>
+            <el-icon v-else-if="n.type === 'management'" class="ex-ic q"><ei-setting /></el-icon>
+            <el-icon v-else-if="n.type === 'srvkind'" class="ex-ic f"><ei-folder-opened v-if="expanded.includes(n.id)" /><ei-folder v-else /></el-icon>
+            <el-icon v-else-if="n.type === 'srvlog'" class="ex-ic q"><ei-tickets /></el-icon>
+            <el-icon v-else-if="n.type === 'srvitem'" class="ex-ic q"><ei-document /></el-icon>
+            <el-icon
+              v-else-if="n.type === 'srvjob'"
+              class="ex-ic mg"
+              :class="[n.jobState, { 'is-loading': n.jobState === 'running' }]"
+              :title="n.job?.last_outcome ? $t(`scheduled:server.outcome.${n.job.last_outcome}`) : $t('scheduled:neverRan')"
+            >
+              <ei-loading v-if="n.jobState === 'running'" /><ei-circle-check-filled v-else-if="n.jobState === 'done'" />
+              <ei-circle-close-filled v-else-if="n.jobState === 'failed'" /><ei-warning-filled v-else-if="n.jobState === 'interrupted'" />
+              <ei-clock v-else />
+            </el-icon>
             <el-icon v-else-if="n.type === 'context'" class="ex-ic q"><ei-document /></el-icon>
             <el-icon v-else-if="n.type === 'projects'" class="ex-ic g"><ei-folder-opened /></el-icon>
             <el-icon v-else-if="n.type === 'project'" class="ex-ic g"><ei-folder /></el-icon>
@@ -2065,7 +2170,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
             <el-icon v-else-if="n.type === 'objmore'" class="ex-ic q" :class="{ 'is-loading': n.status === 'loading' }"><ei-loading v-if="n.status === 'loading'" /><ei-arrow-down v-else /></el-icon>
             <span v-else-if="n.type === 'object' && n.key?.key_type" class="ex-ktype" :class="n.key.key_type">{{ typeTag(n.key.key_type) }}</span>
             <el-icon v-else-if="n.type === 'object'" class="ex-ic o"><component :is="`ei-${n.icon}`" /></el-icon>
-            <span v-if="n.type !== 'keysearch'" class="ex-label" :class="{ keep: n.hintKeep }" :title="n.status === 'error' ? n.label : n.type === 'connerr' ? conns.live[n.connectionId]?.error ?? n.label : undefined"><span v-if="n.qualifier" class="ex-qual">{{ n.qualifier }}.</span>{{ n.label }}</span>
+            <span v-if="n.type !== 'keysearch'" class="ex-label" :class="{ keep: n.hintKeep }" :title="n.status === 'error' || n.type === 'srvnote' ? n.label : n.type === 'connerr' ? conns.live[n.connectionId]?.error ?? n.label : undefined"><span v-if="n.qualifier" class="ex-qual">{{ n.qualifier }}.</span>{{ n.label }}</span>
             <span
               v-if="n.type === 'connection' && conns.byId(n.connectionId!)?.temporary"
               class="ex-tag ex-file" :title="$t('explorer:tree.fileTitle', { path: conns.byId(n.connectionId!)?.config.host })"
@@ -2118,6 +2223,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
     <CreateDatabaseDialog v-if="creatingDatabase" :connection-id="creatingDatabase" @close="creatingDatabase = null" />
     <GenerateDataDialog v-if="generatingData" :connection-id="generatingData.connectionId" :database="generatingData.database" :table="generatingData.table" @close="generatingData = null" />
     <DbDocsDialog />
+    <SchedulerDialogs />
     <ConnStringDialog />
     <DatabasePropertiesDialog v-if="dbProperties" :connection-id="dbProperties.connectionId" :database="dbProperties.database" @close="dbProperties = null" />
     <SchemaDialog
@@ -2243,6 +2349,9 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
 .ex-ic.mg.failed { color: var(--nm-danger); }
 .ex-ic.mg.interrupted, .ex-ic.mg.cancelled { color: var(--nm-warning); }
 .ex-ic.mg.elsewhere { opacity: 0.6; }
+.ex-node.off .ex-label { opacity: .55; }
+.ex-node.srvnote .ex-label { color: var(--nm-text-dim); font-size: 11.5px; }
+.ex-node.srvsystem .ex-label { color: var(--nm-link); font-size: 11.5px; }
 .ex-node.keymore, .ex-node.objmore { color: var(--nm-link); cursor: pointer; }
 .ex-node.keymore:hover .ex-label, .ex-node.objmore:hover .ex-label { text-decoration: underline; }
 .ex-node.keymore .ex-label, .ex-node.objmore .ex-label { flex-shrink: 0; }

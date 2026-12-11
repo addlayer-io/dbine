@@ -231,7 +231,7 @@ export interface ScheduledTaskTab extends TabBase {
   taskId: string | null;
 }
 
-/** A server job's detail and runs ("Programadas › En los servidores",
+/** A server job's detail and runs ("Administración",
  *  docs/server-jobs.md). `jobName` titles the tab before the job is read. */
 export interface ServerJobTab extends TabBase {
   kind: 'serverJob';
@@ -239,7 +239,7 @@ export interface ServerJobTab extends TabBase {
   jobName: string;
 }
 
-/** The scheduler designer ("Programadas › En los servidores"): one object
+/** The scheduler designer ("Administración"): one object
  *  of the server's scheduler (a job, a schedule, an operator…), drawn from
  *  the form its driver describes. `objectKind` is the scheduler's kind key;
  *  `objectId` null: a new object, until it's saved. `title` names the tab

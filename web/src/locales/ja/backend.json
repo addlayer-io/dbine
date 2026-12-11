@@ -21199,7 +21199,7 @@
   "Cuenta para el límite de 8 actualizaciones por día de la capacidad compartida.": "共有容量の 1 日 8 回の更新制限に対するアカウントです。",
   "Culture": "Culture",
   "Cuántas tablas o particiones se procesan a la vez.": "同時に処理するテーブルまたはパーティションの数です。",
-  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": "Power BI のエラー コード: {0}。データ ソースの資格情報と、「スケジュール済み › サーバー上」の履歴を確認してください。",
+  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": "Power BI のエラーコード: {0}。データソースの資格情報と、サーバーのジョブ(接続の「管理」ノード)の履歴を確認してください。",
   "DBine no crea tablas en un modelo semántico de Power BI: es un destino de solo lectura (sus tablas se publican desde Power BI Desktop o Fabric).": "DBine は Power BI のセマンティック モデルにテーブルを作成しません。読み取り専用の対象です (テーブルは Power BI Desktop または Fabric から発行します)。",
   "DBine no crea índices con la fábrica «{0}».\nCrea Flat, HNSW32 (o HNSW32,Flat, HNSW32,SQ8, HNSW32,PQ16), IVF1024,Flat, IVF1024,PQ16, IVF1024,SQ8, IVF1024_HNSW32,Flat, PQ16, SQ8, SQfp16 y los binarios BFlat, BHNSW32 y BIVF1024, cada uno con IDMap, o IDMap2, delante si se quieren ids propios.": "DBine はファクトリ「{0}」ではインデックスを作成しません。\n作成できるのは Flat、HNSW32 (または HNSW32,Flat、HNSW32,SQ8、HNSW32,PQ16)、IVF1024,Flat、IVF1024,PQ16、IVF1024,SQ8、IVF1024_HNSW32,Flat、PQ16、SQ8、SQfp16 と、バイナリの BFlat、BHNSW32、BIVF1024 です。独自の id を使う場合は、それぞれの先頭に IDMap, または IDMap2, を付けます。",
   "DBine no elige el proveedor de ejecución (EXECUTIONPROVIDER): el proxy usa el que tiene configurado": "DBine は実行プロバイダー(EXECUTIONPROVIDER)を選びません。プロキシは設定されているものを使用します",

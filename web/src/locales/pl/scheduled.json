@@ -255,9 +255,7 @@
   },
   "sections": {
     "dbine": "W DBine",
-    "dbineHint": "Zadania, które DBine wykonuje na tym komputerze",
-    "servers": "Na serwerach",
-    "serversHint": "Zadania (joby), które każdy serwer bazy danych wykonuje samodzielnie"
+    "dbineHint": "Zadania, które DBine wykonuje na tym komputerze"
   },
   "server": {
     "tab": "Job",

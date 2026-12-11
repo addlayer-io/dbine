@@ -8,24 +8,26 @@ runs went, and lets you run, stop, enable or disable them.
 
 ## Where it is
 
-The alarm clock icon in the activity bar opens **Scheduled**. Its **On the
-servers** section has one group per connection whose engine has jobs.
+In the explorer, every connection whose engine has jobs has a **Management**
+node, next to its databases (and, on engines without databases, after their
+contents). It holds what the server runs on its own; DBine's own
+[scheduled tasks](scheduled-tasks.md) stay in **Scheduled**, in the activity
+bar.
 
-- A group reads its server's jobs when you open it, and again every minute
-  while it stays open. Opening **Scheduled** never connects to servers whose
-  group is closed.
-- A red number on a group counts the jobs whose last run failed.
+- A **Management** node reads its server's jobs when you open it, and again
+  every minute while it stays open. Closed nodes never connect to servers.
 - Jobs that come with the engine (Oracle's maintenance jobs, SQL Server's
   policy purge, TimescaleDB's built-in policies…) are marked as system jobs and
-  hidden by default. A toggle on the connection's group shows them. Which jobs
-  count as system is listed in `engine-support.md`.
-- Each job shows the result of its last run, its schedule (or **On demand**)
-  and its next run. Disabled jobs are dimmed.
-- When the server has no jobs, or only some are visible, the group says why:
+  hidden by default. The **Show system objects** row at the end of the node
+  shows them. Which jobs count as system is listed in `engine-support.md`.
+- Each job shows the result of its last run as its icon, and its schedule (or
+  **On demand**). Disabled jobs are dimmed. Its next run, its duration and the
+  rest are in its tab.
+- When the server has no jobs, or only some are visible, the node says why:
   pg_cron installed in another database, a login that only sees its own jobs,
   the event scheduler turned off…
 - **Server jobs** on a connection's menu in the explorer, or in the command
-  palette, opens the section on that connection.
+  palette, opens that connection's **Management** node.
 
 Milvus has no scheduler, so its jobs are the work the server does on each
 collection of the database: its load (disable releases it, enable loads it),
@@ -94,7 +96,7 @@ cannot do is in [engine support](engine-support.md#managing-the-scheduler).
 
 ### The tree
 
-Under **On the servers**, a connection whose engine has a scheduler shows a
+Under **Management**, a connection whose engine has a scheduler shows a
 tree of its kinds, with the jobs first. Open a kind to see its objects. Objects
 that come with the engine are marked as system objects: they open read only
 and **Delete** is not offered on them. Each object's menu offers only what the

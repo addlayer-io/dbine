@@ -93,7 +93,7 @@ const counts = computed(() => {
   for (const j of jobs.value) c[j.confidence]++;
   return c;
 });
-/** A job opens in its own tab (Programadas › En los servidores). */
+/** A job opens in its own tab (Administración). */
 const openJob = (j: JobDependent) => tabs.openServerJob(props.tab.connectionId, j.id, j.name);
 
 const fullName = (d: Dependent) => (d.schema ? `${d.schema}.${d.name}` : d.name);

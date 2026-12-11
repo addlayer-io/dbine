@@ -63,6 +63,7 @@
     "file": "Datei",
     "fileTitle": "Geöffnet von {{path}}. Sie wird beim Schließen von DBine nicht behalten, außer Sie schreiben darin eine Abfrage oder wählen Rechtsklick › Verbindung speichern.",
     "contexts": "Kontexte",
+    "management": "Verwaltung",
     "noContexts": "Keine Kontexte: Rechtsklick › Neuer Kontext",
     "diagrams": "Diagramme",
     "noDiagrams": "Keine Diagramme"

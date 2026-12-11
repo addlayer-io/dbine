@@ -65,6 +65,7 @@
     "file": "Fichier",
     "fileTitle": "Ouvert depuis {{path}}. Il n’est pas conservé à la fermeture de DBine, sauf si vous y écrivez une requête ou choisissez clic droit › Enregistrer la connexion.",
     "contexts": "Contextes",
+    "management": "Gestion",
     "noContexts": "Aucun contexte : clic droit › Nouveau contexte",
     "diagrams": "Diagrammes",
     "noDiagrams": "Aucun diagramme"

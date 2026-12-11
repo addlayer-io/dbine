@@ -170,7 +170,7 @@ export interface Capabilities {
   server_settings?: boolean;
   /** "Propiedades" on its databases: view and change their settings. */
   database_properties?: boolean;
-  /** The server's jobs ("Programadas › En los servidores"). */
+  /** The server's jobs ("Administración"). */
   jobs?: boolean;
   /** Its scheduler's objects are created, edited and deleted from DBine (the designer). */
   scheduler?: boolean;

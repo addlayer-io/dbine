@@ -64,6 +64,7 @@
     "file": "File",
     "fileTitle": "Opened from {{path}}. It isn't kept when DBine closes, unless you write a query on it or choose right-click › Save connection.",
     "contexts": "Contexts",
+    "management": "Management",
     "noContexts": "No contexts: right-click › New context",
     "diagrams": "Diagrams",
     "noDiagrams": "No diagrams"

@@ -246,9 +246,7 @@
   },
   "sections": {
     "dbine": "DBine",
-    "dbineHint": "DBine がこのコンピューターで実行するタスク",
-    "servers": "サーバー",
-    "serversHint": "各データベースサーバーが自身で実行するジョブ"
+    "dbineHint": "DBine がこのコンピューターで実行するタスク"
   },
   "server": {
     "tab": "ジョブ",

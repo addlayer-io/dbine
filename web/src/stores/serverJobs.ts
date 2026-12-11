@@ -8,9 +8,9 @@ import { t } from '../i18n';
 import { useConnectionsStore } from './connections';
 import { readJson, writeJson } from './storage';
 
-// "Programadas › En los servidores" (docs/server-jobs.md): the jobs of each
+// The explorer's "Administración" node (docs/server-jobs.md): the jobs of each
 // connection whose engine has them. A connection's jobs are read only when
-// its group is open: opening the view never connects to every server.
+// its node is open: opening the explorer never connects to every server.
 // Engines whose scheduler DBine manages whole (`capabilities.scheduler`)
 // also read what their scheduler has (its kinds of object, notes) with the
 // jobs, each kind's objects when its node is opened, and the job kind's
@@ -49,8 +49,8 @@ export interface SchedulerEntry {
   items: Record<string, KindItems>;
 }
 
-const EXPANDED = 'dbine.serverJobs.expanded';
 const KINDS_OPEN = 'dbine.serverJobs.kindsOpen';
+const SHOW_SYSTEM = 'dbine.serverJobs.showSystem';
 /** How long the sidebar's timer leaves the scheduler's kinds and objects as
  *  read: some engines pay for them per object (Databricks reads each job's
  *  permissions), and they change only when someone changes the scheduler.
@@ -72,15 +72,15 @@ export const jobKey = (connectionId: string, jobId: string) => `${connectionId}\
 
 export const useServerJobsStore = defineStore('serverJobs', {
   state: () => ({
-    /** Connections whose group is open (kept between sessions). */
-    expanded: readJson<string[]>(EXPANDED, []),
     entries: {} as Record<string, JobsEntry>,
     /** The scheduler of connections whose engine has `capabilities.scheduler`. */
     scheduler: {} as Record<string, SchedulerEntry>,
     /** Kind nodes opened or closed by the user (connection + kind); the rest
      *  keep their default: "job" open, others closed. */
     kindsOpen: readJson<Record<string, boolean>>(KINDS_OPEN, {}),
-    /** "Jobs del servidor" from the explorer: App opens the sidebar on it. */
+    /** The connections whose engine-own (system) jobs and objects show, kept between sessions. */
+    showSystem: readJson<string[]>(SHOW_SYSTEM, []),
+    /** "Jobs del servidor" from a menu or command: the explorer opens the connection's Administración node. */
     focus: null as { seq: number; connectionId: string } | null,
     /** The last object changed from outside its designer (one of its kind's
      *  actions, a job turned on or off): an open designer of it reads it
@@ -129,6 +129,12 @@ export const useServerJobsStore = defineStore('serverJobs', {
     /** Tells an open designer of the object that the server's copy changed. */
     objectChanged(connectionId: string, kind: string, id: string) {
       this.changed = { seq: ++changeSeq, connectionId, kind, id };
+    },
+    toggleSystem(connectionId: string) {
+      this.showSystem = this.showSystem.includes(connectionId)
+        ? this.showSystem.filter((id) => id !== connectionId)
+        : [...this.showSystem, connectionId];
+      writeJson(SHOW_SYSTEM, this.showSystem);
     },
     isKindOpen(connectionId: string, kind: string): boolean {
       return this.kindsOpen[kindKey(connectionId, kind)] ?? kind === 'job';
@@ -203,18 +209,6 @@ export const useServerJobsStore = defineStore('serverJobs', {
     refreshAfterChange(connectionId: string) {
       void this.load(connectionId);
     },
-    isExpanded(connectionId: string): boolean {
-      return this.expanded.includes(connectionId);
-    },
-    toggle(connectionId: string) {
-      if (this.isExpanded(connectionId)) {
-        this.expanded = this.expanded.filter((id) => id !== connectionId);
-      } else {
-        this.expanded = [...this.expanded, connectionId];
-        if (!this.entry(connectionId).at) void this.load(connectionId);
-      }
-      writeJson(EXPANDED, this.expanded);
-    },
     /** Reads the connection's jobs. `auto`: an unattended refresh, which
      *  doesn't connect again after a failed connection (see connectionGate). */
     async load(connectionId: string, opts: { auto?: boolean } = {}) {
@@ -246,15 +240,9 @@ export const useServerJobsStore = defineStore('serverJobs', {
         if (readAgain.delete(connectionId)) void this.load(connectionId);
       }
     },
-    /** The open groups' lists again (the sidebar's timer and refresh). */
-    refreshOpen(opts: { auto?: boolean } = {}) {
-      const live = new Set(this.connections.map((c) => c.id));
-      for (const id of this.expanded) if (live.has(id)) void this.load(id, opts);
-    },
-    /** "Jobs del servidor" on a connection: show its group, open and read. */
+    /** "Jobs del servidor" on a connection: the explorer opens its
+     *  Administración node (and reads it). */
     reveal(connectionId: string) {
-      if (!this.isExpanded(connectionId)) this.toggle(connectionId);
-      else void this.load(connectionId);
       this.focus = { seq: ++focusSeq, connectionId };
     },
     /** Keeps what a job's runs say of its duration (the job's tab, or a

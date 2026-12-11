@@ -58,7 +58,7 @@ async fn checks_at<S: Service>(
                         .unwrap_or_else(|| "sin código".into());
                     out.push(
                         HealthCheck::new("refresh_failed", REFRESH, "La última actualización falló", Severity::Critical)
-                            .detail(format!("Código de error de Power BI: {code}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.")),
+                            .detail(format!("Código de error de Power BI: {code}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).")),
                     );
                 }
             }

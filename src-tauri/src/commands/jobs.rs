@@ -1,4 +1,4 @@
-//! The server's jobs ("Programadas › En los servidores", docs/server-jobs.md):
+//! The server's jobs ("Administración", docs/server-jobs.md):
 //! SQL Server Agent jobs, DBMS_SCHEDULER jobs, Snowflake tasks, Databricks
 //! jobs, pg_cron… Each connection reads them on its own session, so the
 //! list never waits behind the explorer or a running query.

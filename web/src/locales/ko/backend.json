@@ -1468,7 +1468,7 @@
   "Cypher, con las sentencias separadas por «;»:": "Cypher, 문은 「;」로 구분합니다:",
   "Códec": "코덱",
   "Código de error": "오류 코드",
-  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": "Power BI 오류 코드: {0}. 원본의 자격 증명과 예약됨 › 서버의 기록을 확인하세요.",
+  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": "Power BI 오류 코드: {0}. 데이터 원본 자격 증명과 서버 작업(연결의 '관리' 노드)의 기록을 확인하세요.",
   "Cómo": "방식",
   "Cómo se manda un script al servidor. Si el motor acepta varias sentencias por pedido, «Todo el texto de una vez» respeta bloques como BEGIN … END.": "스크립트를 서버로 보내는 방식입니다. 엔진이 요청당 여러 문을 지원하면 「전체 텍스트 한 번에」가 BEGIN … END 같은 블록을 유지합니다.",
   "Cómo se usa la expresión del valor por defecto.": "기본값 식을 사용하는 방식입니다.",

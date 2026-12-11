@@ -1187,7 +1187,7 @@
   "Cypher, con las sentencias separadas por «;»:": "Cypher, dengan pernyataan dipisahkan «;»:",
   "Códec": "Codec",
   "Código de error": "Kode galat",
-  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en Programadas › En los servidores.": "Kode kesalahan Power BI: {0}. Periksa kredensial sumber dan riwayat di Terjadwal › Di server.",
+  "Código de error de Power BI: {0}. Revisá las credenciales de los orígenes y el historial en los jobs del servidor (nodo Administración de la conexión).": "Kode galat Power BI: {0}. Periksa kredensial sumber data dan riwayat pada job server (node Manajemen pada koneksi).",
   "Cómo": "Bagaimana",
   "Cómo se manda un script al servidor. Si el motor acepta varias sentencias por pedido, «Todo el texto de una vez» respeta bloques como BEGIN … END.": "Cara mengirim skrip ke server. Jika mesin menerima beberapa pernyataan per permintaan, «Seluruh teks sekaligus» menghormati blok seperti BEGIN … END.",
   "Cómo se usa la expresión del valor por defecto.": "Cara ekspresi nilai default digunakan.",

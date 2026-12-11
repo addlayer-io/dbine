@@ -246,9 +246,7 @@
   },
   "sections": {
     "dbine": "Di DBine",
-    "dbineHint": "Tugas yang dijalankan DBine di komputer ini",
-    "servers": "Di server",
-    "serversHint": "Job yang dijalankan setiap server basis data secara mandiri"
+    "dbineHint": "Tugas yang dijalankan DBine di komputer ini"
   },
   "server": {
     "tab": "Job",

@@ -35,6 +35,8 @@
 
 - **Chroma without what only Chroma Cloud had:** Chroma Cloud is shutting down, so Chroma connections no longer offer options only it had: backups (forks), SPANN indexes and sparse (BM25) columns in the collection designer, and its suggestions in the console. Converting a table into a Chroma collection makes its SPANN index HNSW and keeps a sparse vector as text in the metadata. Connecting to Chroma Cloud with its key still works, and existing collections still show their indexes and sparse vectors.
 
+- **Server jobs under each connection:** the jobs a database server runs on its own (SQL Server Agent jobs, schedules, operators and alerts, Oracle's scheduler objects, pg_cron, MySQL events, Snowflake tasks, Databricks jobs and the rest) now live in a **Management** node under each connection in the explorer, next to its databases, instead of in a separate "On the servers" section of **Scheduled**. Open a connection and everything it has is in one tree: tables, queries, contexts and its server jobs. **Scheduled** keeps only the tasks DBine itself runs.
+
 ### Fixes
 
 - **The assistant writes the right row limit for your engine:** when an answer used another engine's limit (`LIMIT` on SQL Server, Sybase or Oracle, `TOP` on PostgreSQL, MySQL or SQLite), which fails on your server, DBine asks the model once more to rewrite it.

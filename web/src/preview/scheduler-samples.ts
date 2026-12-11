@@ -822,9 +822,6 @@ export function setupScheduler(params: URLSearchParams) {
   conns.ensureConnected = async () => true;
   const jobs = useServerJobsStore();
   const on = params.get('conn') === 'ora' ? 'ora' : params.get('conn') === 'bq' ? 'bq' : 'ms';
-  // The job's tab alone: a tab restored with the app, its connection closed
-  // in the sidebar (nothing else reads the scheduler).
-  jobs.expanded = params.get('view') === 'scheduler-jobtab' ? [] : [on];
   jobs.kindsOpen = on === 'ora' ? { 'ora\u0000window': true } : { 'ms\u0000schedule': true, 'ms\u0000operator': true };
   const kind = params.get('kind') ?? 'job';
   const tabs = useTabsStore();

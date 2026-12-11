@@ -246,9 +246,7 @@
   },
   "sections": {
     "dbine": "DBine",
-    "dbineHint": "DBine이 이 컴퓨터에서 실행하는 작업",
-    "servers": "서버",
-    "serversHint": "각 데이터베이스 서버가 자체적으로 실행하는 잡"
+    "dbineHint": "DBine이 이 컴퓨터에서 실행하는 작업"
   },
   "server": {
     "tab": "잡",

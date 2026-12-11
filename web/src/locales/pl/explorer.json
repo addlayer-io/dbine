@@ -67,6 +67,7 @@
     "file": "Plik",
     "fileTitle": "Otwarto z {{path}}. Nie zostanie zapisane po zamknięciu DBine, chyba że napiszesz w nim zapytanie lub wybierzesz: kliknij prawym przyciskiem › Zapisz połączenie.",
     "contexts": "Konteksty",
+    "management": "Zarządzanie",
     "noContexts": "Brak kontekstów: kliknij prawym przyciskiem › Nowy kontekst",
     "diagrams": "Diagramy",
     "noDiagrams": "Brak diagramów"

@@ -249,9 +249,7 @@
   },
   "sections": {
     "dbine": "In DBine",
-    "dbineHint": "Die Aufgaben, die DBine auf diesem Computer ausführt",
-    "servers": "Auf den Servern",
-    "serversHint": "Die Jobs, die jeder Datenbankserver selbstständig ausführt"
+    "dbineHint": "Die Aufgaben, die DBine auf diesem Computer ausführt"
   },
   "server": {
     "tab": "Job",

@@ -7,7 +7,7 @@
 // A click selects a card (the lines that name the other are below); a
 // double click opens it. The server's jobs that run an object are cards of
 // their own to its right: a job's left side is what its steps use, and a
-// double click opens it in Programadas › En los servidores.
+// double click opens it in Administración.
 // Across connections: a grey card of a source is clickable, and the detail panel finds which saved
 // connection it is ("Ver su linaje en…": the grey card becomes the real object, read there, with
 // its connection's badge); "Incluir otras conexiones" adds to the right what other connections
