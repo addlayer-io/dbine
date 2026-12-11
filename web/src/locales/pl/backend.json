@@ -2517,6 +2517,7 @@
   "Ejecutá la celda para exportar todo su resultado": "Uruchom komórkę, aby wyeksportować cały jej wynik",
   "El $lookup recorre la colección externa sin índice": "$lookup przegląda kolekcję zewnętrzną bez indeksu",
   "El Account ID que muestra la página de descarga del driver.": "Account ID wyświetlane na stronie pobierania sterownika.",
+  "El Agente SQL Server todavía no generó su registro: no está corriendo en este servidor, o nunca corrió.": "SQL Server Agent nie wygenerował jeszcze swojego dziennika: nie działa na tym serwerze albo nigdy nie był uruchomiony.",
   "El CPU y el almacenamiento de la instancia están en Cloud Monitoring, y esta cuenta no puede leerlos (hace falta monitoring.timeSeries.list): {0}": "CPU i magazyn instancji są w Cloud Monitoring, a to konto nie może ich odczytać (wymagane monitoring.timeSeries.list): {0}",
   "El CPU y la memoria % son los que informa cada nodo en sys.nodes; Dremio no expone el disco ni la red por SQL.": "CPU i pamięć % pochodzą z tego, co każdy węzeł zgłasza w sys.nodes; Dremio nie udostępnia przez SQL dysku ani sieci.",
   "El CPU, la memoria, el disco y la red salen de la base log que llena taosKeeper; este servidor no la tiene (monitor = 0 o sin taosKeeper).": "CPU, pamięć, dysk i sieć pochodzą z bazy log wypełnianej przez taosKeeper; ten serwer jej nie ma (monitor = 0 lub bez taosKeeper).",

@@ -55,6 +55,7 @@
 - **Confirmations wait for a deliberate answer:** pressing Enter (or Cmd/Ctrl+Enter, or Space) to start an action no longer also confirms the warning it opens, not even when the key is held down. A confirmation now opens with no button selected and waits for a new key press or a click.
 - **Database properties on GreptimeDB:** saving a database's properties (such as its `ttl`) no longer fails with "Failed to find schema".
 - **Apostrophes in Athena comments and properties:** a comment, location or property with a `'` in the table designer, a new database or a database's properties no longer throws off where the script's statements end, so a `DROP` + `CREATE` runs as its two statements.
+- **SQL Server Agent log when the Agent never ran:** **Scheduler log** on a SQL Server whose Agent has never run showed the server's raw `xp_readerrorlog() returned error 2` message. It now says the Agent hasn't generated its log yet because it isn't running on that server, or never ran.
 
 ### Security
 

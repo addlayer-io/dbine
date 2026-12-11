@@ -15905,6 +15905,9 @@
  "El Agente SQL Server no está en ejecución: los jobs no corren según su programación ni se pueden ejecutar desde DBine.": [
   "crates/drivers/sqlserver/src/jobs.rs"
  ],
+ "El Agente SQL Server todavía no generó su registro: no está corriendo en este servidor, o nunca corrió.": [
+  "crates/drivers/sqlserver/src/agent/logs.rs"
+ ],
  "El CPU y el almacenamiento de la instancia están en Cloud Monitoring, y esta cuenta no puede leerlos (hace falta monitoring.timeSeries.list): {0}": [
   "crates/drivers/spanner/src/monitor.rs"
  ],
