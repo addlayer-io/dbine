@@ -14,7 +14,7 @@ import type { ParamValue } from '../composables/queryParams';
 import * as eg from './editorGroups';
 import { forgetQuiet } from '../composables/runConfirm';
 import type { EditorGroup, SplitDir } from './editorGroups';
-import { closedKey, pushClosed, restoreClosed, takeClosed } from './closedTabs';
+import { closedKey, forgetClosedWhere, pushClosed, restoreClosed, takeClosed } from './closedTabs';
 import type { SideSource } from '../composables/compareSides';
 
 // Editor tabs. A query tab points at a saved query (its text lives in the
@@ -705,6 +705,7 @@ export const useTabsStore = defineStore('tabs', {
         if ((t.kind === 'file' || t.kind === 'notebook') && gone.has(t.connectionId)) { t.connectionId = ''; t.database = ''; }
       }
       this.closeWhere((t) => t.kind !== 'file' && t.kind !== 'fileDiff' && t.kind !== 'notebook' && gone.has(t.connectionId));
+      this.recentlyClosed = forgetClosedWhere(this.recentlyClosed, (c) => gone.has(c));
       this.persist();
     },
 
@@ -717,6 +718,7 @@ export const useTabsStore = defineStore('tabs', {
         if ((t.kind === 'file' || t.kind === 'notebook') && mine(t)) { t.connectionId = ''; t.database = ''; }
       }
       this.closeWhere((t) => t.kind !== 'file' && t.kind !== 'fileDiff' && t.kind !== 'notebook' && mine(t));
+      this.recentlyClosed = forgetClosedWhere(this.recentlyClosed, lost);
       this.persist();
     },
 

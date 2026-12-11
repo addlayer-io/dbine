@@ -115,6 +115,16 @@ export async function stillThere(t: ClosedLike, x: Lookups): Promise<boolean> {
   }
 }
 
+/** The stack after part of the company's access ended: what `lost(connection,
+ *  database)` says of a company connection (`ent-…`) is forgotten, as the open
+ *  tabs are (`forgetWhere`). A project's file or notebook stays, without a
+ *  base: its text is the user's. */
+export function forgetClosedWhere<T extends ClosedLike>(stack: T[], lost: (connectionId: string, database: string) => boolean): T[] {
+  const mine = (t: T) => t.connectionId.startsWith('ent-') && lost(t.connectionId, t.database ?? '');
+  return stack.filter((t) => t.kind === 'file' || t.kind === 'notebook' || !mine(t))
+    .map((t) => (t.kind === 'file' || t.kind === 'notebook') && mine(t) ? { ...t, connectionId: '', database: '' } : t);
+}
+
 /** The saved stack, whatever was saved: entries that aren't tabs or can't
  *  come back are left out. */
 export function restoreClosed(saved: unknown): ClosedLike[] {

@@ -78,6 +78,9 @@ export interface ConfigSnapshot {
   name: string;
   /** RFC 3339. */
   taken_at: string;
+  /** The connection it was taken from: the backend never keeps one of a
+   *  company's (`ent-…`), which goes when its access ends. */
+  connection_id?: string;
   /** The connection's name and engine when it was taken. */
   connection: string;
   driver: string;
