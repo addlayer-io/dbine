@@ -3,7 +3,7 @@
 // app's build: nothing imports this file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CLOSED_MAX, closedEntry, closedKey, pushClosed, restoreClosed, stillThere, takeClosed } from './closedTabs.ts';
+import { CLOSED_MAX, closedEntry, closedKey, forgetClosedWhere, pushClosed, restoreClosed, stillThere, takeClosed } from './closedTabs.ts';
 
 const q = (id) => ({ id: `t-${id}`, kind: 'query', queryId: id, connectionId: 'c', database: 'd', preview: false });
 
@@ -66,4 +66,20 @@ test('a closed tab comes back only while what it opens is still there', async ()
   assert.equal(await stillThere(obj('t'), there), true);
   assert.equal(await stillThere(obj('u'), there), false);
   assert.equal(await stillThere(obj('t', 'gone'), there), false);
+});
+
+test('the company\'s access ends: its closed tabs go, a project file stays without a base', () => {
+  const obj = (conn, db, name) => ({ id: `o-${name}`, kind: 'object', connectionId: conn, database: db, preview: false, object: { kind: 'table', schema: 's', name } });
+  const file = { id: 'f', kind: 'file', projectId: 'p', path: 'a.sql', connectionId: 'ent-1', database: 'sales', preview: false };
+  const stack = pushClosed([], [obj('ent-1', 'sales', 'a'), obj('ent-1', 'hr', 'b'), obj('c-1', 'sales', 'mine'), q('Q1'), file, { ...q('Q2'), connectionId: 'ent-2' }]);
+  // Everything of the company.
+  const all = forgetClosedWhere(stack, () => true);
+  assert.deepEqual(all.map((t) => t.id).sort(), ['f', 'o-mine', 't-Q1']);
+  assert.equal(all.find((t) => t.id === 'f').connectionId, '');
+  assert.equal(all.find((t) => t.id === 'f').database, '');
+  assert.ok(!JSON.stringify(all).includes('ent-'));
+  // Only one database of one connection.
+  const part = forgetClosedWhere(stack, (c, d) => c === 'ent-1' && d === 'sales');
+  assert.deepEqual(part.map((t) => t.id).sort(), ['f', 'o-b', 'o-mine', 't-Q1', 't-Q2']);
+  assert.equal(stack.length, 6, 'the input is not changed');
 });

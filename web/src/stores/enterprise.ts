@@ -10,7 +10,7 @@ import {
 import { useConnectionsStore } from './connections';
 import { runningStatements, useTabsStore } from './tabs';
 import { pendingLoss, useAiStore } from './ai';
-import { databaseLost, isCompanyId, type Lost } from './companyData';
+import { databaseLost, type Lost } from './companyData';
 import type { SavedConnection } from '../api/types';
 
 // Signed in to DBine Enterprise: the company's catalog (the explorer's
@@ -85,8 +85,8 @@ export const useEnterpriseStore = defineStore('enterprise', {
      *  go, and the explorer lists what is left. */
     async purged() {
       const tabs = useTabsStore();
-      const gone = new Set(tabs.tabs.map((t) => t.connectionId).filter(isCompanyId));
-      if (gone.size) tabs.forgetConnections(gone);
+      // Every company id, open or in the closed-tab stack: all of it is lost.
+      tabs.forgetWhere(() => true);
       await useAiStore().forgetCompany();
       await useConnectionsStore().load();
     },

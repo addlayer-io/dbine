@@ -19,6 +19,7 @@
 use crate::error::{CommandError, CommandResult};
 use aws_lc_rs::aead::{Aad, Nonce, RandomizedNonceKey, AES_256_GCM, NONCE_LEN};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -259,7 +260,27 @@ fn write_in(dir: &Path, key: &[u8; 32], item: &Item, value: &str) -> CommandResu
         ));
     }
     create_dir(dir).map_err(io_err)?;
-    write_atomic(&dir.join(item.file()), &seal(key, item, value)?).map_err(io_err)
+    let value = without_company(item.slot, value);
+    write_atomic(&dir.join(item.file()), &seal(key, item, &value)?).map_err(io_err)
+}
+
+/// Nothing of the company's stays on this machine once its access ends, and
+/// the purge can't tell which kept snapshot came from a company connection
+/// unless it says so: a config-compare snapshot of one (`connection_id` is
+/// `ent-…`) is never kept. The window doesn't offer it; this is the second lock.
+fn without_company(slot: Slot, value: &str) -> String {
+    if slot != Slot::ConfigSnapshots {
+        return value.to_string();
+    }
+    let Ok(Value::Array(mut list)) = serde_json::from_str::<Value>(value) else {
+        return value.to_string();
+    };
+    list.retain(|s| {
+        !s.get("connection_id")
+            .and_then(Value::as_str)
+            .is_some_and(|id| id.starts_with(dbine_core::purge::COMPANY_PREFIX))
+    });
+    Value::Array(list).to_string()
 }
 
 /// What a read finds.
@@ -378,6 +399,25 @@ mod tests {
         ));
         create_dir(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn config_snapshots_of_company_connections_are_never_kept() {
+        let dir = temp_dir();
+        let key = random_key();
+        let item = Item::new(Slot::ConfigSnapshots, None).unwrap();
+        let mine = r#"{"id":"1","connection_id":"c-1","connection":"Mine"}"#;
+        let company = r#"{"id":"2","connection_id":"ent-9","connection":"Company"}"#;
+        write_in(&dir, &key, &item, &format!("[{company},{mine}]")).unwrap();
+        let kept = read_in(&dir, &key, &item).unwrap();
+        assert!(kept.contains("Mine"));
+        assert!(!kept.contains("Company") && !kept.contains("ent-9"));
+        // Other slots are untouched.
+        write_in(&dir, &key, &ai_history(), &format!("[{company}]")).unwrap();
+        assert!(read_in(&dir, &key, &ai_history())
+            .unwrap()
+            .contains("ent-9"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
+import { isCompanyId } from '../stores/companyData';
 import { loadSnapshots, settingsApi, updateSnapshots, type ConfigSnapshot, type ServerSettings } from '../api/settings';
 import {
   changesFor, compare, display, toCsv, toHtml, type ConfigDiff, type ExportLabels, type Side, type SettingRow, type Status,
@@ -213,7 +214,7 @@ async function script(target: Side) {
 // -- Snapshots ----------------------------------------------------------------------------------
 async function saveSnapshot(s: Side) {
   const x = sides[s];
-  if (x.type !== 'live' || !x.settings) return;
+  if (x.type !== 'live' || !x.settings || isCompanyId(x.connectionId)) return;
   if (!vault.value) { ElMessage.warning(t('configCompare:snapshot.noVault')); return; }
   const connection = conns.byId(x.connectionId)?.name ?? '';
   const date = new Date().toISOString().slice(0, 16).replace('T', ' ');
@@ -228,7 +229,7 @@ async function saveSnapshot(s: Side) {
   }
   if (!name) return;
   const snap: ConfigSnapshot = {
-    id: crypto.randomUUID(), name, taken_at: new Date().toISOString(), connection,
+    id: crypto.randomUUID(), name, taken_at: new Date().toISOString(), connection_id: x.connectionId, connection,
     driver: conns.driverOf(x.connectionId)?.id ?? '', database: x.database, settings: x.settings,
   };
   try {
@@ -325,7 +326,7 @@ const versionText = (s: Side) => {
           <el-tooltip v-if="sides[s].error" :content="sides[s].error ?? ''" placement="bottom">
             <el-icon class="cc-err"><ei-warning-filled /></el-icon>
           </el-tooltip>
-          <el-tooltip v-if="sides[s].type === 'live' && sides[s].settings" :content="$t('configCompare:snapshot.save')" placement="bottom">
+          <el-tooltip v-if="sides[s].type === 'live' && sides[s].settings && !isCompanyId(sides[s].connectionId)" :content="$t('configCompare:snapshot.save')" placement="bottom">
             <el-button :aria-label="$t('configCompare:snapshot.save')" size="small" text circle @click="saveSnapshot(s)"><el-icon><ei-camera /></el-icon></el-button>
           </el-tooltip>
         </div>
