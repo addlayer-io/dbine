@@ -191,6 +191,17 @@ pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
 /// connection: search handlers, and admin endpoints only for their read
 /// actions. Solr writes through GET too, so the method alone isn't enough.
 pub fn read_only_allows(req: &Request) -> bool {
+    // The HTTP client resolves dot segments and drops a fragment before
+    // sending, so the path read here may not be the one Solr gets: anything
+    // that could change the target is not a read.
+    let raw = req.path_only();
+    if req.path.contains('#')
+        || raw.contains(['\\', '%', ';'])
+        || raw.split('/').any(|s| s == "." || s == "..")
+        || raw.contains("//")
+    {
+        return false;
+    }
     let get = matches!(req.method.as_str(), "GET" | "HEAD");
     let post = req.method == "POST";
     let segs = req.segments();
@@ -1546,6 +1557,18 @@ mod tests {
         assert_eq!(collection_command(&req("GET", "/books")), None);
         assert_eq!(collection_command(&req("DELETE", "/admin")), None);
         assert!(!read_only_allows(&req("PUT", "/books")));
+        // Dot segments, fragments and escapes change where the request goes.
+        for p in [
+            "/c/select/../../admin/collections?action=DELETE&name=x",
+            "/c/schema/../update?commit=true",
+            "/c/select/./../update",
+            "/c/select#/../update",
+            "/c/select/%2e%2e/update",
+            "/c/select/..;/update",
+            "/c//update",
+        ] {
+            assert!(!read_only_allows(&req("GET", p)), "{p}");
+        }
         assert!(!read_only_allows(&req("DELETE", "/books")));
     }
 

@@ -3849,7 +3849,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4059,7 +4059,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4190,7 +4190,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-neo4j"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -4371,7 +4371,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",

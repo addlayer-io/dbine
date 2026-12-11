@@ -417,7 +417,13 @@ pub fn first_write(script: &str) -> Option<String> {
         if !matches!(first.as_str(), "select" | "show" | "explain" | "use") {
             return Some(first.to_uppercase());
         }
-        if first == "select" && words.iter().any(|w| w == "into") {
+        // `INTO` can touch the previous token (`*INTO`, `mean(x)INTO`), so look
+        // for it among every run of word characters, not whitespace words.
+        if first == "select"
+            && stmt
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .any(|w| w.eq_ignore_ascii_case("into"))
+        {
             return Some("SELECT … INTO".into());
         }
     }
@@ -1676,6 +1682,14 @@ mod tests {
             Some("DROP")
         );
         assert_eq!(first_write("USE telegraf; SELECT * FROM cpu"), None);
+        // `INTO` glued to the previous token still writes.
+        for q in [
+            "SELECT *INTO b FROM a",
+            "SELECT mean(x)INTO b FROM a GROUP BY time(1m)",
+            "SELECT \"v\"/**/INTO b FROM a",
+        ] {
+            assert_eq!(first_write(q).as_deref(), Some("SELECT … INTO"), "{q}");
+        }
     }
 
     #[test]
