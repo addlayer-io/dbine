@@ -2170,7 +2170,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
             <el-icon v-else-if="n.type === 'objmore'" class="ex-ic q" :class="{ 'is-loading': n.status === 'loading' }"><ei-loading v-if="n.status === 'loading'" /><ei-arrow-down v-else /></el-icon>
             <span v-else-if="n.type === 'object' && n.key?.key_type" class="ex-ktype" :class="n.key.key_type">{{ typeTag(n.key.key_type) }}</span>
             <el-icon v-else-if="n.type === 'object'" class="ex-ic o"><component :is="`ei-${n.icon}`" /></el-icon>
-            <span v-if="n.type !== 'keysearch'" class="ex-label" :class="{ keep: n.hintKeep }" :title="n.status === 'error' ? n.label : n.type === 'connerr' ? conns.live[n.connectionId]?.error ?? n.label : undefined"><span v-if="n.qualifier" class="ex-qual">{{ n.qualifier }}.</span>{{ n.label }}</span>
+            <span v-if="n.type !== 'keysearch'" class="ex-label" :class="{ keep: n.hintKeep }" :title="n.status === 'error' || n.type === 'srvnote' ? n.label : n.type === 'connerr' ? conns.live[n.connectionId]?.error ?? n.label : undefined"><span v-if="n.qualifier" class="ex-qual">{{ n.qualifier }}.</span>{{ n.label }}</span>
             <span
               v-if="n.type === 'connection' && conns.byId(n.connectionId!)?.temporary"
               class="ex-tag ex-file" :title="$t('explorer:tree.fileTitle', { path: conns.byId(n.connectionId!)?.config.host })"
@@ -2350,7 +2350,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
 .ex-ic.mg.interrupted, .ex-ic.mg.cancelled { color: var(--nm-warning); }
 .ex-ic.mg.elsewhere { opacity: 0.6; }
 .ex-node.off .ex-label { opacity: .55; }
-.ex-node.srvnote .ex-label { color: var(--nm-text-dim); font-size: 11.5px; white-space: normal; }
+.ex-node.srvnote .ex-label { color: var(--nm-text-dim); font-size: 11.5px; }
 .ex-node.srvsystem .ex-label { color: var(--nm-link); font-size: 11.5px; }
 .ex-node.keymore, .ex-node.objmore { color: var(--nm-link); cursor: pointer; }
 .ex-node.keymore:hover .ex-label, .ex-node.objmore:hover .ex-label { text-decoration: underline; }
