@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-09
+
 ### New
 
 - **Pinned tabs:** pin a tab from its menu or the command palette: it moves to the left of its group, shows only its icon, and stays when you close the other tabs or all of them.

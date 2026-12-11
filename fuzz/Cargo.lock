@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-core"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -752,7 +752,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -777,7 +777,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-link"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.3.4",
@@ -789,7 +789,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-plugin"
-version = "1.8.0"
+version = "1.9.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
