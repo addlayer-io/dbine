@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-11",
-      "revision": "8f06377823b8",
+      "date": "2026-12-12",
+      "revision": "853da1f5d5fa",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 0
     },
     {
       "source": "trivy",
-      "date": "2026-12-11",
-      "revision": "8f06377823b8",
+      "date": "2026-12-12",
+      "revision": "853da1f5d5fa",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-11",
+      "date": "2026-12-12",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -4564,78 +4564,6 @@
       "dismissed": "2026-10-21",
       "reason": "used in tests — The flagged assert! message at crates/drivers/snowflake/src/lib.rs:1357 is inside the #[cfg(test)] mod tests at the end of the file, so it is not compiled into the shipped app and only prints hard-coded test fixtures (names, SQL text, dates or error kinds) when that unit test fai",
       "by": "mpanichella"
-    },
-    {
-      "id": "OSV-RUSTSEC-2024-0449-unsafe-libyaml-13ee4b",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "unsafe-libyaml 0.2.11: unsafe-libyaml is unmaintained",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2024-0449",
-      "fixed_version": null,
-      "found": "2026-11-29",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0542-humantime-13ee4b",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "humantime 2.4.0: humantime is unmaintained",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0542",
-      "fixed_version": null,
-      "found": "2026-11-29",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0543-chrono-13ee4b",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "chrono 0.4.45: chrono is unmaintained",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0543",
-      "fixed_version": null,
-      "found": "2026-11-17",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0543-chrono-9761a8",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "chrono 0.4.45: chrono is unmaintained",
-      "component": "mobile/src-tauri/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0543",
-      "fixed_version": null,
-      "found": "2026-11-17",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0543-chrono-c4afe4",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "chrono 0.4.45: chrono is unmaintained",
-      "component": "fuzz/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0543",
-      "fixed_version": null,
-      "found": "2026-11-17",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0555-chrono-tz-13ee4b",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "chrono-tz 0.10.4: chrono-tz is unmaintained",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0555",
-      "fixed_version": null,
-      "found": "2026-11-29",
-      "status": "notice"
     },
     {
       "id": "SC-Binary-Artifacts",

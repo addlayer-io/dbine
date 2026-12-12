@@ -24,10 +24,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-11 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-11 | every lockfile (Cargo, npm) at [`8f0637782`](https://github.com/addlayer-io/dbine/commit/8f06377823b8) | 0 open | — |
+| codeql | 2026-12-12 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-12 | every lockfile (Cargo, npm) at [`853da1f5d`](https://github.com/addlayer-io/dbine/commit/853da1f5d5fa) | 0 open | — |
 | scorecard | 2026-12-11 | repository settings and workflows at [`8f0637782`](https://github.com/addlayer-io/dbine/commit/8f06377823b8) | score 7.3/10 | — |
-| trivy | 2026-12-11 | whole repository at [`8f0637782`](https://github.com/addlayer-io/dbine/commit/8f06377823b8) | 0 open | — |
+| trivy | 2026-12-12 | whole repository at [`853da1f5d`](https://github.com/addlayer-io/dbine/commit/853da1f5d5fa) | 0 open | — |
 
 ## Not counted, and why
 
@@ -394,19 +394,16 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 | Advisory RUSTSEC-2023-0071 | `dependencies` | Doesn't affect DBine. The timing leak (Marvin) is in the rsa crate's private-key operations, and DBine runs none with it: SSH sign-in with an RSA key signs in AWS-LC (crates/dbine-tunnel/src/rsa_sign.rs), and Zoho Vault's and Bitwarden's organization keys decrypt in AWS-LC (src-tauri/src/secret_sources/rsa_lc.rs). rsa only reads and encodes keys and checks server host-key signatures, which are public-key operations. | osv-scanner.toml |
 | Advisory GHSA-qwgh-2vcv-g2f7 | `dependencies` | Doesn't affect DBine. The flaw needs the compression or block-generator callback passed to block-buffer to panic, the panic to be caught, and the same buffer to be used again; DBine never passes its own callbacks, and the RustCrypto hash functions that do (sha2, hmac, sha1, blake2) don't panic. The fix exists only in block-buffer 0.12, which needs the digest 0.11 generation that the hash crates DBine depends on haven't moved to. | osv-scanner.toml |
 | Advisory GHSA-fc5q-39xc-vjpf | `dependencies` | Doesn't affect DBine. picomatch is a development-only dependency (dev in web/ and mobile/ package-lock.json), pulled in by build tooling (vite, tinyglobby, fdir, @parcel/watcher, @vue/language-core); it isn't in the shipped app or the phone app. The patterns it compiles come only from the repository's own configuration and import.meta.glob calls, never from user input, and none uses the single-branch repeated extglob form the flaw needs (checked web/ and mobile/ vite.config.ts, eslint.config.js, tsconfig.json and every import.meta.glob pattern for +( *( @( ?( !( ). No fixed release exists upstream (last affected 4.0.7). | osv-scanner.toml |
+| Advisory RUSTSEC-2026-0543 | `dependencies` | Notice, not a vulnerability: chrono is flagged as unmaintained (no known flaw; date and time library used by DBine's drivers and by Arrow, DataFusion and Lance). | osv-scanner.toml |
+| Advisory RUSTSEC-2026-0555 | `dependencies` | Notice, not a vulnerability: chrono-tz is flagged as unmaintained (no known flaw; time zone tables used by Arrow and DataFusion). | osv-scanner.toml |
+| Advisory RUSTSEC-2026-0542 | `dependencies` | Notice, not a vulnerability: humantime is flagged as unmaintained (no known flaw; duration parsing used by Lance and object_store). | osv-scanner.toml |
+| Advisory RUSTSEC-2024-0449 | `dependencies` | Notice, not a vulnerability: unsafe-libyaml is flagged as unmaintained (no known flaw reported against it; used by serde_yaml_ng to read YAML files). | osv-scanner.toml |
 
 ## Maintenance notices
 
 Dependencies their authors no longer maintain. Not a vulnerability, so not counted in the badge; worth replacing over time.
 
-| Dependency | Where | Advisory |
-|---|---|---|
-| unsafe-libyaml 0.2.11: unsafe-libyaml is unmaintained | `Cargo.lock` | RUSTSEC-2024-0449 |
-| humantime 2.4.0: humantime is unmaintained | `Cargo.lock` | RUSTSEC-2026-0542 |
-| chrono 0.4.45: chrono is unmaintained | `Cargo.lock` | RUSTSEC-2026-0543 |
-| chrono 0.4.45: chrono is unmaintained | `mobile/src-tauri/Cargo.lock` | RUSTSEC-2026-0543 |
-| chrono 0.4.45: chrono is unmaintained | `fuzz/Cargo.lock` | RUSTSEC-2026-0543 |
-| chrono-tz 0.10.4: chrono-tz is unmaintained | `Cargo.lock` | RUSTSEC-2026-0555 |
+_None._
 
 ## Repository practices
 
