@@ -76,3 +76,21 @@ reason = "Doesn't affect DBine. The flaw needs the compression or block-generato
 [[IgnoredVulns]]
 id = "GHSA-fc5q-39xc-vjpf"
 reason = "Doesn't affect DBine. picomatch is a development-only dependency (dev in web/ and mobile/ package-lock.json), pulled in by build tooling (vite, tinyglobby, fdir, @parcel/watcher, @vue/language-core); it isn't in the shipped app or the phone app. The patterns it compiles come only from the repository's own configuration and import.meta.glob calls, never from user input, and none uses the single-branch repeated extglob form the flaw needs (checked web/ and mobile/ vite.config.ts, eslint.config.js, tsconfig.json and every import.meta.glob pattern for +( *( @( ?( !( ). No fixed release exists upstream (last affected 4.0.7)."
+
+# More unmaintained notices, through Arrow/DataFusion/Lance (the vector and
+# DuckDB-adjacent engines) and serde_yaml_ng.
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+reason = "Notice, not a vulnerability: chrono is flagged as unmaintained (no known flaw; date and time library used by DBine's drivers and by Arrow, DataFusion and Lance)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0555"
+reason = "Notice, not a vulnerability: chrono-tz is flagged as unmaintained (no known flaw; time zone tables used by Arrow and DataFusion)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0542"
+reason = "Notice, not a vulnerability: humantime is flagged as unmaintained (no known flaw; duration parsing used by Lance and object_store)."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0449"
+reason = "Notice, not a vulnerability: unsafe-libyaml is flagged as unmaintained (no known flaw reported against it; used by serde_yaml_ng to read YAML files)."
