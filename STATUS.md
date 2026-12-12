@@ -2,13 +2,13 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-11._
+_Updated 2026-12-12._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
-| claude-security (source-code review) | 0 | 0 | 4 | 7 |
+| claude-security (source-code review) | 0 | 0 | 1 | 0 |
 | OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
@@ -17,23 +17,13 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
-| CS-836789eb98 | MEDIUM | claude-security | Incorrect Authorization | `crates/drivers/influxdb` | pending |
-| CS-960f0c10ae | MEDIUM | claude-security | Incorrect Authorization | `crates/drivers/couchdb` | pending |
-| CS-d3024efffa | MEDIUM | claude-security | SQL Injection | `crates/drivers/odbc` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| CS-231abba866 | LOW | claude-security | SQL Injection | `crates/drivers/iotdb` | pending |
-| CS-27705bc03b | LOW | claude-security | Incorrect Authorization | `crates/drivers/solr` | pending |
-| CS-577bcf3277 | LOW | claude-security | OS Command Injection | `crates/drivers/athena` | pending |
-| CS-70586c07ba | LOW | claude-security | Incomplete Cleanup | `src-tauri` | pending |
-| CS-756f2b6c09 | LOW | claude-security | Incomplete Cleanup | `web` | pending |
-| CS-93ef411409 | LOW | claude-security | Exposure of Sensitive Information to an Unauthorized Actor | `crates/drivers/cassandra` | pending |
-| CS-9ec0a690ea | LOW | claude-security | Incorrect Authorization | `crates/drivers/neo4j` | pending |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
-| claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 11 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
+| claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-11 | Rust, TypeScript/Vue and workflows | 0 open | — |
 | osv | 2026-12-11 | every lockfile (Cargo, npm) at [`8f0637782`](https://github.com/addlayer-io/dbine/commit/8f06377823b8) | 0 open | — |
 | scorecard | 2026-12-11 | repository settings and workflows at [`8f0637782`](https://github.com/addlayer-io/dbine/commit/8f06377823b8) | score 7.3/10 | — |
