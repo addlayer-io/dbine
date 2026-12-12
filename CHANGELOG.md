@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Improvements
+
+- **Anonymous usage data covers every screen:** it now also counts, once a day and only by kind of screen, the notebooks, scheduled tasks and server jobs, configuration compare, the optimizer, the health check, data subsets, search, the query builder, AI contexts and the **Scheduled** and **Find in files** panels. As before, never names, queries or data; it is turned off in Settings › General.
+
 ## [1.9.0] - 2026-12-09
 
 ### New

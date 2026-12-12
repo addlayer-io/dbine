@@ -26,8 +26,10 @@ const INGEST_URL: &str = "https://us.aptabase.com/api/v0/events";
 /// After this long without events, the next one starts a new session.
 const SESSION_IDLE: Duration = Duration::from_secs(4 * 60 * 60);
 
-/// The workbench modules `module_opened` can name: the tab kinds of the UI
-/// (`web/src/stores/tabs.ts`) and the side panels that aren't tabs.
+/// The workbench modules `module_opened` can name: every tab kind of the UI
+/// (`web/src/stores/tabs.ts`) and the side panels that aren't tabs. A tab
+/// kind missing here is dropped without a trace, so a test checks that each
+/// one in tabs.ts is listed.
 const MODULES: &[&str] = &[
     "query",
     "object",
@@ -38,6 +40,7 @@ const MODULES: &[&str] = &[
     "migration",
     "connection",
     "compare",
+    "configCompare",
     "dataCompare",
     "security",
     "backups",
@@ -45,11 +48,24 @@ const MODULES: &[&str] = &[
     "dependencies",
     "file",
     "fileDiff",
+    "notebook",
+    "queryBuilder",
+    "search",
+    "context",
+    "health",
+    "optimizer",
+    "subset",
+    "scheduledTask",
+    "serverJob",
+    "schedulerObject",
+    "schedulerLog",
     // side panels
     "ai",
     "projects",
     "library",
     "history",
+    "scheduled",
+    "findInFiles",
 ];
 
 /// What `feature_used` can name: an action done, not a screen opened.
@@ -475,6 +491,47 @@ mod feature_tests {
         assert!(feature_props(Some("ai_message"), Some("https://acme.openai.azure.com")).is_none());
         assert!(feature_props(Some("select * from people"), None).is_none());
         assert!(MODULES.contains(&"ai") && MODULES.contains(&"indexes"));
+    }
+
+    /// Every tab kind and side panel the UI reports must be on the list, or
+    /// its use is dropped and never seen (notebooks, scheduled tasks, config
+    /// compare… were, until 1.9.0).
+    #[test]
+    fn every_tab_kind_and_side_panel_is_a_module() {
+        let tabs = include_str!("../../../web/src/stores/tabs.ts");
+        let kinds: Vec<&str> = tabs
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("kind: '"))
+            .filter_map(|rest| rest.split('\'').next())
+            .collect();
+        assert!(kinds.len() >= 28, "tab kinds read from tabs.ts: {kinds:?}");
+        for kind in kinds {
+            assert!(
+                MODULES.contains(&kind),
+                "tab kind `{kind}` isn't in MODULES"
+            );
+        }
+
+        let ui = include_str!("../../../web/src/stores/ui.ts");
+        let views = ui
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("export type SidebarView ="))
+            .expect("SidebarView in ui.ts");
+        let views: Vec<&str> = views.split('\'').skip(1).step_by(2).collect();
+        assert!(views.contains(&"explorer") && views.len() >= 5, "{views:?}");
+        for view in views.into_iter().filter(|v| *v != "explorer") {
+            // TelemetryConsent.vue (sidebarModule) reports the sidebar's
+            // "search" as findInFiles: "search" is the search tab's kind.
+            let module = if view == "search" {
+                "findInFiles"
+            } else {
+                view
+            };
+            assert!(
+                MODULES.contains(&module),
+                "side panel `{view}` isn't in MODULES"
+            );
+        }
     }
 
     #[test]
