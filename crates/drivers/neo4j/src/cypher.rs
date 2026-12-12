@@ -510,10 +510,21 @@ fn verbatim_escapes(s: String) -> String {
 }
 
 /// A statement the server generated from catalog names (`createStatement`
-/// doubles their backticks but leaves their backslashes), to be parsed as
-/// written.
+/// doubles their backticks), to be parsed as written. Older servers leave
+/// the names' backslashes as they are; newer ones (5.26.35 does) write each
+/// as `\u005c`, which already parses as written and must not be escaped
+/// again. Either way no escape but those `\u005c` stays live.
 pub fn server_statement(s: String) -> String {
-    verbatim_escapes(s)
+    let escaped = s.split('\\').skip(1).all(|rest| {
+        rest.strip_prefix('u')
+            .and_then(|hex| hex.get(..4))
+            .is_some_and(|hex| hex.eq_ignore_ascii_case("005c"))
+    });
+    if escaped {
+        s
+    } else {
+        verbatim_escapes(s)
+    }
 }
 
 /// A name between backticks, whatever it holds.
@@ -766,6 +777,29 @@ mod tests {
         let safe = server_statement(server.into());
         assert_ne!(safe, server);
         assert_eq!(decode_escapes(&safe), server);
+    }
+
+    #[test]
+    fn server_statements_escaped_by_the_server_stay_as_written() {
+        // 5.26.35 writes every backslash of a name as `\u005c` itself.
+        let server =
+            r"CREATE RANGE INDEX `i` FOR (n:`a\u005cu0060b`) ON (n.`p\u005cq\u005C\u005cr`)";
+        assert_eq!(server_statement(server.into()), server);
+        assert_eq!(
+            decode_escapes(server),
+            r"CREATE RANGE INDEX `i` FOR (n:`a\u0060b`) ON (n.`p\q\\r`)"
+        );
+        // What it escapes once, a second pass keeps.
+        let once = server_statement(r"CREATE INDEX `i` FOR (n:`a\u0060b`) ON (n.`c`)".into());
+        assert_eq!(server_statement(once.clone()), once);
+        // One raw backslash is an older server's: every backslash goes escaped.
+        for old in [
+            r"CREATE INDEX `i` FOR (n:`a\u005cb\u0060`) ON (n.`x`)",
+            r"CREATE INDEX `i` FOR (n:`a\u005c`) ON (n.`\uu0060`)",
+            r"CREATE INDEX `i` FOR (n:`a\U005c\u0060`) ON (n.`x`)",
+        ] {
+            assert_eq!(decode_escapes(&server_statement(old.into())), old);
+        }
     }
 
     #[test]
