@@ -42,13 +42,16 @@ watch(() => [tabs.tabs.find((t) => t.id === tabs.activeId)?.kind, telemetryAllow
   if (kind && allowed) trackModuleOpened(kind);
 }, { immediate: true });
 
-// Side panels that aren't tabs: the AI assistant, Proyectos, Biblioteca, Historial.
+// Side panels that aren't tabs: the AI assistant, Proyectos, Biblioteca,
+// Historial, Programadas and Buscar en archivos. The sidebar's "search" goes
+// as findInFiles, because "search" is already the search tab's kind.
 const ui = useUiStore();
+const sidebarModule = (view: string) => (view === 'search' ? 'findInFiles' : view);
 watch(() => [ui.aiOpen, telemetryAllowed()] as const, ([open, allowed]) => {
   if (open && allowed) trackModuleOpened('ai');
 }, { immediate: true });
 watch(() => [ui.sidebarView, telemetryAllowed()] as const, ([view, allowed]) => {
-  if (allowed && view !== 'explorer') trackModuleOpened(view);
+  if (allowed && view !== 'explorer') trackModuleOpened(sidebarModule(view));
 });
 
 // A new day with DBine still open counts like opening it: on the first click
@@ -60,7 +63,7 @@ function onActivity() {
   const kind = tabs.tabs.find((t) => t.id === tabs.activeId)?.kind;
   if (kind) trackModuleOpened(kind);
   if (ui.aiOpen) trackModuleOpened('ai');
-  if (ui.sidebarView !== 'explorer') trackModuleOpened(ui.sidebarView);
+  if (ui.sidebarView !== 'explorer') trackModuleOpened(sidebarModule(ui.sidebarView));
   for (const c of connections.list) if (connections.isConnected(c.id)) trackConnectionOpened(c.config.driver);
 }
 const listen = { capture: true, passive: true };
