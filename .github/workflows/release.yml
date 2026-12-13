@@ -531,8 +531,9 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          # A plain dry run has no version: the app's own.
-          version="${VERSION:-$("$PY" -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")}"
+          # A plain dry run has no version: the app's own. Windows' Python
+          # ends the line with \r\n, and $(...) keeps the \r.
+          version="${VERSION:-$("$PY" -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])" | tr -d '\r')}"
           dir="target/${{ matrix.target }}/release/bundle/portable"
           exe="$dir/DBine_x64-portable.exe"
           mkdir -p "$dir"
