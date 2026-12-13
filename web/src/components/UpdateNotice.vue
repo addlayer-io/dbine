@@ -57,10 +57,12 @@ const errorText = computed(() => {
   return e ? `${e[0].toLocaleUpperCase()}${e.slice(1)}${/[.!?…]$/.test(e) ? '' : '.'}` : '';
 });
 /** Why "Actualizar ahora" isn't there, when it's worth saying. */
-const reasonKey = computed(() => {
-  const r = updateOffer.value?.reason;
-  return r === 'package' ? 'updates:reason.package' : r === 'location' ? 'updates:reason.location' : null;
-});
+const REASON_KEYS: Record<string, string> = {
+  package: 'updates:reason.package',
+  location: 'updates:reason.location',
+  portable_location: 'updates:reason.portableLocation',
+};
+const reasonKey = computed(() => REASON_KEYS[updateOffer.value?.reason ?? ''] ?? null);
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 watch(() => settings.loaded, (l) => {

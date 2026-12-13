@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "You installed DBine with a system package: download the new version from its release page.",
-    "location": "Move DBine to Applications so it can update itself."
+    "location": "Move DBine to Applications so it can update itself.",
+    "portableLocation": "DBine is in a folder it can't write to: download the new version from its page."
   },
   "settings": {
     "installed": "Installed version: {{version}}",

@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "Você instalou o DBine com um pacote do sistema: baixe a nova versão na página dela.",
-    "location": "Mova o DBine para Aplicativos para que ele se atualize sozinho."
+    "location": "Mova o DBine para Aplicativos para que ele se atualize sozinho.",
+    "portableLocation": "O DBine está em uma pasta onde não pode gravar: baixe a nova versão na página dele."
   },
   "settings": {
     "installed": "Versão instalada: {{version}}",

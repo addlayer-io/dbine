@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "DBine zainstalowano z pakietu systemowego: pobierz nową wersję ze strony programu.",
-    "location": "Przenieś DBine do Aplikacji, aby aktualizował się samodzielnie."
+    "location": "Przenieś DBine do Aplikacji, aby aktualizował się samodzielnie.",
+    "portableLocation": "DBine znajduje się w folderze, do którego nie może zapisywać: pobierz nową wersję z jego strony."
   },
   "settings": {
     "installed": "Zainstalowana wersja: {{version}}",
