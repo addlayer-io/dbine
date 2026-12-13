@@ -2,9 +2,17 @@
 
 ## [Unreleased]
 
+### New
+
+- **Portable DBine for Windows:** each release now also includes `DBine_x64-portable.exe`. Download it and double-click it: DBine opens with nothing to install. It uses the same data as an installed DBine and updates itself: it downloads the new portable exe, checks its signature and replaces itself. It adds no Start menu entry, no "Open with" associations, no `dbine` command on PATH and no uninstaller.
+
 ### Improvements
 
 - **Anonymous usage data covers every screen:** it now also counts, once a day and only by kind of screen, the notebooks, scheduled tasks and server jobs, configuration compare, the optimizer, the health check, data subsets, search, the query builder, AI contexts and the **Scheduled** and **Find in files** panels. As before, never names, queries or data; it is turned off in Settings › General.
+
+### Fixes
+
+- **Missing Microsoft Edge WebView2 on Windows:** when Microsoft Edge WebView2 isn't installed, DBine now shows a dialog that offers Microsoft's download page, instead of closing without a word.
 
 ## [1.9.0] - 2026-12-09
 

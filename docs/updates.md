@@ -68,6 +68,7 @@ updates on. There is no switch in the interface.
 |---|---|---|
 | macOS (Apple Silicon and Intel) | `DBine_X_aarch64.app.tar.gz`, `DBine_X_x64.app.tar.gz` | replaces `DBine.app` in place (one atomic swap on APFS, so the app is never missing). **Restart to update:** if the folder cannot be written, macOS asks for an administrator's password, then the new version opens. **On quit:** the windows hide, the bundle is swapped and DBine exits. When the swap would need an administrator's password (the folder isn't writable, or the bundle belongs to another user) the quit doesn't wait on a prompt: it skips the install, and the restart button or the next run updates. |
 | Windows | `DBine_X_x64-setup.exe` (NSIS) | DBine runs its exit cleanup, starts the installer in passive mode (only a progress bar, no questions) and ends; the installer closes what is left of DBine. **Restart to update:** the installer opens the new version (`/R`). **On quit:** it doesn't (no `/R`). |
+| Windows, portable exe | `DBine_x64-portable.exe` (entry `windows-x86_64-portable`) | writes the new exe next to the running one, renames the running one to `<exe>.old` (Windows lets a running exe be renamed, not overwritten) and puts the new one under the original name; the next start removes the `.old` copy. If any step fails, the running exe stays as it was. **Restart to update:** Tauri relaunches the path it started from, now the new exe. **On quit:** just exits. It never runs an installer. |
 | Linux (AppImage) | `DBine_X_amd64.AppImage` | rewrites the AppImage file in place. **Restart to update:** then restarts. **On quit:** just exits. |
 
 The Flathub build (feature `flatpak`, [`flathub.md`](flathub.md)) doesn't
@@ -87,6 +88,12 @@ Cases where it does not update itself and offers the release page:
   to Applications.
 - **Windows installed with the `.msi`:** the manifest only carries the NSIS
   installer.
+- **The portable exe in a folder it can't write to** (a read-only share,
+  Program Files): reason `portable_location`, and the notice offers the
+  download. It is detected as portable because the bundle type in the exe is
+  unknown (no installer marked it) in a Windows release build
+  (`src-tauri/src/portable.rs`); in debug builds, `DBINE_PORTABLE=1` turns it
+  on to try the update on Windows.
 - **Versions without a manifest:** up to 0.1.3 `latest.json` was not
   published. It also does not exist in the time between a version being
   created and its manifest being uploaded, nor for a platform that has not
@@ -160,7 +167,7 @@ nothing. The update itself is not affected:
 
 | Command | Args | Response |
 |---|---|---|
-| `check_for_update` | `{ manual, lang, periodic }` | `UpdateInfo`: `current`, `latest`, `available`, `url` (the release page), `notes`, `published_at`, `installable`, `auto` (installable and `DBINE_AUTO_UPDATE` not off), `reason` (`unsigned`, `location`, `package`, `no_manifest`, `flatpak`), `phase` (`idle`, `downloading`, `ready`) and `owner` (the window that carries the update). `periodic`: answered from memory when another background check went out less than 5 h 50 min ago |
+| `check_for_update` | `{ manual, lang, periodic }` | `UpdateInfo`: `current`, `latest`, `available`, `url` (the release page), `notes`, `published_at`, `installable`, `auto` (installable and `DBINE_AUTO_UPDATE` not off), `reason` (`unsigned`, `location`, `package`, `portable_location`, `no_manifest`, `flatpak`), `phase` (`idle`, `downloading`, `ready`) and `owner` (the window that carries the update). `periodic`: answered from memory when another background check went out less than 5 h 50 min ago |
 | `update_state` | — | the downloaded update waiting for the restart (`UpdateInfo`), or `null` |
 | `whats_new` | `{ since, lang }` | `{ previous, current, notes }`: the changelog sections after `since` up to the running version, read at its tag (`CHANGELOG.md`, and `changelog/CHANGELOG.<lang>.md` with English for the versions it lacks); `null` when there's nothing to show |
 | `update_download` | `{}` | downloads and verifies; progress reaches the owner window as the `update-progress` event (`phase`, `downloaded`, `total`). Cancelled: error `cancelled` |
@@ -220,8 +227,9 @@ update becomes ready or is replaced by a newer one; the status bar then asks
 | Linux (Docker) | `scripts/linux-release-build.sh` inside the container, with the key mounted at `/run/secrets/dbine-updater.key` (the script's header has the `docker run`) | `linux-out/DBine_X_amd64.AppImage` and `.sig` |
 
 - On Windows, check that the log does not say "Failed to add bundler type":
-  without that mark the app does not know NSIS installed it and offers the
-  page instead of updating (it fails on the safe side, but it must be fixed).
+  without that mark the app does not know NSIS installed it and takes itself
+  for the portable exe. It still updates, by swapping its own file, but
+  Windows' list of installed apps keeps the old version. It must be fixed.
 - The CLI also signs the `.deb` and the `.rpm`. Those `.sig` files are not
   uploaded.
 
@@ -229,7 +237,9 @@ update becomes ready or is replaced by a newer one; the status bar then asks
 
 In CI (`.github/workflows/release.yml`) the release is a **draft** until
 the four platforms are built: each job adds its installers and its part of
-`latest.json` to the draft, and the final `release-page` job writes the notes
+`latest.json` to the draft. Once all four are in, `portable-manifest` checks
+the portable exe's signature and adds its `windows-x86_64-portable` entry
+(`scripts/portable_exe.py`), and the final `release-page` job writes the notes
 and publishes it as the latest release. Installed apps read
 `releases/latest/download/latest.json`, so they never see a release with
 only some platforms in it. If a build fails, the release stays a draft; a

@@ -52,8 +52,31 @@ channels use:
 |---|---|
 | `DBine_X.Y.Z_x64-setup.exe` (NSIS) | winget, the Windows updater |
 | `DBine_X.Y.Z_x64_en-US.msi` | direct download, winget (per machine) |
+| `DBine_x64-portable.exe` | direct download (runs without installing), the portable exe's updater |
 | `DBine_X.Y.Z_amd64.deb` | the AUR package |
 | `DBine_X.Y.Z_amd64.AppImage`, `DBine-X.Y.Z-1.x86_64.rpm` | direct download, the Linux updater (AppImage) |
+
+## Portable Windows exe
+
+`DBine_x64-portable.exe` is the exe the installers carry, shipped on its
+own: double-click it and DBine opens, with nothing to install. The release
+builds it from the same Windows build (`release.yml`, step "Portable exe"):
+`scripts/portable_exe.py make` checks that no installer's bundle type was
+left in it, and it's signed like the installers, with Authenticode and with
+the updater key. Its name has no version, because it updates itself by
+replacing its own file ([`updates.md`](updates.md)).
+
+- **Same data as an installed DBine:** connections and settings live in the
+  same folders, and passwords stay in the Windows Credential Manager. It
+  isn't a USB-stick app, and someone who installs later finds everything.
+- **What it doesn't do:** no Start menu entry, no "Open with" for
+  `.sqlite`, `.duckdb` or `.parquet`, no `dbine` command on PATH (the exe
+  itself takes the same arguments) and no uninstaller.
+- **WebView2:** the installer downloads it when it's missing; the portable
+  exe can't, so DBine shows a dialog that offers Microsoft's download page.
+  Windows 10 and 11 normally have it.
+- **Alongside an installed DBine:** whichever opens first is the one
+  running; opening the other focuses it.
 
 ## Flathub
 
