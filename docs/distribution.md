@@ -9,7 +9,7 @@ infrastructure.
 |---|---|---|---|---|
 | GitHub Releases | `vX.Y.Z` release | `release.yml` | The installers, signatures and `latest.json` for the in-app updater. | none (GITHUB_TOKEN) |
 | Flathub | `io.addlayer.dbine` | `flathub.yml` | A PR on `flathub/io.addlayer.dbine`; Flathub builds and publishes on merge. | `FLATHUB_TOKEN` |
-| winget | `AddLayer.DBine` | `winget.yml` | A PR on `microsoft/winget-pkgs` pointing to the NSIS setup. | `WINGET_TOKEN` |
+| winget | `AddLayer.DBine` | `winget.yml` | A PR on `microsoft/winget-pkgs` pointing to the NSIS setup and the MSI. | `WINGET_TOKEN` |
 | AUR | `dbine-bin` | `aur.yml` | A push to `aur.archlinux.org/dbine-bin.git` (the release's `.deb`, repackaged). | `AUR_SSH_PRIVATE_KEY`, `AUR_USERNAME`, `AUR_EMAIL` |
 
 ## How the channel workflows start
@@ -51,7 +51,7 @@ channels use:
 | Asset | Used by |
 |---|---|
 | `DBine_X.Y.Z_x64-setup.exe` (NSIS) | winget, the Windows updater |
-| `DBine_X.Y.Z_x64_en-US.msi` | direct download |
+| `DBine_X.Y.Z_x64_en-US.msi` | direct download, winget (per machine) |
 | `DBine_X.Y.Z_amd64.deb` | the AUR package |
 | `DBine_X.Y.Z_amd64.AppImage`, `DBine-X.Y.Z-1.x86_64.rpm` | direct download, the Linux updater (AppImage) |
 
@@ -71,6 +71,12 @@ installer is per-user by default (`tauri.conf.json` doesn't set
 `bundle.windows.nsis.installMode`) and installs into
 `%LocalAppData%\DBine`. winget can then upgrade it, and so can DBine's own
 updater: both run the same setup, which replaces the installed version.
+The manifest also lists the `.msi` (`InstallerType: wix`, `Scope: machine`,
+into `%ProgramFiles%\DBine`), which `winget install --scope machine` picks.
+The default locale manifest carries `PrivacyUrl: https://dbine.com/en/privacy`:
+winget's [policy 1.5.1](https://learn.microsoft.com/windows/package-manager/package/windows-package-manager-policies#151)
+asks for the privacy policy of an app that sends data off the device, as
+DBine's sync and AI providers do.
 
 The installer also adds `%LocalAppData%\DBine\bin` (holding `dbine.cmd`, the
 [command line](cli.md)) to the user PATH, once however many times it runs
@@ -96,12 +102,16 @@ takes it off on uninstall (`src-tauri/windows/cli-path.wxs`).
   the tags, the license and the release notes URL; then `komac submit`
   opens the PR. Nothing is manual beyond the one-time steps below.
 - **Later versions:** `komac update AddLayer.DBine --version X.Y.Z --urls
-  <setup> --release-notes-url <release>`. It carries over the published
+  <setup> <msi> --release-notes-url <release>`. It carries over the published
   manifests, including any change winget's moderators made, and only
-  changes the version, the installer and its hash.
+  changes the version, the installers and their hashes. Both URLs go: komac
+  matches each one to its installer, and given only the setup it points
+  both entries to it, which winget rejects as a duplicate installer.
+  `packaging/winget/privacy_url.py` adds `PrivacyUrl` if it's missing.
 - **Checks before sending:** the manifests are validated against winget's
   JSON schemas 1.12.0 (from `microsoft/winget-cli` at a pinned commit),
-  the installer URL and architecture are checked, and `komac submit
+  each installer URL is checked to be there once (the setup, and the MSI
+  on updates), the architecture and `PrivacyUrl` are checked, and `komac submit
   --dry-run` parses them. `winget validate` only exists on Windows; the
   winget-pkgs pipeline runs it, with an install test in a sandbox, on the
   PR.
