@@ -12647,6 +12647,9 @@
  "DBine lee Weaviate por su API gRPC, pero la conexión pasa por un túnel SSH, que lleva solo el puerto REST, y ese puerto no responde gRPC-Web (Weaviate 1.38.3 o posterior). Usá un Weaviate 1.38.3 o posterior, o conectate sin túnel a su puerto gRPC.": [
   "crates/drivers/weaviate/src/grpc/mod.rs"
  ],
+ "DBine necesita Microsoft Edge WebView2, que no está instalado en esta computadora. ¿Abrir la página de descarga de Microsoft?": [
+  "src-tauri/src/webview2_check.rs"
+ ],
  "DBine no abre este tipo de archivo: «{0}»": [
   "src-tauri/src/open_files.rs"
  ],
