@@ -3,10 +3,19 @@
 //! without it DBine says so and offers Microsoft's download page, instead
 //! of closing without a word.
 
-/// The WebView2 runtime is missing: the API failed or reported no version.
+/// HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND): what the API answers when no
+/// WebView2 runtime is installed.
+const NOT_FOUND: i32 = 0x8007_0002_u32 as i32;
+
+/// The WebView2 runtime is missing: the API found none (not found, or no
+/// version). Any other failure is not taken as missing: DBine starts as it
+/// did before this check, and WebView2 itself decides.
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-pub(crate) fn runtime_missing(version: Result<String, ()>) -> bool {
-    !version.is_ok_and(|v| !v.trim().is_empty())
+pub(crate) fn runtime_missing(version: Result<String, i32>) -> bool {
+    match version {
+        Ok(v) => v.trim().is_empty(),
+        Err(code) => code == NOT_FOUND,
+    }
 }
 
 /// What the dialog says, in Spanish like every backend message: the user's
@@ -32,7 +41,7 @@ pub fn ensure_runtime() -> bool {
     let mut info = PWSTR::null();
     let found = unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut info) }
         .map(|()| webview2_com::take_pwstr(info))
-        .map_err(|_| ());
+        .map_err(|e| e.code().0);
     if !runtime_missing(found) {
         return true;
     }
@@ -66,9 +75,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn runtime_missing_when_the_api_fails_or_has_no_version() {
-        assert!(runtime_missing(Err(())));
+    fn runtime_missing_only_when_the_api_finds_none() {
+        // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND): no runtime installed.
+        assert!(runtime_missing(Err(0x8007_0002_u32 as i32)));
         assert!(runtime_missing(Ok(String::new())));
         assert!(!runtime_missing(Ok("131.0.2903.70".into())));
+        // Any other failure: DBine starts as before and WebView2 decides.
+        assert!(!runtime_missing(Err(0x8000_4005_u32 as i32)));
     }
 }

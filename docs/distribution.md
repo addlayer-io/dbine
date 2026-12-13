@@ -73,8 +73,9 @@ replacing its own file ([`updates.md`](updates.md)).
   `.sqlite`, `.duckdb` or `.parquet`, no `dbine` command on PATH (the exe
   itself takes the same arguments) and no uninstaller.
 - **WebView2:** the installer downloads it when it's missing; the portable
-  exe can't, so DBine shows a dialog that offers Microsoft's download page.
-  Windows 10 and 11 normally have it.
+  exe can't, so when Windows reports no WebView2 runtime, DBine shows a
+  dialog that offers Microsoft's download page. Windows 10 and 11 normally
+  have it.
 - **Alongside an installed DBine:** whichever opens first is the one
   running; opening the other focuses it.
 
