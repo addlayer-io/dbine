@@ -37,7 +37,7 @@ import sys
 # The jobs of release.yml that must have succeeded in the stage. The shards
 # (`drivers <name> <n>/5`) are checked by their count.
 BUILD_JOBS = ["windows-x64", "macos-arm64", "macos-x64", "linux-x64"]
-REQUIRED_JOBS = ["route", "android", "android-upload", *BUILD_JOBS]
+REQUIRED_JOBS = ["route", "android", "android-upload", *BUILD_JOBS, "portable-manifest"]
 SHARDS_PER_TARGET = 5
 # Jobs that only publish: a stage skips them.
 PUBLISH_ONLY_JOBS = {"release-page", "prune-drivers", "provenance"}
@@ -125,6 +125,7 @@ def required_assets(version):
     v = version
     installers = [
         f"DBine_{v}_x64-setup.exe",
+        "DBine_x64-portable.exe",
         f"DBine_{v}_amd64.AppImage",
         "DBine_aarch64.app.tar.gz",
         "DBine_x64.app.tar.gz",

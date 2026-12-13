@@ -508,10 +508,46 @@ jobs:
           spctl -a -vv -t exec "$app" 2>&1 | tee spctl.txt
           grep -q "source=Notarized Developer ID" spctl.txt
 
-      # The installer and the app it installs are signed by Certum's
-      # certificate with a timestamp, and Windows accepts the signature. The
-      # app is checked as installed (silently, in a temporary folder): that's
-      # the copy users get.
+      # The portable exe (docs/distribution.md): the exe the installers carry,
+      # shipped on its own as DBine_x64-portable.exe. The bundler leaves it
+      # unmarked and unsigned once it has packed the installers;
+      # portable_exe.py checks it's unmarked, so it updates itself as the
+      # portable exe and never through an installer. Then it's signed like
+      # the installers: Authenticode (Certum) and the updater key, bound to
+      # the version. A draft gets it now (portable-manifest adds it to
+      # latest.json); a plain dry run keeps it with the installers.
+      - name: Portable exe
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          VERSION: ${{ needs.route.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+        run: |
+          set -euo pipefail
+          PY=$(command -v python3 || command -v python)
+          # A plain dry run has no version: the app's own.
+          version="${VERSION:-$("$PY" -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")}"
+          dir="target/${{ matrix.target }}/release/bundle/portable"
+          exe="$dir/DBine_x64-portable.exe"
+          mkdir -p "$dir"
+          "$PY" scripts/portable_exe.py make "target/${{ matrix.target }}/release/dbine.exe" "$exe"
+          "$PY" scripts/win-sign.py "$exe"
+          npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$exe"
+          ls -la "$dir"
+          if [ "$DRAFT" = true ]; then
+            gh release upload "$TAG" "$exe" "$exe.sig" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+
+      # The installer, the app it installs and the portable exe are signed by
+      # Certum's certificate with a timestamp, and Windows accepts the
+      # signature. The app is checked as installed (silently, in a temporary
+      # folder): that's the copy users get.
       - name: Check Windows signature
         if: runner.os == 'Windows'
         shell: pwsh
@@ -519,7 +555,8 @@ jobs:
           $setup = Get-ChildItem "target/${{ matrix.target }}/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
           $dir = Join-Path $env:RUNNER_TEMP "dbine-installed"
           Start-Process -FilePath $setup.FullName -ArgumentList "/S", "/D=$dir" -Wait
-          $files = @($setup) + @(Get-Item (Join-Path $dir "dbine.exe"))
+          $portable = Get-Item "target/${{ matrix.target }}/release/bundle/portable/DBine_x64-portable.exe"
+          $files = @($setup) + @(Get-Item (Join-Path $dir "dbine.exe")) + @($portable)
           foreach ($f in $files) {
             $s = Get-AuthenticodeSignature $f.FullName
             "{0}: {1} · {2} · timestamp: {3}" -f $f.Name, $s.Status, $s.SignerCertificate.Subject, ($null -ne $s.TimeStamperCertificate)
@@ -756,6 +793,32 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: python3 scripts/prune-driver-assets.py --keep 5
 
+  # latest.json's entry for the portable exe (`windows-x86_64-portable`),
+  # written once every build job has merged its own platforms into the
+  # draft's latest.json, so it can't race them. The exe's updater signature
+  # is checked against tauri.conf.json's key and this version first
+  # (scripts/portable_exe.py).
+  portable-manifest:
+    permissions:
+      contents: write
+    needs: [route, build]
+    if: needs.route.outputs.draft == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Add the portable exe to latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.route.outputs.tag }}
+          VERSION: ${{ needs.route.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D portable \
+            -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig
+          python3 scripts/portable_exe.py manifest portable/latest.json portable/DBine_x64-portable.exe \
+            "$VERSION" --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" portable/latest.json --clobber --repo "$GITHUB_REPOSITORY"
+
   # The release page: this version's changelog (English), then how to
   # download and open the unsigned builds. latest.json keeps the changelog alone.
   # It waits for the phone app too: a failed Android build or upload leaves
@@ -763,7 +826,7 @@ jobs:
   release-page:
     permissions:
       contents: write
-    needs: [route, build, android-upload]
+    needs: [route, build, android-upload, portable-manifest]
     if: needs.route.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:

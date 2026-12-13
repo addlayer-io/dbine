@@ -76,6 +76,11 @@ class StageTests(unittest.TestCase):
         self.assertTrue(self.problems(jobs=jobs))
         self.assertTrue(self.problems(jobs=[j for j in good_jobs() if j["name"] != "android-upload"]))
 
+    def test_the_portable_manifest_job_is_required(self):
+        jobs = [j for j in good_jobs() if j["name"] != "portable-manifest"]
+        problems = self.problems(jobs=jobs)
+        self.assertTrue(any("portable-manifest" in p for p in problems), problems)
+
     def test_every_driver_shard_has_to_succeed(self):
         jobs = [j for j in good_jobs() if j["name"] != "drivers macos-x64 0/5"]
         self.assertTrue(any("macos-x64" in p for p in self.problems(jobs=jobs)))
@@ -102,6 +107,11 @@ class DraftTests(unittest.TestCase):
 
     def test_a_missing_installer_signature_or_manifest_is_named(self):
         for missing in ["latest.json", f"DBine_{VERSION}_x64-setup.exe.sig", f"DBine-{VERSION}-android.apk", "DBine_x64.app.tar.gz"]:
+            problems = rp.draft_problems([release(drop=(missing,))], VERSION)
+            self.assertTrue(any(missing in p for p in problems), missing)
+
+    def test_the_portable_exe_and_its_signature_are_required(self):
+        for missing in ["DBine_x64-portable.exe", "DBine_x64-portable.exe.sig"]:
             problems = rp.draft_problems([release(drop=(missing,))], VERSION)
             self.assertTrue(any(missing in p for p in problems), missing)
 
