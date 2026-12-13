@@ -577,3 +577,40 @@ async fn h2() {
     s.set_autocommit(true).await.unwrap();
     run(&mut s, "DROP TABLE dbine_script_h2").await.unwrap();
 }
+
+/// A text of several statements sent whole (a script file's chunk): an
+/// error that has no position in it (a duplicate key) is placed on the
+/// statement that failed, and the statements before it are undone (it ran
+/// as one transaction) with none left open: the app sends them again
+/// (issue #346).
+#[tokio::test]
+#[ignore]
+async fn postgres_whole_script_errors() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let d = driver("postgres");
+    let mut s = d
+        .connect(&parse_url("postgres", &url), None)
+        .await
+        .expect("connect");
+    run(
+        &mut s,
+        "DROP TABLE IF EXISTS dbine_script_w; CREATE TABLE dbine_script_w (id int PRIMARY KEY)",
+    )
+    .await
+    .unwrap();
+    let sql = "-- data\nINSERT INTO dbine_script_w VALUES (1);\n\
+               INSERT INTO dbine_script_w VALUES (1);\nINSERT INTO dbine_script_w VALUES (2);\n";
+    let placed = match run(&mut s, sql).await {
+        Err(Error::Statement(e)) => Ok((e.offset, e.line)),
+        other => Err(format!("{other:?}")),
+    };
+    let tx = s.transaction_state().await.unwrap();
+    let rows = count(&mut s, "dbine_script_w").await;
+    run(&mut s, "DROP TABLE dbine_script_w").await.unwrap();
+    let at = sql.rfind("INSERT INTO dbine_script_w VALUES (1)").unwrap();
+    assert_eq!(placed, Ok((Some(at), Some(3))));
+    assert_eq!((tx, rows.as_str()), (Some(TxState::Idle), "0"));
+}
