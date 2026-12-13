@@ -30,6 +30,9 @@ METAINFO = ROOT / "flatpak" / "io.addlayer.dbine.metainfo.xml"
 PACKAGE_ID = "AddLayer.DBine"
 MANIFEST_VERSION = "1.12.0"
 REPO = "https://github.com/addlayer-io/dbine"
+# winget's policy 1.5.1 asks for it: DBine's sync and AI providers send data
+# off the device (privacy_url.py keeps it on later versions).
+PRIVACY_URL = "https://dbine.com/en/privacy"
 TAGS = [
     "database", "database-manager", "sql", "sql-client", "nosql",
     "postgresql", "mysql", "mariadb", "sqlserver", "sqlite", "oracle",
@@ -155,6 +158,7 @@ def main():
         "Publisher": "AddLayer",
         "PublisherUrl": "https://dbine.com",
         "PublisherSupportUrl": f"{REPO}/issues",
+        "PrivacyUrl": PRIVACY_URL,
         "Author": "AddLayer",
         "PackageName": "DBine",
         "PackageUrl": "https://dbine.com",

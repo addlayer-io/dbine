@@ -1,9 +1,10 @@
 name: winget
 
 # Publishes each release to winget (Windows Package Manager) as
-# AddLayer.DBine: a pull request on microsoft/winget-pkgs with the NSIS
-# setup of the release (docs/distribution.md). winget's moderators and
-# validation pipeline merge it; nothing is published from here directly.
+# AddLayer.DBine: a pull request on microsoft/winget-pkgs with the release's
+# two x64 installers, the NSIS setup (per user) and the MSI (per machine),
+# and the privacy policy's URL (docs/distribution.md). winget's moderators
+# and validation pipeline merge it; nothing is published from here directly.
 #
 # - A release published with a personal token (`gh release create`) starts
 #   it through `release`. A release the `release` workflow publishes uses
@@ -145,6 +146,10 @@ jobs:
           out="$RUNNER_TEMP/winget"
           setup="DBine_${VERSION}_x64-setup.exe"
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$setup"
+          # The published manifest lists the MSI too (per machine): komac
+          # matches each URL to its installer, so both go, or it points
+          # both entries to the setup and winget rejects the duplicate.
+          msi_url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/DBine_${VERSION}_x64_en-US.msi"
           notes="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
           if [ "$MODE" = new ]; then
             gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p "$setup" -D "$RUNNER_TEMP/dl"
@@ -153,11 +158,12 @@ jobs:
             python3 packaging/winget/render.py --tag "$TAG" --analysis "$RUNNER_TEMP/analysis.yaml" \
               --release-date "$date" --out "$out"
           else
-            komac update "$PACKAGE_ID" --version "$VERSION" --urls "$url" \
+            komac update "$PACKAGE_ID" --version "$VERSION" --urls "$url" "$msi_url" \
               --release-notes-url "$notes" --dry-run --skip-pr-check --output "$out" < /dev/null
           fi
           dir="$out/manifests/a/${PACKAGE_ID//.//}/$VERSION"
           python3 packaging/winget/strip_display_version.py "$dir"
+          python3 packaging/winget/privacy_url.py "$dir"
           ls -la "$dir"
           for f in "$dir"/*.yaml; do echo "::group::$(basename "$f")"; cat "$f"; echo "::endgroup::"; done
           echo "DIR=$dir" >> "$GITHUB_ENV"
@@ -168,6 +174,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN || github.token }}
           VERSION: ${{ steps.tag.outputs.version }}
+          MODE: ${{ steps.state.outputs.mode }}
         run: |
           for f in "$DIR"/*.yaml; do
             # komac update writes CRLF manifests, so drop the \r.
@@ -175,10 +182,22 @@ jobs:
             echo "$(basename "$f"): $kind"
             check-jsonschema --schemafile "$RUNNER_TEMP/schemas/$kind.json" "$f"
           done
-          # The installer the manifest points to is this release's x64 NSIS setup.
-          grep -q "InstallerUrl: https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/DBine_${VERSION}_x64-setup.exe" \
-            "$DIR/$PACKAGE_ID.installer.yaml"
-          grep -q "Architecture: x64" "$DIR/$PACKAGE_ID.installer.yaml"
+          # Each installer once: this release's x64 NSIS setup, and on updates
+          # its MSI too (a first submission only has the setup).
+          inst=$(tr -d '\r' < "$DIR/$PACKAGE_ID.installer.yaml")
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          want=("DBine_${VERSION}_x64-setup.exe")
+          [ "$MODE" = update ] && want+=("DBine_${VERSION}_x64_en-US.msi")
+          for f in "${want[@]}"; do
+            n=$(grep -cx " *InstallerUrl: $base/$f" <<<"$inst" || true)
+            [ "$n" = 1 ] || { echo "::error::$f is in the installer manifest $n times, not once"; exit 1; }
+          done
+          dup=$(sed -n 's/^ *InstallerUrl: *//p' <<<"$inst" | sort | uniq -d)
+          [ -z "$dup" ] || { echo "::error::installer listed twice: $dup"; exit 1; }
+          grep -q "Architecture: x64" <<<"$inst"
+          # winget's policy 1.5.1: the privacy policy, in the default locale.
+          grep -qx "PrivacyUrl: https://dbine.com/en/privacy" < <(tr -d '\r' < "$DIR/$PACKAGE_ID.locale.en-US.yaml") ||
+            { echo "::error::the default locale manifest has no PrivacyUrl"; exit 1; }
           # komac's own parsing of the files, without sending them.
           komac submit --dry-run "$DIR" < /dev/null > /dev/null
 
