@@ -21,6 +21,7 @@ mod menu;
 mod notebook;
 mod open_files;
 mod optimizer;
+mod portable;
 mod query_notice;
 mod results_store;
 mod samples;
@@ -143,6 +144,13 @@ pub fn run() {
     // with nothing of the app started (cli/mod.rs).
     if let Some(args) = cli::requested() {
         std::process::exit(cli::main(args, &context.config().identifier, migrate));
+    }
+    // The copy a portable exe's self-update set aside (portable.rs).
+    #[cfg(windows)]
+    if portable::is_portable() {
+        if let Ok(exe) = std::env::current_exe() {
+            portable::cleanup_old(&exe);
+        }
     }
     if migrate {
         // Waits for the old version to close after an update's relaunch.
