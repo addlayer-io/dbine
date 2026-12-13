@@ -154,7 +154,7 @@ pub fn run() {
     }
     // The copy a portable exe's self-update set aside (portable.rs).
     #[cfg(windows)]
-    if portable::is_portable() {
+    if portable::is_portable(&context.config().identifier) {
         if let Ok(exe) = std::env::current_exe() {
             portable::cleanup_old(&exe);
         }

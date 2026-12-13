@@ -68,7 +68,7 @@ updates on. There is no switch in the interface.
 |---|---|---|
 | macOS (Apple Silicon and Intel) | `DBine_X_aarch64.app.tar.gz`, `DBine_X_x64.app.tar.gz` | replaces `DBine.app` in place (one atomic swap on APFS, so the app is never missing). **Restart to update:** if the folder cannot be written, macOS asks for an administrator's password, then the new version opens. **On quit:** the windows hide, the bundle is swapped and DBine exits. When the swap would need an administrator's password (the folder isn't writable, or the bundle belongs to another user) the quit doesn't wait on a prompt: it skips the install, and the restart button or the next run updates. |
 | Windows | `DBine_X_x64-setup.exe` (NSIS) | DBine runs its exit cleanup, starts the installer in passive mode (only a progress bar, no questions) and ends; the installer closes what is left of DBine. **Restart to update:** the installer opens the new version (`/R`). **On quit:** it doesn't (no `/R`). |
-| Windows, portable exe | `DBine_x64-portable.exe` (entry `windows-x86_64-portable`) | writes the new exe next to the running one, renames the running one to `<exe>.old` (Windows lets a running exe be renamed, not overwritten) and puts the new one under the original name; the next start removes the `.old` copy. If any step fails, the running exe stays as it was. **Restart to update:** Tauri relaunches the path it started from, now the new exe. **On quit:** just exits. It never runs an installer. |
+| Windows, portable exe | `DBine_x64-portable.exe` (entry `windows-x86_64-portable`) | writes the new exe next to the running one, renames the running one to `<exe>.old` (Windows lets a running exe be renamed, not overwritten) and puts the new one under the original name; the next start removes the `.old` copy. A refused rename is retried for about 5 s (an antivirus may be scanning the new file). If a step still fails, the running exe is put back as it was, and later runs show the notice for that version instead of downloading it again. **Restart to update:** Tauri relaunches the path it started from, now the new exe. **On quit:** just exits. It never runs an installer. |
 | Linux (AppImage) | `DBine_X_amd64.AppImage` | rewrites the AppImage file in place. **Restart to update:** then restarts. **On quit:** just exits. |
 
 The Flathub build (feature `flatpak`, [`flathub.md`](flathub.md)) doesn't
@@ -89,11 +89,13 @@ Cases where it does not update itself and offers the release page:
 - **Windows installed with the `.msi`:** the manifest only carries the NSIS
   installer.
 - **The portable exe in a folder it can't write to** (a read-only share,
-  Program Files): reason `portable_location`, and the notice offers the
-  download. It is detected as portable because the bundle type in the exe is
-  unknown (no installer marked it) in a Windows release build
-  (`src-tauri/src/portable.rs`); in debug builds, `DBINE_PORTABLE=1` turns it
-  on to try the update on Windows.
+  Program Files), or after swapping in that version failed: reason
+  `portable_location`, and the notice offers the download. It is detected as
+  portable because the bundle type in the exe is unknown (no installer
+  marked it) in a Windows release build with DBine's own identifier
+  (`src-tauri/src/portable.rs`). The private test build (another identifier)
+  never is, so it can't replace itself with the released DBine. In debug
+  builds, `DBINE_PORTABLE=1` turns it on to try the update on Windows.
 - **Versions without a manifest:** up to 0.1.3 `latest.json` was not
   published. It also does not exist in the time between a version being
   created and its manifest being uploaded, nor for a platform that has not

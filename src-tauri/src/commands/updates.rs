@@ -102,7 +102,8 @@ pub struct UpdateInfo {
     /// Why it can't (`installable` false): `unsigned` (a build without the
     /// updater key), `location` (macOS: not run from an installed .app),
     /// `package` (a deb/rpm or MSI install), `portable_location` (the
-    /// portable Windows exe in a folder it can't write to), `no_manifest` (the release has
+    /// portable Windows exe in a folder it can't write to, or whose swap to
+    /// this version already failed), `no_manifest` (the release has
     /// no updater manifest for this platform, or it couldn't be read),
     /// `flatpak` (the Flathub build: Flatpak updates it; nothing is checked).
     pub reason: Option<String>,
@@ -310,6 +311,12 @@ async fn check(window: WebviewWindow, manual: bool, periodic: bool) -> CommandRe
     };
     let checked = updater.check().await;
     match checked {
+        // The portable exe couldn't swap in this version before: the notice,
+        // instead of downloading it again on every run.
+        Ok(Some(u)) if failed_swap(&app, &u.version) => {
+            tracing::info!(version = %u.version, "swapping in this version failed before: offering its page");
+            github_check(&current, "portable_location").await
+        }
         Ok(Some(u)) => {
             let mut p = pending();
             let held = p.update.as_ref().map(|h| (h.version.clone(), p.phase));
@@ -443,7 +450,7 @@ fn build_updater(
             crate::exit_cleanup(&cleanup);
             cleanup.cleanup_before_exit();
         });
-    if let Some(target) = updater_target(crate::portable::is_portable()) {
+    if let Some(target) = updater_target(portable_exe(app)) {
         builder = builder.target(target);
     }
     // Tests only: a local manifest and a test key (docs/updates.md).
@@ -501,8 +508,8 @@ fn platform_block(_app: &AppHandle) -> Option<&'static str> {
 }
 
 #[cfg(windows)]
-fn platform_block(_app: &AppHandle) -> Option<&'static str> {
-    let portable = crate::portable::is_portable();
+fn platform_block(app: &AppHandle) -> Option<&'static str> {
+    let portable = portable_exe(app);
     let writable = portable
         && std::env::current_exe()
             .ok()
@@ -534,13 +541,34 @@ fn updater_target(portable: bool) -> Option<&'static str> {
     portable.then_some("windows-x86_64-portable")
 }
 
+/// This process is the portable Windows exe (portable.rs).
+fn portable_exe(app: &AppHandle) -> bool {
+    crate::portable::is_portable(&app.config().identifier)
+}
+
+/// The portable exe already failed to swap in `version` (portable.rs).
+fn failed_swap(app: &AppHandle, version: &str) -> bool {
+    portable_exe(app)
+        && app
+            .path()
+            .app_local_data_dir()
+            .is_ok_and(|dir| crate::portable::swap_failed_for(&dir, version))
+}
+
 /// Puts the downloaded, verified package in place. The portable exe swaps
 /// its own file and never runs an installer, which would leave an
-/// installed copy behind; every other install hands it to the plugin.
-fn install_package(update: &Update, bytes: &[u8]) -> Result<(), String> {
-    if crate::portable::is_portable() {
+/// installed copy behind; when the swap fails, later runs show the notice
+/// for this version instead of downloading it again. Every other install
+/// hands the package to the plugin.
+fn install_package(app: &AppHandle, update: &Update, bytes: &[u8]) -> Result<(), String> {
+    if portable_exe(app) {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        return crate::portable::replace_self(&exe, bytes).map_err(|e| e.to_string());
+        return crate::portable::replace_self(&exe, bytes).map_err(|e| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                crate::portable::record_failed_swap(&dir, &update.version);
+            }
+            e.to_string()
+        });
     }
     update.install(bytes).map_err(|e| chain(&e))
 }
@@ -745,8 +773,9 @@ pub async fn update_install_and_restart(app: AppHandle) -> CommandResult<()> {
     crate::prepare_exit(&app);
     // Off the async workers: macOS's admin prompt runs on the main thread
     // and this waits for it.
+    let handle = app.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
-        let r = install_package(&update, &bytes);
+        let r = install_package(&handle, &update, &bytes);
         (r, bytes)
     })
     .await;
@@ -869,7 +898,7 @@ pub(crate) fn install_on_quit(app: &AppHandle) {
     let started = Instant::now();
     // Windows: no relaunch after the installer (the user quit).
     let update = update.restart_after_install(false);
-    match install_package(&update, &bytes) {
+    match install_package(app, &update, &bytes) {
         Ok(()) => tracing::info!(
             version = %update.version,
             ms = started.elapsed().as_millis() as u64,

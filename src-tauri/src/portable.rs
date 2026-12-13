@@ -8,19 +8,24 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use tauri::utils::config::BundleType;
 
-/// This process is the portable exe: a Windows release build that no
-/// installer patched (the release resets the bundle type of the portable
-/// copy, scripts/portable_exe.py). Debug builds count only with
-/// `DBINE_PORTABLE=1`, to try the self-update on Windows.
-pub fn is_portable() -> bool {
+/// This process is the portable exe: a Windows release build of DBine
+/// itself (`identifier`, the app's, is the production one) that no
+/// installer patched (the release ships the bundler's unpatched exe,
+/// scripts/portable_exe.py). Another identity, such as the private
+/// "DBine Test" build, never is: it would replace itself with production
+/// DBine. Debug builds count only with `DBINE_PORTABLE=1`, to try the
+/// self-update on Windows.
+pub fn is_portable(identifier: &str) -> bool {
     portable_from(
         cfg!(windows),
         cfg!(debug_assertions),
         tauri::utils::platform::bundle_type(),
         forced(),
+        identifier == crate::identifier::NEW_ID,
     )
 }
 
@@ -39,8 +44,9 @@ pub(crate) fn portable_from(
     debug: bool,
     bundle: Option<BundleType>,
     forced: bool,
+    production: bool,
 ) -> bool {
-    windows && bundle.is_none() && (!debug || forced)
+    windows && production && bundle.is_none() && (!debug || forced)
 }
 
 /// DBine can create and delete a file in `dir`.
@@ -54,29 +60,72 @@ pub fn folder_writable(dir: &Path) -> bool {
     made && std::fs::remove_file(&probe).is_ok()
 }
 
+/// How many times a rename is tried, and the pause between tries: Windows
+/// refuses it for a moment while something holds the file open, such as an
+/// antivirus scanning the new exe just written (about 5 s in all).
+const RENAME_ATTEMPTS: u32 = 10;
+const RENAME_PAUSE: Duration = Duration::from_millis(500);
+
 /// Puts `bytes` (the new, already verified exe) in place of `exe`, the
 /// running one, which Windows lets a process rename but not overwrite. The
 /// running copy is kept as `<exe>.old` until the next start removes it. If
-/// any step fails, `exe` is left as it was.
+/// any step fails, `exe` is put back as it was.
 pub fn replace_self(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let new = sibling(exe, ".new");
     let old = sibling(exe, ".old");
+    let rename = |from: &Path, to: &Path| {
+        retrying(RENAME_ATTEMPTS, RENAME_PAUSE, || std::fs::rename(from, to))
+    };
     if let Err(e) = std::fs::write(&new, bytes) {
         let _ = std::fs::remove_file(&new);
         return Err(e);
     }
     let _ = std::fs::remove_file(&old);
-    if let Err(e) = std::fs::rename(exe, &old) {
+    if let Err(e) = rename(exe, &old) {
         let _ = std::fs::remove_file(&new);
         return Err(e);
     }
-    if let Err(e) = std::fs::rename(&new, exe) {
+    if let Err(e) = rename(&new, exe) {
         // Put the running copy back where it was.
-        let _ = std::fs::rename(&old, exe);
+        let _ = rename(&old, exe);
         let _ = std::fs::remove_file(&new);
         return Err(e);
     }
     Ok(())
+}
+
+/// `op`, tried up to `attempts` times with `pause` between tries, until it
+/// succeeds; the last error otherwise.
+fn retrying<T>(
+    attempts: u32,
+    pause: Duration,
+    mut op: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut result = op();
+    for _ in 1..attempts {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(pause);
+        result = op();
+    }
+    result
+}
+
+/// The file, in the app's data folder, that names the version whose swap
+/// failed.
+const FAILED_SWAP: &str = "portable-update-failed";
+
+/// Remembers that swapping in `version` failed, so later runs show the
+/// notice for it instead of downloading it again each time.
+pub fn record_failed_swap(dir: &Path, version: &str) {
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(dir.join(FAILED_SWAP), version);
+}
+
+/// Swapping in `version` failed before (`record_failed_swap`).
+pub fn swap_failed_for(dir: &Path, version: &str) -> bool {
+    std::fs::read_to_string(dir.join(FAILED_SWAP)).is_ok_and(|v| v.trim() == version)
 }
 
 /// Removes the copy a previous self-update set aside, if there is one.
@@ -127,12 +176,56 @@ mod tests {
     #[test]
     fn portable_only_for_an_unbundled_windows_release_build() {
         use BundleType::*;
-        assert!(portable_from(true, false, None, false));
-        assert!(!portable_from(true, false, Some(Nsis), false));
-        assert!(!portable_from(true, false, Some(Msi), false));
-        assert!(!portable_from(false, false, None, false));
-        assert!(!portable_from(true, true, None, false));
-        assert!(portable_from(true, true, None, true));
+        assert!(portable_from(true, false, None, false, true));
+        assert!(!portable_from(true, false, Some(Nsis), false, true));
+        assert!(!portable_from(true, false, Some(Msi), false, true));
+        assert!(!portable_from(false, false, None, false, true));
+        assert!(!portable_from(true, true, None, false, true));
+        assert!(portable_from(true, true, None, true, true));
+    }
+
+    #[test]
+    fn a_build_with_another_identity_is_never_portable() {
+        // The private "DBine Test" build (io.addlayer.dbine.test, unbundled)
+        // must not replace itself with production DBine.
+        assert!(!portable_from(true, false, None, false, false));
+        assert!(!portable_from(true, true, None, true, false));
+    }
+
+    #[test]
+    fn a_rename_refused_for_a_moment_is_retried() {
+        let mut calls = 0;
+        let r = retrying(5, std::time::Duration::ZERO, || {
+            calls += 1;
+            if calls < 3 {
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(r.is_ok());
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn a_rename_refused_every_time_gives_up() {
+        let mut calls = 0;
+        let r: std::io::Result<()> = retrying(4, std::time::Duration::ZERO, || {
+            calls += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        });
+        assert!(r.is_err());
+        assert_eq!(calls, 4);
+    }
+
+    #[test]
+    fn a_failed_swap_is_remembered_for_its_version_only() {
+        let s = Scratch::new("failedswap");
+        let dir = s.0.join("data");
+        assert!(!swap_failed_for(&dir, "2.0.0"));
+        record_failed_swap(&dir, "2.0.0");
+        assert!(swap_failed_for(&dir, "2.0.0"));
+        assert!(!swap_failed_for(&dir, "2.0.1"));
     }
 
     #[test]
