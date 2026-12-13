@@ -3167,6 +3167,23 @@ async fn run_script(
     shape: Option<&Shape>,
     out: &mut QueryOutcome,
 ) -> Result<()> {
+    let mut done = 0;
+    run_script_counted(client, notices, sql, head, max_rows, shape, out, &mut done).await
+}
+
+/// [`run_script`], counting in `done` the statements of `sql` that
+/// completed (even when a later one fails).
+#[allow(clippy::too_many_arguments)]
+async fn run_script_counted(
+    client: &Client,
+    notices: &mut mpsc::UnboundedReceiver<DbError>,
+    sql: &str,
+    head: Option<&[String]>,
+    max_rows: usize,
+    shape: Option<&Shape>,
+    out: &mut QueryOutcome,
+    done: &mut usize,
+) -> Result<()> {
     let verb = head.map(|h| script::verb(sql, h));
     let first = out.results.len();
     let stream = client
@@ -3239,11 +3256,41 @@ async fn run_script(
                 }
                 has_rows = false;
                 shaping = None;
+                *done += 1;
             }
             _ => {}
         }
     }
     Ok(())
+}
+
+/// An error of one of `units` (relative to its text), moved to where that
+/// unit is in the text they came from.
+fn moved_error(e: Error, unit: &ScriptStatement) -> Error {
+    let Error::Statement(mut se) = e else {
+        return e;
+    };
+    let inner = se.offset.unwrap_or(0).min(unit.text.len());
+    se.offset = Some(unit.start + inner);
+    se.line = Some(unit.line + se.line.map_or(0, |l| l.saturating_sub(1)));
+    Error::Statement(se)
+}
+
+/// An error of a text of several statements sent whole, placed on the
+/// statement that failed: the one after the `done` that completed. One
+/// the server placed itself (a position in the text) stays.
+fn placed_error(e: Error, units: &[ScriptStatement], done: usize) -> Error {
+    match e {
+        Error::Statement(se) if se.offset.is_none() => match units.get(done) {
+            Some(u) => Error::Statement(Box::new(ScriptError {
+                offset: Some(u.start),
+                line: Some(u.line),
+                ..*se
+            })),
+            None => Error::Statement(se),
+        },
+        e => e,
+    }
 }
 
 impl PgSession {
@@ -3298,20 +3345,22 @@ impl PgSession {
             )))));
         }
         if units.len() != 1 {
+            // An error says which statement failed, in `sql` (issue #346).
             let res = match one_by_one(self.variant, &units) {
                 Some(stmts) => {
                     let mut res = Ok(());
-                    for stmt in stmts {
+                    for (stmt, unit) in stmts.iter().zip(&units) {
                         res = run_script(
                             &self.client,
                             &mut self.notices,
-                            &stmt,
+                            stmt,
                             None,
                             max_rows,
                             None,
                             out,
                         )
-                        .await;
+                        .await
+                        .map_err(|e| moved_error(e, unit));
                         if res.is_err() {
                             break;
                         }
@@ -3319,7 +3368,8 @@ impl PgSession {
                     res
                 }
                 None => {
-                    run_script(
+                    let mut done = 0;
+                    run_script_counted(
                         &self.client,
                         &mut self.notices,
                         sql,
@@ -3327,8 +3377,10 @@ impl PgSession {
                         max_rows,
                         None,
                         out,
+                        &mut done,
                     )
                     .await
+                    .map_err(|e| placed_error(e, &units, done))
                 }
             };
             self.drain_notices(out);

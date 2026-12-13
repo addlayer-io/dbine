@@ -1112,6 +1112,8 @@ fn run_script_tx(
     out: &mut QueryOutcome,
 ) -> Result<()> {
     let mut batch = Batch::new(c, sql);
+    // Statements that ran: a failing one is the next of `sql`'s.
+    let mut done = 0;
     while let Some(mut stmt) = batch.next().map_err(|e| stmt_err(e, sql))? {
         // Manual mode opens the transaction for the first statement that
         // writes; one opened here for a statement that then fails is
@@ -1138,9 +1140,30 @@ fn run_script_tx(
                 let _ = c.execute_batch("ROLLBACK");
             }
         }
-        r?;
+        r.map_err(|e| placed_error(e, sql, done))?;
+        done += 1;
     }
     Ok(())
+}
+
+/// An error of a statement of `sql`, the one after the `done` that ran,
+/// placed on it when SQLite didn't say where (a constraint failed): a
+/// script names the statement that failed (issue #346).
+fn placed_error(e: Error, sql: &str, done: usize) -> Error {
+    match e {
+        Error::Statement(se) if se.offset.is_none() => {
+            let units = dbine_driver::sql::split_script(sql, &dialect());
+            match units.get(done).filter(|_| units.len() > 1) {
+                Some(u) => Error::Statement(Box::new(ScriptError {
+                    offset: Some(u.start),
+                    line: Some(u.line),
+                    ..*se
+                })),
+                None => Error::Statement(se),
+            }
+        }
+        e => e,
+    }
 }
 
 fn bind_value(v: &ParamValue) -> rusqlite::types::Value {
@@ -1506,6 +1529,28 @@ mod tests {
         .unwrap_err();
         assert!(e.is_query());
         assert_eq!(out.results.len(), 1);
+    }
+
+    /// A statement that fails as it runs (a constraint) is placed in the
+    /// script too, so a script names it, not its first line (issue #346).
+    #[test]
+    fn a_runtime_error_names_its_statement() {
+        let c = Connection::open_in_memory().unwrap();
+        let mut out = QueryOutcome::default();
+        let script =
+            "-- data\nCREATE TABLE u (id INTEGER PRIMARY KEY);\nINSERT INTO u VALUES (1);\n\
+                      INSERT INTO u VALUES (1);\nINSERT INTO u VALUES (2);";
+        let e = run_script(&c, script, 10, &mut out)
+            .unwrap_err()
+            .to_script_error();
+        assert_eq!(e.code.as_deref(), Some("1555"), "{e:?}");
+        let at = script.rfind("INSERT INTO u VALUES (1)").unwrap();
+        assert_eq!((e.offset, e.line), (Some(at), Some(4)));
+        // One statement: nothing to place.
+        let e = run_script(&c, "INSERT INTO u VALUES (1)", 10, &mut out)
+            .unwrap_err()
+            .to_script_error();
+        assert_eq!((e.offset, e.line), (None, None));
     }
 
     #[test]
