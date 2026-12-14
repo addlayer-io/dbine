@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Der Wert von «{0}» enthält «'» oder «\\», was das Skript nicht sicher schreiben kann: wurde ausgelassen.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» ist kein gültiger Optionsname: wurde ausgelassen.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: Der Wert enthält doppelte Anführungszeichen oder «\\», die SET nicht unverändert schreiben kann: wurde ausgelassen.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: Der Wert enthält Anführungszeichen, «--» oder «/*», die in einem SET ohne Anführungszeichen das Skript abschneiden würden: wurde ausgelassen."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: Der Wert enthält Anführungszeichen, «--» oder «/*», die in einem SET ohne Anführungszeichen das Skript abschneiden würden: wurde ausgelassen.",
+  "El motor no pudo contar el total de este resultado.": "Die Engine konnte die Gesamtzahl dieses Ergebnisses nicht zählen.",
+  "La conexión ya no existe.": "Die Verbindung existiert nicht mehr.",
+  "La sentencia ya no devuelve ese resultado.": "Die Anweisung liefert dieses Ergebnis nicht mehr.",
+  "No se encontró la sentencia de este resultado.": "Die Anweisung dieses Ergebnisses wurde nicht gefunden.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Die Gesamtzahl wird nur für eine Abfrage gezählt, die ausschließlich liest."
 }

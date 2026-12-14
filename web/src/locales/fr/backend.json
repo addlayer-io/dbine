@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "La valeur de « {0} » contient « ' » ou « \\ », que le script ne peut pas écrire sans risque : écartée.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "« {0} » n'est pas un nom d'option valide : écarté.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "« {0} » : la valeur contient des guillemets doubles ou « \\ », que SET ne peut pas écrire sans la modifier : écarté.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "« {0} » : la valeur contient des guillemets, « -- » ou « /* », qui dans un SET sans guillemets couperaient le script : écarté."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "« {0} » : la valeur contient des guillemets, « -- » ou « /* », qui dans un SET sans guillemets couperaient le script : écarté.",
+  "El motor no pudo contar el total de este resultado.": "Le moteur n'a pas pu compter le total de ce résultat.",
+  "La conexión ya no existe.": "La connexion n'existe plus.",
+  "La sentencia ya no devuelve ese resultado.": "L'instruction ne renvoie plus ce résultat.",
+  "No se encontró la sentencia de este resultado.": "L'instruction de ce résultat est introuvable.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Le total n'est compté que pour une requête qui ne fait que lire."
 }

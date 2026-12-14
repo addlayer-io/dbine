@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "“{0}”的值包含“'”或“\\”，脚本无法安全写入：已跳过。",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}”不是有效的选项名称：已跳过。",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”：值包含双引号或“\\”，SET 无法在不修改的情况下写入：已跳过。",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”：值包含引号、“--”或“/*”，在不带引号的 SET 中会截断脚本：已跳过。"
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”：值包含引号、“--”或“/*”，在不带引号的 SET 中会截断脚本：已跳过。",
+  "El motor no pudo contar el total de este resultado.": "引擎无法统计此结果的总数。",
+  "La conexión ya no existe.": "连接已不存在。",
+  "La sentencia ya no devuelve ese resultado.": "该语句不再返回此结果。",
+  "No se encontró la sentencia de este resultado.": "未找到此结果对应的语句。",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。"
 }

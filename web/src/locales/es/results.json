@@ -450,5 +450,11 @@
     },
     "loadBinaryNo": "{{engine}} todavía no escribe binarios en el código de cambios: cargá el archivo con un script propio.",
     "cutNoEdit": "El valor está cortado: editarlo escribiría solo una parte. Usá Cargar desde archivo… en el visor."
+  },
+  "count": {
+    "tip": "Contar el total",
+    "counting": "contando…",
+    "cancel": "Cancelar el conteo",
+    "of": "{{shown}} de {{total}}"
   }
 }

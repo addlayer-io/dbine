@@ -476,5 +476,11 @@
     },
     "loadBinaryNo": "{{engine}} nie zapisuje jeszcze danych binarnych w skrypcie zmian: wczytaj plik własnym skryptem.",
     "cutNoEdit": "Wartość jest obcięta: jej edycja zapisałaby tylko część. Użyj Wczytaj z pliku… w przeglądarce."
+  },
+  "count": {
+    "tip": "Policz wszystkie",
+    "counting": "liczenie…",
+    "cancel": "Anuluj liczenie",
+    "of": "{{shown}} z {{total}}"
   }
 }

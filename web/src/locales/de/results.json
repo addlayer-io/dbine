@@ -426,5 +426,11 @@
     },
     "loadBinaryNo": "{{engine}} schreibt noch keine Binärdaten in das Änderungsskript: Laden Sie die Datei mit einem eigenen Skript.",
     "cutNoEdit": "Der Wert ist abgeschnitten: Beim Bearbeiten würde nur ein Teil geschrieben. Verwenden Sie Aus Datei laden… im Viewer."
+  },
+  "count": {
+    "tip": "Gesamtzahl zählen",
+    "counting": "zähle…",
+    "cancel": "Zählung abbrechen",
+    "of": "{{shown}} von {{total}}"
   }
 }

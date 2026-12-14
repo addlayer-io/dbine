@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "The value of “{0}” contains “'” or “\\”, which the script cannot write safely: left out.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}” is not a valid option name: left out.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”: the value contains double quotes or “\\”, which SET cannot write without changing it: left out.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: the value contains quotes, “--” or “/*”, which would cut the script short in an unquoted SET: left out."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: the value contains quotes, “--” or “/*”, which would cut the script short in an unquoted SET: left out.",
+  "El motor no pudo contar el total de este resultado.": "The engine could not count the total of this result.",
+  "La conexión ya no existe.": "The connection no longer exists.",
+  "La sentencia ya no devuelve ese resultado.": "The statement no longer returns that result.",
+  "No se encontró la sentencia de este resultado.": "The statement for this result was not found.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "The total is only counted for a query that only reads."
 }
