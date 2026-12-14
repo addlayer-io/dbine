@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { ref } from 'vue';
 import { language, type Lang } from './index';
 
@@ -13,9 +14,18 @@ import { language, type Lang } from './index';
 // value is translated again (it's often another backend message, e.g. the
 // reason after "no se pudo conectar: "). What isn't in the catalog stays as
 // it came (server errors, which the engine writes in its own language).
+//
+// The catalogs aren't bundled: the binary carries them once, packed, and
+// the `backend_catalog` command returns the current language's (Rust uses
+// the same ones for what tasks send, src-tauri/src/tasks/i18n.rs).
 
 type Catalog = Record<string, string>;
-const loaders = import.meta.glob<{ default: Catalog }>('../locales/*/backend.json');
+// Development previews (dev-preview.html, ai-preview.html) have no Rust
+// behind them: they read the files. `vite build` leaves this out
+// (import.meta.env.DEV is false there), so no chunk carries a catalog.
+const devFiles = import.meta.env.DEV
+  ? import.meta.glob<{ default: Catalog }>('../locales/*/backend.json')
+  : {};
 
 interface Compiled {
   exact: Map<string, string>;
@@ -47,13 +57,33 @@ function compile(cat: Catalog): Compiled {
   return { exact, patterns };
 }
 
-/** Load the current language's catalog (at start and on every switch). */
-export async function loadBackendCatalog(lang: Lang = language.value) {
-  if (lang === 'es' || loaded.has(lang)) return;
-  const load = loaders[`../locales/${lang}/backend.json`];
-  if (!load) return;
-  loaded.set(lang, compile((await load()).default));
-  version.value++;
+async function fetchCatalog(lang: Lang): Promise<Catalog | null> {
+  const cat = await invoke<Catalog | null>('backend_catalog', { args: { lang } }).catch(() => null);
+  if (cat || !import.meta.env.DEV) return cat;
+  const load = devFiles[`../locales/${lang}/backend.json`];
+  return load ? (await load()).default : null;
+}
+
+const loading = new Map<Lang, Promise<void>>();
+
+/** Load the current language's catalog (at start and on every switch). A
+ *  second call while it loads waits for the same load: the catalog is
+ *  fetched and compiled once. Without one (unknown language, or the command
+ *  failed) messages stay as they came, and a later call tries again. */
+export function loadBackendCatalog(lang: Lang = language.value): Promise<void> {
+  if (lang === 'es' || loaded.has(lang)) return Promise.resolve();
+  let pending = loading.get(lang);
+  if (!pending) {
+    pending = fetchCatalog(lang)
+      .then((cat) => {
+        if (!cat) return;
+        loaded.set(lang, compile(cat));
+        version.value++;
+      })
+      .finally(() => loading.delete(lang));
+    loading.set(lang, pending);
+  }
+  return pending;
 }
 
 function translate(msg: string, c: Compiled, depth: number): string {

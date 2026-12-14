@@ -36,6 +36,7 @@ pub mod git_cli;
 mod grid_new_rows_live_tests;
 pub mod health;
 pub mod history;
+pub mod i18n;
 pub mod imports;
 pub mod jobs;
 pub mod library;

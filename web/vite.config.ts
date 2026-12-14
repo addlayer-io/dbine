@@ -23,9 +23,10 @@ export default defineConfig({
     chunkSizeWarningLimit: 4000,
     rollupOptions: {
       output: {
-        // One chunk per UI language (its namespaces and backend messages),
-        // loaded when that language is used (src/i18n/index.ts). Spanish,
-        // the fallback, stays in the main chunk.
+        // One chunk per UI language (its namespaces), loaded when that
+        // language is used (src/i18n/index.ts). Spanish, the fallback, stays
+        // in the main chunk. The backend messages aren't bundled: Rust
+        // serves them (src/i18n/backend.ts).
         manualChunks(id) {
           const lang = /\/src\/locales\/([a-z]+)\/[\w-]+\.json$/.exec(id)?.[1];
           if (lang && lang !== 'es') return `locale-${lang}`;
