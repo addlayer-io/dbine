@@ -85,3 +85,20 @@ fn pkcs1v15(key: &rsa::RsaPrivateKey, ciphertext: &[u8]) -> Option<Vec<u8>> {
 
 // Exercised end to end by the Zoho (RSA_1024 and RSA_4096) and Bitwarden
 // (RSA-OAEP) test vectors in zoho.rs and bitwarden.rs.
+
+#[cfg(test)]
+mod tests {
+    /// aws-lc-sys (above) must be the version aws-lc-rs links: two versions
+    /// put AWS-LC in the binary twice (+0.69 MB). When aws-lc-rs moves to a
+    /// new aws-lc-sys, move src-tauri/Cargo.toml's with it.
+    #[test]
+    fn links_a_single_aws_lc_sys() {
+        let lock = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.lock"))
+            .expect("Cargo.lock");
+        let versions = lock.matches("\nname = \"aws-lc-sys\"\n").count();
+        assert_eq!(
+            versions, 1,
+            "Cargo.lock has {versions} versions of aws-lc-sys"
+        );
+    }
+}
