@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ConnectionState from '../components/ConnectionState.vue';
 import { useConnectionGate } from '../composables/connectionGate';
+import { copyObjects } from '../composables/copyObjects';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { ElMessage } from 'element-plus';
 import { confirmBox } from '../composables/confirm';
@@ -148,9 +149,8 @@ async function runCopy() {
   const h = task;
   Object.assign(copy, { done: 0, total: 0, current: '' });
   try {
-    await conns.loadAllObjects(connectionId, database);
+    const objects = await copyObjects(conns, connectionId, database, dbKey(connectionId, database));
     if (h.isCancelling) throw new Error('cancelled');
-    const objects = (conns.objects[dbKey(connectionId, database)]?.items ?? []).map((o) => ({ kind: o.kind, schema: o.schema, name: o.name }));
     if (!objects.length) {
       h.cancelled(t('backups:copy.empty'));
       if (!isBackground(h)) ElMessage.warning(t('backups:copy.empty'));
