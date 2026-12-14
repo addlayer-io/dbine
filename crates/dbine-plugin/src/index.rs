@@ -10,6 +10,7 @@
 //! the floor, never yanked, never one that failed here, and only those whose
 //! `min_app` it satisfies.
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
@@ -59,8 +60,11 @@ impl fmt::Display for DriverId {
 
 /// `index-<target>.json`. Unknown fields are ignored: the scripts may add
 /// some, and older apps never read this file.
+///
+/// `M` is how each entry keeps its manifest: parsed JSON by default; the
+/// app keeps it as raw text ([`verify_as`]) and drops the ones it can't use.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Index {
+pub struct Index<M = serde_json::Value> {
     pub target: String,
     #[serde(default)]
     pub schema: u32,
@@ -75,11 +79,11 @@ pub struct Index {
     pub expires: Option<u64>,
     /// Driver crate → driver id → its published host.
     #[serde(default)]
-    pub drivers: BTreeMap<String, BTreeMap<String, IndexEntry>>,
+    pub drivers: BTreeMap<String, BTreeMap<String, IndexEntry<M>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct IndexEntry {
+pub struct IndexEntry<M = serde_json::Value> {
     /// The gzip, relative to the index's folder.
     pub file: String,
     pub size: u64,
@@ -87,7 +91,7 @@ pub struct IndexEntry {
     /// What its drivers say about themselves (`DriverMeta`s), kept as JSON:
     /// a newer manifest this app can't read only costs the new options.
     #[serde(default)]
-    pub manifest: serde_json::Value,
+    pub manifest: M,
     /// Oldest app version that runs it; none = any.
     #[serde(default)]
     pub min_app: Option<String>,
@@ -96,6 +100,24 @@ pub struct IndexEntry {
     pub yanked: Option<String>,
     #[serde(default)]
     pub published_at: Option<String>,
+}
+
+impl<M> IndexEntry<M> {
+    /// Withdrawn (an empty `yanked` counts as none, as the scripts read it).
+    pub fn is_yanked(&self) -> bool {
+        self.yanked.as_deref().is_some_and(|y| !y.is_empty())
+    }
+
+    /// `app` may run it: no `min_app` (or an empty one), or one at most
+    /// `app`. An unreadable `min_app` is never satisfied.
+    pub fn runs_on(&self, app: &semver::Version) -> bool {
+        match self.min_app.as_deref().filter(|m| !m.is_empty()) {
+            None => true,
+            Some(m) => semver::Version::parse(m)
+                .map(|m| m <= *app)
+                .unwrap_or(false),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,11 +162,15 @@ fn b64_text(s: &str) -> Result<String, VerifyError> {
 /// app was released with ([`crate::install::Catalog::min_index_seq`]), so a
 /// fresh install can't be handed an index older than its own release.
 pub fn verify(bytes: &[u8], sig: &str, pubkey: &str, min_seq: u64) -> Result<Index, VerifyError> {
-    let now = std::time::SystemTime::now()
+    verify_at(bytes, sig, pubkey, min_seq, now())
+}
+
+/// Unix time, what [`verify`] checks `expires` against.
+pub fn now() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
-        .unwrap_or(0);
-    verify_at(bytes, sig, pubkey, min_seq, now)
+        .unwrap_or(0)
 }
 
 /// Clocks that are off by this much still accept an index about to expire.
@@ -158,13 +184,26 @@ pub fn verify_at(
     min_seq: u64,
     now: u64,
 ) -> Result<Index, VerifyError> {
+    verify_as(bytes, sig, pubkey, min_seq, now)
+}
+
+/// [`verify_at`], keeping each manifest as `M` (the app reads them as raw
+/// text: parsed, every version's manifest is tens of MB). The signature is
+/// checked over `bytes` before anything is parsed.
+pub fn verify_as<M: DeserializeOwned + Default>(
+    bytes: &[u8],
+    sig: &str,
+    pubkey: &str,
+    min_seq: u64,
+    now: u64,
+) -> Result<Index<M>, VerifyError> {
     let pk = minisign_verify::PublicKey::decode(&b64_text(pubkey)?)
         .map_err(|e| VerifyError::Signature(e.to_string()))?;
     let signature = minisign_verify::Signature::decode(&b64_text(sig)?)
         .map_err(|e| VerifyError::Signature(e.to_string()))?;
     pk.verify(bytes, &signature, true)
         .map_err(|e| VerifyError::Signature(e.to_string()))?;
-    let index: Index =
+    let index: Index<M> =
         serde_json::from_slice(bytes).map_err(|e| VerifyError::Parse(e.to_string()))?;
     if index.seq < min_seq {
         return Err(VerifyError::OldSeq {
@@ -177,7 +216,7 @@ pub fn verify_at(
 }
 
 /// Refuse an index past its `expires` (plus [`EXPIRY_GRACE`]) at `now`.
-pub fn check_fresh(index: &Index, now: u64) -> Result<(), VerifyError> {
+pub fn check_fresh<M>(index: &Index<M>, now: u64) -> Result<(), VerifyError> {
     match index.expires {
         Some(expires) if now > expires.saturating_add(EXPIRY_GRACE) => {
             Err(VerifyError::Expired { expires, now })
@@ -188,53 +227,45 @@ pub fn check_fresh(index: &Index, now: u64) -> Result<(), VerifyError> {
 
 /// What a driver crate should run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Choice {
+pub struct Choice<M = serde_json::Value> {
     pub id: DriverId,
     /// Its index entry; none when it's the floor and the index doesn't have
     /// it (the catalog the app carries describes it).
-    pub entry: Option<IndexEntry>,
+    pub entry: Option<IndexEntry<M>>,
     /// A newer version this app can't run: (its id, the app it needs).
     pub needs_app: Option<(DriverId, String)>,
 }
 
-impl PartialEq for IndexEntry {
+impl<M> PartialEq for IndexEntry<M> {
     fn eq(&self, o: &Self) -> bool {
         self.file == o.file && self.sha256 == o.sha256
     }
 }
-impl Eq for IndexEntry {}
+impl<M> Eq for IndexEntry<M> {}
 
 /// The newest usable version of a driver crate: same protocol and epoch as
 /// `floor`, not older than it, not yanked, not in `bad`, and `min_app` at
 /// most `app`. The floor when nothing is (or the index has nothing).
-pub fn resolve(
+pub fn resolve<M: Clone>(
     floor: &DriverId,
-    entries: Option<&BTreeMap<String, IndexEntry>>,
+    entries: Option<&BTreeMap<String, IndexEntry<M>>>,
     app: &semver::Version,
     bad: &BTreeMap<String, String>,
-) -> Choice {
-    let mut best: Option<(DriverId, &IndexEntry)> = None;
+) -> Choice<M> {
+    let mut best: Option<(DriverId, &IndexEntry<M>)> = None;
     let mut blocked: Option<(DriverId, String)> = None;
     for (key, entry) in entries.into_iter().flatten() {
         let Some(id) = DriverId::parse(key) else {
             continue;
         };
-        // An empty `yanked` or `min_app` counts as none (as the scripts read them).
-        let yanked = entry.yanked.as_deref().is_some_and(|y| !y.is_empty());
         if !id.same_line(floor)
             || id.version < floor.version
-            || yanked
+            || entry.is_yanked()
             || bad.contains_key(&id.to_string())
         {
             continue;
         }
-        let runs = match entry.min_app.as_deref().filter(|m| !m.is_empty()) {
-            None => true,
-            Some(m) => semver::Version::parse(m)
-                .map(|m| m <= *app)
-                .unwrap_or(false),
-        };
-        if runs {
+        if entry.runs_on(app) {
             if best.as_ref().is_none_or(|(b, _)| id.version > b.version) {
                 best = Some((id, entry));
             }
@@ -317,7 +348,10 @@ mod tests {
         };
         // Empty index, or none at all: the floor.
         assert_eq!(pick(&[], &none), ("1.0.0+p1.e3".into(), None));
-        assert_eq!(resolve(&floor, None, &app, &none).id, floor);
+        assert_eq!(
+            resolve::<serde_json::Value>(&floor, None, &app, &none).id,
+            floor
+        );
         // Highest semver, not lexicographic.
         assert_eq!(
             pick(
@@ -461,6 +495,25 @@ mod tests {
         ));
     }
 
+    /// DBine Enterprise's Bastion reads the index through this crate
+    /// (pinned to a release): `verify` still gives parsed manifests, and
+    /// an `Index` written without its parameter is that one.
+    #[test]
+    fn the_default_index_keeps_parsed_manifests() {
+        let i = verify(IDX100, SIG100, PK, 0).unwrap();
+        let (key, e) = i.drivers["postgres"].iter().next().unwrap();
+        let manifest: serde_json::Value = e.manifest.clone();
+        assert_eq!(manifest, serde_json::json!([]));
+        assert_eq!(crate::install::HostAsset::from_entry(key, e).file, "p.gz");
+        let typed: Index = serde_json::from_value(serde_json::json!({"target": "t"})).unwrap();
+        assert!(typed.drivers.is_empty());
+        // The lean form keeps the text, unparsed.
+        let lean: Index<Option<Box<serde_json::value::RawValue>>> =
+            verify_as(IDX100, SIG100, PK, 0, now()).unwrap();
+        let m = lean.drivers["postgres"]["0.1.10+p1.e3"].manifest.as_ref();
+        assert_eq!(m.map(|m| m.get()), Some("[]"));
+    }
+
     #[test]
     fn the_shipped_seq_is_a_floor() {
         // A fresh install (nothing accepted yet) released when seq 100 was
@@ -482,7 +535,7 @@ mod tests {
 
     #[test]
     fn an_expired_index_is_refused() {
-        let i = |expires| Index {
+        let i = |expires| Index::<serde_json::Value> {
             target: "t".into(),
             schema: 2,
             seq: 1,
