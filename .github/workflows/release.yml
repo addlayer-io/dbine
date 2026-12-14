@@ -736,6 +736,17 @@ jobs:
             echo "::error::The APK isn't io.addlayer.dbine.mobile with versionName $VERSION."
             exit 1
           fi
+          # The app's native library ships without its symbol table
+          # (mobile/src-tauri/Cargo.toml, `strip = true`): 27.6 -> 20.9 MB of APK.
+          LIB=lib/arm64-v8a/libdbine_mobile_lib.so
+          unzip -o -q "$APK" "$LIB" -d "$RUNNER_TEMP/apk-lib"
+          SECTIONS="$("$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -S --wide "$RUNNER_TEMP/apk-lib/$LIB")"
+          grep -q ' \.text ' <<< "$SECTIONS" || { echo "::error::llvm-readelf found no .text in $LIB"; exit 1; }
+          if grep -q ' \.symtab ' <<< "$SECTIONS"; then
+            echo "::error::$LIB still has its symbol table (.symtab): is strip = true gone from mobile/src-tauri/Cargo.toml's release profile?"
+            exit 1
+          fi
+          echo "$LIB: $(stat -c %s "$RUNNER_TEMP/apk-lib/$LIB") bytes, no .symtab"
           sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
