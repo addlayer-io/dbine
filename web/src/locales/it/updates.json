@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "Hai installato DBine con un pacchetto di sistema: scarica la nuova versione dalla sua pagina.",
-    "location": "Sposta DBine in Applicazioni perché si aggiorni da solo."
+    "location": "Sposta DBine in Applicazioni perché si aggiorni da solo.",
+    "portableLocation": "DBine si trova in una cartella in cui non può scrivere: scarica la nuova versione dalla sua pagina."
   },
   "settings": {
     "installed": "Versione installata: {{version}}",

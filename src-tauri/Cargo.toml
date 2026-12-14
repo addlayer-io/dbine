@@ -221,6 +221,8 @@ windows = { version = "0.62", features = [
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_Shell_PropertiesSystem",
+    # The dialog when WebView2 is missing (src/webview2_check.rs).
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # Same as the list in [dependencies], on Windows.
 windows-result = { version = "0.4", optional = true }

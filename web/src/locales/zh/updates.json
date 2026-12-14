@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "你是通过系统软件包安装的 DBine：请从其发布页面下载新版本。",
-    "location": "请将 DBine 移动到“应用程序”，以便它能自行更新。"
+    "location": "请将 DBine 移动到“应用程序”，以便它能自行更新。",
+    "portableLocation": "DBine 所在的文件夹不可写：请从其页面下载新版本。"
   },
   "settings": {
     "installed": "已安装版本：{{version}}",

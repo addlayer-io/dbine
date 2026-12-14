@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "Vous avez installé DBine avec un paquet du système : téléchargez la nouvelle version depuis sa page.",
-    "location": "Déplacez DBine dans Applications pour qu'il se mette à jour tout seul."
+    "location": "Déplacez DBine dans Applications pour qu'il se mette à jour tout seul.",
+    "portableLocation": "DBine se trouve dans un dossier où il ne peut pas écrire : téléchargez la nouvelle version depuis sa page."
   },
   "settings": {
     "installed": "Version installée : {{version}}",

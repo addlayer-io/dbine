@@ -101,7 +101,9 @@ pub struct UpdateInfo {
     pub auto: bool,
     /// Why it can't (`installable` false): `unsigned` (a build without the
     /// updater key), `location` (macOS: not run from an installed .app),
-    /// `package` (a deb/rpm or MSI install), `no_manifest` (the release has
+    /// `package` (a deb/rpm or MSI install), `portable_location` (the
+    /// portable Windows exe in a folder it can't write to, or whose swap to
+    /// this version already failed), `no_manifest` (the release has
     /// no updater manifest for this platform, or it couldn't be read),
     /// `flatpak` (the Flathub build: Flatpak updates it; nothing is checked).
     pub reason: Option<String>,
@@ -309,6 +311,12 @@ async fn check(window: WebviewWindow, manual: bool, periodic: bool) -> CommandRe
     };
     let checked = updater.check().await;
     match checked {
+        // The portable exe couldn't swap in this version before: the notice,
+        // instead of downloading it again on every run.
+        Ok(Some(u)) if failed_swap(&app, &u.version) => {
+            tracing::info!(version = %u.version, "swapping in this version failed before: offering its page");
+            github_check(&current, "portable_location").await
+        }
         Ok(Some(u)) => {
             let mut p = pending();
             let held = p.update.as_ref().map(|h| (h.version.clone(), p.phase));
@@ -442,6 +450,9 @@ fn build_updater(
             crate::exit_cleanup(&cleanup);
             cleanup.cleanup_before_exit();
         });
+    if let Some(target) = updater_target(portable_exe(app)) {
+        builder = builder.target(target);
+    }
     // Tests only: a local manifest and a test key (docs/updates.md).
     #[cfg(debug_assertions)]
     {
@@ -497,10 +508,69 @@ fn platform_block(_app: &AppHandle) -> Option<&'static str> {
 }
 
 #[cfg(windows)]
-fn platform_block(_app: &AppHandle) -> Option<&'static str> {
-    use tauri::utils::{config::BundleType, platform::bundle_type};
-    // The MSI (and an unknown package) would need another manifest entry.
-    (bundle_type() != Some(BundleType::Nsis)).then_some("package")
+fn platform_block(app: &AppHandle) -> Option<&'static str> {
+    let portable = portable_exe(app);
+    let writable = portable
+        && std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(crate::portable::folder_writable))
+            .unwrap_or(false);
+    windows_block(portable, writable, tauri::utils::platform::bundle_type())
+}
+
+/// Windows: why this install can't update itself. The portable exe swaps
+/// its own file (portable.rs), so its folder must be writable; an NSIS
+/// install runs the new setup; the MSI (or an unknown package) would need
+/// another manifest entry.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_block(
+    portable: bool,
+    writable: bool,
+    bundle: Option<tauri::utils::config::BundleType>,
+) -> Option<&'static str> {
+    if portable {
+        return (!writable).then_some("portable_location");
+    }
+    (bundle != Some(tauri::utils::config::BundleType::Nsis)).then_some("package")
+}
+
+/// The manifest entry this install asks for: the portable exe has its own
+/// (`windows-x86_64-portable`, the signed exe itself); every other install
+/// takes the plugin's default, the entry of its own installer.
+fn updater_target(portable: bool) -> Option<&'static str> {
+    portable.then_some("windows-x86_64-portable")
+}
+
+/// This process is the portable Windows exe (portable.rs).
+fn portable_exe(app: &AppHandle) -> bool {
+    crate::portable::is_portable(&app.config().identifier)
+}
+
+/// The portable exe already failed to swap in `version` (portable.rs).
+fn failed_swap(app: &AppHandle, version: &str) -> bool {
+    portable_exe(app)
+        && app
+            .path()
+            .app_local_data_dir()
+            .is_ok_and(|dir| crate::portable::swap_failed_for(&dir, version))
+}
+
+/// Puts the downloaded, verified package in place. The portable exe swaps
+/// its own file and never runs an installer, which would leave an
+/// installed copy behind; when the swap fails, later runs show the notice
+/// for this version instead of downloading it again. Every other install
+/// hands the package to the plugin.
+fn install_package(app: &AppHandle, update: &Update, bytes: &[u8]) -> Result<(), String> {
+    if portable_exe(app) {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        return crate::portable::replace_self(&exe, bytes).map_err(|e| {
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                crate::portable::record_failed_swap(&dir, &update.version);
+            }
+            e.to_string()
+        });
+    }
+    update.install(bytes).map_err(|e| chain(&e))
 }
 
 #[cfg(target_os = "linux")]
@@ -682,7 +752,9 @@ pub fn update_cancel() {
 /// Installs the downloaded update and relaunches DBine. Called by the UI's
 /// quit guard once running tasks were dealt with (quitGuard.ts). Windows:
 /// the plugin starts the installer (passive, relaunching the app) and ends
-/// the process. macOS: it replaces the .app, asking for an administrator's
+/// the process. The portable Windows exe swaps its own file and restarts
+/// like the others: Tauri relaunches the path it started from, now the new
+/// exe. macOS: it replaces the .app, asking for an administrator's
 /// password when it can't write there. Linux: it rewrites the AppImage.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn update_install_and_restart(app: AppHandle) -> CommandResult<()> {
@@ -701,8 +773,9 @@ pub async fn update_install_and_restart(app: AppHandle) -> CommandResult<()> {
     crate::prepare_exit(&app);
     // Off the async workers: macOS's admin prompt runs on the main thread
     // and this waits for it.
+    let handle = app.clone();
     let joined = tauri::async_runtime::spawn_blocking(move || {
-        let r = update.install(&bytes);
+        let r = install_package(&handle, &update, &bytes);
         (r, bytes)
     })
     .await;
@@ -714,7 +787,7 @@ pub async fn update_install_and_restart(app: AppHandle) -> CommandResult<()> {
         }
         Ok((Err(e), bytes)) => {
             pending().bytes = Some(bytes);
-            chain(&e)
+            e
         }
         Err(e) => {
             pending().phase = Phase::Idle;
@@ -790,7 +863,8 @@ fn mac_installs_without_prompt() -> bool {
 ///
 /// - Windows: the plugin runs `on_before_exit` (the exit cleanup), starts
 ///   the NSIS installer in passive mode without `/R` and ends the process;
-///   the installer closes what's left of DBine itself.
+///   the installer closes what's left of DBine itself. The portable exe
+///   swaps its own file and the quit goes on.
 /// - macOS: the plugin swaps the .app in place (a single rename on APFS).
 ///   Skipped when that would need an administrator's password.
 /// - Linux (AppImage): the plugin rewrites the AppImage file.
@@ -824,16 +898,13 @@ pub(crate) fn install_on_quit(app: &AppHandle) {
     let started = Instant::now();
     // Windows: no relaunch after the installer (the user quit).
     let update = update.restart_after_install(false);
-    match update.install(&bytes) {
+    match install_package(app, &update, &bytes) {
         Ok(()) => tracing::info!(
             version = %update.version,
             ms = started.elapsed().as_millis() as u64,
             "update installed on quit"
         ),
-        Err(e) => tracing::warn!(
-            "installing the update on quit failed, quitting anyway: {}",
-            chain(&e)
-        ),
+        Err(e) => tracing::warn!("installing the update on quit failed, quitting anyway: {e}"),
     }
 }
 
@@ -1563,6 +1634,22 @@ mod tests {
         let release: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.updater.conf.json")).unwrap();
         assert_eq!(release["bundle"]["createUpdaterArtifacts"], true);
+    }
+
+    #[test]
+    fn the_portable_exe_updates_itself_unless_its_folder_is_read_only() {
+        use tauri::utils::config::BundleType::*;
+        assert_eq!(windows_block(true, true, None), None);
+        assert_eq!(windows_block(true, false, None), Some("portable_location"));
+        assert_eq!(windows_block(false, true, Some(Nsis)), None);
+        assert_eq!(windows_block(false, true, Some(Msi)), Some("package"));
+        assert_eq!(windows_block(false, true, None), Some("package"));
+    }
+
+    #[test]
+    fn only_the_portable_exe_asks_for_the_portable_entry() {
+        assert_eq!(updater_target(true), Some("windows-x86_64-portable"));
+        assert_eq!(updater_target(false), None);
     }
 
     #[test]

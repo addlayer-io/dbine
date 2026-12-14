@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "시스템 패키지로 DBine을 설치했습니다. 다운로드 페이지에서 새 버전을 받으세요.",
-    "location": "자동으로 업데이트되도록 DBine을 응용 프로그램 폴더로 옮기세요."
+    "location": "자동으로 업데이트되도록 DBine을 응용 프로그램 폴더로 옮기세요.",
+    "portableLocation": "DBine이 쓰기 권한이 없는 폴더에 있습니다. 해당 페이지에서 새 버전을 다운로드하세요."
   },
   "settings": {
     "installed": "설치된 버전: {{version}}",

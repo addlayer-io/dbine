@@ -1182,7 +1182,7 @@ export interface UpdateInfo {
   /** Why it can't: a build without the updater key, macOS not run from an
    *  installed app, a deb/rpm/MSI install, no updater manifest, or the
    *  Flathub build (Flatpak updates it: nothing was checked). */
-  reason: 'unsigned' | 'location' | 'package' | 'no_manifest' | 'flatpak' | null;
+  reason: 'unsigned' | 'location' | 'package' | 'portable_location' | 'no_manifest' | 'flatpak' | null;
   /** The update's state in this run (`ready`: downloaded, waiting for the restart). */
   phase: 'idle' | 'downloading' | 'ready';
   /** The window driving the update (its label). */

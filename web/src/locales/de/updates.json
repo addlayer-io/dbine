@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "Sie haben DBine mit einem Systempaket installiert: Laden Sie die neue Version von ihrer Release-Seite herunter.",
-    "location": "Verschieben Sie DBine in den Ordner „Programme“, damit es sich selbst aktualisieren kann."
+    "location": "Verschieben Sie DBine in den Ordner „Programme“, damit es sich selbst aktualisieren kann.",
+    "portableLocation": "DBine befindet sich in einem Ordner, in den es nicht schreiben kann: Laden Sie die neue Version von der Seite des Programms herunter."
   },
   "settings": {
     "installed": "Installierte Version: {{version}}",

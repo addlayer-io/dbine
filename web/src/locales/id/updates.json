@@ -21,7 +21,8 @@
   },
   "reason": {
     "package": "Anda memasang DBine dengan paket sistem: unduh versi baru dari halamannya.",
-    "location": "Pindahkan DBine ke Applications agar diperbarui otomatis."
+    "location": "Pindahkan DBine ke Applications agar diperbarui otomatis.",
+    "portableLocation": "DBine berada di folder yang tidak dapat ditulisinya: unduh versi baru dari halamannya."
   },
   "settings": {
     "installed": "Versi terpasang: {{version}}",

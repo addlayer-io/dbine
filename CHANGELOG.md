@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Portable DBine for Windows:** each release now also includes `DBine_x64-portable.exe`. Download it and double-click it: DBine opens with nothing to install. It uses the same data as an installed DBine and updates itself: it downloads the new portable exe, checks its signature and replaces itself. It adds no Start menu entry, no "Open with" associations, no `dbine` command on PATH and no uninstaller.
+
 ### Improvements
 
 - **Anonymous usage data covers every screen:** it now also counts, once a day and only by kind of screen, the notebooks, scheduled tasks and server jobs, configuration compare, the optimizer, the health check, data subsets, search, the query builder, AI contexts and the **Scheduled** and **Find in files** panels. As before, never names, queries or data; it is turned off in Settings › General.
@@ -10,6 +14,7 @@
 
 - **Restoring a MySQL or MariaDB copy with a foreign key to a missing table:** a copy (Backups › New copy) of a database with a foreign key to a table it doesn't have, created with the key checks off or left out of the copy, failed to restore into an empty database with "Foreign key constraint is incorrectly formed" (errno 150). The copy's script now keeps the key checks off until its end, as a dump does, and turns them back on there ([#346](https://github.com/addlayer-io/dbine/issues/346)).
 - **Import / restore from script names the statement that failed:** the file goes to the server in parts of about 256 KB, and an error named the first line of its part instead of the failing statement; with **Continue on errors**, the rest of that part was skipped without a word. The error now names the statement that failed and, continuing on errors, everything after it runs. On PostgreSQL, where a part runs as one transaction, the statements before the failing one, which the error undid, are run again, as psql keeps them. Applies to MySQL, MariaDB and their family, PostgreSQL and its family, SQLite and the engines whose driver says where an error is; on SQL Server and Sybase each `GO` batch is still the unit. Update the MySQL and PostgreSQL drivers ([#346](https://github.com/addlayer-io/dbine/issues/346)).
+- **Missing Microsoft Edge WebView2 on Windows:** when Microsoft Edge WebView2 isn't installed, DBine now shows a dialog that offers Microsoft's download page, instead of closing without a word.
 
 ## [1.9.0] - 2026-12-09
 

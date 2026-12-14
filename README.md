@@ -596,7 +596,8 @@ have used it on 7 different days, and then once a month.
 The installers are in
 [Releases](https://github.com/addlayer-io/dbine/releases/latest):
 
-- **Windows:** `.msi` or `-setup.exe`.
+- **Windows:** `.msi` or `-setup.exe`, or `DBine_x64-portable.exe` to run
+  DBine without installing it (it updates itself too).
 - **macOS:** `.dmg`, in Apple Silicon or Intel version, or with Homebrew:
   `brew install --cask addlayer-io/tap/dbine`.
 - **Linux:** `.AppImage`, `.deb`, `.rpm` or `.flatpak`
