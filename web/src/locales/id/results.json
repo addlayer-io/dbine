@@ -401,5 +401,11 @@
     },
     "loadBinaryNo": "{{engine}} belum menulis data biner ke skrip perubahan: muat file dengan skrip Anda sendiri.",
     "cutNoEdit": "Nilai terpotong: mengeditnya hanya akan menulis sebagian. Gunakan Muat dari file… di penampil."
+  },
+  "count": {
+    "tip": "Hitung total",
+    "counting": "menghitung…",
+    "cancel": "Batalkan penghitungan",
+    "of": "{{shown}} dari {{total}}"
   }
 }

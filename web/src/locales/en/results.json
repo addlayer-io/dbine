@@ -439,5 +439,11 @@
     },
     "loadBinaryNo": "{{engine}} doesn't write binaries in the change script yet: load the file with your own script.",
     "cutNoEdit": "The value is cut off: editing it would write only a part. Use Load from file… in the viewer."
+  },
+  "count": {
+    "tip": "Count total",
+    "counting": "counting…",
+    "cancel": "Cancel count",
+    "of": "{{shown}} of {{total}}"
   }
 }

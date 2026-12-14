@@ -8,9 +8,10 @@ import { api, errorMessage } from '../api/client';
 import { ResultRows } from '../api/resultRows';
 import { locale, t } from '../i18n';
 import { tb } from '../i18n/backend';
-import type { Cell, FunctionKind, QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
+import type { Cell, FunctionKind, QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem, ExecuteResponse } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue';
+import { totalUnknown } from '../composables/rowCount';
 import ResultsPane from '../components/ResultsPane.vue';
 import AiFixError from '../components/AiFixError.vue';
 import { fixProposals, type FixStatus } from '../composables/fixProposal';
@@ -1299,6 +1300,8 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
       autocommit: offersManualTx.value ? !manualTx.value : null,
       store: storing.value && !split ? storeArgs(r, props.tab.id, resultsSpace(settings.values[RESULTS_SPACE_SETTING])) : null,
       rows,
+      // Its reads stop at the cap: "5.000+", counted on click.
+      stopAtCap: true,
     }).finally(() => { ui.historySeq++; });
     if (o.needs_confirmation?.length) {
       // Nothing ran: the previous results stay while the user decides.
@@ -1761,6 +1764,8 @@ const clockText = computed(() => {
 const clockLabel = computed(() => runningLabel(runEta.value, clockText.value, tr, formatDuration));
 const clockTip = computed(() => [t('query:status.elapsed'), ...runningTip(runEta.value, tr, formatDuration)].join('\n'));
 const totalRows = computed(() => (outcome.value?.results ?? []).reduce((n, r) => n + (r.columns.length ? r.total_rows : 0), 0));
+/** A result's total is only how far its read went ("5.000+"): so is the sum. */
+const totalOpen = computed(() => (outcome.value?.results ?? []).some((r) => r.columns.length && totalUnknown(r)));
 
 function cancel() {
   api.cancelQuery(props.tab.id).catch(() => {});
@@ -2197,6 +2202,7 @@ function runOverflow(i: number) {
               :labels="r.multi?.labels ?? null"
               :multi-export="r.multi?.exports ? { connectionId: r.connectionId, sql: r.script, sets: r.multi.exports } : null"
               :line-offset="r.multi ? null : r.lineOffset ?? 0"
+              :counter="r.multi ? null : { sessionId: tab.id, storeRun: storing ? r.key : null, historyId: (r.outcome as ExecuteResponse | null)?.history_id ?? null }"
               hide-status
               @script="appendScript"
               @goto="goTo"
@@ -2247,7 +2253,7 @@ function runOverflow(i: number) {
         {{ clockLabel }}
         <EtaBar v-if="runEta.kind !== 'none'" class="qv-eta-bar" :fraction="runEta.fraction" :over="runEta.kind === 'estimate' && runEta.over" />
       </span>
-      <span class="qv-st" :title="$t('query:status.rowsTip')">{{ $t('results:messages.rows', { count: totalRows, rows: totalRows.toLocaleString(locale()) }) }}</span>
+      <span class="qv-st" :title="$t('query:status.rowsTip')">{{ $t('results:messages.rows', { count: totalRows, rows: totalRows.toLocaleString(locale()) + (totalOpen ? '+' : '') }) }}</span>
     </div>
 
     <QueryParamsDialog

@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Il valore di «{0}» contiene «'» o «\\», che lo script non può scrivere senza rischi: escluso.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» non è un nome di opzione valido: escluso.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: il valore contiene virgolette doppie o «\\», che SET non può scrivere senza modificarlo: escluso.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: il valore contiene virgolette, «--» o «/*», che in un SET senza virgolette interromperebbero lo script: escluso."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: il valore contiene virgolette, «--» o «/*», che in un SET senza virgolette interromperebbero lo script: escluso.",
+  "El motor no pudo contar el total de este resultado.": "Il motore non ha potuto contare il totale di questo risultato.",
+  "La conexión ya no existe.": "La connessione non esiste più.",
+  "La sentencia ya no devuelve ese resultado.": "L'istruzione non restituisce più questo risultato.",
+  "No se encontró la sentencia de este resultado.": "Istruzione di questo risultato non trovata.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Il totale viene contato solo per una query che si limita a leggere."
 }

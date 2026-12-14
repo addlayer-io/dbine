@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "O valor de “{0}” contém “'” ou “\\”, que o script não consegue escrever com segurança: ficou de fora.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "“{0}” não é um nome de opção válido: ficou de fora.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "“{0}”: o valor contém aspas duplas ou “\\”, que o SET não consegue escrever sem alterá-lo: ficou de fora.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: o valor contém aspas, “--” ou “/*”, que em um SET sem aspas cortariam o script: ficou de fora."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "“{0}”: o valor contém aspas, “--” ou “/*”, que em um SET sem aspas cortariam o script: ficou de fora.",
+  "El motor no pudo contar el total de este resultado.": "O mecanismo não conseguiu contar o total deste resultado.",
+  "La conexión ya no existe.": "A conexão não existe mais.",
+  "La sentencia ya no devuelve ese resultado.": "A instrução não retorna mais esse resultado.",
+  "No se encontró la sentencia de este resultado.": "A instrução deste resultado não foi encontrada.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "O total só é contado em uma consulta que apenas lê."
 }

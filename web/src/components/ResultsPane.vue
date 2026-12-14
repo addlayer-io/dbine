@@ -49,6 +49,7 @@ import { rememberSearch, searchOf } from '../composables/vectorSearchRuns';
 import VectorSearchStats from './VectorSearchStats.vue';
 import VectorSearchDialog from './VectorSearchDialog.vue';
 import { rowsForScripts, scriptValue, vectorMeta } from '../composables/vector';
+import { badge as countBadge, totalUnknown, type CountState } from '../composables/rowCount';
 
 // What a run produced: one sub-tab per result set, "Plan de ejecución" when
 // the run asked for plans, and "Mensajes" (server messages, affected rows,
@@ -112,6 +113,10 @@ const props = defineProps<{
   /** How this pane looked before its tab was paused (pauseRuns.ts): it
    *  starts that way. Read once, with the outcome already there. */
   restore?: PaneState | null;
+  /** The query editor's tab: a read that stopped at the display cap
+   *  ("5.000+") is counted on click, on this session, and the total also
+   *  goes to the stored run and the history entry given. Absent: no count. */
+  counter?: { sessionId: string; storeRun?: string | null; historyId?: number | null } | null;
 }>();
 const emit = defineEmits<{
   'update:view': [view: View];
@@ -133,6 +138,60 @@ const emit = defineEmits<{
 const { t } = useTranslation();
 
 const sets = computed(() => (props.outcome?.results ?? []).map((r, i) => ({ ...r, i })).filter((r) => r.columns.length));
+
+// -- the total of a read stopped at the cap: "5.000+", counted on click (composables/rowCount.ts) --
+/** Counts asked here, by result index; a new outcome starts with none. */
+const counts = ref<Record<number, CountState>>({});
+watch(() => props.outcome, () => { counts.value = {}; });
+const canCount = computed(() => !!props.counter && !!props.source && !props.source.notebookTab);
+function badgeOf(i: number) {
+  const r = props.outcome?.results[i];
+  if (!r) return { text: '', action: null, tip: null };
+  return countBadge(r, counts.value[i], canCount.value, (n) => n.toLocaleString(locale()), t);
+}
+function onBadge(i: number) {
+  const b = badgeOf(i);
+  if (b.action === 'count') void countTotal(i);
+  else if (b.action === 'cancel' && props.counter) api.cancelQuery(props.counter.sessionId).catch(() => {});
+}
+function forget(i: number) {
+  const { [i]: _, ...rest } = counts.value;
+  counts.value = rest;
+}
+/** Count result `i` on the tab's session: by its own statement, which the
+ *  backend checks only reads. On error the badge goes back to "5.000+" and
+ *  the error joins the messages; a cancel just puts it back. */
+async function countTotal(i: number) {
+  const o = props.outcome;
+  const r = o?.results[i];
+  const src = props.source;
+  const c = props.counter;
+  if (!o || !r || !src || !c || src.notebookTab) return;
+  const sqlOf = (k: number) => props.resultSql?.[k] ?? src.sql;
+  const sql = sqlOf(i);
+  // Which of its statement's results it is: what the statement gives again.
+  const set = o.results.slice(0, i).filter((x, k) => x.statement === r.statement && sqlOf(k) === sql).length;
+  counts.value = { ...counts.value, [i]: { counting: true } };
+  try {
+    const res = await api.countResult({
+      sessionId: c.sessionId, connectionId: src.connectionId, database: src.database, sql,
+      statement: r.statement ?? null, set, columns: r.columns.map((x) => x.name),
+      storeRun: c.storeRun ?? null, resultIndex: i, historyId: c.historyId ?? null, shownTotal: r.total_rows,
+    });
+    if (props.outcome !== o) return;
+    if (res.total == null) {
+      forget(i);
+      return;
+    }
+    r.total_rows = res.total;
+    r.total_exact = true;
+    counts.value = { ...counts.value, [i]: { counted: res.total } };
+  } catch (e) {
+    if (props.outcome !== o) return;
+    forget(i);
+    o.log = [...(o.log ?? []), { level: 'error', text: errorMessage(e), statement: r.statement ?? null, code: null, line: null }];
+  }
+}
 const active = ref<number | 'messages' | 'plan'>(0);
 /** How the current result set is shown. Document engines remember table or
  *  JSON tree between results (a per-viewer preference). */
@@ -1200,11 +1259,6 @@ function rowsText(r: StatementResult) {
     : t('results:messages.rows', { count: r.total_rows, rows });
 }
 
-/** The server stopped at the rows asked for: there are more, it doesn't say how many. */
-function totalUnknown(r: StatementResult) {
-  return r.truncated && r.total_rows <= r.rows.length;
-}
-
 /** "5.000", or "5.000+" when that's only as far as it counted. */
 function totalText(r: StatementResult) {
   const n = r.total_rows.toLocaleString(locale());
@@ -1360,7 +1414,19 @@ defineExpose({ busy, capture });
       >
         <template v-if="labels?.[s.i]">{{ labels[s.i] }}</template>
         <template v-else>{{ $t('results:tabs.result') }} {{ sets.length > 1 ? s.i + 1 : '' }}</template>
-        <span class="rp-count">{{ s.total_rows.toLocaleString(locale()) }}{{ s.truncated ? '+' : '' }}</span>
+        <span
+          v-if="badgeOf(s.i).action"
+          class="rp-count rp-count-action"
+          :class="{ counting: badgeOf(s.i).action === 'cancel' }"
+          role="button"
+          tabindex="0"
+          :title="badgeOf(s.i).tip ?? undefined"
+          :aria-label="badgeOf(s.i).tip ?? undefined"
+          @click.stop="onBadge(s.i)"
+          @keydown.enter.stop.prevent="onBadge(s.i)"
+          @keydown.space.stop.prevent="onBadge(s.i)"
+        ><el-icon v-if="badgeOf(s.i).action === 'cancel'" class="is-loading rp-count-spin"><ei-loading /></el-icon>{{ badgeOf(s.i).text }}</span>
+        <span v-else class="rp-count">{{ badgeOf(s.i).text }}</span>
       </button>
       <button v-if="outcome?.plans.length" class="nm-subtab" :class="{ active: active === 'plan' }" @click="pick('plan')">
         <el-icon><ei-share /></el-icon> {{ $t('results:tabs.plan') }}
@@ -1621,6 +1687,25 @@ defineExpose({ busy, capture });
   background: var(--ide-button-2);
   color: var(--nm-text);
   letter-spacing: 0;
+}
+.rp-count-action {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 2px;
+}
+.rp-count-action:hover,
+.rp-count-action:focus-visible {
+  background: var(--nm-accent);
+  color: #fff;
+  outline: none;
+}
+.rp-count-action.counting {
+  font-style: italic;
+  text-decoration: none;
+}
+.rp-count-spin {
+  margin-right: 3px;
+  vertical-align: -1px;
 }
 .rp-export {
   display: inline-flex; align-items: center; gap: 4px; margin: 0 2px; padding: 2px 8px; align-self: center;

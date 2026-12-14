@@ -195,6 +195,12 @@ pub enum Call {
     /// run. `live`: messages and ended statements come back as `Message` /
     /// `StatementEnded` events as they happen. Hosts published before them
     /// ignore both (one call that stops at the first error).
+    ///
+    /// `stop_at_cap`: [`QueryOutcome::stop_at_cap`], an interactive read
+    /// that ends each result at the first row past `max_rows`. A host
+    /// published before it ignores it and reads every row: the total is
+    /// exact, as it always was. Left out when false, so the call is byte
+    /// for byte what older apps send.
     Execute {
         session: u64,
         text: String,
@@ -204,6 +210,8 @@ pub enum Call {
         continue_on_error: Option<bool>,
         #[serde(default)]
         live: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        stop_at_cap: bool,
     },
     Explain {
         session: u64,
@@ -1064,6 +1072,11 @@ pub struct DriverMeta {
     /// driver without it stays as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vector_search: Option<dbine_driver::VectorSearchSpec>,
+    /// `Driver::stops_at_cap` (absent in older manifests: false, so the app
+    /// never asks its host to stop at the cap). Left out when false, so the
+    /// manifest of a driver without it stays as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stops_at_cap: bool,
 }
 
 /// The contract's metadata types hold `&'static str` (interned when read),
@@ -1128,6 +1141,7 @@ impl DriverMeta {
             create_database_fields: d.create_database_fields(),
             supports_map_login: d.supports_map_login(),
             vector_search: d.vector_search_spec(),
+            stops_at_cap: d.stops_at_cap(),
         }
     }
 }
@@ -1275,6 +1289,107 @@ pub fn unknown_call(body: &[u8]) -> Option<(u64, String)> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// An app published before `stop_at_cap` sends `Execute` without it: it
+    /// reads as false (the host reads every row). And an app that doesn't
+    /// ask sends the very bytes older apps send, so an older host reads it.
+    #[test]
+    fn execute_without_stop_at_cap_is_the_old_call() {
+        #[derive(Serialize)]
+        enum OldCall {
+            Execute {
+                session: u64,
+                text: String,
+                max_rows: u64,
+                sink: bool,
+                continue_on_error: Option<bool>,
+                live: bool,
+            },
+        }
+        let old = OldCall::Execute {
+            session: 7,
+            text: "SELECT 1".into(),
+            max_rows: 5_000,
+            sink: false,
+            continue_on_error: Some(true),
+            live: true,
+        };
+        let body = frame_body(&old).unwrap();
+        let call: Call = rmp_serde::from_slice(&body).unwrap();
+        assert!(matches!(
+            &call,
+            Call::Execute {
+                stop_at_cap: false,
+                max_rows: 5_000,
+                live: true,
+                ..
+            }
+        ));
+        assert_eq!(frame_body(&call).unwrap(), body);
+        let asked = Call::Execute {
+            session: 7,
+            text: "SELECT 1".into(),
+            max_rows: 5_000,
+            sink: false,
+            continue_on_error: Some(true),
+            live: true,
+            stop_at_cap: true,
+        };
+        let back: Call = rmp_serde::from_slice(&frame_body(&asked).unwrap()).unwrap();
+        assert!(matches!(
+            back,
+            Call::Execute {
+                stop_at_cap: true,
+                ..
+            }
+        ));
+    }
+
+    /// A manifest without `stops_at_cap` (every driver published before
+    /// it) reads as a driver that doesn't stop; one that doesn't stop
+    /// writes no such field, so its manifest stays as it was.
+    #[test]
+    fn stops_at_cap_is_optional_in_the_manifest() {
+        struct Stops(DriverInfo, bool);
+        #[async_trait::async_trait]
+        impl dbine_driver::Driver for Stops {
+            fn info(&self) -> &DriverInfo {
+                &self.0
+            }
+            async fn connect(
+                &self,
+                _: &ConnectionConfig,
+                _: Option<&str>,
+            ) -> dbine_driver::Result<Box<dyn dbine_driver::Session>> {
+                Err(Error::Unsupported("test".into()))
+            }
+            fn stops_at_cap(&self) -> bool {
+                self.1
+            }
+        }
+        let info = DriverInfo {
+            tls: Default::default(),
+            tls_port: None,
+            id: "stops",
+            name: "Stops",
+            family: dbine_driver::Family::Relational,
+            language: dbine_driver::Language::Sql,
+            dialect: "standard",
+            default_port: 0,
+            fields: vec![],
+            databases_label: "",
+            has_schemas: true,
+            object_kinds: vec![],
+        };
+        let plain =
+            serde_json::to_value(DriverMeta::of("stops", &Stops(info.clone(), false))).unwrap();
+        assert!(plain.get("stops_at_cap").is_none());
+        let m: DriverMeta = serde_json::from_value(plain).unwrap();
+        assert!(!m.stops_at_cap);
+        let body = rmp_serde::to_vec_named(&DriverMeta::of("stops", &Stops(info, true))).unwrap();
+        let m: DriverMeta = rmp_serde::from_slice(&body).unwrap();
+        assert!(m.stops_at_cap);
+    }
 
     #[test]
     fn script_settings_a_newer_host_sends_fall_back() {

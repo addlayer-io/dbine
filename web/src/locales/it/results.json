@@ -451,5 +451,11 @@
     },
     "loadBinaryNo": "{{engine}} non scrive ancora binari nello script delle modifiche: carica il file con uno script tuo.",
     "cutNoEdit": "Il valore è troncato: modificarlo scriverebbe solo una parte. Usa Carica da file… nel visualizzatore."
+  },
+  "count": {
+    "tip": "Conta il totale",
+    "counting": "conteggio…",
+    "cancel": "Annulla il conteggio",
+    "of": "{{shown}} di {{total}}"
   }
 }

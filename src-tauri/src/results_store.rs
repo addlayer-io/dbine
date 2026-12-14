@@ -850,6 +850,39 @@ impl Store {
         Ok(Some(out))
     }
 
+    /// A stored run's result `index` counted on demand: its total is now
+    /// `total`, and exact. Only the outcome's text changes (its rows stay
+    /// as they are); a run that isn't stored is left alone.
+    async fn set_total(&mut self, id: &str, index: usize, total: u64) -> CommandResult<()> {
+        let o = exec(
+            self.session.as_mut(),
+            &format!(
+                "SELECT outcome FROM runs WHERE complete AND id = {}",
+                lit(id)
+            ),
+        )
+        .await?;
+        let Some(text) = first_value(&o).and_then(Value::as_str) else {
+            return Ok(());
+        };
+        let mut v: Value =
+            serde_json::from_str(text).map_err(|e| CommandError::Internal(e.to_string()))?;
+        if !with_total(&mut v, index, total) {
+            return Ok(());
+        }
+        let text = serde_json::to_string(&v).map_err(|e| CommandError::Internal(e.to_string()))?;
+        exec(
+            self.session.as_mut(),
+            &format!(
+                "UPDATE runs SET outcome = {} WHERE id = {}",
+                lit(&text),
+                lit(id)
+            ),
+        )
+        .await?;
+        Ok(())
+    }
+
     async fn set_pinned(&mut self, id: &str, pinned: bool) -> CommandResult<()> {
         exec(
             self.session.as_mut(),
@@ -858,6 +891,23 @@ impl Store {
         .await?;
         Ok(())
     }
+}
+
+/// An outcome's JSON with result `index`'s total set and made exact (the
+/// rest, fields this build doesn't know included, as it was). `false`:
+/// there's no such result.
+fn with_total(outcome: &mut Value, index: usize, total: u64) -> bool {
+    let Some(r) = outcome
+        .get_mut("results")
+        .and_then(|r| r.get_mut(index))
+        .and_then(Value::as_object_mut)
+    else {
+        return false;
+    };
+    r.insert("total_rows".into(), total.into());
+    // Exact is what an absent `total_exact` means.
+    r.remove("total_exact");
+    true
 }
 
 fn as_u64(v: &Value) -> Option<u64> {
@@ -1013,6 +1063,16 @@ pub async fn outcome(id: String) -> CommandResult<Option<QueryOutcome>> {
         return Ok(None);
     };
     let r = s.outcome(&id).await;
+    after(&mut slot, r).await
+}
+
+/// A stored run's result counted on demand (see [`Store::set_total`]).
+pub async fn set_total(id: String, index: usize, total: u64) -> CommandResult<()> {
+    let mut slot = lock_existing().await;
+    let Slot::Open(s) = &mut *slot else {
+        return Ok(());
+    };
+    let r = s.set_total(&id, index, total).await;
     after(&mut slot, r).await
 }
 

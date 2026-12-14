@@ -1094,6 +1094,9 @@ impl Driver for RemoteDriver {
     fn supports_explain(&self) -> bool {
         self.meta.supports_explain
     }
+    fn stops_at_cap(&self) -> bool {
+        self.meta.stops_at_cap
+    }
     fn supports_profiler(&self) -> bool {
         self.meta.supports_profiler
     }
@@ -1955,6 +1958,7 @@ impl Session for RemoteSession {
             sink: out.sink.is_some(),
             continue_on_error: out.continue_on_error,
             live: out.message_sink.is_some() || out.progress_sink.is_some(),
+            stop_at_cap: out.stop_at_cap && out.sink.is_none(),
         };
         self.run(call, out).await
     }

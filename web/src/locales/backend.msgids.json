@@ -17082,6 +17082,9 @@
  "El motor devolvió un error. Este modelo no recibe su texto: DBine se lo muestra al usuario.": [
   "src-tauri/src/mcp/tools.rs"
  ],
+ "El motor no pudo contar el total de este resultado.": [
+  "src-tauri/src/commands/row_cap.rs"
+ ],
  "El más chico (balanced)": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
@@ -28151,6 +28154,9 @@
  "La conexión verifica también el nombre del servidor en el certificado, más estricta que la cadena (verify-ca).": [
   "crates/dbine-core/src/conn_import/mod.rs"
  ],
+ "La conexión ya no existe.": [
+  "src-tauri/src/commands/row_cap.rs"
+ ],
  "La configuración SQL del workspace (los parámetros que pone a todos los warehouses, la política de seguridad y el acceso a datos) solo la lee un administrador del workspace": [
   "crates/drivers/databricks/src/settings.rs"
  ],
@@ -29003,6 +29009,9 @@
  ],
  "La sentencia que tenía era:": [
   "crates/drivers/ksqldb/src/scheduler.rs"
+ ],
+ "La sentencia ya no devuelve ese resultado.": [
+  "src-tauri/src/commands/row_cap.rs"
  ],
  "La sesión de BigQuery terminó (venció por inactividad) y se abrió una nueva: sus tablas temporales y variables ya no están.": [
   "crates/drivers/bigquery/src/lib.rs"
@@ -35177,6 +35186,9 @@
  ],
  "No se encontró la organización «{0}».": [
   "crates/drivers/influxdb/src/v2.rs"
+ ],
+ "No se encontró la sentencia de este resultado.": [
+  "src-tauri/src/commands/row_cap.rs"
  ],
  "No se encontró la tabla {0} en el keyspace {1}.": [
   "crates/drivers/cassandra/src/lib.rs"
@@ -49226,6 +49238,9 @@
  ],
  "Solo se cambian en {0} y con un reinicio: {1}. Quedaron afuera.": [
   "crates/drivers/mysql/src/settings/others.rs"
+ ],
+ "Solo se cuenta el total de una consulta que únicamente lee.": [
+  "src-tauri/src/commands/row_cap.rs"
  ],
  "Solo se fijan al iniciar: van en la sección setParameter de mongod.conf (o con --setParameter) y necesitan reiniciar mongod: {0}.": [
   "crates/drivers/mongodb/src/settings.rs"
@@ -68523,6 +68538,7 @@
  "no hay driver '{0}'": [
   "crates/dbine-drivers/src/lib.rs",
   "src-tauri/src/commands/data_compare.rs",
+  "src-tauri/src/commands/row_cap.rs",
   "src-tauri/src/commands/security.rs"
  ],
  "no hay jobs en el workspace que este usuario pueda ver": [

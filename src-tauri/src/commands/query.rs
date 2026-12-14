@@ -69,6 +69,13 @@ pub struct ExecuteArgs {
     /// (docs/results-store.md), once it's back. `None`: memory only.
     #[serde(default)]
     pub store: Option<crate::commands::results::StoreArgs>,
+    /// The query editor's interactive run: each statement that only reads
+    /// stops at the first row past `max_rows` on a driver that can
+    /// ([`crate::commands::row_cap`]); its total shows as "5.000+" until
+    /// the user counts it. Every other caller (exports, charts, notebooks,
+    /// MCP, the CLI…) leaves it out and reads whole results.
+    #[serde(default)]
+    pub stop_at_cap: bool,
 }
 
 /// The parameters of a notebook run: their definitions and the values given.
@@ -119,6 +126,10 @@ pub struct ExecuteResponse {
     /// and puts them back ([`query_rows`]).
     #[serde(skip_serializing_if = "is_zero")]
     pub row_batches: u32,
+    /// The run's history entry (`record`), for a count on demand to update
+    /// its rows (`row_cap::count_result`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history_id: Option<i64>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -280,11 +291,16 @@ pub async fn execute_query(
             needs_confirmation: confirm_items(&[], &found, &pos),
             session_closed: false,
             row_batches: 0,
+            history_id: None,
         });
     }
     let entry = state
         .session(&args.session_id, &args.connection_id, &args.database)
         .await?;
+    // A count on demand still running on the tab's session
+    // (`row_cap::count_result`): this run cancels it first, as the
+    // editor's Cancel would, and waits for the session.
+    crate::commands::row_cap::stop_count(&args.session_id, &entry);
     // Production: what the run changes, asked of the tab's session (one
     // call per run); nothing runs until the user agrees.
     if let (Check::Production, Some(d)) = (check, driver) {
@@ -299,6 +315,7 @@ pub async fn execute_query(
                 needs_confirmation,
                 session_closed: false,
                 row_batches: 0,
+                history_id: None,
             });
         }
     }
@@ -337,6 +354,14 @@ pub async fn execute_query(
         })
         .flatten();
     let max_rows = args.max_rows.unwrap_or(DEFAULT_MAX_ROWS).max(1);
+    // The editor's reads stop at the cap, on drivers that can
+    // (`row_cap::arms`); never a plan, nor a notebook cell's parameters.
+    let arm = match driver {
+        Some(d) if args.stop_at_cap && args.plan == PlanMode::None && prepared.is_none() => {
+            Some(d.as_ref()).filter(|d| d.stops_at_cap())
+        }
+        _ => None,
+    };
     let mut out = QueryOutcome::default();
     let mut session = entry.session.lock().await;
     // A cancel left over from an earlier run (the session outlives it now).
@@ -355,6 +380,7 @@ pub async fn execute_query(
                         needs_confirmation: Vec::new(),
                         session_closed: false,
                         row_batches: 0,
+                        history_id: None,
                     });
                 }
             }
@@ -491,6 +517,7 @@ pub async fn execute_query(
                     cancelled: &entry.cancelled,
                     progress: &progress,
                     bound: prepared.as_ref(),
+                    arm,
                 };
                 run_script(&mut **session, script, &mut out).await
             }
@@ -502,7 +529,15 @@ pub async fn execute_query(
                 Some(b) => {
                     execute_bound_or_literal(&mut **session, b, sql, max_rows, &mut out).await
                 }
-                None => session.execute(sql, max_rows, &mut out).await,
+                None => {
+                    // The driver gets the whole script: it stops at the cap
+                    // only when the script is one read.
+                    out.stop_at_cap =
+                        arm.is_some_and(|d| crate::commands::row_cap::arms_script(d, sql));
+                    let r = session.execute(sql, max_rows, &mut out).await;
+                    out.stop_at_cap = false;
+                    r
+                }
             },
             (PlanMode::Estimated, _) => session.explain(sql, false, max_rows, &mut out).await,
             (PlanMode::Actual, _) => session.explain(sql, true, max_rows, &mut out).await,
@@ -645,12 +680,14 @@ pub async fn execute_query(
         }
         None => None,
     };
+    let mut history_id = None;
     if history.is_some() || times.is_some() {
         let times = times
             .as_ref()
             .map(|(c, d, t)| (c.as_str(), d.as_str(), t.as_slice()));
-        if let Err(e) = state.store.record_run_end(history.as_ref(), times) {
-            tracing::warn!(%e, "could not record the run in the history");
+        match state.store.record_run_end(history.as_ref(), times) {
+            Ok(id) => history_id = id,
+            Err(e) => tracing::warn!(%e, "could not record the run in the history"),
         }
     }
     // Rows the channel hasn't carried yet go now; the response carries none.
@@ -681,6 +718,7 @@ pub async fn execute_query(
         needs_confirmation: Vec::new(),
         session_closed,
         row_batches,
+        history_id,
     })
 }
 
@@ -933,6 +971,10 @@ struct ScriptRun<'a> {
     /// A notebook cell's units with their parameters apart (by index of
     /// `units`), for the driver to bind.
     bound: Option<&'a crate::notebook::params::Prepared>,
+    /// The editor's interactive run on a driver that stops at the cap: each
+    /// unit that only reads ends its results at the first row past
+    /// `max_rows` ([`crate::commands::row_cap::arms`]).
+    arm: Option<&'a dyn Driver>,
 }
 
 /// `bound` with its values bound; a driver that can't bind it (it says so
@@ -1045,12 +1087,16 @@ async fn run_script(
             }
             let (r0, l0, e0) = (out.results.len(), out.log.len(), out.errors.len());
             let started = std::time::Instant::now();
+            out.stop_at_cap = run
+                .arm
+                .is_some_and(|d| crate::commands::row_cap::arms(d, &unit.text));
             let r = match run.bound.and_then(|p| p.bound_unit(idx)) {
                 Some(b) => {
                     execute_bound_or_literal(session, b, &unit.text, run.max_rows, out).await
                 }
                 None => session.execute(&unit.text, run.max_rows, out).await,
             };
+            out.stop_at_cap = false;
             out.adopt_plain_messages();
             let elapsed_ms = started.elapsed().as_millis() as u64;
             // Errors go in as the driver placed them (the live sink moves
@@ -1226,6 +1272,7 @@ pub(crate) async fn run_unattended_atomic(
                                 cancelled: &entry.cancelled,
                                 progress: &|_| {},
                                 bound: None,
+                                arm: None,
                             };
                             run_script(&mut **session, script, &mut out).await
                         }
@@ -1239,6 +1286,7 @@ pub(crate) async fn run_unattended_atomic(
                                     cancelled: &entry.cancelled,
                                     progress: &|_| {},
                                     bound: None,
+                                    arm: None,
                                 };
                                 let r = run_script(&mut **session, script, &mut out).await;
                                 // Placed in the whole script, not in this one unit.
@@ -1343,6 +1391,7 @@ pub(crate) async fn run_on_entry(
                         cancelled: &entry.cancelled,
                         progress: &|_| {},
                         bound,
+                        arm: None,
                     };
                     run_script(&mut **session, script, &mut out).await
                 }
@@ -1408,17 +1457,17 @@ fn line_of(script: &str, offset: usize) -> u32 {
         + 1
 }
 
-fn forget_session(state: &AppState, key: &str, entry: &Arc<SessionEntry>) {
+pub(crate) fn forget_session(state: &AppState, key: &str, entry: &Arc<SessionEntry>) {
     state.sessions.remove_if(key, |_, e| Arc::ptr_eq(e, entry));
 }
 
 /// How long a cancelled statement gets to stop once the driver's interrupter
 /// fired (TDS attention, PostgreSQL cancel request, KILL QUERY…) before its
 /// connection is given up.
-const CANCEL_GRACE: Duration = Duration::from_secs(5);
+pub(crate) const CANCEL_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Debug)]
-enum Run {
+pub(crate) enum Run {
     /// It ended on its own; nobody cancelled it.
     Finished(dbine_driver::Result<()>),
     /// It was cancelled. `keep`: the session is still usable (the server
@@ -1437,7 +1486,7 @@ enum Run {
 /// way to stop it), when it doesn't return in time, when the driver reports
 /// the connection lost, or when the wake-up came from closing the session
 /// (`registered` false) rather than from a cancel.
-async fn run_cancellable<F>(
+pub(crate) async fn run_cancellable<F>(
     run: F,
     entry: &SessionEntry,
     grace: Duration,
@@ -1515,14 +1564,14 @@ fn after_cancel(r: dbine_driver::Result<()>) -> Run {
 /// too, as before.
 const CANCEL_ENDS_SESSION: &[&str] = &["babelfish", "oracle", "oracle_adb"];
 
-fn cancel_ends_session(driver: Option<&str>) -> bool {
+pub(crate) fn cancel_ends_session(driver: Option<&str>) -> bool {
     driver.is_none_or(|d| CANCEL_ENDS_SESSION.contains(&d))
 }
 
 /// Stop what runs on `entry`: the driver's interrupter first (it stops the
 /// statement on the server), then the flag long jobs check between steps and
 /// the wake-up for the statement's wait.
-fn request_cancel(entry: &SessionEntry) {
+pub(crate) fn request_cancel(entry: &SessionEntry) {
     // Set first: a statement the interrupter stops at once reads as cancelled.
     entry.cancelled.store(true, Ordering::SeqCst);
     if let Some(interrupt) = &entry.interrupter {
@@ -1701,6 +1750,32 @@ fn split_for_ui(driver: Option<&dyn Driver>, sql: &str, statements: bool) -> Vec
             error: u.error,
         })
         .collect()
+}
+
+/// An editor run of `sql` as `execute_query` does it unit by unit, with
+/// the editor's cap (for `row_cap`'s tests).
+#[cfg(test)]
+pub(crate) async fn run_editor_units(
+    driver: &dyn Driver,
+    session: &mut dyn Session,
+    sql: &str,
+    max_rows: usize,
+    stop_at_cap: bool,
+) -> QueryOutcome {
+    let units = script_units(RunMode::PerStatement, driver, sql).unwrap();
+    let cancelled = AtomicBool::new(false);
+    let mut out = QueryOutcome::default();
+    let run = ScriptRun {
+        units: &units,
+        continue_on_error: true,
+        max_rows,
+        cancelled: &cancelled,
+        progress: &|_| {},
+        bound: None,
+        arm: (stop_at_cap && driver.stops_at_cap()).then_some(driver),
+    };
+    let _ = run_script(session, run, &mut out).await;
+    out
 }
 
 #[cfg(test)]
@@ -2049,6 +2124,7 @@ mod tests {
             cancelled: &cancel,
             progress: &progress,
             bound: None,
+            arm: None,
         };
         run_script(&mut s, run, &mut out).await.unwrap();
         let live = messages.lock().unwrap().len();
@@ -2114,6 +2190,7 @@ mod tests {
             cancelled: &cancel,
             progress: &progress,
             bound: None,
+            arm: None,
         };
         let result = run_script(&mut s, run, &mut out).await;
         Ran {
@@ -2211,6 +2288,7 @@ mod tests {
             cancelled: &cancel,
             progress: &progress,
             bound: None,
+            arm: None,
         };
         run_script(&mut s, run, &mut out).await.unwrap();
         let times = watch.times(&units, sql, Some((0, false)));
@@ -2341,6 +2419,7 @@ select
             cancelled: &cancel,
             progress: &progress,
             bound: None,
+            arm: None,
         };
         run_script(&mut s, run, &mut out).await.unwrap();
         // The error is on line 4 of the script, live and in the outcome.

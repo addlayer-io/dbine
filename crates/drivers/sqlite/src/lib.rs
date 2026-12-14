@@ -122,6 +122,10 @@ impl Driver for SqliteDriver {
         &self.info
     }
 
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }
@@ -1275,13 +1279,23 @@ fn run_stmt(
                 .collect();
             out.begin_result(columns);
             let mut rows = stmt.raw_query();
+            // Past the cap a row is only counted, never converted; an
+            // interactive read ends at the first one (`stop_at_cap`), and
+            // dropping `rows` resets the statement, so the session goes on.
             while let Some(row) = rows.next().map_err(|e| stmt_err(e, sql))? {
-                out.push_row(
-                    (0..n)
-                        .map(|i| result_cell(row.get_ref_unwrap(i), shape[i]))
-                        .collect(),
-                    max_rows,
-                );
+                let more = if out.wants_row(max_rows) {
+                    out.push_row(
+                        (0..n)
+                            .map(|i| result_cell(row.get_ref_unwrap(i), shape[i]))
+                            .collect(),
+                        max_rows,
+                    )
+                } else {
+                    out.count_row()
+                };
+                if !more {
+                    break;
+                }
             }
         } else {
             // changes() keeps the last DML's count across DDL; only trust it

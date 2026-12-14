@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "「{0}」の値に「'」または「\\」が含まれており、スクリプトで安全に書き込めません: 対象外にしました。",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "「{0}」は有効なオプション名ではありません: 対象外にしました。",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "「{0}」: 値に二重引用符または「\\」が含まれており、SET では変更せずに書き込めません: 対象外にしました。",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "「{0}」: 値に引用符、「--」または「/*」が含まれており、引用符なしの SET ではスクリプトが途中で切れてしまいます: 対象外にしました。"
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "「{0}」: 値に引用符、「--」または「/*」が含まれており、引用符なしの SET ではスクリプトが途中で切れてしまいます: 対象外にしました。",
+  "El motor no pudo contar el total de este resultado.": "エンジンでこの結果の合計を数えられませんでした。",
+  "La conexión ya no existe.": "接続は既に存在しません。",
+  "La sentencia ya no devuelve ese resultado.": "このステートメントはもうその結果を返しません。",
+  "No se encontró la sentencia de este resultado.": "この結果のステートメントが見つかりませんでした。",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "合計を数えられるのは、読み取りのみを行うクエリだけです。"
 }

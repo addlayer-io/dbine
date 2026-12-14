@@ -650,3 +650,31 @@ async fn the_company_runs_go_and_the_others_stay() {
     assert!(s.outcome("ent-run").await.unwrap().is_none());
     let _ = s_close(s.session).await;
 }
+
+/// A count on demand (`count_result`) writes the result's total over the
+/// stored "5.000+": exact from then on, the rows untouched, an unknown run
+/// or result left alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn counted_total_replaces_the_capped_one() {
+    let dir = temp_dir("set-total");
+    let k = key('c');
+    let mut s = open_at(&dir, &k).await.expect("store opens");
+    let mut out = sample(40);
+    out.results[0].truncated = true;
+    out.results[0].total_exact = false;
+    s.save(meta("run-1", "tab-1", 10, false), out, DEFAULT_MAX_BYTES)
+        .await
+        .unwrap();
+    let back = s.outcome("run-1").await.unwrap().unwrap();
+    assert!(!back.results[0].total_exact);
+    s.set_total("run-1", 0, 2_000_000).await.unwrap();
+    let back = s.outcome("run-1").await.unwrap().unwrap();
+    assert_eq!(back.results[0].total_rows, 2_000_000);
+    assert!(back.results[0].total_exact);
+    assert!(back.results[0].truncated);
+    assert_eq!(back.results[0].rows.len(), 40);
+    // Neither a result past the outcome's nor a run never stored fails.
+    s.set_total("run-1", 9, 1).await.unwrap();
+    s.set_total("run-9", 0, 1).await.unwrap();
+    assert!(s.outcome("run-9").await.unwrap().is_none());
+}

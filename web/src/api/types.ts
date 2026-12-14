@@ -744,6 +744,9 @@ export interface StatementResult {
    *  column → value, or null where the cells do. The grid finds a row by
    *  them; never shown, exported or stored. */
   row_keys?: (Record<string, unknown> | null)[] | null;
+  /** False: the editor's read stopped at the display cap, so `total_rows`
+   *  is only how far it read ("5.000+"; a click counts it). Absent: exact. */
+  total_exact?: boolean;
 }
 
 export type MessageLevel = 'info' | 'warning' | 'error';
@@ -813,6 +816,16 @@ export interface ExecuteResponse extends QueryOutcome {
   /** The rows went through the run's `rows` channel in this many messages
    *  (`resultRows.ts`); the results here carry none until they're put back. */
   row_batches?: number;
+  /** The run's history entry (a count on click updates its rows). */
+  history_id?: number;
+}
+
+/** `count_result`: a result's total counted on click. `total` null: cancelled. */
+export interface CountResponse {
+  total: number | null;
+  cancelled?: boolean;
+  /** The cancel ended the tab's session (its open transaction is gone). */
+  session_closed?: boolean;
 }
 
 // -- The results store (src-tauri/src/results_store.rs, docs/results-store.md) --

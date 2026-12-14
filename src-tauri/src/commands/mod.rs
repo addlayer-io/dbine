@@ -60,6 +60,7 @@ pub mod query_builder;
 pub mod query_rows;
 pub mod rename;
 pub mod results;
+pub mod row_cap;
 pub mod saved_diagrams;
 pub mod saved_migrations;
 pub mod scheduled;

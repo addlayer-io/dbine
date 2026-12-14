@@ -884,10 +884,13 @@ impl State {
                 sink,
                 continue_on_error,
                 live,
+                stop_at_cap,
             } => {
                 let slot = self.slot(session)?;
                 let mut out = self.outcome(id, sink, &sink_failed);
                 out.continue_on_error = continue_on_error;
+                // Never with a sink: an export reads every row.
+                out.stop_at_cap = stop_at_cap && !sink;
                 if live {
                     let tx = self.tx.clone();
                     out.message_sink = Some(MessageSinkRef(Arc::new(
@@ -2129,7 +2132,7 @@ mod tests {
         async fn execute(
             &mut self,
             text: &str,
-            _max_rows: usize,
+            max_rows: usize,
             out: &mut QueryOutcome,
         ) -> Result<(), Error> {
             let columns = vec![ResultColumn {
@@ -2137,7 +2140,18 @@ mod tests {
                 type_name: "int".into(),
                 vector: None,
             }];
-            let rows = vec![vec![json!(1)], vec![json!(2)]];
+            let rows = vec![vec![json!(1)], vec![json!(2)], vec![json!(3)]];
+            if text == "CAPPED" {
+                // A driver that stops when `push_row` says so.
+                out.begin_result(columns);
+                for r in rows {
+                    if !out.push_row(r, max_rows) {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+            let rows = rows[..2].to_vec();
             match &out.sink {
                 Some(s) => {
                     let mut s = s.0.lock().unwrap();
@@ -2558,6 +2572,39 @@ mod tests {
         .await;
         assert!(got.contains("no responde"));
         assert_eq!(st.sessions.lock().unwrap().len(), 2);
+    }
+
+    /// `stop_at_cap` reaches the driver's outcome: the result ends at the
+    /// first row past the cap, its total not exact. Without it (what an
+    /// older app sends) the driver reads every row, the total exact; with a
+    /// sink (an export) it never applies.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn execute_stops_at_the_cap_only_when_asked() {
+        let (st, _rx) = state();
+        let s = connect(&st).await;
+        let run = |v: Value| {
+            let st = &st;
+            async move {
+                match call(st, 30, v).await {
+                    Ok(Reply::Run(out, None)) => out.results.into_iter().next().unwrap(),
+                    _ => panic!("unexpected reply"),
+                }
+            }
+        };
+        let r = run(json!({"Execute": {"session": s, "text": "CAPPED", "max_rows": 1, "sink": false, "stop_at_cap": true}})).await;
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+            (1, 1, true, false)
+        );
+        let r =
+            run(json!({"Execute": {"session": s, "text": "CAPPED", "max_rows": 1, "sink": false}}))
+                .await;
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+            (1, 3, true, true)
+        );
+        let r = run(json!({"Execute": {"session": s, "text": "CAPPED", "max_rows": 1, "sink": true, "stop_at_cap": true}})).await;
+        assert_eq!((r.rows.len(), r.total_rows, r.total_exact), (0, 3, true));
     }
 
     #[tokio::test(flavor = "multi_thread")]

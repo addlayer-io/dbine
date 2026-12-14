@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Wartość „{0}” zawiera „'” lub „\\”, czego skrypt nie może bezpiecznie zapisać: pominięto.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "„{0}” nie jest prawidłową nazwą opcji: pominięto.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "„{0}”: wartość zawiera cudzysłowy lub „\\”, których SET nie może zapisać bez zmiany: pominięto.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "„{0}”: wartość zawiera cudzysłowy, „--” lub „/*”, które w SET bez cudzysłowów przerwałyby skrypt: pominięto."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "„{0}”: wartość zawiera cudzysłowy, „--” lub „/*”, które w SET bez cudzysłowów przerwałyby skrypt: pominięto.",
+  "El motor no pudo contar el total de este resultado.": "Silnik nie mógł policzyć łącznej liczby wierszy tego wyniku.",
+  "La conexión ya no existe.": "Połączenie już nie istnieje.",
+  "La sentencia ya no devuelve ese resultado.": "Instrukcja nie zwraca już tego wyniku.",
+  "No se encontró la sentencia de este resultado.": "Nie znaleziono instrukcji tego wyniku.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje."
 }

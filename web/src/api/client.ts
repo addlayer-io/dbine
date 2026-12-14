@@ -8,6 +8,7 @@ import type {
   ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
 } from './types';
 import type { ColumnFilter } from '../composables/gridFilter';
+import type { CountResponse } from './types';
 import type { MultiDbResponse } from './types';
 import type { ValueSearchArgs, ValueSearchResult } from './types';
 
@@ -257,6 +258,10 @@ export const api = {
      *  statement's as it ends); by default they're only put back into the
      *  answer. */
     rows?: ResultRows;
+    /** The query editor's interactive run: each read stops at the first
+     *  row past `maxRows` ("5.000+", counted on click). Every other caller
+     *  leaves it out: exports, charts and notebooks read whole results. */
+    stopAtCap?: boolean;
   }) => {
     const file = a.file ?? (a.record ? runFiles.get(a.sessionId) : undefined) ?? null;
     // The rows come through a channel, never in an event or the response
@@ -274,7 +279,7 @@ export const api = {
         record: a.record ?? false, mode: a.mode ?? 'whole', continue_on_error: a.continueOnError ?? null,
         confirmed_unsafe: a.confirmedUnsafe ?? false, confirm_changes: a.confirmChanges ?? false, autocommit: a.autocommit ?? null,
         project_id: file?.projectId ?? null, file_path: file?.path ?? null, params: a.params ?? null,
-        store: a.store ?? null,
+        store: a.store ?? null, stop_at_cap: a.stopAtCap ?? false,
       },
     });
     if (o.row_batches) {
@@ -300,6 +305,22 @@ export const api = {
   rollbackTab: (sessionId: string) => invoke<TxState | null>('rollback_tab', { args: { session_id: sessionId } }),
   tabTransactionState: (sessionId: string) => invoke<TxState | null>('tab_transaction_state', { args: { session_id: sessionId } }),
   cancelQuery: (sessionId: string) => invoke<void>('cancel_query', { args: { session_id: sessionId } }),
+  /** Count a result that stopped at the display cap ("5.000+"), on the tab's
+   *  session; reads only. `cancelQuery` on the tab cancels it, and so does
+   *  the tab's next run. The total also reaches the stored run and the
+   *  history entry, when given. */
+  countResult: (a: {
+    sessionId: string; connectionId: string; database: string; sql: string;
+    statement: number | null; set: number; columns: string[];
+    storeRun?: string | null; resultIndex?: number | null; historyId?: number | null; shownTotal?: number | null;
+  }) =>
+    invoke<CountResponse>('count_result', {
+      args: {
+        session_id: a.sessionId, connection_id: a.connectionId, database: a.database, sql: a.sql,
+        statement: a.statement, set: a.set, columns: a.columns, store_run: a.storeRun ?? null,
+        result_index: a.resultIndex ?? null, history_id: a.historyId ?? null, shown_total: a.shownTotal ?? null,
+      },
+    }),
   closeSession: (sessionId: string) => invoke<void>('close_session', { args: { session_id: sessionId } }),
 
   listQueries: (connectionId: string, database: string) =>

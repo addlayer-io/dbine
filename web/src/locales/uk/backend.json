@@ -23323,5 +23323,10 @@
   "El valor de «{0}» tiene «'» o «\\», que el script no puede escribir sin riesgo: quedó afuera.": "Значення «{0}» містить «'» або «\\», які скрипт не може безпечно записати: пропущено.",
   "«{0}» no es un nombre de opción válido: quedó afuera.": "«{0}» — недійсна назва параметра: пропущено.",
   "«{0}»: el valor tiene comillas dobles o «\\», que SET no puede escribir sin cambiarlo: quedó afuera.": "«{0}»: значення містить подвійні лапки або «\\», які SET не може записати без зміни: пропущено.",
-  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: значення містить лапки, «--» або «/*», які в SET без лапок обірвали б скрипт: пропущено."
+  "«{0}»: el valor tiene comillas, «--» o «/*», que en un SET sin comillas cortarían el script: quedó afuera.": "«{0}»: значення містить лапки, «--» або «/*», які в SET без лапок обірвали б скрипт: пропущено.",
+  "El motor no pudo contar el total de este resultado.": "Рушій не зміг підрахувати загальну кількість цього результату.",
+  "La conexión ya no existe.": "З'єднання більше не існує.",
+  "La sentencia ya no devuelve ese resultado.": "Інструкція більше не повертає цей результат.",
+  "No se encontró la sentencia de este resultado.": "Інструкцію цього результату не знайдено.",
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Загальна кількість підраховується лише для запиту, який тільки читає."
 }

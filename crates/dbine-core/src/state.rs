@@ -1894,11 +1894,12 @@ impl StateStore {
     /// (`record_statement_times`, as `(connection, database, times)`).
     /// Either may be missing. Each part goes in on its own: one that fails
     /// doesn't keep the other out (its error is returned after the commit).
+    /// Returns the history entry's id, when it went in.
     pub fn record_run_end(
         &self,
         history: Option<&HistoryEntry>,
         times: Option<(&str, &str, &[crate::statement_times::StatementTime])>,
-    ) -> Result<()> {
+    ) -> Result<Option<i64>> {
         let mut c = self.lock()?;
         let mut tx = c.transaction().map_err(db_err)?;
         let mut failed = None;
@@ -1928,7 +1929,38 @@ impl StateStore {
         if let (Some(e), Some(id)) = (history, id) {
             self.notify_history(e, id);
         }
-        failed.map_or(Ok(()), Err)
+        failed.map_or(Ok(id), Err)
+    }
+
+    /// A history entry's rows changed by `delta`: a result of its run
+    /// counted on demand (it had stopped at the display cap). An entry
+    /// without rows, or one already gone, is left alone.
+    pub fn add_history_rows(&self, id: i64, delta: i64) -> Result<()> {
+        let c = self.lock()?;
+        let n = c
+            .execute(
+                "UPDATE query_history SET rows = max(0, rows + ?1) WHERE id = ?2 AND rows IS NOT NULL",
+                params![delta, id],
+            )
+            .map_err(db_err)?;
+        let scope = (n > 0)
+            .then(|| {
+                c.query_row(
+                    "SELECT connection_id, database FROM query_history WHERE id = ?1",
+                    [id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .ok()
+            })
+            .flatten();
+        drop(c);
+        if let Some((connection_id, database)) = scope {
+            self.notify(
+                StateChange::new("history", Some(&id.to_string()))
+                    .scoped(&connection_id, Some(&database)),
+            );
+        }
+        Ok(())
     }
 
     /// Newest first; `search` matches the text, the host, the database or the
@@ -4907,5 +4939,36 @@ mod tests {
         assert_eq!(wal_commits(&path), 3);
         assert_eq!(*seen.lock().unwrap(), ["history", "history"]);
         assert_eq!(s.list_history(None, None, 10).unwrap().len(), 2);
+    }
+
+    /// A result counted on demand moves its run's history rows from the
+    /// display cap to the total; an entry without rows stays without.
+    #[test]
+    fn history_rows_follow_a_counted_total() {
+        let s = StateStore::open_in_memory().unwrap();
+        let h = HistoryEntry {
+            connection_id: "c1".into(),
+            database: "db".into(),
+            sql: "select * from big".into(),
+            started_at: now(),
+            rows: Some(5_000),
+            ..Default::default()
+        };
+        let id = s.record_run_end(Some(&h), None).unwrap().expect("its id");
+        assert_eq!(s.record_run_end(None, None).unwrap(), None);
+        s.add_history_rows(id, 2_000_000 - 5_000).unwrap();
+        assert_eq!(
+            s.list_history(None, None, 10).unwrap()[0].rows,
+            Some(2_000_000)
+        );
+        let none = HistoryEntry {
+            rows: None,
+            ..h.clone()
+        };
+        let other = s.record_run_end(Some(&none), None).unwrap().unwrap();
+        s.add_history_rows(other, 10).unwrap();
+        assert_eq!(s.list_history(None, None, 10).unwrap()[0].rows, None);
+        // Gone: nothing to do, no error.
+        s.add_history_rows(999_999, 1).unwrap();
     }
 }
