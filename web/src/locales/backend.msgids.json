@@ -58349,7 +58349,8 @@
   "crates/drivers/mysql/src/monitor.rs"
  ],
  "catálogo de drivers ilegible: {0}": [
-  "crates/dbine-drivers/src/lib.rs"
+  "crates/dbine-drivers/src/lib.rs",
+  "crates/dbine-plugin/src/updater.rs"
  ],
  "catálogo del origen: el usuario no puede leer el catálogo completo; clonar necesita VIEW DEFINITION en la base de origen y SELECT sobre sys.sql_expression_dependencies (como db_owner): {0}": [
   "crates/drivers/sqlserver/src/clone.rs"

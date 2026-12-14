@@ -121,7 +121,8 @@ and is published on its own, without an app release.
     or a change in `dbine-driver` that all of them must have.
 - **Where:** in the permanent `drivers` release of the repo. Each platform
   has its signed index (`index-<target>.json` and `.sig`) with all the
-  published versions.
+  published versions, and `index-<target>.json.gz`, the same signed bytes
+  gzipped.
 - **The floor:** the catalog the app carries inside (`plugins.json`) fixes,
   per driver, the version the app was built with. It is the floor: that
   version can always be downloaded and the app never uses an older one. The
@@ -157,6 +158,16 @@ needs DBine X or later": the app has to be updated.
    updates" in Settings › Drivers. It verifies the signature (minisign) with
    the app updater's public key (`src-tauri/tauri.conf.json`) and stores it
    in `components/drivers/`. A connection never waits for this check.
+   - It asks for `index-<target>.json.gz` first and checks the same `.sig`
+     over the unpacked bytes; a release without it gets the plain file. A
+     `.gz` that doesn't verify is refused, never swapped for the plain one.
+   - It asks only if the index changed: the `ETag` and `Last-Modified` of
+     the cached copy go along (`index-<target>.json.etag`), and a 304 keeps
+     it, with no index or signature downloaded.
+   - It keeps in memory only the manifests it can use: the versions in use
+     and the ones it may pick (same protocol and epoch as the floor, not
+     older, not yanked, `min_app` met). Reading the cached index happens in
+     the background at start, never in the window's setup.
 2. **No replaying the old, no freezing.** The index is rejected in two cases:
    - its `seq` is lower than the last accepted one, or than the `seq` the app
      was released with (`min_index_seq` in `plugins.json`), so a replayed old
@@ -242,7 +253,7 @@ To publish a driver without an app release:
 same runners and the same setup as the app release, in
 `.github/actions/driver-hosts`). Only when all four built, it uploads the
 files to the `drivers` release and then merges its entries into the published
-index, signs it and uploads `index-<target>.json` and its `.sig`. At the end
+index, signs it and uploads `index-<target>.json`, its `.sig` and its `.gz`. At the end
 it prunes (see [Pruning](#pruning)). App releases and driver releases do not
 overwrite each other: each one re-reads the published index before merging,
 and each platform's publishing job runs one at a time.

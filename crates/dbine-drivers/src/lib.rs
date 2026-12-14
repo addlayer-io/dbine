@@ -181,19 +181,12 @@ pub mod plugins {
     use dbine_plugin::install::Catalog;
     use dbine_plugin::updater::{PkgStatus, Updater};
     use dbine_plugin::RemoteDriver;
-    use serde::Deserialize;
     use std::sync::{Arc, OnceLock};
 
-    #[derive(Deserialize)]
-    struct File {
-        #[serde(flatten)]
-        catalog: Catalog,
-        /// The drivers' manifests, as published (`DriverMeta`s).
-        drivers: Vec<serde_json::Value>,
-    }
-
     /// The catalog as built in: zstd-compressed by build.rs (1.5 MB of JSON
-    /// takes about 0.1 MB of the binary).
+    /// takes about 0.1 MB of the binary). The release checks it parses
+    /// (`dbine-plugin-host --check-catalog`); if it still didn't, the app
+    /// runs with the built-in drivers only.
     const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/plugins.json.zst"));
 
     /// The catalog's JSON text, decoded from [`PACKED`] (about a millisecond).
@@ -201,35 +194,43 @@ pub mod plugins {
         zstd::stream::decode_all(PACKED)
     }
 
-    /// The catalog built in, decoded and parsed once, on first use; the
-    /// text is dropped once parsed. The release checks it parses
-    /// (`dbine-plugin-host --check-catalog`); if it still didn't, the app
-    /// runs with the built-in drivers only.
-    fn file() -> &'static File {
-        static FILE: OnceLock<File> = OnceLock::new();
-        FILE.get_or_init(|| {
-            text()
+    /// Where the downloadable drivers come from (their floor versions).
+    pub fn catalog() -> &'static Catalog {
+        updater().catalog()
+    }
+
+    static UPDATER: OnceLock<Arc<Updater>> = OnceLock::new();
+    static ON_CHANGE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+    /// Picks, downloads and updates the drivers' hosts. Built on first use:
+    /// that parses the catalog and verifies and reads the cached drivers
+    /// index (tens of ms), so the app builds it on a background thread at
+    /// start, never in its setup, and whatever needs it first (the drivers
+    /// list, a headless run) waits for it.
+    pub fn updater() -> &'static Arc<Updater> {
+        UPDATER.get_or_init(|| {
+            // Decoded here and dropped once parsed; unreadable, it parses as
+            // empty: no downloadable drivers, and the error is logged.
+            let text = text()
                 .map_err(|e| e.to_string())
-                .and_then(|text| serde_json::from_slice(&text).map_err(|e| e.to_string()))
+                .and_then(|t| String::from_utf8(t).map_err(|e| e.to_string()))
                 .unwrap_or_else(|e| {
                     tracing::error!("catálogo de drivers ilegible: {e}");
-                    File {
-                        catalog: Catalog::default(),
-                        drivers: Vec::new(),
-                    }
-                })
+                    String::new()
+                });
+            let up = Updater::from_catalog(&text);
+            up.set_on_change(|| {
+                if let Some(f) = ON_CHANGE.get() {
+                    f()
+                }
+            });
+            up
         })
     }
 
-    /// Where the downloadable drivers come from (their floor versions).
-    pub fn catalog() -> &'static Catalog {
-        &file().catalog
-    }
-
-    /// Picks, downloads and updates the drivers' hosts.
-    pub fn updater() -> &'static Arc<Updater> {
-        static UPDATER: OnceLock<Arc<Updater>> = OnceLock::new();
-        UPDATER.get_or_init(|| Updater::new(file().catalog.clone(), file().drivers.clone()))
+    /// The updater was built.
+    pub fn ready() -> bool {
+        UPDATER.get().is_some()
     }
 
     /// A downloadable driver crate, for the settings page.
@@ -258,15 +259,7 @@ pub mod plugins {
 
     pub fn packages() -> Vec<Package> {
         let up = updater();
-        let pkg_of = |m: &serde_json::Value| {
-            m.get("package")
-                .and_then(|p| p.as_str())
-                .map(str::to_string)
-        };
-        let mut names: Vec<String> = file().drivers.iter().filter_map(pkg_of).collect();
-        names.sort();
-        names.dedup();
-        names
+        up.manifest_packages()
             .into_iter()
             .map(|p| {
                 let info = up.info(&p);
@@ -276,17 +269,7 @@ pub mod plugins {
                     .map_or("", |v| v.suffix);
                 Package {
                     label: format!("{}{suffix}", up.label(&p)),
-                    drivers: file()
-                        .drivers
-                        .iter()
-                        .filter(|m| pkg_of(m).as_deref() == Some(p.as_str()))
-                        .filter_map(|m| {
-                            m.get("info")
-                                .and_then(|i| i.get("name"))
-                                .and_then(|n| n.as_str())
-                                .map(str::to_string)
-                        })
-                        .collect(),
+                    drivers: up.driver_names(&p),
                     version: info.as_ref().map(|i| i.version.clone()).unwrap_or_default(),
                     size: info.as_ref().map(|i| i.size).unwrap_or(0),
                     installed: info.as_ref().and_then(|i| i.installed),
@@ -326,9 +309,10 @@ pub mod plugins {
         updater().rollback(package)
     }
 
-    /// Called whenever the drivers' versions or statuses change.
+    /// Called whenever the drivers' versions or statuses change. It
+    /// doesn't build the updater.
     pub fn on_change(f: impl Fn() + Send + Sync + 'static) {
-        updater().set_on_change(f);
+        let _ = ON_CHANGE.set(Box::new(f));
     }
 
     /// The periodic update check (run it on the app's async runtime).
@@ -339,12 +323,12 @@ pub mod plugins {
     /// A RemoteDriver per downloadable driver not built in, described by
     /// the version each will run.
     pub(crate) fn drivers(built_in: &[&str]) -> Vec<Arc<dyn Driver>> {
-        if file().catalog.hosts.is_empty() {
+        let up = updater();
+        if up.catalog().hosts.is_empty() {
             return Vec::new();
         }
-        let up = updater();
         up.gc();
-        let hosts = &file().catalog.hosts;
+        let hosts = &up.catalog().hosts;
         up.startup_metas()
             .into_iter()
             .filter(|m| !built_in.contains(&m.package.as_str()) && !super::is_variant(&m.package))
@@ -393,7 +377,8 @@ pub mod plugins {
                 assert_eq!(text, std::fs::read(path).expect("DBINE_PLUGIN_CATALOG"));
             }
             // And it parses as the catalog the registry reads.
-            serde_json::from_slice::<super::File>(&text).expect("the catalog parses");
+            serde_json::from_slice::<dbine_plugin::install::Catalog>(&text)
+                .expect("the catalog parses");
         }
     }
 }

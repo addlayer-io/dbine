@@ -61,7 +61,7 @@ pub fn hosts_dir() -> PathBuf {
 
 impl HostAsset {
     /// A host from the drivers index (`id` is its key there).
-    pub fn from_entry(id: &str, e: &crate::index::IndexEntry) -> HostAsset {
+    pub fn from_entry<M>(id: &str, e: &crate::index::IndexEntry<M>) -> HostAsset {
         HostAsset {
             version: id.to_string(),
             file: e.file.clone(),

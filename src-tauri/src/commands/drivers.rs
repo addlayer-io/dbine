@@ -162,13 +162,22 @@ pub async fn drivers_rollback(args: PackageArgs) -> CommandResult<()> {
 }
 
 /// Start the drivers' update check and forward their changes to the UI.
+/// Called from setup(), which the first window waits for: the updater is
+/// built on a blocking thread (that verifies and reads the cached drivers
+/// index), and the drivers list waits for it there if it comes first.
 #[cfg(feature = "plugins")]
 pub fn start_updater(app: tauri::AppHandle) {
     use tauri::Emitter;
     dbine_drivers::plugins::on_change(move || {
         let _ = app.emit("drivers-changed", ());
     });
-    tauri::async_runtime::spawn(dbine_drivers::plugins::run_updater());
+    tauri::async_runtime::spawn(async {
+        let built = tauri::async_runtime::spawn_blocking(|| {
+            dbine_drivers::plugins::updater();
+        });
+        let _ = built.await;
+        dbine_drivers::plugins::run_updater().await
+    });
 }
 
 #[cfg(not(feature = "plugins"))]
