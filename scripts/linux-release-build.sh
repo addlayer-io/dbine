@@ -34,5 +34,8 @@ python3 scripts/check-app-features.py x86_64-unknown-linux-gnu
 cargo tauri build --features plugins --config src-tauri/tauri.updater.conf.json -- --no-default-features
 mkdir -p linux-out
 B=target/release/bundle
+# The deb with xz archives, as in CI (scripts/deb_xz.py); its .sig, now
+# stale, isn't copied (the local latest.json has no deb entry).
+for deb in "$B"/deb/*.deb; do python3 scripts/deb_xz.py recompress "$deb"; done
 cp "$B"/deb/*.deb "$B"/rpm/*.rpm "$B"/appimage/*.AppImage "$B"/appimage/*.AppImage.sig linux-out/
 echo APP-DONE

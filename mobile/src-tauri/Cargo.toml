@@ -43,3 +43,6 @@ tauri-plugin-biometric = "2"
 [profile.release]
 codegen-units = 1
 lto = true
+# Symbols out of the shared library (rustc strips them at link time); the code is
+# the same. The release APK goes from 27.6 to 20.9 MB; release.yml checks the .so.
+strip = true

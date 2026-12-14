@@ -110,8 +110,13 @@ class DraftTests(unittest.TestCase):
             problems = rp.draft_problems([release(drop=(missing,))], VERSION)
             self.assertTrue(any(missing in p for p in problems), missing)
 
-    def test_the_portable_exe_and_its_signature_are_required(self):
-        for missing in ["DBine_x64-portable.exe", "DBine_x64-portable.exe.sig"]:
+    def test_the_portable_exe_its_payload_and_their_signatures_are_required(self):
+        for missing in [
+            "DBine_x64-portable.exe",
+            "DBine_x64-portable.exe.sig",
+            "DBine_x64-portable.exe.zst",
+            "DBine_x64-portable.exe.zst.sig",
+        ]:
             problems = rp.draft_problems([release(drop=(missing,))], VERSION)
             self.assertTrue(any(missing in p for p in problems), missing)
 
