@@ -69,8 +69,10 @@ jobs:
         run: python3 scripts/test_build_driver_hosts.py
       - name: Tests of the promotion checks
         run: python3 scripts/test_release_promote.py
-      - name: Tests of the portable exe script
-        run: python3 scripts/test_portable_exe.py
+      - name: Tests of the portable exe and deb scripts
+        run: |
+          python3 scripts/test_portable_exe.py
+          python3 scripts/test_deb_xz.py
       - id: route
         shell: bash
         env:
@@ -596,6 +598,43 @@ jobs:
             gh release upload "$TAG" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
+      # The deb with xz archives (level 9) instead of gzip (level 6): 58.6 ->
+      # 40.0 MB for 1.9.0. The rpm gets the same from tauri.conf.json, but the
+      # deb's key needs tauri-utils 2.11, newer than the app's own
+      # (scripts/deb_xz.py), so it's rewritten here: the same tar archives,
+      # checked byte for byte, only compressed differently; dpkg lists the
+      # same files. The bundler's updater signature was for the gzip deb:
+      # it's signed again, and portable-manifest puts the new signature in
+      # latest.json's linux-x86_64-deb entry.
+      - name: Deb compressed with xz
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          VERSION: ${{ needs.route.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${VERSION:-$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")}"
+          debs=(target/${{ matrix.target }}/release/bundle/deb/*.deb)
+          [ "${#debs[@]}" -eq 1 ] && [ -f "${debs[0]}" ] || { echo "::error::Expected one deb, found: ${debs[*]}"; exit 1; }
+          deb="${debs[0]}"
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-before.txt"
+          python3 scripts/deb_xz.py recompress "$deb" | tee -a "$GITHUB_STEP_SUMMARY"
+          dpkg-deb --info "$deb" > /dev/null
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-after.txt"
+          diff "$RUNNER_TEMP/deb-before.txt" "$RUNNER_TEMP/deb-after.txt" \
+            || { echo "::error::The xz deb doesn't list the same files"; exit 1; }
+          rm -f "$deb.sig"
+          npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$deb"
+          test -s "$deb.sig"
+          if [ "$DRAFT" = true ]; then
+            gh release upload "$TAG" "$deb" "$deb.sig" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+
       # The portable exe (docs/distribution.md): the exe the installers carry,
       # shipped on its own as DBine_x64-portable.exe. The bundler leaves it
       # unmarked and unsigned once it has packed the installers;
@@ -904,10 +943,11 @@ jobs:
 
   # latest.json's entries for the portable exe (`windows-x86_64-portable`,
   # the raw exe) and its self-update payload (`windows-x86_64-portable-zst`),
-  # written once every build job has merged its own platforms into the
-  # draft's latest.json, so they can't race them. Both updater signatures
-  # are checked against tauri.conf.json's key and this version first, and
-  # the payload against the exe (scripts/portable_exe.py).
+  # and the xz deb's new signature in `linux-x86_64-deb`, written once every
+  # build job has merged its own platforms into the draft's latest.json, so
+  # they can't race them. Every updater signature is checked against
+  # tauri.conf.json's key and this version first, and the payload against
+  # the exe (scripts/portable_exe.py, scripts/deb_xz.py).
   portable-manifest:
     permissions:
       contents: write
@@ -916,18 +956,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Add the portable exe to latest.json
+      - name: Add the portable exe and the xz deb to latest.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.route.outputs.tag }}
           VERSION: ${{ needs.route.outputs.version }}
         run: |
           set -euo pipefail
+          deb="DBine_${VERSION}_amd64.deb"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D portable \
             -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig \
-            -p DBine_x64-portable.exe.zst -p DBine_x64-portable.exe.zst.sig
+            -p DBine_x64-portable.exe.zst -p DBine_x64-portable.exe.zst.sig \
+            -p "$deb" -p "$deb.sig"
           python3 scripts/portable_exe.py manifest portable/latest.json portable/DBine_x64-portable.exe \
             "$VERSION" --repo "$GITHUB_REPOSITORY"
+          python3 scripts/deb_xz.py manifest portable/latest.json "portable/$deb" "$VERSION"
           gh release upload "$TAG" portable/latest.json --clobber --repo "$GITHUB_REPOSITORY"
 
   # The release page: this version's changelog (English), then how to
