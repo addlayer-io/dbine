@@ -6,8 +6,12 @@
 //! maps a Spanish message to its translation; a message made with `format!`
 //! is a pattern whose values (`{0}`, `{1}`…) are translated again; a message
 //! of several lines is translated line by line; what isn't in the catalog
-//! stays as it came. The catalogs are parsed only when a task sends a message
-//! in that language, once per run of DBine.
+//! stays as it came. The catalogs are decoded only when a message is
+//! translated to that language, once per run of DBine.
+//!
+//! The binary carries the catalogs packed (build.rs, `mod catalogs`), and
+//! the UI gets its language's from here (`catalog_json`, the
+//! `backend_catalog` command): one copy for both.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -17,58 +21,66 @@ use crate::state::AppState;
 /// The synced preference the UI writes (Configuración › General › Idioma).
 const SETTING_KEY: &str = "ui.language";
 
-/// The UI languages other than Spanish (the source), as in
-/// scripts/i18n/languages.json.
-const CATALOGS: [(&str, &str); 12] = [
-    (
-        "en",
-        include_str!("../../../web/src/locales/en/backend.json"),
-    ),
-    (
-        "pt",
-        include_str!("../../../web/src/locales/pt/backend.json"),
-    ),
-    (
-        "fr",
-        include_str!("../../../web/src/locales/fr/backend.json"),
-    ),
-    (
-        "it",
-        include_str!("../../../web/src/locales/it/backend.json"),
-    ),
-    (
-        "de",
-        include_str!("../../../web/src/locales/de/backend.json"),
-    ),
-    (
-        "ru",
-        include_str!("../../../web/src/locales/ru/backend.json"),
-    ),
-    (
-        "zh",
-        include_str!("../../../web/src/locales/zh/backend.json"),
-    ),
-    (
-        "ja",
-        include_str!("../../../web/src/locales/ja/backend.json"),
-    ),
-    (
-        "ko",
-        include_str!("../../../web/src/locales/ko/backend.json"),
-    ),
-    (
-        "uk",
-        include_str!("../../../web/src/locales/uk/backend.json"),
-    ),
-    (
-        "pl",
-        include_str!("../../../web/src/locales/pl/backend.json"),
-    ),
-    (
-        "id",
-        include_str!("../../../web/src/locales/id/backend.json"),
-    ),
-];
+/// The catalogs, packed by build.rs (`mod catalogs`): `LANGUAGES` (the UI
+/// languages other than Spanish, the source, as in
+/// scripts/i18n/languages.json), `KEYS` (the Spanish messages once, sorted)
+/// and `VALUES` (per language, its translations in the messages' order),
+/// each a zstd frame decoded only when it's used.
+mod packed {
+    include!(concat!(env!("OUT_DIR"), "/catalogs.rs"));
+}
+
+/// The Spanish messages, decoded once per run, when the first catalog is
+/// used. They live as long as the process (the catalogs do too).
+fn keys() -> Option<&'static [&'static str]> {
+    static KEYS: OnceLock<Option<Vec<&'static str>>> = OnceLock::new();
+    KEYS.get_or_init(|| {
+        let text = String::from_utf8(zstd::decode_all(packed::KEYS).ok()?).ok()?;
+        let text: &'static str = Box::leak(text.into_boxed_str());
+        Some(text.split_terminator('\0').collect())
+    })
+    .as_deref()
+}
+
+/// Every message of `lang`'s catalog with its translation, exactly as
+/// `web/src/locales/<lang>/backend.json` has them: `f(message, translation)`.
+/// None for Spanish or a language without a catalog.
+fn each_entry(lang: &str, mut f: impl FnMut(&'static str, &str)) -> Option<()> {
+    let i = packed::LANGUAGES.iter().position(|c| *c == lang)?;
+    let keys = keys()?;
+    let values = String::from_utf8(zstd::decode_all(packed::VALUES[i]).ok()?).ok()?;
+    let mut values = values.split_terminator('\0');
+    for &key in keys {
+        // As build.rs writes them: empty is the message itself, U+0001 no
+        // entry, U+0002 an empty translation.
+        match values.next()? {
+            "" => f(key, key),
+            "\u{1}" => {}
+            "\u{2}" => f(key, ""),
+            to => f(key, to),
+        }
+    }
+    values.next().is_none().then_some(())
+}
+
+/// `lang`'s catalog as a JSON object (what `backend.json` maps), for the UI
+/// (web/src/i18n/backend.ts), which no longer bundles the files. None for
+/// Spanish or a language without a catalog.
+pub fn catalog_json(lang: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(4 << 20);
+    out.push(b'{');
+    each_entry(lang, |from, to| {
+        if out.len() > 1 {
+            out.push(b',');
+        }
+        // Writing a str into a Vec can't fail.
+        let _ = serde_json::to_writer(&mut out, from);
+        out.push(b':');
+        let _ = serde_json::to_writer(&mut out, to);
+    })?;
+    out.push(b'}');
+    String::from_utf8(out).ok()
+}
 
 /// The UI language: the one picked in Settings, else the system's when it's
 /// one of DBine's, else English (as the UI does).
@@ -99,7 +111,7 @@ fn lang_of_tag(tag: &str) -> Option<&'static str> {
     if primary == "es" {
         return Some("es");
     }
-    CATALOGS.iter().map(|(c, _)| *c).find(|c| *c == primary)
+    packed::LANGUAGES.into_iter().find(|c| *c == primary)
 }
 
 /// Longer lines aren't matched against the patterns (only looked up whole):
@@ -129,23 +141,23 @@ struct Catalog {
 
 fn catalog(lang: &str) -> Option<&'static Catalog> {
     // Only the languages asked for are parsed: a OnceLock per language.
-    static SLOTS: [OnceLock<Option<Catalog>>; 12] = [const { OnceLock::new() }; 12];
-    let i = CATALOGS.iter().position(|(c, _)| *c == lang)?;
-    SLOTS[i].get_or_init(|| compile(CATALOGS[i].1)).as_ref()
+    static SLOTS: [OnceLock<Option<Catalog>>; packed::LANGUAGES.len()] =
+        [const { OnceLock::new() }; packed::LANGUAGES.len()];
+    let i = packed::LANGUAGES.iter().position(|c| *c == lang)?;
+    SLOTS[i].get_or_init(|| compile(lang)).as_ref()
 }
 
-fn compile(json: &str) -> Option<Catalog> {
-    let map: HashMap<String, String> = serde_json::from_str(json).ok()?;
+fn compile(lang: &str) -> Option<Catalog> {
     let mut exact = HashMap::new();
     let mut patterns = Vec::new();
-    for (from, to) in map {
+    each_entry(lang, |from, to| {
         if to.is_empty() {
-            continue;
+            return;
         }
-        let parts = split_placeholders(&from);
+        let parts = split_placeholders(from);
         if !parts.iter().any(|p| matches!(p, Part::Value(_))) {
-            exact.insert(from, to);
-            continue;
+            exact.insert(from.to_string(), to.to_string());
+            return;
         }
         let literal = parts
             .iter()
@@ -157,8 +169,12 @@ fn compile(json: &str) -> Option<Catalog> {
                 }
             })
             .sum();
-        patterns.push(Pattern { parts, to, literal });
-    }
+        patterns.push(Pattern {
+            parts,
+            to: to.to_string(),
+            literal,
+        });
+    })?;
     // The most specific first (more fixed text wins over a looser pattern).
     patterns.sort_by_key(|p| std::cmp::Reverse(p.literal));
     Some(Catalog { exact, patterns })
@@ -317,8 +333,95 @@ mod tests {
 
     #[test]
     fn every_language_loads() {
-        for (code, _) in CATALOGS {
+        for code in packed::LANGUAGES {
             assert!(catalog(code).is_some_and(|c| !c.exact.is_empty()), "{code}");
+        }
+    }
+
+    fn source(lang: &str) -> HashMap<String, String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../web/src/locales/{lang}/backend.json"));
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
+    }
+
+    /// The packed catalogs say exactly what the files say: every message and
+    /// translation of every language, identity entries included (a pattern
+    /// such as `Basic {0}` kept as itself still translates its values), both
+    /// as the tasks read them and as the UI gets them.
+    #[test]
+    fn packed_catalogs_round_trip() {
+        let list: serde_json::Value =
+            serde_json::from_str(include_str!("../../../scripts/i18n/languages.json")).unwrap();
+        let want: Vec<&str> = list["languages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["code"].as_str().unwrap())
+            .filter(|c| *c != "es")
+            .collect();
+        assert_eq!(packed::LANGUAGES.to_vec(), want);
+        for lang in packed::LANGUAGES {
+            let want = source(lang);
+            let mut got = HashMap::new();
+            each_entry(lang, |from, to| {
+                got.insert(from.to_string(), to.to_string());
+            })
+            .expect(lang);
+            assert!(
+                got == want,
+                "{lang}: the packed catalog differs from backend.json"
+            );
+            let ui: HashMap<String, String> =
+                serde_json::from_str(&catalog_json(lang).expect(lang)).unwrap();
+            assert!(
+                ui == want,
+                "{lang}: the UI's catalog differs from backend.json"
+            );
+        }
+    }
+
+    /// Spanish and a language without a catalog give none, as before: the
+    /// UI keeps the messages as they came, and so does `translate`.
+    #[test]
+    fn missing_language_falls_back() {
+        assert!(catalog_json("es").is_none());
+        assert!(catalog_json("xx").is_none());
+        assert!(catalog("xx").is_none());
+        assert_eq!(
+            translate("xx", "No se ejecutó: ningún paso anterior falló."),
+            "No se ejecutó: ningún paso anterior falló."
+        );
+    }
+
+    /// An identity entry with values (`Basic {0}` in English) still
+    /// translates its values: packing must not drop it as "untranslated".
+    #[test]
+    fn identity_patterns_translate_their_values() {
+        let inner = "No se ejecutó: ningún paso anterior falló.";
+        for lang in packed::LANGUAGES {
+            let inner_to = translate(lang, inner);
+            assert_ne!(inner_to, inner, "{lang}");
+            let src = source(lang);
+            let mut identity: Vec<&String> = src
+                .iter()
+                .filter(|(k, v)| k == v && k.matches("{0}").count() == 1 && !k.contains("{1}"))
+                .map(|(k, _)| k)
+                .collect();
+            identity.sort();
+            assert!(!identity.is_empty(), "{lang}: no identity pattern");
+            let checked = identity
+                .iter()
+                .filter(|k| {
+                    let msg = k.replace("{0}", inner);
+                    translate(lang, &msg).contains(&inner_to)
+                })
+                .count();
+            // A more specific pattern may win for a few; most must match.
+            assert!(
+                checked * 2 > identity.len(),
+                "{lang}: {checked} of {} identity patterns translated their value",
+                identity.len()
+            );
         }
     }
 
@@ -484,7 +587,7 @@ mod tests {
         );
 
         let mut missing = Vec::new();
-        for (lang, _) in CATALOGS {
+        for lang in packed::LANGUAGES {
             let c = catalog(lang).expect(lang);
             for (text, ids) in &texts {
                 if !c.exact.contains_key(text) {

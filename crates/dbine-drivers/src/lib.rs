@@ -183,10 +183,16 @@ pub mod plugins {
     use dbine_plugin::RemoteDriver;
     use std::sync::{Arc, OnceLock};
 
-    /// The catalog built in: the floors and their drivers' manifests. The
-    /// release checks it parses (`dbine-plugin-host --check-catalog`); if
-    /// it still didn't, the app runs with the built-in drivers only.
-    const CATALOG: &str = include_str!(concat!(env!("OUT_DIR"), "/plugins.json"));
+    /// The catalog as built in: zstd-compressed by build.rs (1.5 MB of JSON
+    /// takes about 0.1 MB of the binary). The release checks it parses
+    /// (`dbine-plugin-host --check-catalog`); if it still didn't, the app
+    /// runs with the built-in drivers only.
+    const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/plugins.json.zst"));
+
+    /// The catalog's JSON text, decoded from [`PACKED`] (about a millisecond).
+    fn text() -> std::io::Result<Vec<u8>> {
+        zstd::stream::decode_all(PACKED)
+    }
 
     /// Where the downloadable drivers come from (their floor versions).
     pub fn catalog() -> &'static Catalog {
@@ -203,7 +209,16 @@ pub mod plugins {
     /// list, a headless run) waits for it.
     pub fn updater() -> &'static Arc<Updater> {
         UPDATER.get_or_init(|| {
-            let up = Updater::from_catalog(CATALOG);
+            // Decoded here and dropped once parsed; unreadable, it parses as
+            // empty: no downloadable drivers, and the error is logged.
+            let text = text()
+                .map_err(|e| e.to_string())
+                .and_then(|t| String::from_utf8(t).map_err(|e| e.to_string()))
+                .unwrap_or_else(|e| {
+                    tracing::error!("catálogo de drivers ilegible: {e}");
+                    String::new()
+                });
+            let up = Updater::from_catalog(&text);
             up.set_on_change(|| {
                 if let Some(f) = ON_CHANGE.get() {
                     f()
@@ -332,6 +347,39 @@ pub mod plugins {
                 Arc::new(d) as Arc<dyn Driver>
             })
             .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// The source catalog, as build.rs read it (only in the tests).
+        const SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/plugins.json"));
+
+        #[test]
+        fn the_catalog_is_built_in_compressed() {
+            // zstd's frame magic number: the binary carries the compressed form.
+            assert_eq!(&super::PACKED[..4], &[0x28, 0xb5, 0x2f, 0xfd]);
+            if SOURCE.len() > 64 * 1024 {
+                assert!(
+                    super::PACKED.len() * 5 < SOURCE.len(),
+                    "{} B compressed of {} B",
+                    super::PACKED.len(),
+                    SOURCE.len()
+                );
+            }
+        }
+
+        #[test]
+        fn the_decoded_catalog_is_the_source_file() {
+            let text = super::text().expect("the catalog decodes");
+            assert_eq!(text, SOURCE.as_bytes());
+            // The file the build pointed at, byte for byte.
+            if let Some(path) = option_env!("DBINE_PLUGIN_CATALOG").filter(|p| !p.is_empty()) {
+                assert_eq!(text, std::fs::read(path).expect("DBINE_PLUGIN_CATALOG"));
+            }
+            // And it parses as the catalog the registry reads.
+            serde_json::from_slice::<dbine_plugin::install::Catalog>(&text)
+                .expect("the catalog parses");
+        }
     }
 }
 

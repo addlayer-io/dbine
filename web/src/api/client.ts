@@ -1,7 +1,8 @@
-import { invoke } from '@tauri-apps/api/core';
+import { Channel, invoke } from '@tauri-apps/api/core';
 import { t } from '../i18n';
 import { tb } from '../i18n/backend';
 import { withExactFamily } from './driverFamily';
+import { ResultRows, type RowBatch } from './resultRows';
 import type {
   AzureFirewallPlan, AzureFirewallRuleAdded, ColumnInfo, ConnectDetail, ConnectResult, ConnectionConfig, ConnectionFolder, DatabaseObjects, DbObject, DependencyReport, DependencyTarget, DriverInfo, IndexUsageReport, KeyPage, KeyScan, CachedLineage, LineageGraph, LineageScope, LineageStep, OpenedSource, LocatedSource, CrossUsers, SourceMatch, ExternalRef, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef, Permissions, ProfiledStatement, ProfilerStarted,
   ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
@@ -227,7 +228,7 @@ export const api = {
       args: { connection_id: a.connectionId, database: a.database, object: a.object, limit: a.limit, filters: a.filters, sort: a.sort },
     }),
 
-  executeQuery: (a: {
+  executeQuery: async (a: {
     sessionId: string; connectionId: string; database: string; sql: string;
     maxRows?: number; queryId?: string | null; plan?: 'none' | 'estimated' | 'actual';
     /** Keep it in the history (runs from the editor). */
@@ -252,9 +253,21 @@ export const api = {
     params?: RunParams | null;
     /** An editor run whose outcome also goes to the results store. */
     store?: StoreArgs | null;
+    /** Where the rows arrive while it runs (the editor shows each
+     *  statement's as it ends); by default they're only put back into the
+     *  answer. */
+    rows?: ResultRows;
   }) => {
     const file = a.file ?? (a.record ? runFiles.get(a.sessionId) : undefined) ?? null;
-    return invoke<ExecuteResponse>('execute_query', {
+    // The rows come through a channel, never in an event or the response
+    // (src-tauri/src/commands/query_rows.rs).
+    const rows = a.rows ?? new ResultRows();
+    let channel: Channel<RowBatch> | null = null;
+    try {
+      channel = new Channel<RowBatch>((m) => rows.add(m));
+    } catch { /* outside Tauri: the response carries them */ }
+    const o = await invoke<ExecuteResponse>('execute_query', {
+      rows: channel,
       args: {
         session_id: a.sessionId, connection_id: a.connectionId, database: a.database,
         sql: a.sql, max_rows: a.maxRows ?? null, query_id: a.queryId ?? null, plan: a.plan ?? 'none',
@@ -264,6 +277,11 @@ export const api = {
         store: a.store ?? null,
       },
     });
+    if (o.row_batches) {
+      await rows.complete(o.row_batches);
+      rows.fill(o.results);
+    }
+    return o;
   },
   /** How long `sql` is expected to take, statement by statement, from
    *  DBine's own history of this connection and database (never contacts the

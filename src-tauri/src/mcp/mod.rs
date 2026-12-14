@@ -423,7 +423,7 @@ impl McpRuntime {
         self.inner
             .approvals
             .set_sink(Arc::new(move |pending, new| announce(&app, pending, new)));
-        // The heartbeat, and the approvals the scheduler's runs ask for.
+        // The app's lock, and the approvals the scheduler's runs ask for.
         relay::start(self.inner.clone());
     }
 

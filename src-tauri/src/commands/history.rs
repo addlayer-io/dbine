@@ -17,8 +17,9 @@ pub struct Origin {
     pub file_path: Option<String>,
 }
 
-/// Record a run (never fails the query: a history error is only logged).
-pub fn record(
+/// What the history keeps of a run (`None`: its connection is gone). The
+/// run's end writes it (`StateStore::record_run_end`).
+pub fn entry(
     state: &AppState,
     connection_id: &str,
     database: &str,
@@ -26,9 +27,9 @@ pub fn record(
     started_at: String,
     out: &QueryOutcome,
     origin: Origin,
-) {
+) -> Option<HistoryEntry> {
     let Ok(Some(conn)) = state.store.get_connection(connection_id) else {
-        return;
+        return None;
     };
     // A file is its project and its path: both or neither.
     let file = origin.project_id.zip(origin.file_path);
@@ -38,7 +39,7 @@ pub fn record(
             .map(|r| r.rows_affected.unwrap_or(r.total_rows))
             .sum()
     });
-    let entry = HistoryEntry {
+    Some(HistoryEntry {
         id: 0,
         connection_id: connection_id.to_string(),
         connection_name: conn.name.clone(),
@@ -53,10 +54,7 @@ pub fn record(
         query_id: origin.query_id,
         project_id: file.as_ref().map(|f| f.0.clone()),
         file_path: file.map(|f| f.1),
-    };
-    if let Err(e) = state.store.add_history(&entry) {
-        tracing::warn!(%e, "could not record the query in the history");
-    }
+    })
 }
 
 /// The server's host (without scheme, user, path or query string: a login

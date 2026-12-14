@@ -99,19 +99,35 @@ impl StateStore {
         database: &str,
         times: &[StatementTime],
     ) -> Result<()> {
-        let rows: Vec<(Fingerprint, &StatementTime)> = times
-            .iter()
-            .filter_map(|t| fingerprint(&t.sql).map(|f| (f, t)))
-            .collect();
-        if rows.is_empty() {
+        if !times.iter().any(|t| fingerprint(&t.sql).is_some()) {
             return Ok(());
         }
-        let at = now();
         let mut c = self.lock()?;
         let tx = c.transaction().map_err(db_err)?;
-        let mut last = 0;
-        for (f, t) in &rows {
-            tx.execute(
+        write_statement_times(&tx, connection_id, database, times)?;
+        tx.commit().map_err(db_err)
+    }
+}
+
+/// Writes the statements of one run that ended inside the caller's
+/// transaction (see [`StateStore::record_statement_times`]).
+pub(crate) fn write_statement_times(
+    tx: &rusqlite::Connection,
+    connection_id: &str,
+    database: &str,
+    times: &[StatementTime],
+) -> Result<()> {
+    let rows: Vec<(Fingerprint, &StatementTime)> = times
+        .iter()
+        .filter_map(|t| fingerprint(&t.sql).map(|f| (f, t)))
+        .collect();
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let at = now();
+    let mut last = 0;
+    for (f, t) in &rows {
+        tx.execute(
                 "INSERT INTO statement_times (connection_id, database, exact, loose, duration_ms, ok, at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
@@ -125,28 +141,29 @@ impl StateStore {
                 ],
             )
             .map_err(db_err)?;
-            last = tx.last_insert_rowid();
-            tx.execute(
-                "DELETE FROM statement_times
+        last = tx.last_insert_rowid();
+        tx.execute(
+            "DELETE FROM statement_times
                   WHERE connection_id = ?1 AND database = ?2 AND exact = ?3
                     AND id NOT IN (SELECT id FROM statement_times
                                     WHERE connection_id = ?1 AND database = ?2 AND exact = ?3
                                     ORDER BY id DESC LIMIT ?4)",
-                params![connection_id, database, f.exact, KEPT_PER_STATEMENT],
-            )
-            .map_err(db_err)?;
-        }
-        // Like the history: now and then, the oldest rows over the cap go.
-        if last / 200 != (last - rows.len() as i64) / 200 {
-            tx.execute(
-                "DELETE FROM statement_times WHERE id <= ?1",
-                [last - TIMES_MAX],
-            )
-            .map_err(db_err)?;
-        }
-        tx.commit().map_err(db_err)
+            params![connection_id, database, f.exact, KEPT_PER_STATEMENT],
+        )
+        .map_err(db_err)?;
     }
+    // Like the history: now and then, the oldest rows over the cap go.
+    if last / 200 != (last - rows.len() as i64) / 200 {
+        tx.execute(
+            "DELETE FROM statement_times WHERE id <= ?1",
+            [last - TIMES_MAX],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(())
+}
 
+impl StateStore {
     /// The estimate of `sql` on `connection_id` and `database`: the median
     /// of the last successful runs of the same statement, else of the same
     /// statement with other values ([`EstimateSource::Similar`]). `None`

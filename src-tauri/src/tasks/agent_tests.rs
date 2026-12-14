@@ -59,7 +59,8 @@ fn world(name: &str) -> World {
     let dir = std::env::temp_dir().join(format!("dbine-agent-{name}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let state = AppState::new(StateStore::open_in_memory().unwrap());
+    // On disk, like the app's: the open app's lock sits next to it.
+    let state = AppState::new(StateStore::open(&dir.join("dbine-state.sqlite")).unwrap());
     for (id, tags) in [
         ("ventas", vec![]),
         ("stock", vec!["prod".to_string()]),
@@ -581,13 +582,15 @@ fn open_dbine(w: &World, decision: Decision) -> tokio::task::JoinHandle<()> {
     let app = McpRuntime::with_log(w.state.clone(), ActivityLog::in_memory())
         .inner
         .clone();
-    // Open before the run starts.
-    relay::beat(&app.state.store, chrono::Utc::now().timestamp_millis());
+    // Open before the run starts: its lock, held until it's aborted.
+    let lock = relay::GuiLock::try_take(&relay::lock_path(&app.state.store).unwrap())
+        .unwrap()
+        .unwrap();
     tokio::spawn(async move {
+        let _open = lock;
         let mut shown = relay::Shown::new();
         loop {
             let now = chrono::Utc::now().timestamp_millis();
-            relay::beat(&app.state.store, now);
             relay::serve_once(&app, &mut shown, now);
             for r in app.approvals.pending() {
                 assert_eq!(r.origin, crate::mcp::approvals::Origin::Task);
@@ -620,7 +623,9 @@ async fn agent_step_scheduled_run_asks_the_open_dbine() {
         false,
     );
     let run = w.run(vec![step.clone()]).await;
+    // Closed (its lock freed) before the next one opens.
     app.abort();
+    let _ = app.await;
     assert_eq!(run.steps[0].outputs["refused"], "0", "{run:#?}");
     assert_eq!(w.count("ventas"), 1);
     let log = w.log();
@@ -631,7 +636,9 @@ async fn agent_step_scheduled_run_asks_the_open_dbine() {
     let model = Arc::new(Scripted::new(&[&delete("beto"), "No pude."]));
     w.script(model.clone(), false);
     let run = w.run(vec![step]).await;
+    // Closed (its lock freed) before the next one opens.
     app.abort();
+    let _ = app.await;
     assert_eq!(run.steps[0].outputs["refused"], "1", "{run:#?}");
     assert_eq!(w.count("ventas"), 1);
     assert!(model.seen.lock().unwrap()[1]
@@ -646,16 +653,14 @@ async fn agent_step_scheduled_run_asks_the_open_dbine() {
     }
 }
 
-/// A heartbeat that stopped (DBine closed, or it crashed): refused at once,
-/// without writing a request.
+/// DBine closed (its lock freed, as when it quits or crashes): refused at
+/// once, without writing a request.
 #[tokio::test]
-async fn agent_step_scheduled_run_with_a_stale_heartbeat_refuses_at_once() {
-    use crate::mcp::relay::{beat, REQUEST_PREFIX};
-    let w = world("stale");
-    beat(
-        &w.state.store,
-        chrono::Utc::now().timestamp_millis() - 20_000,
-    );
+async fn agent_step_scheduled_run_with_dbine_closed_refuses_at_once() {
+    use crate::mcp::relay::{lock_path, GuiLock, REQUEST_PREFIX};
+    let w = world("closed");
+    let lock = lock_path(&w.state.store).unwrap();
+    drop(GuiLock::try_take(&lock).unwrap().unwrap());
     let write = tool(
         "execute",
         json!({ "connection": "ventas", "database": "", "code": "delete from people" }),

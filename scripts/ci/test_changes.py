@@ -319,8 +319,10 @@ class InStep(unittest.TestCase):
                     for base in {source.parent, crate}:
                         rel = os.path.relpath(os.path.normpath(base / path), ROOT).replace(os.sep, "/")
                         found.update([rel] if rel in tracked else under.get(rel, []))
-        # The scan finds what it should.
-        for known in ["web/src/locales/en/backend.json", "docs/engine-support.md", "tests/tls/ca.pem",
+        # The scan finds what it should. (src-tauri/build.rs reads every language's backend.json,
+        # dbDocs.json and compare.json by joining paths, which the scan can't see: changes.RUST lists
+        # those three by name.)
+        for known in ["web/src/locales/en/compare.json", "docs/engine-support.md", "tests/tls/ca.pem",
                       "web/src/locales/driver.msgids.json", "crates/drivers/influxdb/src/object_pages.rs"]:
             self.assertIn(known, found)
         for path in sorted(found):

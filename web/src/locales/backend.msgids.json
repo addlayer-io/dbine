@@ -61053,6 +61053,9 @@
  "el resultado no tiene las mismas columnas que en la primera base": [
   "src-tauri/src/commands/export.rs"
  ],
+ "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": [
+  "crates/dbine-plugin/src/host.rs"
+ ],
  "el rol actual no ve ninguna tarea: Snowflake muestra solo aquellas sobre las que tiene algún privilegio": [
   "crates/drivers/snowflake/src/jobs.rs"
  ],
