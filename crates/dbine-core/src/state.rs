@@ -704,6 +704,12 @@ impl StateStore {
         Ok(())
     }
 
+    /// The state file, or `None` for a store in memory.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        let c = self.lock().ok()?;
+        c.path().filter(|p| !p.is_empty()).map(Into::into)
+    }
+
     pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
         self.conn
             .lock()

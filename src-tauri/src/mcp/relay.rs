@@ -3,13 +3,19 @@
 //! an agent step there asks the open DBine for the user's approval through
 //! the state store, as cancelling a run does (`local.task-cancel.<run>`).
 //!
-//! - The app writes a heartbeat, [`ALIVE`], every few seconds while it runs.
-//! - The scheduled run, when a call needs approval and the heartbeat is
-//!   fresh, writes the request under [`REQUEST_PREFIX`]`<id>` and polls
-//!   [`ANSWER_PREFIX`]`<id>` until the step's wait ends; then it's refused.
-//!   With no fresh heartbeat (DBine closed), it's refused at once.
+//! - The open app holds an OS advisory lock on [`GUI_LOCK`], next to the
+//!   state file, for its whole life ([`GuiLock`]). Nothing is written or
+//!   timed for it, and the OS lets it go when the app ends, a crash
+//!   included.
+//! - The scheduled run, when a call needs approval and the lock is held
+//!   ([`gui_alive`]), writes the request under [`REQUEST_PREFIX`]`<id>` and
+//!   polls [`ANSWER_PREFIX`]`<id>` until the step's wait ends; then it's
+//!   refused. With the lock free (DBine closed), it's refused at once.
 //! - The app polls the requests, shows each in DBine's approval dialog (the
-//!   same one, worded as the task's) and writes the decision.
+//!   same one, worded as the task's) and writes the decision. It polls only
+//!   while a run can ask: while an enabled task has an AI agent step
+//!   ([`wanted`]), looked at again whenever the tasks change
+//!   ([`state_changed`]). Otherwise it waits, with no timer.
 //! - The run removes both keys when it has the answer, gives up or stops;
 //!   [`sweep`] removes what a process that died left, by age.
 //!
@@ -22,20 +28,21 @@ use super::Inner;
 use dbine_core::StateStore;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::Notify;
 
-/// The open app's heartbeat: the time of its last beat (Unix ms).
-pub const ALIVE: &str = "local.gui-alive";
+/// The file the open app holds locked, in the state file's folder.
+pub const GUI_LOCK: &str = "gui.lock";
+/// The heartbeat earlier versions wrote every 3 seconds: removed at start.
+const OLD_ALIVE: &str = "local.gui-alive";
 /// A scheduled run's request, by its id: `{ request, expires }`.
 pub const REQUEST_PREFIX: &str = "local.approval-request.";
 /// The app's answer to it: `{ decision, at }`.
 pub const ANSWER_PREFIX: &str = "local.approval-answer.";
 
-/// How often the app beats.
-const BEAT_EVERY: Duration = Duration::from_secs(3);
-/// A heartbeat older than this: DBine isn't open.
-const FRESH_MS: i64 = 10_000;
 /// How often each side looks at the store.
 const POLL: Duration = if cfg!(test) {
     Duration::from_millis(20)
@@ -64,23 +71,91 @@ fn write(store: &StateStore, key: &str, value: Option<&Value>) {
     }
 }
 
-/// The app is open: its heartbeat.
-pub fn beat(store: &StateStore, at_ms: i64) {
-    write(store, ALIVE, Some(&json!(at_ms)));
+// -- whether DBine is open -----------------------------------------------------------
+
+/// The lock file of the state at `store` (none for a store in memory).
+pub fn lock_path(store: &StateStore) -> Option<PathBuf> {
+    store.path().map(|p| p.with_file_name(GUI_LOCK))
 }
 
-/// Whether DBine is open on this machine (a fresh heartbeat).
+/// An exclusive advisory lock on the lock file: while it lives, every
+/// process sees DBine open. Dropping it, or the process ending, frees it.
+pub struct GuiLock(#[allow(dead_code)] File);
+
+impl GuiLock {
+    fn open(path: &Path) -> std::io::Result<File> {
+        OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+    }
+
+    /// Takes the lock if it's free; `None` when another holder has it.
+    pub fn try_take(path: &Path) -> std::io::Result<Option<Self>> {
+        let file = Self::open(path)?;
+        match file.try_lock() {
+            Ok(()) => Ok(Some(Self(file))),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
+        }
+    }
+
+    /// Takes the lock, waiting for whoever holds it.
+    pub fn take(path: &Path) -> std::io::Result<Self> {
+        let file = Self::open(path)?;
+        file.lock()?;
+        Ok(Self(file))
+    }
+}
+
+/// Whether a process holds the lock at `path`: a shared lock that can't be
+/// had. Checking takes it for a moment, so two checks don't clash.
+pub fn held(path: &Path) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    match file.try_lock_shared() {
+        Ok(()) => false,
+        Err(TryLockError::WouldBlock) => true,
+        Err(TryLockError::Error(e)) => {
+            tracing::warn!(path = %path.display(), "approval relay: the app's lock: {e}");
+            false
+        }
+    }
+}
+
+/// Whether DBine is open on this machine, on the state at `store`.
 pub fn gui_alive(store: &StateStore) -> bool {
-    alive_at(store, now_ms())
+    lock_path(store).is_some_and(|p| held(&p))
 }
 
-fn alive_at(store: &StateStore, now: i64) -> bool {
-    store
-        .get_setting(ALIVE)
-        .ok()
-        .flatten()
-        .and_then(|v| v.as_i64())
-        .is_some_and(|t| (now - t).abs() < FRESH_MS)
+/// The app's hold on its lock, for its life.
+static HELD: Mutex<Option<GuiLock>> = Mutex::new(None);
+
+fn keep(lock: GuiLock) {
+    *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(lock);
+}
+
+/// Holds the lock at `path` for the app's life. Busy (a run checking it
+/// that very moment, or another DBine on the same state), a thread waits
+/// for it so the start doesn't.
+fn hold(path: PathBuf) {
+    match GuiLock::try_take(&path) {
+        Ok(Some(lock)) => keep(lock),
+        Ok(None) => {
+            std::thread::spawn(move || match GuiLock::take(&path) {
+                Ok(lock) => keep(lock),
+                Err(e) => tracing::warn!("approval relay: the app's lock: {e}"),
+            });
+        }
+        Err(e) => tracing::warn!("approval relay: the app's lock: {e}"),
+    }
+}
+
+/// The app is closing: the lock goes, so a scheduled run stops asking.
+pub fn stop() {
+    HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
 }
 
 // -- the scheduled run's side ------------------------------------------------------
@@ -102,7 +177,7 @@ impl Drop for Cleanup<'_> {
 /// Ask the open DBine for the user's approval of `request`, waiting at most
 /// `wait`. "Approve all" there covers the rest of this run (its client is
 /// the run): later requests of the same kind are approved here at once.
-/// DBine closing meanwhile (the heartbeat goes stale) refuses it.
+/// DBine closing meanwhile (its lock freed) refuses it.
 pub async fn ask(inner: &Inner, mut request: ApprovalRequest, wait: Duration) -> Outcome {
     if inner
         .approvals
@@ -139,11 +214,10 @@ pub async fn ask(inner: &Inner, mut request: ApprovalRequest, wait: Duration) ->
                 _ => Outcome::Rejected,
             };
         }
-        let now = now_ms();
-        if now >= expires {
+        if now_ms() >= expires {
             return Outcome::TimedOut;
         }
-        if !alive_at(store, now) {
+        if !gui_alive(store) {
             return Outcome::NoUser;
         }
         tokio::time::sleep(POLL).await;
@@ -176,8 +250,9 @@ pub(crate) type Shown = HashMap<String, tauri::async_runtime::JoinHandle<()>>;
 
 /// One look at the store: new requests go to DBine's approval dialog (each
 /// answer is written back), requests gone (answered and collected, given
-/// up, the run stopped) leave it.
-pub(crate) fn serve_once(inner: &Arc<Inner>, shown: &mut Shown, now: i64) {
+/// up, the run stopped) leave it. Returns how many requests are still in
+/// the store.
+pub(crate) fn serve_once(inner: &Arc<Inner>, shown: &mut Shown, now: i64) -> usize {
     let store = &inner.state.store;
     sweep(store, now);
     let mut live = Vec::new();
@@ -230,29 +305,71 @@ pub(crate) fn serve_once(inner: &Arc<Inner>, shown: &mut Shown, now: i64) {
         }
         keep
     });
+    live.len()
 }
 
-/// The app's loop: the heartbeat, and serving the scheduled runs'
+/// Whether a scheduled run can ask this app anything: an enabled task with
+/// an AI agent step (`--run-task` doesn't run a disabled task, and only an
+/// agent step asks). Tasks that can't be read count as one.
+pub(crate) fn wanted(store: &StateStore) -> bool {
+    use dbine_core::tasks::kinds::AI_AGENT;
+    store.list_tasks().map_or(true, |tasks| {
+        tasks
+            .iter()
+            .any(|t| t.enabled && t.steps.iter().any(|s| s.kind == AI_AGENT))
+    })
+}
+
+/// Whether a change of this kind can change [`wanted`]: a task saved or
+/// deleted, or the whole state restored.
+fn touches_tasks(kind: &str) -> bool {
+    matches!(kind, "scheduled_task" | "restore")
+}
+
+/// Wakes the app's loop to look at the tasks again.
+static TASKS_CHANGED: Notify = Notify::const_new();
+
+/// The state changed (the app's change hook, lib.rs): a change to the tasks
+/// wakes the app's loop.
+pub fn state_changed(kind: &str) {
+    if touches_tasks(kind) {
+        TASKS_CHANGED.notify_one();
+    }
+}
+
+/// The app's side, for its life: its lock, and serving the scheduled runs'
 /// requests. Started once with the app (`McpRuntime::attach`).
 pub(crate) fn start(inner: Arc<Inner>) {
-    tauri::async_runtime::spawn(async move {
-        let mut shown = Shown::new();
-        let mut last_beat = 0;
-        loop {
-            let now = now_ms();
-            if now - last_beat >= BEAT_EVERY.as_millis() as i64 {
-                beat(&inner.state.store, now);
-                last_beat = now;
-            }
-            serve_once(&inner, &mut shown, now);
-            tokio::time::sleep(POLL).await;
-        }
-    });
+    let store = &inner.state.store;
+    if let Some(path) = lock_path(store) {
+        hold(path);
+    }
+    if store.get_setting(OLD_ALIVE).ok().flatten().is_some() {
+        write(store, OLD_ALIVE, None);
+    }
+    tauri::async_runtime::spawn(serve(inner, &TASKS_CHANGED));
 }
 
-/// The app is closing: no heartbeat, so a scheduled run stops asking.
-pub fn stop(store: &StateStore) {
-    write(store, ALIVE, None);
+/// Serves the requests every [`POLL`] while a run can ask ([`wanted`]), and
+/// while any is still in the store; otherwise waits, with no timer, until
+/// `changed` says the tasks changed.
+pub(crate) async fn serve(inner: Arc<Inner>, changed: &Notify) {
+    let store = &inner.state.store;
+    let mut shown = Shown::new();
+    let mut want = wanted(store);
+    let mut live = 0;
+    loop {
+        if !want && live == 0 {
+            changed.notified().await;
+            want = wanted(store);
+            continue;
+        }
+        live = serve_once(&inner, &mut shown, now_ms());
+        tokio::select! {
+            () = tokio::time::sleep(POLL) => {}
+            () = changed.notified() => want = wanted(store),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -262,11 +379,45 @@ mod tests {
     use crate::mcp::approvals::{ApprovalKind, Decision, Origin};
     use crate::mcp::McpRuntime;
     use crate::state::AppState;
+    use dbine_core::tasks::{kinds, ScheduledTask, Step};
 
     fn runtime(state: &AppState) -> Arc<Inner> {
         McpRuntime::with_log(state.clone(), ActivityLog::in_memory())
             .inner
             .clone()
+    }
+
+    /// A state file in a folder of its own, removed with it.
+    struct OnDisk {
+        dir: PathBuf,
+        state: AppState,
+    }
+
+    impl OnDisk {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("dbine-relay-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let store = StateStore::open(&dir.join("dbine-state.sqlite")).unwrap();
+            Self {
+                dir,
+                state: AppState::new(store),
+            }
+        }
+
+        fn lock(&self) -> PathBuf {
+            lock_path(&self.state.store).unwrap()
+        }
+
+        /// DBine opens: it takes the lock.
+        fn open_dbine(&self) -> GuiLock {
+            GuiLock::try_take(&self.lock()).unwrap().unwrap()
+        }
+    }
+
+    impl Drop for OnDisk {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 
     fn request(id: &str) -> ApprovalRequest {
@@ -299,17 +450,71 @@ mod tests {
     }
 
     #[test]
-    fn relay_heartbeat_is_fresh_for_ten_seconds() {
-        let store = StateStore::open_in_memory().unwrap();
-        let now = now_ms();
-        assert!(!alive_at(&store, now), "no heartbeat: DBine is closed");
-        beat(&store, now - 3_000);
-        assert!(alive_at(&store, now));
-        beat(&store, now - 20_000);
-        assert!(!alive_at(&store, now), "a stale heartbeat");
-        beat(&store, now);
-        stop(&store);
-        assert!(!alive_at(&store, now), "the app closed");
+    fn relay_lock_tells_whether_dbine_is_open() {
+        let disk = OnDisk::new();
+        let store = &disk.state.store;
+        assert_eq!(
+            disk.lock().parent().map(|d| d.canonicalize().unwrap()),
+            Some(disk.dir.canonicalize().unwrap()),
+            "next to the state file"
+        );
+        assert!(!gui_alive(store), "never opened: DBine is closed");
+        let lock = disk.open_dbine();
+        assert!(gui_alive(store), "DBine holds its lock");
+        assert!(gui_alive(store), "checking doesn't take it away");
+        assert!(
+            GuiLock::try_take(&disk.lock()).unwrap().is_none(),
+            "a second DBine on the same state waits for it"
+        );
+        drop(lock);
+        assert!(!gui_alive(store), "DBine closed");
+        // Nothing is written for it.
+        assert!(store.get_setting(OLD_ALIVE).unwrap().is_none());
+        // A store in memory has no lock: nobody can be asked.
+        assert!(!gui_alive(&StateStore::open_in_memory().unwrap()));
+    }
+
+    /// The test process's own copy, started by the next test: it holds the
+    /// lock at `DBINE_RELAY_LOCK_HOLDER` until it's killed.
+    #[test]
+    #[ignore]
+    fn relay_lock_holder_process() {
+        let Ok(path) = std::env::var("DBINE_RELAY_LOCK_HOLDER") else {
+            return;
+        };
+        let _lock = GuiLock::try_take(Path::new(&path)).unwrap().unwrap();
+        println!("LOCK-HELD");
+        std::thread::sleep(Duration::from_secs(120));
+    }
+
+    /// The scheduled run is another process: it sees the lock of a DBine
+    /// process, and sees it free once that process ends, killed included.
+    #[test]
+    fn relay_lock_is_seen_from_another_process_and_freed_when_it_dies() {
+        use std::io::BufRead;
+        let disk = OnDisk::new();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "mcp::relay::tests::relay_lock_holder_process",
+                "--exact",
+                "--ignored",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env("DBINE_RELAY_LOCK_HOLDER", disk.lock())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        while !line.contains("LOCK-HELD") {
+            line.clear();
+            assert!(out.read_line(&mut line).unwrap() > 0, "the holder ended");
+        }
+        assert!(gui_alive(&disk.state.store));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!gui_alive(&disk.state.store), "freed by the OS");
     }
 
     /// The run's side and the app's, through one store: the request shows
@@ -317,9 +522,10 @@ mod tests {
     /// both keys go away.
     #[tokio::test]
     async fn relay_carries_the_request_and_the_answer() {
-        let state = AppState::new(StateStore::open_in_memory().unwrap());
-        let (run, app) = (runtime(&state), runtime(&state));
-        beat(&state.store, now_ms());
+        let disk = OnDisk::new();
+        let state = &disk.state;
+        let (run, app) = (runtime(state), runtime(state));
+        let _open = disk.open_dbine();
         let serving = tokio::spawn({
             let app = app.clone();
             async move {
@@ -381,9 +587,10 @@ mod tests {
     /// app's dialog.
     #[tokio::test]
     async fn relay_gives_up_when_unanswered_or_dbine_closes() {
-        let state = AppState::new(StateStore::open_in_memory().unwrap());
-        let (run, app) = (runtime(&state), runtime(&state));
-        beat(&state.store, now_ms());
+        let disk = OnDisk::new();
+        let state = &disk.state;
+        let (run, app) = (runtime(state), runtime(state));
+        let open = disk.open_dbine();
         let mut shown = Shown::new();
         assert_eq!(
             ask(&run, request("a"), Duration::from_millis(100)).await,
@@ -409,7 +616,7 @@ mod tests {
         .await;
         serve_once(&app, &mut shown, now_ms());
         until("the app shows it", || app.approvals.pending().len() == 1).await;
-        stop(&state.store);
+        drop(open);
         assert_eq!(asking.await.unwrap(), Outcome::NoUser);
         assert!(state
             .store
@@ -422,6 +629,116 @@ mod tests {
         })
         .await;
         assert!(shown.is_empty());
+
+        // Closed from the start: refused without writing anything.
+        assert_eq!(
+            ask(&run, request("c"), Duration::from_secs(30)).await,
+            Outcome::NoUser
+        );
+    }
+
+    fn agent_task(enabled: bool) -> ScheduledTask {
+        ScheduledTask {
+            id: "control".into(),
+            name: "Control".into(),
+            enabled,
+            steps: vec![Step {
+                id: "1".into(),
+                kind: kinds::AI_AGENT.into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn relay_is_wanted_only_with_an_enabled_agent_task() {
+        let store = StateStore::open_in_memory().unwrap();
+        assert!(!wanted(&store), "no tasks");
+        let mut export = agent_task(true);
+        export.steps[0].kind = kinds::EXPORT.into();
+        store.save_task(&export).unwrap();
+        assert!(!wanted(&store), "no agent step");
+        store.save_task(&agent_task(false)).unwrap();
+        assert!(!wanted(&store), "disabled: `--run-task` doesn't run it");
+        store.save_task(&agent_task(true)).unwrap();
+        assert!(wanted(&store));
+        store.delete_task("control").unwrap();
+        assert!(!wanted(&store));
+        assert!(touches_tasks("scheduled_task") && touches_tasks("restore"));
+        assert!(!touches_tasks("task_run") && !touches_tasks("setting"));
+    }
+
+    /// The app's loop: with no agent task it never looks at the store; an
+    /// agent task saved wakes it and a run's request reaches the dialog at
+    /// once; disabled again, it goes back to waiting.
+    #[tokio::test]
+    async fn relay_serves_only_while_an_agent_task_exists() {
+        let disk = OnDisk::new();
+        let state = &disk.state;
+        let (run, app) = (runtime(state), runtime(state));
+        let _open = disk.open_dbine();
+        let changed: &'static Notify = Box::leak(Box::new(Notify::new()));
+        state.store.set_change_hook(Box::new(move |c| {
+            if touches_tasks(&c.kind) {
+                changed.notify_one();
+            }
+        }));
+        let serving = tokio::spawn(serve(app.clone(), changed));
+        let put = |id: &str| {
+            let entry = json!({ "request": request(id), "expires": now_ms() + 30_000 });
+            state
+                .store
+                .set_local_quietly(&request_key(id), Some(&entry))
+                .unwrap();
+        };
+
+        // No agent task: a request (left by hand) is never looked at.
+        put("unseen");
+        tokio::time::sleep(POLL * 15).await;
+        assert!(app.approvals.pending().is_empty(), "the loop is idle");
+
+        // An agent task saved: the loop starts and shows it.
+        state.store.save_task(&agent_task(true)).unwrap();
+        until("the app shows it", || app.approvals.pending().len() == 1).await;
+        let shown = app.approvals.pending().remove(0);
+        app.approvals.answer(&shown.id, Decision::Reject).unwrap();
+        until("the answer is written", || {
+            state
+                .store
+                .get_setting(&answer_key("unseen"))
+                .unwrap()
+                .is_some()
+        })
+        .await;
+        write(&state.store, &request_key("unseen"), None);
+        write(&state.store, &answer_key("unseen"), None);
+
+        // A run asks: approved through the dialog.
+        let asking = tokio::spawn({
+            let run = run.clone();
+            async move { ask(&run, request("asked"), Duration::from_secs(30)).await }
+        });
+        until("the app shows it", || app.approvals.pending().len() == 1).await;
+        let shown = app.approvals.pending().remove(0);
+        app.approvals.answer(&shown.id, Decision::Approve).unwrap();
+        assert_eq!(asking.await.unwrap(), Outcome::Approved);
+
+        // Disabled: once nothing is left in the store, it waits again.
+        state.store.save_task(&agent_task(false)).unwrap();
+        until("the keys are gone", || {
+            state
+                .store
+                .local_settings(REQUEST_PREFIX)
+                .unwrap()
+                .is_empty()
+        })
+        .await;
+        tokio::time::sleep(POLL * 5).await;
+        put("unseen-again");
+        tokio::time::sleep(POLL * 15).await;
+        assert!(app.approvals.pending().is_empty(), "the loop is idle again");
+        serving.abort();
     }
 
     /// What a process that died left is removed by age; what's alive stays.
@@ -469,5 +786,24 @@ mod tests {
             [request_key("just-ended"), request_key("live")]
         );
         assert_eq!(keys(ANSWER_PREFIX), [answer_key("fresh")]);
+    }
+
+    /// Measurement, not run by default (`--ignored`): the WAL frames the
+    /// app's relay writes to a state file in 60 s with no scheduled task.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn measure_idle_wal_frames_in_60s() {
+        let disk = OnDisk::new();
+        let wal = disk.dir.join("dbine-state.sqlite-wal");
+        let size = || std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0);
+        let before = size();
+        start(runtime(&disk.state));
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        let after = size();
+        stop();
+        println!(
+            "MEASURE wal bytes before={before} after={after} frames={}",
+            (after - before) / 4120
+        );
     }
 }
