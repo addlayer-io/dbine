@@ -258,6 +258,22 @@ pub fn resolve(
 mod tests {
     use super::*;
 
+    /// The app's updater (tauri-plugin-updater) verifies with
+    /// minisign-verify too: this crate uses the same version, so the binary
+    /// carries it once. When the updater moves to a new one, move the
+    /// workspace's with it.
+    #[test]
+    fn links_a_single_minisign_verify() {
+        let lock =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
+                .expect("Cargo.lock");
+        let versions = lock.matches("\nname = \"minisign-verify\"\n").count();
+        assert_eq!(
+            versions, 1,
+            "Cargo.lock has {versions} versions of minisign-verify"
+        );
+    }
+
     fn id(s: &str) -> DriverId {
         DriverId::parse(s).unwrap()
     }
