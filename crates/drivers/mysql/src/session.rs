@@ -9,7 +9,8 @@ use dbine_driver::sql::{leading_keyword, quote_ident, select_top, Limit, Quote};
 use dbine_driver::{
     async_trait, kinds, BoundStatement, ColumnDef, ColumnInfo, DbObject, Error, ForeignKeyDef,
     IndexDef, KeyDef, Message, MessageLevel, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef,
-    ParamValue, Plan, QueryOutcome, Result, Session, StatementKind, TableSchema, TxState,
+    ParamValue, Plan, QueryOutcome, Result, ScriptError, ScriptStatement, Session, StatementKind,
+    TableSchema, TxState,
 };
 use mysql_async::consts::StatusFlags;
 use mysql_async::prelude::Queryable;
@@ -343,6 +344,18 @@ impl MySqlSession {
     }
 
     async fn run(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
+        self.run_counted(sql, max_rows, out, &mut Vec::new()).await
+    }
+
+    /// [`Self::run`], noting in `sets`, per result set the run finished,
+    /// whether it had columns.
+    async fn run_counted(
+        &mut self,
+        sql: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+        sets: &mut Vec<bool>,
+    ) -> Result<()> {
         let from = self.query_tables(sql);
         let names = self.statement_names(sql);
         let hints = VectorHints::new(&self.vector_columns, self.variant, from, names);
@@ -351,10 +364,29 @@ impl MySqlSession {
             .query_iter(sql)
             .await
             .map_err(|e| stmt_err(sql, e))?;
-        let (warned, pending) = read_results(result, sql, max_rows, out, &hints).await?;
+        let (warned, pending) = read_results(result, sql, max_rows, out, &hints, sets).await?;
         self.report_warnings(warned, out).await;
         self.settle_vectors(out, pending).await;
         Ok(())
+    }
+
+    /// `sql` sent whole, in one request. The server says what went wrong,
+    /// not in which of its statements: the error is placed on the
+    /// statement that failed, from how many the run finished (issue #346).
+    async fn run_whole(
+        &mut self,
+        sql: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        let mut sets = Vec::new();
+        match self.run_counted(sql, max_rows, out, &mut sets).await {
+            Err(Error::Statement(se)) => {
+                let d = self.dialect().await;
+                Err(Error::Statement(Box::new(place_error(sql, &d, &sets, *se))))
+            }
+            res => res,
+        }
     }
 
     /// The result columns whose vectors the catalog says, once the run is
@@ -777,7 +809,9 @@ impl MySqlSession {
         let names = self.statement_names(statement);
         let hints = VectorHints::new(&self.vector_columns, self.variant, from, names);
         let read = match self.conn.exec_iter(&stmt, ()).await {
-            Ok(result) => read_results(result, statement, max_rows, out, &hints).await,
+            Ok(result) => {
+                read_results(result, statement, max_rows, out, &hints, &mut Vec::new()).await
+            }
             Err(e) => Err(stmt_err(statement, e)),
         };
         // Out of mysql_async's statement cache: AI reads aren't reused.
@@ -912,13 +946,15 @@ impl<'a> VectorHints<'a> {
 
 /// The result sets of a run into `out` (text or binary protocol): rows,
 /// affected counts, info. Returns each set's warning count, in order, and
-/// the columns whose vectors are settled after the run.
+/// the columns whose vectors are settled after the run. `sets` gets, per
+/// set read to its end, whether it had columns (even when a later one fails).
 async fn read_results<P: mysql_async::prelude::Protocol>(
     mut result: QueryResult<'_, 'static, P>,
     sql: &str,
     max_rows: usize,
     out: &mut QueryOutcome,
     hints: &VectorHints<'_>,
+    sets: &mut Vec<bool>,
 ) -> Result<(Vec<u16>, Vec<PendingVector>)> {
     use crate::vectors::Known;
     {
@@ -1039,6 +1075,7 @@ async fn read_results<P: mysql_async::prelude::Protocol>(
                 out.push_row(cells, max_rows);
             }
             warned.push(result.warnings());
+            sets.push(!cols.is_empty());
         }
         // `columns()` reads an error in a later statement as "no more
         // results"; this surfaces it (and clears it from the connection).
@@ -1139,13 +1176,83 @@ impl MySqlSession {
     /// Statements of `sql` as the mysql CLI sends them (DELIMITER applied,
     /// client commands left out), read as the session's `sql_mode` says.
     async fn statements(&mut self, sql: &str) -> Vec<String> {
-        let d = self.dialect().await;
-        dbine_driver::sql::split_script(sql, &d)
-            .into_iter()
-            .filter(|u| u.kind != StatementKind::ClientCommand)
-            .map(|u| u.text)
-            .collect()
+        self.units(sql).await.into_iter().map(|u| u.text).collect()
     }
+
+    /// [`Self::statements`] with where each one is in `sql`.
+    async fn units(&mut self, sql: &str) -> Vec<ScriptStatement> {
+        let d = self.dialect().await;
+        server_units(sql, &d)
+    }
+}
+
+/// The statements of `sql` the server gets, with where each one is.
+fn server_units(sql: &str, d: &dbine_driver::ScriptDialect) -> Vec<ScriptStatement> {
+    dbine_driver::sql::split_script(sql, d)
+        .into_iter()
+        .filter(|u| u.kind != StatementKind::ClientCommand)
+        .collect()
+}
+
+/// An error of one statement of `sql` (relative to its text), moved to
+/// where that statement is in `sql`.
+fn moved_error(mut se: ScriptError, unit: &ScriptStatement) -> ScriptError {
+    let inner = se.offset.unwrap_or(0).min(unit.text.len());
+    se.offset = Some(unit.start + inner);
+    se.line = Some(unit.line + se.line.map_or(0, |l| l.saturating_sub(1)));
+    se
+}
+
+/// An error of `sql` sent whole, placed on the statement that failed.
+/// Each statement answers one result set, but a `CALL` answers one per
+/// result its procedure returns and then its status (no columns): `sets`
+/// (per set the run finished, whether it had columns) says how many
+/// statements ran, so the next one failed. A syntax error's position is
+/// looked for in that statement (the server counts its lines from there).
+/// One statement, or more sets than statements: the error as it was.
+fn place_error(
+    sql: &str,
+    d: &dbine_driver::ScriptDialect,
+    sets: &[bool],
+    se: ScriptError,
+) -> ScriptError {
+    let units = server_units(sql, d);
+    if units.len() < 2 {
+        return se;
+    }
+    let Some(i) = failed_unit(&units, d, sets) else {
+        return se;
+    };
+    let unit = &units[i];
+    let (offset, line) = if crate::is_syntax(&se) {
+        crate::error_position(&unit.text, &se.message)
+    } else {
+        (None, None)
+    };
+    let se = ScriptError { offset, line, ..se };
+    moved_error(se, unit)
+}
+
+/// The unit of `units` that was running when the run stopped, from the
+/// result sets it finished (see [`place_error`]).
+fn failed_unit(
+    units: &[ScriptStatement],
+    d: &dbine_driver::ScriptDialect,
+    sets: &[bool],
+) -> Option<usize> {
+    let mut sets = sets.iter();
+    for (i, unit) in units.iter().enumerate() {
+        let call = leading_keyword(&unit.text, d).as_deref() == Some("call");
+        loop {
+            match sets.next() {
+                None => return Some(i),
+                // A procedure's result: its CALL goes on.
+                Some(true) if call => {}
+                Some(_) => break,
+            }
+        }
+    }
+    None
 }
 
 /// A parameter as mysql_async sends it: integers as integers (`LIMIT ?`
@@ -2519,16 +2626,26 @@ impl Session for MySqlSession {
             // One statement per request: Manticore takes no more, and a
             // `DELIMITER` is the client's to apply (the server reads it as
             // an error).
-            let stmts = if self.variant == Variant::Manticore {
-                manticore_statements(sql)
-            } else {
-                self.statements(sql).await
-            };
             let mut res = Ok(());
-            for stmt in stmts {
-                res = self.run(&stmt, max_rows, out).await;
-                if res.is_err() {
-                    break;
+            if self.variant == Variant::Manticore {
+                for stmt in manticore_statements(sql) {
+                    res = self.run(&stmt, max_rows, out).await;
+                    if res.is_err() {
+                        break;
+                    }
+                }
+            } else {
+                for unit in self.units(sql).await {
+                    // Where it failed, in `sql`.
+                    res = match self.run(&unit.text, max_rows, out).await {
+                        Err(Error::Statement(se)) => {
+                            Err(Error::Statement(Box::new(moved_error(*se, &unit))))
+                        }
+                        res => res,
+                    };
+                    if res.is_err() {
+                        break;
+                    }
                 }
             }
             res
@@ -2553,7 +2670,7 @@ impl Session for MySqlSession {
                 }
             }
         } else {
-            self.run(sql, max_rows, out).await
+            self.run_whole(sql, max_rows, out).await
         };
         // What the statements did to the sql_mode, from their text.
         let ran = res.is_ok() && out.errors.len() == errors_before;
@@ -2628,7 +2745,9 @@ impl Session for MySqlSession {
             let names = self.statement_names(&sql);
             let hints = VectorHints::new(&self.vector_columns, self.variant, from, names);
             let read = match self.conn.exec_iter(&stmt, params).await {
-                Ok(result) => read_results(result, &sql, max_rows, out, &hints).await,
+                Ok(result) => {
+                    read_results(result, &sql, max_rows, out, &hints, &mut Vec::new()).await
+                }
                 Err(e) => Err(stmt_err(&sql, e)),
             };
             if let Err(e) = self.conn.close(stmt).await {
@@ -3285,6 +3404,44 @@ mod tests {
     #[test]
     fn literals_are_escaped() {
         assert_eq!(lit("a'b\\c"), "'a''b\\\\c'");
+    }
+
+    /// A script sent whole names the statement that failed, from the result
+    /// sets the statements before it answered (a CALL: its procedure's
+    /// results, then its status), not the script's first line (issue #346).
+    #[test]
+    fn a_whole_script_error_names_the_failing_statement() {
+        let d = dbine_driver::ScriptDialect::mysql();
+        let sql = "-- header\nSET FOREIGN_KEY_CHECKS = 1;\nINSERT INTO a VALUES (1);\n\
+                   CALL p();\nALTER TABLE b ADD CONSTRAINT f FOREIGN KEY (x) REFERENCES c (y);\n\
+                   INSERT INTO a VALUES (2);";
+        let runtime =
+            || ScriptError::new("Can't create table `d`.`b` (errno: 150)").with_code("1005");
+        let alter = sql.find("ALTER").unwrap();
+        // SET, INSERT, then CALL's two results and its status.
+        let e = place_error(sql, &d, &[false, false, true, true, false], runtime());
+        assert_eq!((e.offset, e.line), (Some(alter), Some(5)));
+        // The CALL itself failed after one of its results.
+        let e = place_error(sql, &d, &[false, false, true], runtime());
+        assert_eq!(e.offset, sql.find("CALL"));
+        // The first statement.
+        let e = place_error(sql, &d, &[], runtime());
+        assert_eq!((e.offset, e.line), (sql.find("SET"), Some(2)));
+        // A syntax error: where in the failing statement, not an earlier
+        // statement with the same text.
+        let sql = "SELECT 1 FROM t WHERE;\nSELECT 2;\nSELECT 1 FROM t WHERE;";
+        let syntax = ScriptError::new(
+            "You have an error in your SQL syntax; check the manual that corresponds to your \
+             MariaDB server version for the right syntax to use near '' at line 1",
+        )
+        .with_code("1064");
+        let e = place_error(sql, &d, &[true, true], syntax);
+        assert_eq!((e.offset, e.line), (Some(sql.len() - 1), Some(3)));
+        // One statement, or more results than statements: left as it was.
+        let one = place_error("SELECT 1", &d, &[], runtime());
+        assert_eq!((one.offset, one.line), (None, None));
+        let more = place_error("SELECT 1; SELECT 2", &d, &[true, true, true], runtime());
+        assert_eq!((more.offset, more.line), (None, None));
     }
 
     #[test]

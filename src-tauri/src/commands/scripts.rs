@@ -9,7 +9,7 @@ use crate::error::{CommandError, CommandResult};
 use crate::state::{AppState, SessionEntry};
 use dbine_driver::{
     kinds, DdlParts, Driver, Language, ObjectRef, QueryOutcome, ResultColumn, RowSink, RowSinkRef,
-    TableSchema,
+    ScriptStatement, TableSchema,
 };
 use dbine_schema::compare::{CodeObject, DbModel};
 use dbine_schema::scope::{ObjectKey, Pick, Scope};
@@ -704,7 +704,8 @@ fn by_references<'a, 's>(
 /// references it (issue #240): an engine refuses to drop a table that
 /// another one's foreign key points to, and tables in a cycle have no
 /// order that works. MySQL and its family, and SQLite, stop checking the
-/// keys meanwhile, as `mysqldump` does; PostgreSQL and SQL Server drop the
+/// keys meanwhile, as `mysqldump` does (MySQL's turn back on only at the
+/// end of the script, see [`generate`]); PostgreSQL and SQL Server drop the
 /// tables' own keys first, as `pg_dump --clean` does (only those the engine
 /// writes: `has_keys`). Elsewhere the tables' order is what helps
 /// ([`by_references`]); Oracle's DROP already takes `CASCADE CONSTRAINTS`.
@@ -1266,6 +1267,8 @@ pub(crate) async fn generate(
         }
     }
 
+    // What turns the key checks back on at the end of the script (MySQL).
+    let mut relock_at_end: Vec<String> = Vec::new();
     // 1. DROP, the other way round from what follows: triggers, views and
     //    routines (they may use the tables), the tables (each before the
     //    ones it references, their keys out of the way), and last what the
@@ -1344,8 +1347,17 @@ pub(crate) async fn generate(
             }
             done += 1;
         }
-        for stmt in &relock {
-            write(&end_block(stmt))?;
+        // MySQL and its family keep the checks off until the script ends,
+        // as a dump does: the tables, their rows and their keys go in
+        // unchecked, so a key to a table the copy doesn't have (one the
+        // source kept with the checks off, or a table left out of the
+        // copy) restores too (issue #346).
+        if w.info().dialect == "mysql" {
+            relock_at_end = relock;
+        } else {
+            for stmt in &relock {
+                write(&end_block(stmt))?;
+            }
         }
         for obj in early.iter().rev().filter(|_| same_engine) {
             progress(done, &label(obj), false);
@@ -1572,6 +1584,9 @@ pub(crate) async fn generate(
             done += 1;
         }
     }
+    for stmt in &relock_at_end {
+        write(&end_block(stmt))?;
+    }
     // A folder: the model of what it holds, then everything into place.
     let mut files = None;
     if per_object {
@@ -1692,13 +1707,61 @@ pub async fn run_script_file(
 ) -> CommandResult<RunFileResult> {
     let started = std::time::Instant::now();
     let driver = driver_of(&state, &args.connection_id)?;
-    let go_batches = matches!(driver.info().dialect, "mssql" | "sybase");
     let key = format!("run:{}", args.run_id);
     let entry = state
         .dedicated_session(&key, &args.connection_id, &args.database, false)
         .await?;
-    let file = std::fs::File::open(&args.path)
-        .map_err(|e| CommandError::BadRequest(format!("no se pudo abrir {}: {e}", args.path)))?;
+    let result = run_file(
+        driver.as_ref(),
+        &entry,
+        &args.path,
+        args.continue_on_error,
+        |statements, bytes, total_bytes| {
+            let _ = app.emit(
+                "script-run-progress",
+                RunProgress {
+                    id: args.run_id.clone(),
+                    statements,
+                    bytes,
+                    total_bytes,
+                },
+            );
+        },
+    )
+    .await;
+    state.sessions.remove(&key);
+    let (statements, errors) = result?;
+    Ok(RunFileResult {
+        statements,
+        errors,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+    })
+}
+
+/// [`run_script_file`]'s work on `entry`'s session: the statements that
+/// ran, and each error with the statement that failed. `progress` gets the
+/// statements run, the bytes read and the file's size after each chunk.
+///
+/// A chunk stops at its first failing statement. When the driver says
+/// where in the chunk that was (its error's offset, see
+/// [`dbine_driver::ScriptError::offset`]), the error names that statement
+/// and, continuing on errors, the rest of the chunk is sent again from the
+/// statement after it (issue #346: the error named the chunk's first line,
+/// and what followed the failing statement in its chunk never ran). On
+/// PostgreSQL a chunk runs as one transaction: the statements before the
+/// failing one, undone, are sent again too, as psql would have kept them.
+/// A driver that doesn't say where: the chunk's first line, and the next
+/// chunk. An error that ends the script (the connection is gone) stops it.
+pub(crate) async fn run_file(
+    driver: &dyn Driver,
+    entry: &SessionEntry,
+    path: &str,
+    continue_on_error: bool,
+    mut progress: impl FnMut(u64, u64, u64),
+) -> CommandResult<(u64, Vec<String>)> {
+    let go_batches = matches!(driver.info().dialect, "mssql" | "sybase");
+    let file = std::fs::File::open(path)
+        .map_err(|e| CommandError::BadRequest(format!("no se pudo abrir {path}: {e}")))?;
     let total_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
     let mut reader = BufReader::new(file);
 
@@ -1707,7 +1770,13 @@ pub async fn run_script_file(
     let mut bytes = 0u64;
     let mut chunk = String::new();
     let mut line = String::new();
-    let mut result: CommandResult<()> = Ok(());
+    let count = |text: &str| -> u64 {
+        if go_batches {
+            1
+        } else {
+            dbine_driver::sql::split_statements(text).len().max(1) as u64
+        }
+    };
 
     loop {
         line.clear();
@@ -1725,66 +1794,207 @@ pub async fn run_script_file(
             || (!go_batches && t.ends_with(';') && chunk.len() >= RUN_CHUNK);
         if boundary && !chunk.trim().is_empty() {
             if entry.cancelled.load(Ordering::SeqCst) {
-                result = Err(CommandError::Cancelled);
+                return Err(CommandError::Cancelled);
+            }
+            // The chunk, then what follows a statement of it that failed.
+            let mut text = std::mem::take(&mut chunk);
+            // Stop once `text` ran (what preceded a failure, sent again).
+            let mut last = false;
+            let stop = loop {
+                let mut out = QueryOutcome::default();
+                let run = {
+                    let mut s = entry.session.lock().await;
+                    tokio::select! {
+                        r = s.execute(&text, 1, &mut out) => Some(r),
+                        _ = entry.cancel.notified() => None,
+                    }
+                };
+                let e = match run {
+                    None => return Err(CommandError::Cancelled),
+                    Some(Ok(())) => {
+                        statements += count(&text);
+                        break last;
+                    }
+                    Some(Err(_)) if entry.cancelled.load(Ordering::SeqCst) => {
+                        return Err(CommandError::Cancelled)
+                    }
+                    Some(Err(e)) => e,
+                };
+                let failed = if go_batches {
+                    None
+                } else {
+                    failed_statement(driver, entry, &text, &e).await
+                };
+                errors.push(format!(
+                    "{} — {e}",
+                    failed
+                        .as_ref()
+                        .map_or(text.as_str(), |f| f.statement.as_str())
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .take(120)
+                        .collect::<String>()
+                ));
+                let ends = !continue_on_error || e.ends_script();
+                let Some(f) = failed.filter(|_| !e.ends_script()) else {
+                    break ends;
+                };
+                if f.undone.is_empty() {
+                    statements += f.before;
+                }
+                text = if ends { f.undone } else { f.undone + &f.rest };
+                last = ends;
+                if text.trim().is_empty() {
+                    break ends;
+                }
+            };
+            progress(statements, bytes, total_bytes);
+            if stop {
                 break;
             }
-            let text = std::mem::take(&mut chunk);
-            let count = if go_batches {
-                1
-            } else {
-                dbine_driver::sql::split_statements(&text).len().max(1) as u64
-            };
-            let mut out = QueryOutcome::default();
-            let run = {
-                let mut s = entry.session.lock().await;
-                tokio::select! {
-                    r = s.execute(&text, 1, &mut out) => Some(r),
-                    _ = entry.cancel.notified() => None,
-                }
-            };
-            match run {
-                None => {
-                    result = Err(CommandError::Cancelled);
-                    break;
-                }
-                Some(Err(e)) => {
-                    errors.push(format!(
-                        "{} — {e}",
-                        text.trim()
-                            .lines()
-                            .next()
-                            .unwrap_or("")
-                            .chars()
-                            .take(120)
-                            .collect::<String>()
-                    ));
-                    if !args.continue_on_error {
-                        break;
-                    }
-                }
-                Some(Ok(())) => statements += count,
-            }
-            let _ = app.emit(
-                "script-run-progress",
-                RunProgress {
-                    id: args.run_id.clone(),
-                    statements,
-                    bytes,
-                    total_bytes,
-                },
-            );
         }
         if eof {
             break;
         }
     }
-    state.sessions.remove(&key);
-    result?;
-    Ok(RunFileResult {
-        statements,
-        errors,
-        elapsed_ms: started.elapsed().as_millis() as u64,
+    Ok((statements, errors))
+}
+
+/// The statement of a chunk that failed (see [`failed_statement`]).
+struct Failed {
+    /// How many statements of the chunk ran before it.
+    before: u64,
+    statement: String,
+    /// The chunk after it, with the terminator in effect there.
+    rest: String,
+    /// The statements before it that its failure undid, to send again: a
+    /// PostgreSQL text of several statements runs as one transaction.
+    undone: String,
+}
+
+/// Which statement of `text` the error `e` of its run came from: the one
+/// where the driver's offset falls, with the chunk split as the session
+/// splits it. `None` when the driver didn't say where.
+async fn failed_statement(
+    driver: &dyn Driver,
+    entry: &SessionEntry,
+    text: &str,
+    e: &dbine_driver::Error,
+) -> Option<Failed> {
+    let dbine_driver::Error::Statement(se) = e else {
+        return None;
+    };
+    let offset = se.offset?;
+    let (dialect, tx) = {
+        let mut s = entry.session.lock().await;
+        let dialect = s.effective_script_dialect().await.ok().flatten();
+        // Only PostgreSQL's family undoes the rest of the text.
+        let tx = if driver.info().dialect == "postgres" {
+            s.transaction_state().await.ok().flatten()
+        } else {
+            None
+        };
+        (dialect.unwrap_or_else(|| driver.script_dialect()), tx)
+    };
+    let units = dbine_driver::sql::split_script(text, &dialect);
+    // The last statement starting at or before it (its leading comments
+    // belong to it).
+    let i = units
+        .iter()
+        .rposition(|u| u.start <= offset)
+        .unwrap_or_default();
+    let unit = units.get(i)?;
+    let rest = units
+        .get(i + 1)
+        .map(|next| {
+            // A `DELIMITER //` (`SET TERM`, `--#SET TERMINATOR`) before
+            // it still applies to what follows.
+            let term = terminator_directive(text, &units, next.start);
+            format!("{term}{}", &text[next.start..])
+        })
+        .unwrap_or_default();
+    // A failed PostgreSQL text with no transaction left open undid what
+    // ran since its last transaction statement (it ran as one).
+    let undone = if tx == Some(dbine_driver::TxState::Idle) {
+        let from = units[..i]
+            .iter()
+            .rposition(|u| controls_transaction(&u.text, &dialect))
+            .map_or(0, |t| t + 1);
+        units
+            .get(from)
+            .filter(|_| from < i)
+            .map(|u| text[u.start..unit.start].to_string())
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+    Some(Failed {
+        before: units[..i]
+            .iter()
+            .filter(|u| u.kind != dbine_driver::StatementKind::ClientCommand)
+            .count() as u64,
+        statement: unit.text.clone(),
+        rest,
+        undone,
     })
+}
+
+/// What sets the statement terminator last before `at` in `text` (split
+/// into `units`): a `DELIMITER //` or `SET TERM ^ ;` client command, or a
+/// `--#SET TERMINATOR @` comment line; with its line break, empty when
+/// nothing does.
+fn terminator_directive(text: &str, units: &[ScriptStatement], at: usize) -> String {
+    let command = units
+        .iter()
+        .rev()
+        .filter(|u| u.end <= at && u.kind == dbine_driver::StatementKind::ClientCommand)
+        .find(|u| {
+            let words: Vec<String> = u
+                .text
+                .split_whitespace()
+                .take(2)
+                .map(str::to_ascii_lowercase)
+                .collect();
+            matches!(words.as_slice(), [w, _] if w == "delimiter")
+                || matches!(words.as_slice(), [s, t] if s == "set" && t == "term")
+        })
+        .map(|u| (u.start, u.text.as_str()));
+    let comment = text[..at]
+        .split_inclusive('\n')
+        .scan(0, |start, l| {
+            let here = *start;
+            *start += l.len();
+            Some((here, l.trim()))
+        })
+        .filter(|(_, l)| l.to_ascii_lowercase().starts_with("--#set terminator"))
+        .last();
+    match (command, comment) {
+        (Some(a), Some(b)) => Some(if a.0 > b.0 { a.1 } else { b.1 }),
+        (a, b) => a.or(b).map(|(_, t)| t),
+    }
+    .map(|t| format!("{t}\n"))
+    .unwrap_or_default()
+}
+
+/// A statement that begins or ends a transaction (or a savepoint).
+fn controls_transaction(stmt: &str, dialect: &dbine_driver::ScriptDialect) -> bool {
+    matches!(
+        dbine_driver::sql::leading_keyword(stmt, dialect).as_deref(),
+        Some(
+            "begin"
+                | "start"
+                | "commit"
+                | "end"
+                | "rollback"
+                | "abort"
+                | "savepoint"
+                | "release"
+                | "prepare"
+        )
+    )
 }
 
 #[cfg(test)]
@@ -3058,14 +3268,29 @@ mod tests {
         assert!(last(&s, "CREATE TABLE") < at(&s, "ALTER TABLE \"public\".\"e_y\" ADD", ""));
     }
 
+    /// The key checks stay off from the DROPs to the end of the script, as
+    /// a dump does: tables, rows and keys go in unchecked, so a key to a
+    /// table the copy doesn't have (the source kept one with the checks off,
+    /// or the table was left out of the copy) restores too (issue #346).
     #[tokio::test]
-    async fn a_mysql_copy_drops_tables_with_the_key_checks_off() {
-        let s = structure_copy("mysql", None, referencing(None), &[]).await;
+    async fn a_mysql_copy_keeps_the_key_checks_off_to_the_end() {
+        let data = HashMap::from([
+            ("d_x".to_string(), vec![vec![json!(1), json!(1)]]),
+            ("e_y".to_string(), vec![vec![json!(1), json!(1)]]),
+        ]);
+        let s = copy("mysql", None, referencing(None), &[], data).await;
         let off = at(&s, "SET FOREIGN_KEY_CHECKS = 0;", "");
         let on = at(&s, "SET FOREIGN_KEY_CHECKS = 1;", "");
+        assert_eq!(s.matches("SET FOREIGN_KEY_CHECKS").count(), 2, "{s}");
         assert!(off < at(&s, "DROP TABLE", ""), "{s}");
+        assert!(last(&s, "CREATE TABLE") < on, "{s}");
+        assert!(last(&s, "INSERT INTO") < on, "{s}");
+        assert!(last(&s, "ALTER TABLE") < on, "{s}");
         assert!(
-            last(&s, "DROP TABLE") < on && on < at(&s, "CREATE TABLE", ""),
+            s[on..].lines().skip(1).all(|l| {
+                let l = l.trim();
+                l.is_empty() || l.starts_with("--")
+            }),
             "{s}"
         );
         assert!(at(&s, "DROP TABLE", "`a_child`") < at(&s, "DROP TABLE", "`b_parent`"));
@@ -3297,5 +3522,403 @@ mod tests {
             at(&s, "DROP TABLE", "a_child") < at(&s, "DROP TABLE", "b_parent"),
             "{s}"
         );
+    }
+
+    /// A session of the app's own kind on `s`.
+    fn entry_on(s: Box<dyn dbine_driver::Session>, db: &str) -> Arc<crate::state::SessionEntry> {
+        Arc::new(crate::state::SessionEntry {
+            connection_id: "c".into(),
+            database: db.into(),
+            session: tokio::sync::Mutex::new(s),
+            cancel: tokio::sync::Notify::new(),
+            cancelled: std::sync::atomic::AtomicBool::new(false),
+            interrupter: None,
+            autocommit: std::sync::atomic::AtomicBool::new(true),
+            switched_to: std::sync::Mutex::new(None),
+            process_id: Default::default(),
+        })
+    }
+
+    /// The first cell of `sql`'s first result with columns, as text (an
+    /// error's text).
+    async fn cell_of(entry: &crate::state::SessionEntry, sql: &str) -> String {
+        let mut out = QueryOutcome::default();
+        let r = entry.session.lock().await.execute(sql, 10, &mut out).await;
+        match r {
+            Ok(()) => out
+                .results
+                .iter()
+                .find(|r| !r.columns.is_empty())
+                .and_then(|r| r.rows.first())
+                .and_then(|row| row.first())
+                .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_string))
+                .unwrap_or_default(),
+            Err(e) => format!("error: {e}"),
+        }
+    }
+
+    /// A script that fails half-way through: run as a file, stopping at
+    /// the error and going on after it.
+    const HALF_WAY: &str = "-- restore\nDROP TABLE IF EXISTS u346;\n\
+                            CREATE TABLE u346 (id INTEGER PRIMARY KEY);\n\
+                            INSERT INTO u346 VALUES (1);\nINSERT INTO u346 VALUES (1);\n\
+                            INSERT INTO u346 VALUES (2);\n";
+
+    /// [`HALF_WAY`] run as a file on `entry`, stopping at the error and
+    /// going on after it: (statements run, its errors, the ids left) each.
+    async fn run_half_way(
+        driver: &dyn Driver,
+        entry: &crate::state::SessionEntry,
+        file: &std::path::Path,
+    ) -> Vec<(u64, Vec<String>, String)> {
+        std::fs::write(file, HALF_WAY).unwrap();
+        let path = file.display().to_string();
+        let mut runs = Vec::new();
+        for go_on in [false, true] {
+            let (n, errors) = run_file(driver, entry, &path, go_on, |_, _, _| {})
+                .await
+                .unwrap();
+            // Rows and the highest id: 11 for (1), 22 for (1), (2).
+            let ids = cell_of(
+                entry,
+                "SELECT COUNT(*) * 10 + COALESCE(MAX(id), 0) FROM u346",
+            )
+            .await;
+            runs.push((n, errors, ids));
+        }
+        let _ = std::fs::remove_file(file);
+        runs
+    }
+
+    /// What [`run_half_way`] must give: the error names the statement that
+    /// failed (not the chunk's first line); stopping, what ran before it
+    /// stays; going on, what follows it in the same chunk runs too.
+    fn check_half_way(runs: &[(u64, Vec<String>, String)]) {
+        let named = |errors: &[String]| {
+            errors.len() == 1 && errors[0].starts_with("INSERT INTO u346 VALUES (1) — ")
+        };
+        assert!(named(&runs[0].1), "{runs:?}");
+        assert_eq!((runs[0].0, runs[0].2.as_str()), (3, "11"), "{runs:?}");
+        assert!(named(&runs[1].1), "{runs:?}");
+        assert_eq!((runs[1].0, runs[1].2.as_str()), (4, "22"), "{runs:?}");
+    }
+
+    /// Issue #346 (Run script file): an error named its chunk's first line,
+    /// and going on after errors skipped the rest of the chunk.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_file_names_the_failing_statement_and_goes_on_after_it() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let (db, file) = (
+            dir.join(format!("dbine-run346-{pid}.db")),
+            dir.join(format!("dbine-run346-{pid}.sql")),
+        );
+        let _ = std::fs::remove_file(&db);
+        let driver = dbine_drivers::find("sqlite").unwrap();
+        let cfg = dbine_driver::ConnectionConfig {
+            driver: "sqlite".into(),
+            host: db.display().to_string(),
+            ..Default::default()
+        };
+        let entry = entry_on(driver.connect(&cfg, None).await.unwrap(), "");
+        let runs = run_half_way(driver.as_ref(), &entry, &file).await;
+        drop(entry);
+        let _ = std::fs::remove_file(&db);
+        check_half_way(&runs);
+    }
+
+    /// Issue #346 on SQLite: its keys go inside CREATE TABLE, which doesn't
+    /// check what they reference, and the rows go in with the checks off,
+    /// so a copy with a key to a table it doesn't have restores already.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_sqlite_copy_with_a_key_to_a_missing_table_restores() {
+        let dir = std::env::temp_dir();
+        let pid = std::process::id();
+        let (src, dst, file) = (
+            dir.join(format!("dbine-copy346-src-{pid}.db")),
+            dir.join(format!("dbine-copy346-dst-{pid}.db")),
+            dir.join(format!("dbine-copy346-{pid}.sql")),
+        );
+        let cfg = |p: &std::path::Path| dbine_driver::ConnectionConfig {
+            driver: "sqlite".into(),
+            host: p.display().to_string(),
+            ..Default::default()
+        };
+        let driver = dbine_drivers::find("sqlite").unwrap();
+        let source = entry_on(driver.connect(&cfg(&src), None).await.unwrap(), "");
+        let made = cell_of(
+            &source,
+            "PRAGMA foreign_keys = OFF;
+             CREATE TABLE parent (id INTEGER PRIMARY KEY);
+             CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent (id));
+             CREATE TABLE orphan (id INTEGER PRIMARY KEY, gone_id INTEGER REFERENCES gone (id));
+             INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1, 1);
+             INSERT INTO orphan VALUES (1, 7);
+             PRAGMA foreign_keys = ON;",
+        )
+        .await;
+        let objects: Vec<ObjectRef> = match source.session.lock().await.list_objects().await {
+            Ok(list) => list
+                .into_iter()
+                .map(|o| ObjectRef {
+                    kind: o.kind,
+                    schema: o.schema,
+                    name: o.name,
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        let args = GenerateArgs {
+            script_id: "copy346".into(),
+            connection_id: "c".into(),
+            database: String::new(),
+            objects,
+            options: ScriptOptions {
+                drop: true,
+                if_exists: true,
+                create: true,
+                indexes: true,
+                foreign_keys: true,
+                definitions: true,
+                data: true,
+                data_limit: None,
+            },
+            path: Some(file.display().to_string()),
+            target_driver: None,
+            data_tables: None,
+            per_object: false,
+            managed: false,
+        };
+        let generated = generate(None, driver, &source, &args).await.map(|_| ());
+        drop(source);
+        let target = entry_on(driver.connect(&cfg(&dst), None).await.unwrap(), "");
+        let path = file.display().to_string();
+        let restored = run_file(driver.as_ref(), &target, &path, true, |_, _, _| {}).await;
+        let rows = cell_of(
+            &target,
+            "SELECT (SELECT COUNT(*) FROM parent) + (SELECT COUNT(*) FROM child) + (SELECT COUNT(*) FROM orphan)",
+        )
+        .await;
+        let checks = cell_of(&target, "PRAGMA foreign_keys").await;
+        drop(target);
+        for p in [&src, &dst, &file] {
+            let _ = std::fs::remove_file(p);
+        }
+        assert_eq!(made, "", "source");
+        assert!(generated.is_ok(), "{generated:?}");
+        let (_, errors) = restored.unwrap();
+        assert_eq!(errors, Vec::<String>::new());
+        assert_eq!((rows.as_str(), checks.as_str()), ("3", "1"));
+    }
+
+    /// [`a_script_file_names_the_failing_statement_and_goes_on_after_it`]
+    /// on PostgreSQL, which runs a chunk as one transaction: a failure
+    /// undoes the statements before it, sent again.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs dbine-test-postgres"]
+    async fn live_postgres_a_script_file_goes_on_after_the_failing_statement() {
+        let url = std::env::var("DBINE_TEST_POSTGRES_URL")
+            .unwrap_or_else(|_| "postgres://postgres:pw@127.0.0.1:25010/postgres".into());
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+        let rest = rest.split(['/', '?']).next().unwrap_or(rest);
+        let (auth, hostport) = rest.rsplit_once('@').unwrap_or(("", rest));
+        let (user, pass) = auth.split_once(':').unwrap_or((auth, ""));
+        let (host, port) = hostport.rsplit_once(':').unwrap_or((hostport, "5432"));
+        let cfg = dbine_driver::ConnectionConfig {
+            driver: "postgres".into(),
+            host: host.into(),
+            port: port.parse().unwrap_or(5432),
+            username: Some(user.into()),
+            password: Some(pass.into()),
+            database: "postgres".into(),
+            ..Default::default()
+        };
+        let driver = dbine_drivers::find("postgres").unwrap();
+        let entry = entry_on(
+            driver.connect(&cfg, Some("postgres")).await.unwrap(),
+            "postgres",
+        );
+        let file = std::env::temp_dir().join(format!("dbine-run346-pg-{}.sql", std::process::id()));
+        let runs = run_half_way(driver.as_ref(), &entry, &file).await;
+        cell_of(&entry, "DROP TABLE IF EXISTS u346").await;
+        check_half_way(&runs);
+    }
+
+    /// [`a_script_file_names_the_failing_statement_and_goes_on_after_it`]
+    /// on MariaDB, which sends a chunk whole.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs dbine-test-mariadb"]
+    async fn live_mariadb_a_script_file_goes_on_after_the_failing_statement() {
+        use crate::commands::vector_live_tests::mariadb;
+        let db = "dbine_e2e_run346";
+        let driver = dbine_drivers::find("mariadb").unwrap();
+        let admin = entry_on(driver.connect(&mariadb(""), None).await.unwrap(), "");
+        cell_of(
+            &admin,
+            &format!("DROP DATABASE IF EXISTS {db}; CREATE DATABASE {db}"),
+        )
+        .await;
+        let entry = entry_on(driver.connect(&mariadb(db), Some(db)).await.unwrap(), db);
+        let file = std::env::temp_dir().join(format!("dbine-run346-my-{}.sql", std::process::id()));
+        let runs = run_half_way(driver.as_ref(), &entry, &file).await;
+        drop(entry);
+        cell_of(&admin, &format!("DROP DATABASE IF EXISTS {db}")).await;
+        check_half_way(&runs);
+    }
+
+    /// Going on after a statement that failed under `DELIMITER //`, the
+    /// rest of the chunk is still read with that terminator: a trigger after
+    /// it keeps its body whole.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs dbine-test-mariadb"]
+    async fn live_mariadb_a_script_file_keeps_its_delimiter_after_an_error() {
+        use crate::commands::vector_live_tests::mariadb;
+        let db = "dbine_e2e_delim346";
+        let driver = dbine_drivers::find("mariadb").unwrap();
+        let admin = entry_on(driver.connect(&mariadb(""), None).await.unwrap(), "");
+        cell_of(
+            &admin,
+            &format!("DROP DATABASE IF EXISTS {db}; CREATE DATABASE {db}"),
+        )
+        .await;
+        let entry = entry_on(driver.connect(&mariadb(db), Some(db)).await.unwrap(), db);
+        let file = std::env::temp_dir().join(format!("dbine-delim346-{}.sql", std::process::id()));
+        std::fs::write(
+            &file,
+            "CREATE TABLE v346 (id INT);\nDELIMITER //\nINSERT INTO nope346 VALUES (1)//\n\
+             CREATE TRIGGER v346_t BEFORE INSERT ON v346 FOR EACH ROW BEGIN SET NEW.id = NEW.id + 1; END//\n\
+             DELIMITER ;\nINSERT INTO v346 VALUES (1);\n",
+        )
+        .unwrap();
+        let path = file.display().to_string();
+        let ran = run_file(driver.as_ref(), &entry, &path, true, |_, _, _| {}).await;
+        let id = cell_of(&entry, "SELECT MAX(id) FROM v346").await;
+        drop(entry);
+        let _ = std::fs::remove_file(&file);
+        cell_of(&admin, &format!("DROP DATABASE IF EXISTS {db}")).await;
+        let (_, errors) = ran.unwrap();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].starts_with("INSERT INTO nope346 VALUES (1) — "),
+            "{errors:?}"
+        );
+        // The trigger, then the row through it.
+        assert_eq!(id, "2");
+    }
+
+    #[test]
+    fn the_terminator_in_effect_goes_with_the_rest() {
+        let d = dbine_driver::ScriptDialect::mysql();
+        let text = "SELECT 1;\ndelimiter //\nSELECT 2//\nSELECT 3//\n";
+        let units = dbine_driver::sql::split_script(text, &d);
+        let at = text.find("SELECT 3").unwrap();
+        assert_eq!(terminator_directive(text, &units, at), "delimiter //\n");
+        assert_eq!(
+            terminator_directive(text, &units, text.find("SELECT 1").unwrap()),
+            ""
+        );
+        let db2 = "--#SET TERMINATOR @\nVALUES 1@\nVALUES 2@\n";
+        let units = dbine_driver::sql::split_script(db2, &d);
+        let at = db2.find("VALUES 2").unwrap();
+        assert_eq!(
+            terminator_directive(db2, &units, at),
+            "--#SET TERMINATOR @\n"
+        );
+    }
+
+    /// Issue #346: a MariaDB copy whose source has a key to a table that
+    /// isn't there (kept with the key checks off) failed to restore into an
+    /// empty database: errno 150 at that key's ALTER TABLE.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs dbine-test-mariadb"]
+    async fn live_mariadb_a_copy_with_a_key_to_a_missing_table_restores() {
+        use crate::commands::vector_live_tests::mariadb;
+        let (src, dst) = ("dbine_e2e_copy346_src", "dbine_e2e_copy346_dst");
+        let driver = dbine_drivers::find("mariadb").unwrap();
+        let admin = entry_on(driver.connect(&mariadb(""), None).await.unwrap(), "");
+        let drop_both = format!("DROP DATABASE IF EXISTS {src}; DROP DATABASE IF EXISTS {dst}");
+        cell_of(&admin, &drop_both).await;
+        cell_of(
+            &admin,
+            &format!("CREATE DATABASE {src}; CREATE DATABASE {dst}"),
+        )
+        .await;
+        let source = entry_on(driver.connect(&mariadb(src), Some(src)).await.unwrap(), src);
+        let made = cell_of(
+            &source,
+            "SET FOREIGN_KEY_CHECKS = 0;
+             CREATE TABLE parent (id INT PRIMARY KEY);
+             CREATE TABLE child (id INT PRIMARY KEY, parent_id INT,
+               CONSTRAINT child_parent FOREIGN KEY (parent_id) REFERENCES parent (id));
+             CREATE TABLE orphan (id INT PRIMARY KEY, gone_id INT,
+               CONSTRAINT orphan_gone FOREIGN KEY (gone_id) REFERENCES gone (id));
+             INSERT INTO parent VALUES (1); INSERT INTO child VALUES (1, 1);
+             INSERT INTO orphan VALUES (1, 7);
+             SET FOREIGN_KEY_CHECKS = 1",
+        )
+        .await;
+        // As the Backups view lists them.
+        let objects: Vec<ObjectRef> = match source.session.lock().await.list_objects().await {
+            Ok(list) => list
+                .into_iter()
+                .map(|o| ObjectRef {
+                    kind: o.kind,
+                    schema: o.schema,
+                    name: o.name,
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+        let file = std::env::temp_dir().join(format!("dbine-copy346-{}.sql", std::process::id()));
+        let args = GenerateArgs {
+            script_id: "copy346".into(),
+            connection_id: "c".into(),
+            database: src.into(),
+            objects,
+            options: ScriptOptions {
+                drop: true,
+                if_exists: true,
+                create: true,
+                indexes: true,
+                foreign_keys: true,
+                definitions: true,
+                data: true,
+                data_limit: None,
+            },
+            path: Some(file.display().to_string()),
+            target_driver: None,
+            data_tables: None,
+            per_object: false,
+            managed: false,
+        };
+        let generated = generate(None, driver, &source, &args).await.map(|_| ());
+        drop(source);
+        let target = entry_on(driver.connect(&mariadb(dst), Some(dst)).await.unwrap(), dst);
+        let path = file.display().to_string();
+        let restored = run_file(driver.as_ref(), &target, &path, true, |_, _, _| {}).await;
+        let keys = cell_of(
+            &target,
+            &format!(
+                "SELECT COUNT(*) FROM information_schema.REFERENTIAL_CONSTRAINTS \
+                 WHERE CONSTRAINT_SCHEMA = '{dst}'"
+            ),
+        )
+        .await;
+        let rows = cell_of(
+            &target,
+            "SELECT (SELECT COUNT(*) FROM parent) + (SELECT COUNT(*) FROM child) + (SELECT COUNT(*) FROM orphan)",
+        )
+        .await;
+        let checks = cell_of(&target, "SELECT @@FOREIGN_KEY_CHECKS").await;
+        drop(target);
+        let _ = std::fs::remove_file(&file);
+        cell_of(&admin, &drop_both).await;
+        assert_eq!(made, "", "source");
+        assert!(generated.is_ok(), "{generated:?}");
+        let (_, errors) = restored.unwrap();
+        assert_eq!(errors, Vec::<String>::new());
+        assert_eq!((keys.as_str(), rows.as_str()), ("2", "3"));
+        // The script turns the checks back on at its end.
+        assert_eq!(checks, "1");
     }
 }

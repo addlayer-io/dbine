@@ -304,3 +304,106 @@ async fn manticore_scripts() {
     }
     script(&*d, &mut s, "DROP TABLE dbine_script_t").await;
 }
+
+/// Where `sql`, sent whole in one call (a script file's chunk), failed:
+/// the error's offset and line in `sql`.
+async fn whole(
+    s: &mut Box<dyn Session>,
+    sql: &str,
+) -> Result<(Option<usize>, Option<u32>), String> {
+    let mut out = QueryOutcome::default();
+    match s.execute(sql, 10, &mut out).await {
+        Err(Error::Statement(e)) => Ok((e.offset, e.line)),
+        other => Err(format!("expected a statement error: {other:?}")),
+    }
+}
+
+/// A script sent whole says which of its statements failed, not only what
+/// went wrong: the app names that statement and, going on after errors,
+/// runs the rest of the text from the next one (issue #346).
+async fn whole_script_errors(id: &str, env: &str) {
+    let Some((d, mut admin)) = session(id, env, None).await else {
+        return;
+    };
+    let db = "dbine_script_whole";
+    let (_, e) = script(
+        &*d,
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db}; CREATE DATABASE {db}"),
+    )
+    .await;
+    assert!(e.is_none(), "{e:?}");
+    let mut s = d
+        .connect(&parse_url(id, &std::env::var(env).unwrap()), Some(db))
+        .await
+        .expect("connect");
+    type Got = Result<(Option<usize>, Option<u32>), String>;
+    let mut checks: Vec<(&str, Got, (usize, u32))> = Vec::new();
+
+    // A runtime error after other statements (a duplicate key).
+    let sql = "-- header\nCREATE TABLE a (id INT PRIMARY KEY);\nINSERT INTO a VALUES (1);\n\
+               SELECT 1;\nINSERT INTO a VALUES (1);\nINSERT INTO a VALUES (2);\n";
+    let at = sql.rfind("INSERT INTO a VALUES (1)").unwrap();
+    checks.push(("duplicate", whole(&mut s, sql).await, (at, 5)));
+
+    // A key to a table that isn't there, with the checks on (errno 150).
+    let sql = "SET FOREIGN_KEY_CHECKS = 1;\nCREATE TABLE b (x INT);\n\
+               ALTER TABLE b ADD CONSTRAINT b_f FOREIGN KEY (x) REFERENCES missing (y);\n\
+               INSERT INTO a VALUES (3);\n";
+    checks.push((
+        "errno 150",
+        whole(&mut s, sql).await,
+        (sql.find("ALTER").unwrap(), 3),
+    ));
+
+    // A procedure's results and status come before the next statement's.
+    let (_, e) = script(
+        &*d,
+        &mut s,
+        "CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END",
+    )
+    .await;
+    let made = e.map_or(Ok(()), |e| Err(e.to_string()));
+    let sql = "CALL p();\nINSERT INTO a VALUES (1);\nSELECT 3;";
+    checks.push((
+        "call",
+        whole(&mut s, sql).await,
+        (sql.find("INSERT").unwrap(), 2),
+    ));
+
+    // With DELIMITER the statements go one by one: placed in the whole text.
+    let sql = "SELECT 1;\nDELIMITER //\nCREATE PROCEDURE q() BEGIN SELECT 1; END//\n\
+               DELIMITER ;\nINSERT INTO a VALUES (1);\n";
+    checks.push((
+        "delimiter",
+        whole(&mut s, sql).await,
+        (sql.find("INSERT").unwrap(), 5),
+    ));
+
+    // A syntax error in a later statement whose text an earlier one shares.
+    let sql = "SELECT 1 FROM a;\nSELECT 2;\nSELECT 1 FROM a WHERE;\n";
+    checks.push((
+        "syntax",
+        whole(&mut s, sql).await,
+        (sql.find("WHERE;").unwrap() + 5, 3),
+    ));
+
+    drop(s);
+    script(&*d, &mut admin, &format!("DROP DATABASE {db}")).await;
+    assert_eq!(made, Ok(()), "{id}: procedure");
+    for (what, got, (offset, line)) in checks {
+        assert_eq!(got, Ok((Some(offset), Some(line))), "{id}: {what}");
+    }
+}
+
+#[tokio::test]
+#[ignore]
+async fn mysql_whole_script_errors() {
+    whole_script_errors("mysql", "DBINE_TEST_MYSQL_URL").await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn mariadb_whole_script_errors() {
+    whole_script_errors("mariadb", "DBINE_TEST_MARIADB_URL").await;
+}
