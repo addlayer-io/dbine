@@ -69,6 +69,10 @@ jobs:
         run: python3 scripts/test_build_driver_hosts.py
       - name: Tests of the promotion checks
         run: python3 scripts/test_release_promote.py
+      - name: Tests of the portable exe and deb scripts
+        run: |
+          python3 scripts/test_portable_exe.py
+          python3 scripts/test_deb_xz.py
       - id: route
         shell: bash
         env:
@@ -341,7 +345,7 @@ jobs:
       # there. A driver file is never replaced (its id is its version);
       # the index is: the new hosts are merged into the one published now
       # (a driver release may have changed it since), signed with the
-      # updater key and uploaded with its .sig.
+      # updater key and uploaded with its .sig and its .gz.
       - name: Publish new driver versions
         if: needs.route.outputs.publish == 'true'
         shell: bash
@@ -508,14 +512,143 @@ jobs:
           spctl -a -vv -t exec "$app" 2>&1 | tee spctl.txt
           grep -q "source=Notarized Developer ID" spctl.txt
 
+      # The Apple Silicon DMG as ULMO (LZMA) instead of the bundler's UDZO
+      # (zlib-9): 53.8 -> 42.1 MB for 1.9.0. ULMO opens on macOS 10.15 and
+      # later, and every Apple Silicon Mac runs 11 or later. The Intel DMG
+      # stays UDZO: its app still declares macOS 10.13. The conversion
+      # copies the disk's blocks, so the app inside keeps its signature and
+      # stapled ticket (checked below); the DMG's own signature doesn't
+      # survive it, so the new DMG is signed again with the same Developer ID
+      # identity and a secure timestamp, as the bundler signed the old one.
+      # The DMG itself isn't notarized, before or after. Same name, so the
+      # draft, the artifacts, the release page, the provenance and the
+      # download links see only the new one.
+      - name: DMG as ULMO (Apple Silicon)
+        if: matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          dmgs=(target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::Expected one DMG, found: ${dmgs[*]}"; exit 1; }
+          dmg="${dmgs[0]}"
+          # Who signed the bundler's DMG: the new one must say the same.
+          # (Outputs go through variables: `| grep -q` can end a pipe early,
+          # which pipefail would count as a failure.)
+          signed="$(codesign -dvv "$dmg" 2>&1)" || { echo "::error::The bundler's DMG isn't signed"; exit 1; }
+          signer_before="$(grep -E "^(Authority|TeamIdentifier)=" <<< "$signed")"
+          grep -qx "TeamIdentifier=$APPLE_TEAM_ID" <<< "$signer_before" \
+            || { echo "::error::The bundler's DMG isn't signed by team $APPLE_TEAM_ID: $signer_before"; exit 1; }
+          ulmo="$RUNNER_TEMP/ulmo.dmg"
+          hdiutil convert "$dmg" -quiet -format ULMO -o "$ulmo"
+          hdiutil verify "$ulmo" -quiet
+
+          # The signing identity, in a keychain of this step only (the
+          # bundler deleted its own when it finished).
+          keychain="$RUNNER_TEMP/dmg-signing.keychain-db"
+          kc_password="$(openssl rand -hex 24)"
+          cert="$RUNNER_TEMP/dmg-signing.p12"
+          cleanup() {
+            rm -f "$cert"
+            security delete-keychain "$keychain" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          security create-keychain -p "$kc_password" "$keychain"
+          security set-keychain-settings -t 3600 -u "$keychain"
+          security unlock-keychain -p "$kc_password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$cert"
+          security import "$cert" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign > /dev/null
+          rm -f "$cert"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_password" "$keychain" > /dev/null
+          # In the search list too (ahead of the others, which stay), as the
+          # bundler does; xargs takes the quoted paths list-keychains prints.
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+
+          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp --keychain "$keychain" "$ulmo"
+          codesign --verify --strict --verbose=2 "$ulmo"
+          signed="$(codesign -dvv "$ulmo" 2>&1)"
+          [ "$(grep -E "^(Authority|TeamIdentifier)=" <<< "$signed")" = "$signer_before" ] \
+            || { echo "::error::The ULMO DMG isn't signed by the same identity as the bundler's"; exit 1; }
+          grep -q "^Timestamp=" <<< "$signed" \
+            || { echo "::error::The ULMO DMG's signature has no secure timestamp"; exit 1; }
+
+          # The app inside: still signed, notarized and stapled.
+          mnt="$RUNNER_TEMP/ulmo-mount"
+          mkdir -p "$mnt"
+          hdiutil attach "$ulmo" -nobrowse -readonly -noautoopen -mountpoint "$mnt" -quiet
+          ok=true
+          codesign --verify --deep --strict "$mnt/DBine.app" || ok=false
+          xcrun stapler validate "$mnt/DBine.app" || ok=false
+          assessed="$(spctl -a -t exec -vv "$mnt/DBine.app" 2>&1)" || ok=false
+          grep -q "source=Notarized Developer ID" <<< "$assessed" || ok=false
+          hdiutil detach "$mnt" -quiet
+          [ "$ok" = true ] || { echo "::error::The app inside the ULMO DMG doesn't pass Gatekeeper"; exit 1; }
+
+          before=$(stat -f %z "$dmg")
+          mv -f "$ulmo" "$dmg"
+          echo "$(basename "$dmg"): $before -> $(stat -f %z "$dmg") bytes (ULMO)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRAFT" = true ]; then
+            gh release upload "$TAG" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+
+      # The deb with xz archives (level 9) instead of gzip (level 6): 58.6 ->
+      # 40.0 MB for 1.9.0. The rpm gets the same from tauri.conf.json, but the
+      # deb's key needs tauri-utils 2.11, newer than the app's own
+      # (scripts/deb_xz.py), so it's rewritten here: the same tar archives,
+      # checked byte for byte, only compressed differently; dpkg lists the
+      # same files. The bundler's updater signature was for the gzip deb:
+      # it's signed again, and portable-manifest puts the new signature in
+      # latest.json's linux-x86_64-deb entry.
+      - name: Deb compressed with xz
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          VERSION: ${{ needs.route.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          version="${VERSION:-$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")}"
+          debs=(target/${{ matrix.target }}/release/bundle/deb/*.deb)
+          [ "${#debs[@]}" -eq 1 ] && [ -f "${debs[0]}" ] || { echo "::error::Expected one deb, found: ${debs[*]}"; exit 1; }
+          deb="${debs[0]}"
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-before.txt"
+          python3 scripts/deb_xz.py recompress "$deb" | tee -a "$GITHUB_STEP_SUMMARY"
+          dpkg-deb --info "$deb" > /dev/null
+          dpkg-deb --contents "$deb" > "$RUNNER_TEMP/deb-after.txt"
+          diff "$RUNNER_TEMP/deb-before.txt" "$RUNNER_TEMP/deb-after.txt" \
+            || { echo "::error::The xz deb doesn't list the same files"; exit 1; }
+          rm -f "$deb.sig"
+          npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$deb"
+          test -s "$deb.sig"
+          if [ "$DRAFT" = true ]; then
+            gh release upload "$TAG" "$deb" "$deb.sig" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+
       # The portable exe (docs/distribution.md): the exe the installers carry,
       # shipped on its own as DBine_x64-portable.exe. The bundler leaves it
       # unmarked and unsigned once it has packed the installers;
       # portable_exe.py checks it's unmarked, so it updates itself as the
       # portable exe and never through an installer. Then it's signed like
       # the installers: Authenticode (Certum) and the updater key, bound to
-      # the version. A draft gets it now (portable-manifest adds it to
-      # latest.json); a plain dry run keeps it with the installers.
+      # the version. Its self-update payload, DBine_x64-portable.exe.zst, is
+      # that signed exe compressed with zstd (146.7 -> ~43 MB for 1.9.0's
+      # exe), checked to inflate back to it, and signed with the updater key
+      # as published: the app verifies those bytes before inflating them
+      # (src-tauri/src/portable.rs). The raw exe stays: first downloads,
+      # and any portable copy that asks for it. A draft gets both now
+      # (portable-manifest adds them to latest.json); a plain dry run keeps
+      # them with the installers.
       - name: Portable exe
         if: runner.os == 'Windows'
         shell: bash
@@ -540,9 +673,12 @@ jobs:
           "$PY" scripts/portable_exe.py make "target/${{ matrix.target }}/release/dbine.exe" "$exe"
           "$PY" scripts/win-sign.py "$exe"
           npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$exe"
+          command -v zstd > /dev/null || { echo "::error::zstd isn't installed on the runner: no self-update payload"; exit 1; }
+          "$PY" scripts/portable_exe.py pack "$exe" "$exe.zst"
+          npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$exe.zst"
           ls -la "$dir"
           if [ "$DRAFT" = true ]; then
-            gh release upload "$TAG" "$exe" "$exe.sig" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$exe" "$exe.sig" "$exe.zst" "$exe.zst.sig" --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
       # The installer, the app it installs and the portable exe are signed by
@@ -736,6 +872,17 @@ jobs:
             echo "::error::The APK isn't io.addlayer.dbine.mobile with versionName $VERSION."
             exit 1
           fi
+          # The app's native library ships without its symbol table
+          # (mobile/src-tauri/Cargo.toml, `strip = true`): 27.6 -> 20.9 MB of APK.
+          LIB=lib/arm64-v8a/libdbine_mobile_lib.so
+          unzip -o -q "$APK" "$LIB" -d "$RUNNER_TEMP/apk-lib"
+          SECTIONS="$("$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -S --wide "$RUNNER_TEMP/apk-lib/$LIB")"
+          grep -q ' \.text ' <<< "$SECTIONS" || { echo "::error::llvm-readelf found no .text in $LIB"; exit 1; }
+          if grep -q ' \.symtab ' <<< "$SECTIONS"; then
+            echo "::error::$LIB still has its symbol table (.symtab): is strip = true gone from mobile/src-tauri/Cargo.toml's release profile?"
+            exit 1
+          fi
+          echo "$LIB: $(stat -c %s "$RUNNER_TEMP/apk-lib/$LIB") bytes, no .symtab"
           sha256sum "$APK" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -794,11 +941,13 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: python3 scripts/prune-driver-assets.py --keep 5
 
-  # latest.json's entry for the portable exe (`windows-x86_64-portable`),
-  # written once every build job has merged its own platforms into the
-  # draft's latest.json, so it can't race them. The exe's updater signature
-  # is checked against tauri.conf.json's key and this version first
-  # (scripts/portable_exe.py).
+  # latest.json's entries for the portable exe (`windows-x86_64-portable`,
+  # the raw exe) and its self-update payload (`windows-x86_64-portable-zst`),
+  # and the xz deb's new signature in `linux-x86_64-deb`, written once every
+  # build job has merged its own platforms into the draft's latest.json, so
+  # they can't race them. Every updater signature is checked against
+  # tauri.conf.json's key and this version first, and the payload against
+  # the exe (scripts/portable_exe.py, scripts/deb_xz.py).
   portable-manifest:
     permissions:
       contents: write
@@ -807,17 +956,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Add the portable exe to latest.json
+      - name: Add the portable exe and the xz deb to latest.json
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.route.outputs.tag }}
           VERSION: ${{ needs.route.outputs.version }}
         run: |
           set -euo pipefail
+          deb="DBine_${VERSION}_amd64.deb"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D portable \
-            -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig
+            -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig \
+            -p DBine_x64-portable.exe.zst -p DBine_x64-portable.exe.zst.sig \
+            -p "$deb" -p "$deb.sig"
           python3 scripts/portable_exe.py manifest portable/latest.json portable/DBine_x64-portable.exe \
             "$VERSION" --repo "$GITHUB_REPOSITORY"
+          python3 scripts/deb_xz.py manifest portable/latest.json "portable/$deb" "$VERSION"
           gh release upload "$TAG" portable/latest.json --clobber --repo "$GITHUB_REPOSITORY"
 
   # The release page: this version's changelog (English), then how to

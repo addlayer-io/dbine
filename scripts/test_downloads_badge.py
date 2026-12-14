@@ -27,11 +27,13 @@ class Count(unittest.TestCase):
             "DBine-1.6.3-1.x86_64.rpm": 1,
             "dbine-1.6.3-x86_64.flatpak": 2,
             "DBine-1.6.3-android.apk": 1,
-            # macOS updates.
+            "DBine_x64-portable.exe": 3,
+            # macOS updates and the portable exe's.
             "DBine_aarch64.app.tar.gz": 7,
             "DBine_x64.app.tar.gz": 1,
+            "DBine_x64-portable.exe.zst": 2,
         })
-        self.assertEqual(badge.total([r]), 37)
+        self.assertEqual(badge.total([r]), 42)
 
     def test_drivers_update_checks_signatures_and_provenance_dont(self):
         app = release("v1.6.3", {
@@ -39,6 +41,7 @@ class Count(unittest.TestCase):
             "latest.json": 500,
             "DBine_1.6.3_x64-setup.exe.sig": 40,
             "DBine_aarch64.app.tar.gz.sig": 30,
+            "DBine_x64-portable.exe.zst.sig": 6,
             "dbine-v1.6.3.intoto.jsonl": 2,
         })
         drivers = release("drivers", {

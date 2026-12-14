@@ -21697,6 +21697,7 @@
   "Últimas actualizaciones": "Letzte Aktualisierungen",
   "en la base {0}: {1}": "in Datenbank {0}: {1}",
   "el resultado no tiene las mismas columnas que en la primera base": "das Ergebnis hat nicht dieselben Spalten wie in der ersten Datenbank",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "das Ergebnis belegt {0} MB, mehr als die {1} MB, die der Kanal zum Treiber annimmt: Senken Sie das Zeilenlimit",
   "este motor todavía no lista sus objetos por páginas": "Diese Engine listet ihre Objekte noch nicht seitenweise auf",
   "Índice de búsqueda {0} borrado.": "Suchindex {0} gelöscht.",
   "Único; empieza con una letra; sin comas.": "Eindeutig; beginnt mit einem Buchstaben; ohne Kommas.",

@@ -8,7 +8,6 @@ import './styles/global.scss';
 import App from './App.vue';
 import I18NextVue from 'i18next-vue';
 import i18next, { i18nReady } from './i18n';
-import { loadBackendCatalog } from './i18n/backend';
 import { installNativeBehavior, showWindow } from './native';
 import { installAppearance } from './composables/appearance';
 import { loadProductionTags } from './composables/tags';
@@ -25,7 +24,6 @@ app.use(createPinia());
 installAppearance();
 app.use(ElementPlus, { size: 'small' });
 app.use(I18NextVue, { i18next });
-loadBackendCatalog();
 for (const [name, comp] of Object.entries(Icons)) {
   app.component(`Ei${name}`, comp as Component);
 }

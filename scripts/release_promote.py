@@ -126,6 +126,8 @@ def required_assets(version):
     installers = [
         f"DBine_{v}_x64-setup.exe",
         "DBine_x64-portable.exe",
+        # The portable exe's self-update payload (scripts/portable_exe.py).
+        "DBine_x64-portable.exe.zst",
         f"DBine_{v}_amd64.AppImage",
         "DBine_aarch64.app.tar.gz",
         "DBine_x64.app.tar.gz",

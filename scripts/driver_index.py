@@ -15,6 +15,11 @@ verifies the index with the updater's minisign key (`index-<target>.json.sig`,
 written by `tauri signer sign`) and, among the entries with its catalog's
 protocol and epoch, takes the newest one it may run (resolve()).
 
+Beside it goes `index-<target>.json.gz`: the same signed bytes, gzipped
+(10.7 MB -> 0.6 MB in December 2026). Apps after 1.9.0 download it first and
+check the same .sig over the unpacked bytes; older ones keep reading the
+plain file, which doesn't change.
+
 Commands:
 
   driver_index.py publish <target> <build-dir> [--dry-run]
@@ -35,6 +40,7 @@ checked against the updater pubkey in src-tauri/tauri.conf.json (--conf).
 
 import argparse
 import datetime
+import gzip
 import hashlib
 import importlib.util
 import json
@@ -245,6 +251,15 @@ def dump(index):
     return json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8")
 
 
+def write_gz(path):
+    """<path>.gz: `path`'s bytes gzipped (no name or time inside, so the same
+    bytes give the same file). Its signature is <path>.sig."""
+    path = Path(path)
+    gz = path.with_name(path.name + ".gz")
+    gz.write_bytes(gzip.compress(path.read_bytes(), compresslevel=9, mtime=0))
+    return gz
+
+
 def stamp(index, now=None):
     """Schema 2, a `seq` above the published one and a new `expires`: the app
     refuses an index older than the one it has (a replayed old index) and
@@ -393,11 +408,12 @@ def update_published(target, change, work, dry_run=False, signer=None, conf=DEFA
         out = work / "out" / f"index-{target}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(dump(index))
+        gz = write_gz(out)
         if dry_run:
             print(f"index-{target}.json: {n} cambios (simulado, no se sube)", flush=True)
             return index
         sign(out, signer, conf)
-        gh("release", "upload", RELEASE, str(out), str(out) + ".sig", "--clobber")
+        gh("release", "upload", RELEASE, str(out), str(out) + ".sig", str(gz), "--clobber")
         print(f"index-{target}.json: {n} cambios subidos (seq {index['seq']})", flush=True)
         time.sleep(settle)
     raise Fail(f"index-{target}.json: otra ejecución lo sigue pisando; reintentá")

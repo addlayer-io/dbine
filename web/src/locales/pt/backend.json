@@ -21697,6 +21697,7 @@
   "Últimas actualizaciones": "Últimas atualizações",
   "en la base {0}: {1}": "no banco {0}: {1}",
   "el resultado no tiene las mismas columnas que en la primera base": "o resultado não tem as mesmas colunas que no primeiro banco",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "o resultado ocupa {0} MB, mais do que os {1} MB que o canal com o driver aceita: reduza o limite de linhas",
   "este motor todavía no lista sus objetos por páginas": "este motor ainda não lista seus objetos por páginas",
   "Índice de búsqueda {0} borrado.": "Índice de busca {0} excluído.",
   "Único; empieza con una letra; sin comas.": "Único; começa com uma letra; sem vírgulas.",

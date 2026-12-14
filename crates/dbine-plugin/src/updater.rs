@@ -9,6 +9,13 @@
 //! a little after start, every 6 hours and on demand, verified with the
 //! updater's key and cached; a connection never waits for it.
 //!
+//! A check asks for `index-<target>.json.gz` first (the same signed bytes,
+//! gzipped; releases published before it have only the plain file) and only
+//! if it changed: the `ETag` / `Last-Modified` of the cached copy go along,
+//! and a 304 keeps it. The signature is checked over the unpacked bytes, as
+//! for the plain file. In memory each version keeps its manifest as raw
+//! text, and only for the versions this app could run ([`Updater::prune`]).
+//!
 //! A newer version of an installed driver downloads in the background and
 //! becomes active when it's complete: the next connection starts its host
 //! while open sessions stay on the old one. A host that fails to start, or
@@ -29,7 +36,8 @@ use crate::remote::{HostSource, Launcher, Target};
 use crate::state::{write_atomic, LocalState};
 use async_trait::async_trait;
 use dbine_driver::{Error, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -89,18 +97,39 @@ pub fn plain(id: &str) -> String {
     id.split('+').next().unwrap_or_default().to_string()
 }
 
+/// A version's manifest as published (raw JSON); none once
+/// [`Updater::prune`] dropped it (this app never reads it).
+type Manifest = Option<Box<RawValue>>;
+
+/// What the server said about the index in use (`ETag`, `Last-Modified`),
+/// saved beside the cached copy: the next check asks for it only if it
+/// changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Validators {
+    /// Where it came from (the `.gz` or the plain file).
+    url: String,
+    /// The `seq` of the index they describe: they go with that copy only.
+    seq: u64,
+    #[serde(default)]
+    etag: Option<String>,
+    #[serde(default)]
+    last_modified: Option<String>,
+}
+
 struct Inner {
     state: LocalState,
-    index: Option<Index>,
+    index: Option<Index<Manifest>>,
+    /// The index's, when the server gave any.
+    validators: Option<Validators>,
     downloading: HashSet<String>,
 }
 
 pub struct Updater {
     catalog: Catalog,
     /// What the floors' drivers say about themselves: parsed, and as
-    /// published (to compare with other versions').
+    /// published with their crate (to compare with other versions').
     metas: Vec<DriverMeta>,
-    raw: Vec<serde_json::Value>,
+    raw: Vec<(String, Box<RawValue>)>,
     dir: PathBuf,
     app: semver::Version,
     pubkey: String,
@@ -108,16 +137,35 @@ pub struct Updater {
     /// `DBINE_DRIVERS_DIR`: the floor only, from that folder.
     fixed_dir: Option<PathBuf>,
     inner: Mutex<Inner>,
-    /// Driver crate → the manifest its drivers were loaded from at start.
-    loaded: Mutex<HashMap<String, serde_json::Value>>,
+    /// Driver crate → the manifest (JSON) its drivers were loaded from at
+    /// start.
+    loaded: Mutex<HashMap<String, String>>,
     launchers: Mutex<HashMap<String, Arc<Launcher>>>,
     on_change: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl Updater {
+    /// The updater of the catalog the app carries (`plugins.json`: the
+    /// floors, and their drivers' manifests), parsed once. An unreadable
+    /// one leaves no downloadable drivers.
+    pub fn from_catalog(json: &str) -> Arc<Updater> {
+        #[derive(Deserialize)]
+        struct Manifests {
+            drivers: Vec<Box<RawValue>>,
+        }
+        // Two passes: `RawValue` can't be read through `#[serde(flatten)]`.
+        let file = serde_json::from_str::<Catalog>(json)
+            .and_then(|c| Ok((c, serde_json::from_str::<Manifests>(json)?.drivers)));
+        let (catalog, raw) = file.unwrap_or_else(|e| {
+            tracing::error!("catálogo de drivers ilegible: {e}");
+            (Catalog::default(), Vec::new())
+        });
+        Updater::new(catalog, raw)
+    }
+
     /// The updater of `catalog` (its floors), whose drivers' manifests are
     /// `raw` (as the app carries them), reading the environment.
-    pub fn new(catalog: Catalog, raw: Vec<serde_json::Value>) -> Arc<Updater> {
+    pub fn new(catalog: Catalog, raw: Vec<Box<RawValue>>) -> Arc<Updater> {
         let pubkey = match std::env::var(PUBKEY_ENV) {
             Ok(k) if cfg!(debug_assertions) && !k.is_empty() => k,
             _ => index::UPDATER_PUBKEY.to_string(),
@@ -150,16 +198,33 @@ impl Updater {
 
     pub fn with(
         catalog: Catalog,
-        raw: Vec<serde_json::Value>,
+        raw: Vec<Box<RawValue>>,
         dir: PathBuf,
         app: semver::Version,
         pubkey: String,
         index_url: Option<String>,
         fixed_dir: Option<PathBuf>,
     ) -> Arc<Updater> {
-        let metas = raw
-            .iter()
-            .filter_map(|v| serde_json::from_value::<DriverMeta>(v.clone()).ok())
+        #[derive(Deserialize)]
+        struct Package {
+            package: String,
+        }
+        let mut metas = Vec::new();
+        let raw = raw
+            .into_iter()
+            .map(|m| {
+                let package = match serde_json::from_str::<DriverMeta>(m.get()) {
+                    Ok(meta) => {
+                        let package = meta.package.clone();
+                        metas.push(meta);
+                        package
+                    }
+                    Err(_) => serde_json::from_str::<Package>(m.get())
+                        .map(|p| p.package)
+                        .unwrap_or_default(),
+                };
+                (package, m)
+            })
             .collect();
         let state = LocalState::load(&dir.join("state.json"));
         let mut up = Updater {
@@ -174,6 +239,7 @@ impl Updater {
             inner: Mutex::new(Inner {
                 state,
                 index: None,
+                validators: None,
                 downloading: HashSet::new(),
             }),
             loaded: Mutex::new(HashMap::new()),
@@ -181,12 +247,40 @@ impl Updater {
             on_change: OnceLock::new(),
         };
         if up.fixed_dir.is_none() {
-            let seen = up.inner.get_mut().unwrap().state.seq;
-            let seq = up.min_seq(seen);
-            let index = up.load_cached(seq);
-            up.inner.get_mut().unwrap().index = index;
+            if let Some((index, validators)) = up.load_cached() {
+                let inner = up.inner.get_mut().unwrap();
+                inner.index = Some(index);
+                inner.validators = validators;
+            }
         }
         Arc::new(up)
+    }
+
+    /// The catalog the app carries.
+    pub fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    /// The driver crates the catalog's manifests are of, sorted.
+    pub fn manifest_packages(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .raw
+            .iter()
+            .map(|(p, _)| p.clone())
+            .filter(|p| !p.is_empty())
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// The names of the drivers `package` serves (SQL Server, Azure SQL…).
+    pub fn driver_names(&self, package: &str) -> Vec<String> {
+        self.metas
+            .iter()
+            .filter(|m| m.package == package)
+            .map(|m| m.info.name.to_string())
+            .collect()
     }
 
     /// Called whenever what [`Updater::info`] says may have changed.
@@ -206,25 +300,70 @@ impl Updater {
         seen.max(self.catalog.min_index_seq)
     }
 
-    fn cache_paths(&self) -> (PathBuf, PathBuf) {
+    /// The cached index, its signature and what the server said about it.
+    fn cache_paths(&self) -> (PathBuf, PathBuf, PathBuf) {
         let name = format!("index-{}.json", self.catalog.target);
-        (self.dir.join(&name), self.dir.join(format!("{name}.sig")))
+        (
+            self.dir.join(&name),
+            self.dir.join(format!("{name}.sig")),
+            self.dir.join(format!("{name}.etag")),
+        )
     }
 
-    /// The cached index, if it still verifies (and isn't older than `seq`).
-    fn load_cached(&self, seq: u64) -> Option<Index> {
-        let (path, sig) = self.cache_paths();
+    /// The cached index, if it still verifies (and isn't older than the
+    /// last one accepted), pruned, with its validators.
+    fn load_cached(&self) -> Option<(Index<Manifest>, Option<Validators>)> {
+        let seq = self.min_seq(self.inner.lock().unwrap().state.seq);
+        let (path, sig, etag) = self.cache_paths();
         let bytes = std::fs::read(path).ok()?;
         let sig = std::fs::read_to_string(sig).ok()?;
-        match index::verify(&bytes, &sig, &self.pubkey, seq) {
-            Ok(i) if i.target == self.catalog.target => Some(i),
+        let mut index = match index::verify_as(&bytes, &sig, &self.pubkey, seq, index::now()) {
+            Ok(i) if i.target == self.catalog.target => i,
             Ok(i) => {
                 tracing::warn!(target: "dbine_plugin", "índice de drivers en caché de otra plataforma ({})", i.target);
-                None
+                return None;
             }
             Err(e) => {
                 tracing::warn!(target: "dbine_plugin", "índice de drivers en caché descartado: {e}");
-                None
+                return None;
+            }
+        };
+        drop(bytes);
+        self.prune(&mut index, &self.inner.lock().unwrap().state);
+        let validators = std::fs::read(etag)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Validators>(&b).ok())
+            .filter(|v| v.seq == index.seq);
+        Some((index, validators))
+    }
+
+    /// Drop the manifests this app never reads, once the index verified.
+    /// It reads only the manifest of the version a driver crate runs or
+    /// would download: the active and previous ones (`state`), and those
+    /// [`index::resolve`] can pick (same protocol and epoch as the floor,
+    /// not older, not yanked, `min_app` met; whatever fails here later
+    /// aside, so a rollback still finds its manifest). The floor's comes
+    /// from the catalog. Every entry stays, only its manifest goes.
+    fn prune(&self, index: &mut Index<Manifest>, state: &LocalState) {
+        for (package, versions) in index.drivers.iter_mut() {
+            let floor = self.floor(package);
+            let line = floor.as_deref().and_then(DriverId::parse);
+            let p = state.packages.get(package);
+            for (key, entry) in versions.iter_mut() {
+                let in_use = p.is_some_and(|p| {
+                    p.active.as_deref() == Some(key.as_str())
+                        || p.previous.as_deref() == Some(key.as_str())
+                });
+                let pickable = floor.as_deref() != Some(key.as_str())
+                    && line
+                        .as_ref()
+                        .zip(DriverId::parse(key))
+                        .is_some_and(|(f, id)| id.same_line(f) && id.version >= f.version)
+                    && !entry.is_yanked()
+                    && entry.runs_on(&self.app);
+                if !in_use && !pickable {
+                    entry.manifest = None;
+                }
             }
         }
     }
@@ -249,7 +388,7 @@ impl Updater {
         self.dir.join(exe_name(package, id))
     }
 
-    fn choice(&self, inner: &Inner, package: &str) -> Option<Choice> {
+    fn choice(&self, inner: &Inner, package: &str) -> Option<Choice<Manifest>> {
         let floor = DriverId::parse(&self.floor(package)?)?;
         let none = BTreeMap::new();
         let bad = inner
@@ -343,19 +482,29 @@ impl Updater {
             .collect()
     }
 
-    /// The manifest of `id`, as published.
-    fn manifest(&self, inner: &Inner, package: &str, id: &str) -> Option<serde_json::Value> {
+    /// The manifest of `id`, as published (JSON).
+    fn manifest(&self, inner: &Inner, package: &str, id: &str) -> Option<String> {
         if self.floor(package).as_deref() == Some(id) {
-            let v: Vec<serde_json::Value> = self
+            let v: Vec<&str> = self
                 .raw
                 .iter()
-                .filter(|m| m.get("package").and_then(|p| p.as_str()) == Some(package))
-                .cloned()
+                .filter(|(p, _)| p == package)
+                .map(|(_, m)| m.get())
                 .collect();
-            return Some(serde_json::Value::Array(v));
+            return Some(format!("[{}]", v.join(",")));
         }
-        let e: &IndexEntry = inner.index.as_ref()?.drivers.get(package)?.get(id)?;
-        (!e.manifest.is_null()).then(|| e.manifest.clone())
+        let e: &IndexEntry<Manifest> = inner.index.as_ref()?.drivers.get(package)?.get(id)?;
+        e.manifest.as_ref().map(|m| m.get().to_string())
+    }
+
+    /// The manifest of `id` isn't the one `package`'s drivers were loaded
+    /// from (`loaded`): the same JSON, however it's written, is the same.
+    fn new_options(&self, inner: &Inner, package: &str, id: &str, loaded: Option<&str>) -> bool {
+        let (Some(now), Some(then)) = (self.manifest(inner, package, id), loaded) else {
+            return false;
+        };
+        let parse = |s: &str| serde_json::from_str::<serde_json::Value>(s).ok();
+        now != then && parse(&now) != parse(then)
     }
 
     /// What the drivers say about themselves, for this session: per crate,
@@ -376,7 +525,7 @@ impl Updater {
                 .then(|| self.manifest(&inner, &package, &id))
                 .flatten()
                 .and_then(|v| {
-                    serde_json::from_value::<Vec<DriverMeta>>(v.clone())
+                    serde_json::from_str::<Vec<DriverMeta>>(&v)
                         .ok()
                         .map(|m| (v, m))
                 })
@@ -653,9 +802,7 @@ impl Updater {
             PkgStatus::ReadyNextConnection
         } else if active
             .as_ref()
-            .and_then(|a| self.manifest(&inner, package, a))
-            .zip(loaded)
-            .is_some_and(|(now, then)| now != then)
+            .is_some_and(|a| self.new_options(&inner, package, a, loaded.as_deref()))
         {
             PkgStatus::RestartForNewOptions
         } else if let Some(m) = &min_app_needed {
@@ -696,42 +843,87 @@ impl Updater {
             .timeout(Duration::from_secs(60))
             .build()
             .map_err(|e| e.to_string())?;
-        let get = |u: String| {
-            let client = client.clone();
-            async move {
-                let resp = client
-                    .get(&u)
-                    .send()
-                    .await
-                    .map_err(|e| format!("¿hay conexión a internet? ({e})"))?;
-                if !resp.status().is_success() {
-                    return Err(format!("HTTP {} ({u})", resp.status().as_u16()));
-                }
-                resp.bytes().await.map_err(|e| e.to_string())
-            }
+        let cached = self.inner.lock().unwrap().validators.clone();
+        // The gzipped copy first; releases published before it have only
+        // the plain file.
+        let mut from = format!("{url}.gz");
+        let mut got = fetch(&client, &from, cached.as_ref()).await?;
+        if matches!(got, Fetched::NotFound) {
+            from = url.clone();
+            got = fetch(&client, &from, cached.as_ref()).await?;
+        }
+        let (body, etag, last_modified) = match got {
+            Fetched::Body {
+                bytes,
+                etag,
+                last_modified,
+            } => (bytes, etag, last_modified),
+            Fetched::NotModified => return self.unchanged(),
+            Fetched::NotFound => return Err(format!("HTTP 404 ({from})")),
         };
-        let (bytes, sig) = tokio::try_join!(get(url.clone()), get(format!("{url}.sig")))?;
-        let sig = String::from_utf8_lossy(&sig).to_string();
+        // The signature is of the plain bytes: checked once they're unpacked.
+        let bytes = if body.starts_with(&GZIP_MAGIC) {
+            gunzip(&body)?
+        } else {
+            body
+        };
+        let sig = fetch(&client, &format!("{url}.sig"), None).await?;
+        let sig = match sig {
+            Fetched::Body { bytes, .. } => String::from_utf8_lossy(&bytes).to_string(),
+            _ => return Err(format!("HTTP 404 ({url}.sig)")),
+        };
         let seq = self.min_seq(self.inner.lock().unwrap().state.seq);
-        let index = index::verify(&bytes, &sig, &self.pubkey, seq).map_err(|e| e.to_string())?;
+        let mut index = index::verify_as(&bytes, &sig, &self.pubkey, seq, index::now())
+            .map_err(|e| e.to_string())?;
         if index.target != self.catalog.target {
             return Err(format!(
                 "el índice de drivers es de {}, no de {}",
                 index.target, self.catalog.target
             ));
         }
-        let (path, sig_path) = self.cache_paths();
+        let validators = (etag.is_some() || last_modified.is_some()).then_some(Validators {
+            url: from,
+            seq: index.seq,
+            etag,
+            last_modified,
+        });
+        // The validators go last (and the old ones first): they never
+        // describe another copy than the one beside them.
+        let (path, sig_path, etag_path) = self.cache_paths();
         let cached = std::fs::create_dir_all(&self.dir)
+            .and_then(|_| match std::fs::remove_file(&etag_path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                r => r,
+            })
             .and_then(|_| write_atomic(&path, &bytes))
-            .and_then(|_| write_atomic(&sig_path, sig.as_bytes()));
+            .and_then(|_| write_atomic(&sig_path, sig.as_bytes()))
+            .and_then(|_| match &validators {
+                Some(v) => write_atomic(&etag_path, &serde_json::to_vec(v)?),
+                None => Ok(()),
+            });
         if let Err(e) = cached {
             tracing::warn!(target: "dbine_plugin", "no se pudo guardar el índice de drivers: {e}");
         }
+        drop(bytes);
         {
             let mut inner = self.inner.lock().unwrap();
+            self.prune(&mut index, &inner.state);
             inner.state.seq = index.seq;
             inner.index = Some(index);
+            inner.validators = validators;
             self.save(&inner);
+        }
+        self.changed();
+        let me = self.clone();
+        tokio::spawn(async move { me.download_updates().await });
+        Ok(())
+    }
+
+    /// The server says the index in use is current (304): keep it while it
+    /// hasn't expired, and go on as after a download.
+    fn unchanged(self: &Arc<Self>) -> std::result::Result<(), String> {
+        if let Some(i) = &self.inner.lock().unwrap().index {
+            index::check_fresh(i, index::now()).map_err(|e| e.to_string())?;
         }
         self.changed();
         let me = self.clone();
@@ -812,6 +1004,96 @@ impl Updater {
     }
 }
 
+/// What a GET of the index brought.
+enum Fetched {
+    Body {
+        bytes: Vec<u8>,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    },
+    /// 304: what `cached` describes is current.
+    NotModified,
+    NotFound,
+}
+
+/// GET `url`; only if it changed when `cached` are that URL's.
+async fn fetch(
+    client: &reqwest::Client,
+    url: &str,
+    cached: Option<&Validators>,
+) -> std::result::Result<Fetched, String> {
+    use reqwest::header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
+    let cached = cached.filter(|v| v.url == url);
+    let mut req = client.get(url);
+    if let Some(v) = cached {
+        if let Some(e) = &v.etag {
+            req = req.header(IF_NONE_MATCH, e.as_str());
+        }
+        if let Some(m) = &v.last_modified {
+            req = req.header(IF_MODIFIED_SINCE, m.as_str());
+        }
+    }
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| format!("¿hay conexión a internet? ({e})"))?;
+    let status = resp.status();
+    if status == reqwest::StatusCode::NOT_MODIFIED && cached.is_some() {
+        return Ok(Fetched::NotModified);
+    }
+    if status == reqwest::StatusCode::NOT_FOUND {
+        return Ok(Fetched::NotFound);
+    }
+    if !status.is_success() {
+        return Err(format!("HTTP {} ({url})", status.as_u16()));
+    }
+    let header = |h| {
+        resp.headers()
+            .get(h)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+    };
+    let (etag, last_modified) = (header(ETAG), header(LAST_MODIFIED));
+    let bytes = resp.bytes().await.map_err(|e| e.to_string())?.to_vec();
+    Ok(Fetched::Body {
+        bytes,
+        etag,
+        last_modified,
+    })
+}
+
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+
+/// Far above any real index (10.7 MB in December 2026): a download that
+/// unpacks past it is refused before anything else reads it.
+const MAX_INDEX_BYTES: usize = 256 << 20;
+
+/// Unpack the gzipped index.
+fn gunzip(gz: &[u8]) -> std::result::Result<Vec<u8>, String> {
+    gunzip_max(gz, MAX_INDEX_BYTES)
+}
+
+/// [`gunzip`], refusing more than `max` bytes.
+fn gunzip_max(gz: &[u8], max: usize) -> std::result::Result<Vec<u8>, String> {
+    use std::io::Read;
+    let unreadable = |e: String| index::VerifyError::Parse(e).to_string();
+    // The size gzip records (mod 4 GiB), only as a first allocation.
+    let hint = gz
+        .len()
+        .checked_sub(4)
+        .map(|n| u32::from_le_bytes([gz[n], gz[n + 1], gz[n + 2], gz[n + 3]]) as usize)
+        .unwrap_or(0);
+    let mut out = Vec::with_capacity(hint.min(max));
+    flate2::read::GzDecoder::new(gz)
+        .take(max as u64 + 1)
+        .read_to_end(&mut out)
+        .map_err(|e| unreadable(e.to_string()))?;
+    if out.len() > max {
+        return Err(unreadable(format!("> {max} B")));
+    }
+    Ok(out)
+}
+
 struct PkgSource {
     up: Arc<Updater>,
     package: String,
@@ -849,12 +1131,16 @@ mod tests {
         }
     }
 
-    fn entry(file: &str, min_app: Option<&str>) -> IndexEntry {
+    fn raw(v: serde_json::Value) -> Box<RawValue> {
+        RawValue::from_string(v.to_string()).unwrap()
+    }
+
+    fn entry(file: &str, min_app: Option<&str>) -> IndexEntry<Manifest> {
         IndexEntry {
             file: file.into(),
             size: 20,
             sha256: "11".into(),
-            manifest: serde_json::json!([{"package": "pg", "new": file}]),
+            manifest: Some(raw(serde_json::json!([{"package": "pg", "new": file}]))),
             min_app: min_app.map(str::to_string),
             yanked: None,
             published_at: None,
@@ -873,7 +1159,7 @@ mod tests {
         )
     }
 
-    fn with_index(up: &Updater, entries: &[(&str, IndexEntry)]) {
+    fn with_index(up: &Updater, entries: &[(&str, IndexEntry<Manifest>)]) {
         let mut i = Index {
             target: "t".into(),
             schema: 2,
@@ -1050,7 +1336,7 @@ mod tests {
         up.inner.lock().unwrap().state.activate("pg", "1.0.1+p1.e3");
         // Not a readable manifest (the test's is made up): the floor's (none here).
         assert!(up.startup_metas().is_empty());
-        assert_eq!(up.loaded.lock().unwrap()["pg"], serde_json::json!([]));
+        assert_eq!(up.loaded.lock().unwrap()["pg"], "[]");
         // The active one's manifest differs from what was loaded.
         assert_eq!(
             up.info("pg").unwrap().status,
@@ -1084,30 +1370,60 @@ mod tests {
         enc.finish().unwrap()
     }
 
+    /// The requests a test server got: (path, its If-None-Match).
+    type Log = Arc<Mutex<Vec<(String, Option<String>)>>>;
+
     /// A tiny HTTP server for `files` (path → bytes); its base URL.
     fn serve(files: HashMap<String, Vec<u8>>) -> String {
+        serve_logged(files).0
+    }
+
+    /// A file's ETag on the test server: from its bytes.
+    fn etag_of(b: &[u8]) -> String {
+        let sum = b
+            .iter()
+            .fold(0u64, |a, x| a.wrapping_mul(31).wrapping_add(*x as u64));
+        format!("\"{sum:x}-{}\"", b.len())
+    }
+
+    /// [`serve`], with an ETag per file (a 304 when If-None-Match is it),
+    /// and every request logged.
+    fn serve_logged(files: HashMap<String, Vec<u8>>) -> (String, Log) {
         use std::io::{BufRead, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let files = Arc::new(Mutex::new(files));
+        let log: Log = Arc::default();
+        let requests = log.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let files = files.clone();
+                let requests = requests.clone();
                 std::thread::spawn(move || {
                     let mut r = std::io::BufReader::new(stream.try_clone().unwrap());
                     let mut line = String::new();
                     r.read_line(&mut line).unwrap();
+                    let mut inm = None;
                     loop {
                         let mut h = String::new();
                         if r.read_line(&mut h).unwrap() == 0 || h == "\r\n" {
                             break;
                         }
+                        if let Some((k, v)) = h.split_once(':') {
+                            if k.eq_ignore_ascii_case("if-none-match") {
+                                inm = Some(v.trim().to_string());
+                            }
+                        }
                     }
                     let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                    requests.lock().unwrap().push((path.clone(), inm.clone()));
                     let mut w = stream;
                     match files.lock().unwrap().get(&path) {
+                        Some(b) if inm.as_deref() == Some(etag_of(b).as_str()) => {
+                            let _ = write!(w, "HTTP/1.1 304 Not Modified\r\nETag: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", etag_of(b));
+                        }
                         Some(b) => {
-                            let _ = write!(w, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len());
+                            let _ = write!(w, "HTTP/1.1 200 OK\r\nETag: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", etag_of(b), b.len());
                             let _ = w.write_all(b);
                         }
                         None => {
@@ -1117,7 +1433,7 @@ mod tests {
                 });
             }
         });
-        base
+        (base, log)
     }
 
     const TEST_PK: &str = include_str!("testdata/test.key.pub");
@@ -1312,5 +1628,327 @@ mod tests {
             None,
         );
         assert_eq!(other_key.info("pg").unwrap().available, "1.0.0");
+    }
+
+    const E2E_INDEX: &[u8] = include_bytes!("testdata/e2e-index.json");
+    const E2E_SIG: &[u8] = include_bytes!("testdata/e2e-index.json.sig");
+
+    fn gz(bytes: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        enc.write_all(bytes).unwrap();
+        enc.finish().unwrap()
+    }
+
+    /// The signed e2e index (seq 200) and its signature, served from `/d`.
+    fn e2e_files(index_gz: Option<Vec<u8>>, plain: &[u8]) -> HashMap<String, Vec<u8>> {
+        let mut files = HashMap::from([
+            ("/d/index-t.json".to_string(), plain.to_vec()),
+            ("/d/index-t.json.sig".to_string(), E2E_SIG.to_vec()),
+        ]);
+        if let Some(gz) = index_gz {
+            files.insert("/d/index-t.json.gz".to_string(), gz);
+        }
+        files
+    }
+
+    /// An updater of the floor 1.0.0 (nothing on disk: a check downloads
+    /// nothing) whose index is the one `base` serves.
+    fn updater_at(dir: &Path, base: &str) -> Arc<Updater> {
+        Updater::with(
+            catalog(),
+            vec![],
+            dir.to_path_buf(),
+            semver::Version::new(0, 2, 0),
+            TEST_PK.into(),
+            Some(format!("{base}/d/index-t.json")),
+            None,
+        )
+    }
+
+    fn requests(log: &Log) -> Vec<(String, Option<String>)> {
+        std::mem::take(&mut *log.lock().unwrap())
+    }
+
+    fn not_matched(path: &str) -> (String, Option<String>) {
+        (path.to_string(), None)
+    }
+
+    /// The second check sends the ETag of the index it has and the 304
+    /// keeps it: no index, no signature downloaded. A restart sends it
+    /// too; without the cached copy there's nothing to compare with.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_unchanged_index_is_not_downloaded_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (base, log) = serve_logged(e2e_files(None, E2E_INDEX));
+        let up = updater_at(dir.path(), &base);
+        up.check().await.unwrap();
+        assert_eq!(up.info("pg").unwrap().available, "1.0.1");
+        // No .gz there (an older release): the plain file.
+        assert_eq!(
+            requests(&log),
+            [
+                not_matched("/d/index-t.json.gz"),
+                not_matched("/d/index-t.json"),
+                not_matched("/d/index-t.json.sig")
+            ]
+        );
+        let etag = etag_of(E2E_INDEX);
+        let conditional = [
+            not_matched("/d/index-t.json.gz"),
+            ("/d/index-t.json".to_string(), Some(etag.clone())),
+        ];
+        up.check().await.unwrap();
+        assert_eq!(requests(&log), conditional);
+        assert_eq!(up.info("pg").unwrap().available, "1.0.1");
+        assert_eq!(
+            std::fs::read(dir.path().join("index-t.json")).unwrap(),
+            E2E_INDEX
+        );
+
+        // A restart: the cached index and its ETag.
+        let again = updater_at(dir.path(), &base);
+        assert_eq!(again.info("pg").unwrap().available, "1.0.1");
+        again.check().await.unwrap();
+        assert_eq!(requests(&log), conditional);
+
+        // A 304 doesn't keep an index past its expiry.
+        again.inner.lock().unwrap().index.as_mut().unwrap().expires = Some(1);
+        let err = again.check().await.unwrap_err();
+        assert!(err.contains("venció"), "{err}");
+        requests(&log);
+
+        // ETag of another copy than the cached one (another seq): unused.
+        let saved = dir.path().join("index-t.json.etag");
+        let mut v: Validators = serde_json::from_slice(&std::fs::read(&saved).unwrap()).unwrap();
+        assert_eq!((v.seq, v.etag.as_deref()), (200, Some(etag.as_str())));
+        v.seq = 199;
+        std::fs::write(&saved, serde_json::to_vec(&v).unwrap()).unwrap();
+        updater_at(dir.path(), &base).check().await.unwrap();
+        assert_eq!(requests(&log)[1], not_matched("/d/index-t.json"));
+
+        // No cached index: the whole file, whatever ETag is saved.
+        std::fs::remove_file(dir.path().join("index-t.json")).unwrap();
+        let fresh = updater_at(dir.path(), &base);
+        assert_eq!(fresh.info("pg").unwrap().available, "1.0.0");
+        fresh.check().await.unwrap();
+        assert_eq!(requests(&log)[1], not_matched("/d/index-t.json"));
+        assert_eq!(fresh.info("pg").unwrap().available, "1.0.1");
+    }
+
+    /// With the gzipped copy published, only it and the signature are
+    /// downloaded; what's cached and verified is the plain, signed bytes.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_gzipped_index_is_preferred() {
+        let dir = tempfile::tempdir().unwrap();
+        // The plain file isn't even valid here: it must not be read.
+        let (base, log) = serve_logged(e2e_files(Some(gz(E2E_INDEX)), b"nope"));
+        let up = updater_at(dir.path(), &base);
+        up.check().await.unwrap();
+        assert_eq!(
+            requests(&log),
+            [
+                not_matched("/d/index-t.json.gz"),
+                not_matched("/d/index-t.json.sig")
+            ]
+        );
+        assert_eq!(up.info("pg").unwrap().available, "1.0.1");
+        assert_eq!(
+            std::fs::read(dir.path().join("index-t.json")).unwrap(),
+            E2E_INDEX
+        );
+        // Next time, only if the .gz changed.
+        up.check().await.unwrap();
+        assert_eq!(
+            requests(&log),
+            [(
+                "/d/index-t.json.gz".to_string(),
+                Some(etag_of(&gz(E2E_INDEX)))
+            )]
+        );
+        // A restart verifies the cached copy.
+        let offline = Updater::with(
+            catalog(),
+            vec![],
+            dir.path().to_path_buf(),
+            semver::Version::new(0, 2, 0),
+            TEST_PK.into(),
+            None,
+            None,
+        );
+        assert_eq!(offline.info("pg").unwrap().available, "1.0.1");
+    }
+
+    /// A gzipped index whose unpacked bytes aren't the signed ones is
+    /// refused, with no fallback to the plain copy and nothing cached; so
+    /// is one that isn't gzip, or unpacks past the limit.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_tampered_gzipped_index_is_refused() {
+        let tampered = String::from_utf8(E2E_INDEX.to_vec())
+            .unwrap()
+            .replace("\"9.0.0\"", "\"0.1.0\"");
+        assert_ne!(tampered.as_bytes(), E2E_INDEX);
+        for (gzipped, error) in [
+            (gz(tampered.as_bytes()), "firma"),
+            (vec![0x1f, 0x8b, 8, 0, 1, 2, 3], "no se pudo leer"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let (base, log) = serve_logged(e2e_files(Some(gzipped), E2E_INDEX));
+            let up = updater_at(dir.path(), &base);
+            let err = up.check().await.unwrap_err();
+            assert!(err.contains(error), "{err}");
+            assert!(!requests(&log).iter().any(|(p, _)| p == "/d/index-t.json"));
+            assert_eq!(up.info("pg").unwrap().available, "1.0.0");
+            assert!(up.inner.lock().unwrap().index.is_none());
+            assert!(!dir.path().join("index-t.json").exists());
+        }
+        let big = gz(&[b' '; 1000]);
+        assert_eq!(gunzip_max(&big, 1000).unwrap().len(), 1000);
+        let err = gunzip_max(&big, 999).unwrap_err();
+        assert!(err.contains("no se pudo leer"), "{err}");
+    }
+
+    /// Pruning drops only manifests the app never reads: every entry stays
+    /// (resolve, sizes and downloads work as before) and the in-use,
+    /// previous and pickable versions keep theirs.
+    #[test]
+    fn a_pruned_index_still_resolves_installs_and_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let up = updater(dir.path());
+        let yanked = |mut e: IndexEntry<Manifest>| {
+            e.yanked = Some("x".into());
+            e
+        };
+        let entries = [
+            ("0.9.0+p1.e3", entry("f090", None)),
+            (FLOOR, entry("f100", None)),
+            // The previous one, yanked since: still a rollback target.
+            ("1.0.1+p1.e3", yanked(entry("f101", None))),
+            ("1.0.2+p1.e3", entry("f102", None)),
+            ("1.0.3+p1.e3", entry("f103", None)),
+            ("1.0.4+p1.e3", entry("f104", Some("9.0.0"))),
+            ("1.0.5+p1.e3", yanked(entry("f105", None))),
+            ("2.0.0+p2.e3", entry("f200p2", None)),
+            ("2.0.0+p1.e4", entry("f200e4", None)),
+        ];
+        let mut index = Index {
+            target: "t".into(),
+            schema: 2,
+            seq: 1,
+            expires: None,
+            drivers: BTreeMap::from([
+                (
+                    "pg".to_string(),
+                    entries
+                        .iter()
+                        .map(|(k, e)| (k.to_string(), e.clone()))
+                        .collect::<BTreeMap<_, _>>(),
+                ),
+                (
+                    "elsewhere".to_string(),
+                    BTreeMap::from([("1.0.0+p1.e3".to_string(), entry("o", None))]),
+                ),
+            ]),
+        };
+        for id in ["1.0.1+p1.e3", "1.0.2+p1.e3"] {
+            touch(dir.path(), id);
+            up.inner.lock().unwrap().state.activate("pg", id);
+        }
+        let whole = index.clone();
+        let state = up.inner.lock().unwrap().state.clone();
+        up.prune(&mut index, &state);
+        let kept = |pkg: &str| -> Vec<String> {
+            index.drivers[pkg]
+                .iter()
+                .filter(|(_, e)| e.manifest.is_some())
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        assert_eq!(kept("pg"), ["1.0.1+p1.e3", "1.0.2+p1.e3", "1.0.3+p1.e3"]);
+        assert!(kept("elsewhere").is_empty());
+        // Every entry, with its file, is still there; the pick is the same.
+        assert_eq!(
+            index.drivers["pg"]
+                .values()
+                .map(|e| &e.file)
+                .collect::<Vec<_>>(),
+            whole.drivers["pg"]
+                .values()
+                .map(|e| &e.file)
+                .collect::<Vec<_>>()
+        );
+        let floor = DriverId::parse(FLOOR).unwrap();
+        let app = semver::Version::new(0, 2, 0);
+        let none = BTreeMap::new();
+        let pick = |i: &Index<Manifest>| {
+            let c = index::resolve(&floor, i.drivers.get("pg"), &app, &none);
+            (
+                c.id.to_string(),
+                c.needs_app.map(|(i, m)| format!("{i} {m}")),
+            )
+        };
+        assert_eq!(pick(&index), pick(&whole));
+        assert_eq!(pick(&index).0, "1.0.3+p1.e3");
+
+        up.inner.lock().unwrap().index = Some(index);
+        let i = up.info("pg").unwrap();
+        assert_eq!(
+            (
+                i.version.as_str(),
+                i.available.as_str(),
+                i.size,
+                i.previous.as_deref(),
+                i.min_app_needed.as_deref()
+            ),
+            ("1.0.2", "1.0.3", 20, Some("1.0.1"), Some("9.0.0"))
+        );
+        let inner = up.inner.lock().unwrap();
+        // The update downloads from the index's folder.
+        assert_eq!(
+            up.asset(&inner, "pg", "1.0.3+p1.e3").unwrap().1.file,
+            "f103"
+        );
+        // The manifests read: the active one, and the floor's from the catalog.
+        assert!(up
+            .manifest(&inner, "pg", "1.0.2+p1.e3")
+            .unwrap()
+            .contains("f102"));
+        assert_eq!(up.manifest(&inner, "pg", FLOOR).unwrap(), "[]");
+        drop(inner);
+        // The active one fails: back to the previous one, manifest and all;
+        // the newest is still the update.
+        up.mark_bad("pg", "1.0.2+p1.e3", "exited");
+        let inner = up.inner.lock().unwrap();
+        assert_eq!(up.active(&inner, "pg").as_deref(), Some("1.0.1+p1.e3"));
+        assert!(up
+            .manifest(&inner, "pg", "1.0.1+p1.e3")
+            .unwrap()
+            .contains("f101"));
+        assert_eq!(
+            up.choice(&inner, "pg").unwrap().id.to_string(),
+            "1.0.3+p1.e3"
+        );
+    }
+
+    /// The pick after a signed index comes in keeps only its manifests.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_checked_index_is_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let (base, _) = serve_logged(e2e_files(Some(gz(E2E_INDEX)), E2E_INDEX));
+        let up = updater_at(dir.path(), &base);
+        up.check().await.unwrap();
+        let kept = |up: &Updater| -> Vec<String> {
+            up.inner.lock().unwrap().index.as_ref().unwrap().drivers["pg"]
+                .iter()
+                .filter(|(_, e)| e.manifest.is_some())
+                .map(|(k, _)| k.clone())
+                .collect()
+        };
+        // 1.0.2 needs app 9.0.0, 1.0.3 is yanked.
+        assert_eq!(kept(&up), ["1.0.1+p1.e3"]);
+        assert_eq!(
+            kept(&updater_at(dir.path(), "http://127.0.0.1:1")),
+            ["1.0.1+p1.e3"]
+        );
     }
 }

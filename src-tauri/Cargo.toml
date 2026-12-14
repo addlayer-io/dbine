@@ -15,6 +15,9 @@ path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+# build.rs packs the translation catalogs (zstd, as read at run time).
+serde_json = "1"
+zstd = "0.13"
 # Same as the list in [dependencies], for the build tools (build scripts and
 # macros) that generate the app's code.
 bitflags = { version = "2", optional = true, features = ["std"] }
@@ -120,8 +123,10 @@ rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["std", 
 # The private-key half of that RSA (and of Bitwarden's) runs in AWS-LC, in
 # constant time: `rsa` only builds and encodes the keys (RUSTSEC-2023-0071,
 # secret_sources/rsa_lc.rs). Both are already in the tree through rustls.
+# aws-lc-sys must be the version aws-lc-rs uses, or the binary links AWS-LC
+# twice (+0.69 MB); a test in rsa_lc.rs checks Cargo.lock has only one.
 aws-lc-rs = "1"
-aws-lc-sys = "0.46"
+aws-lc-sys = "0.47"
 # CyberArk's Central Credential Provider: a client certificate in a PKCS#12
 # file, or a PEM key encrypted with a passphrase (PKCS#8).
 p12-keystore = "0.4"

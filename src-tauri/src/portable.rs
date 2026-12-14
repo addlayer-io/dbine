@@ -4,9 +4,17 @@
 //! itself by swapping its own file (commands/updates.rs), never by running
 //! the NSIS setup, which would leave an installed copy behind.
 //!
+//! The update it downloads is that exe compressed with zstd
+//! (`DBine_x64-portable.exe.zst`, entry `windows-x86_64-portable-zst`,
+//! about 0.29 of the exe's size). The updater checks the payload's
+//! signature over the compressed bytes, as published, before anything here
+//! sees them; `replace_self` only inflates the verified payload into
+//! `<exe>.new`. The exe on disk is the plain, uncompressed exe.
+//!
 //! Only Windows calls it; the tests run everywhere.
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -66,17 +74,20 @@ pub fn folder_writable(dir: &Path) -> bool {
 const RENAME_ATTEMPTS: u32 = 10;
 const RENAME_PAUSE: Duration = Duration::from_millis(500);
 
-/// Puts `bytes` (the new, already verified exe) in place of `exe`, the
-/// running one, which Windows lets a process rename but not overwrite. The
-/// running copy is kept as `<exe>.old` until the next start removes it. If
-/// any step fails, `exe` is put back as it was.
-pub fn replace_self(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
+/// Puts the new exe in place of `exe`, the running one, which Windows lets
+/// a process rename but not overwrite. `payload` is the update as
+/// downloaded and verified: the new exe compressed with zstd, inflated
+/// straight to `<exe>.new` on disk. The running copy is kept as
+/// `<exe>.old` until the next start removes it. If any step fails
+/// (a payload that isn't a zstd frame or doesn't inflate to an exe
+/// included), `exe` is put back as it was and nothing is left behind.
+pub fn replace_self(exe: &Path, payload: &[u8]) -> std::io::Result<()> {
     let new = sibling(exe, ".new");
     let old = sibling(exe, ".old");
     let rename = |from: &Path, to: &Path| {
         retrying(RENAME_ATTEMPTS, RENAME_PAUSE, || std::fs::rename(from, to))
     };
-    if let Err(e) = std::fs::write(&new, bytes) {
+    if let Err(e) = inflate_to(payload, &new, MAX_EXE) {
         let _ = std::fs::remove_file(&new);
         return Err(e);
     }
@@ -92,6 +103,50 @@ pub fn replace_self(exe: &Path, bytes: &[u8]) -> std::io::Result<()> {
         return Err(e);
     }
     Ok(())
+}
+
+/// The first bytes of a zstd frame (RFC 8878).
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xB5, 0x2F, 0xFD];
+/// The most an inflated payload may write: DBine's exe is ~150 MB, so a
+/// payload past this is refused instead of filling the disk.
+const MAX_EXE: u64 = 1 << 30;
+
+/// Inflates the zstd `payload` into a new file at `dest`, streaming (the
+/// whole exe is never in memory), and flushes it to disk. Refuses anything
+/// that isn't a zstd frame, a frame that is corrupt (its checksum
+/// included), trailing bytes after it, an output that isn't a Windows
+/// executable (`MZ`) or one larger than `max` bytes. On error `dest` may be
+/// left partly written: the caller removes it.
+fn inflate_to(payload: &[u8], dest: &Path, max: u64) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    if !payload.starts_with(&ZSTD_MAGIC) {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "the update is not a zstd payload",
+        ));
+    }
+    let mut decoder = zstd::stream::read::Decoder::with_buffer(payload)?;
+    let mut head = [0u8; 2];
+    decoder.read_exact(&mut head)?;
+    if head != *b"MZ" {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "the update does not inflate to a Windows executable",
+        ));
+    }
+    let mut out = BufWriter::new(std::fs::File::create(dest)?);
+    out.write_all(&head)?;
+    let limit = max.saturating_sub(head.len() as u64);
+    let rest = std::io::copy(&mut (&mut decoder).take(limit), &mut out)?;
+    // Anything left past the cap: the payload is refused.
+    if rest == limit && decoder.read(&mut [0u8; 1])? != 0 {
+        return Err(Error::new(
+            ErrorKind::InvalidData,
+            "the update inflates past the size limit",
+        ));
+    }
+    let file = out.into_inner().map_err(|e| e.into_error())?;
+    file.sync_all()
 }
 
 /// `op`, tried up to `attempts` times with `pause` between tries, until it
@@ -173,6 +228,15 @@ mod tests {
         fs::read_to_string(p).unwrap()
     }
 
+    /// The update as the release publishes it: `exe` compressed with zstd
+    /// (with its checksum, as `zstd -19` writes it).
+    fn payload(exe: &[u8]) -> Vec<u8> {
+        let mut enc = zstd::stream::write::Encoder::new(Vec::new(), 19).unwrap();
+        enc.include_checksum(true).unwrap();
+        enc.write_all(exe).unwrap();
+        enc.finish().unwrap()
+    }
+
     #[test]
     fn portable_only_for_an_unbundled_windows_release_build() {
         use BundleType::*;
@@ -231,42 +295,109 @@ mod tests {
     #[test]
     fn replaces_the_exe_and_keeps_the_old_one_aside() {
         let s = Scratch::new("replace");
-        let exe = s.exe("DBine_x64-portable.exe", "v1");
-        replace_self(&exe, b"v2").unwrap();
-        assert_eq!(read(&exe), "v2");
-        assert_eq!(read(&sibling(&exe, ".old")), "v1");
+        let exe = s.exe("DBine_x64-portable.exe", "MZv1");
+        replace_self(&exe, &payload(b"MZv2")).unwrap();
+        assert_eq!(read(&exe), "MZv2");
+        assert_eq!(read(&sibling(&exe, ".old")), "MZv1");
         assert!(!sibling(&exe, ".new").exists());
     }
 
     #[test]
     fn uses_the_running_exe_name_even_when_renamed() {
         let s = Scratch::new("renamed");
-        let exe = s.exe("DBine_x64-portable (1).exe", "v1");
-        replace_self(&exe, b"v2").unwrap();
-        assert_eq!(read(&exe), "v2");
-        assert_eq!(read(&s.0.join("DBine_x64-portable (1).exe.old")), "v1");
+        let exe = s.exe("DBine_x64-portable (1).exe", "MZv1");
+        replace_self(&exe, &payload(b"MZv2")).unwrap();
+        assert_eq!(read(&exe), "MZv2");
+        assert_eq!(read(&s.0.join("DBine_x64-portable (1).exe.old")), "MZv1");
         assert!(!s.0.join("DBine_x64-portable.exe").exists());
     }
 
     #[test]
     fn a_stale_old_copy_does_not_block_the_replace() {
         let s = Scratch::new("stale");
-        let exe = s.exe("dbine.exe", "v1");
-        s.exe("dbine.exe.old", "v0");
-        replace_self(&exe, b"v2").unwrap();
-        assert_eq!(read(&exe), "v2");
-        assert_eq!(read(&sibling(&exe, ".old")), "v1");
+        let exe = s.exe("dbine.exe", "MZv1");
+        s.exe("dbine.exe.old", "MZv0");
+        replace_self(&exe, &payload(b"MZv2")).unwrap();
+        assert_eq!(read(&exe), "MZv2");
+        assert_eq!(read(&sibling(&exe, ".old")), "MZv1");
     }
 
     #[test]
     fn a_failed_write_leaves_the_exe_untouched() {
         let s = Scratch::new("failed");
-        let exe = s.exe("dbine.exe", "v1");
+        let exe = s.exe("dbine.exe", "MZv1");
         // A folder where the new file would go: writing it fails.
         fs::create_dir(sibling(&exe, ".new")).unwrap();
-        assert!(replace_self(&exe, b"v2").is_err());
-        assert_eq!(read(&exe), "v1");
+        assert!(replace_self(&exe, &payload(b"MZv2")).is_err());
+        assert_eq!(read(&exe), "MZv1");
         assert!(!sibling(&exe, ".old").exists());
+    }
+
+    /// `replace_self` refused `payload`: the running exe is as it was and
+    /// neither `.new` nor `.old` is left.
+    fn refused(name: &str, payload: &[u8]) {
+        let s = Scratch::new(name);
+        let exe = s.exe("dbine.exe", "MZv1");
+        let err = replace_self(&exe, payload).unwrap_err();
+        assert_eq!(read(&exe), "MZv1", "{err}");
+        assert!(!sibling(&exe, ".new").exists(), "{err}");
+        assert!(!sibling(&exe, ".old").exists(), "{err}");
+    }
+
+    #[test]
+    fn inflates_a_large_payload_to_the_exact_exe() {
+        let s = Scratch::new("large");
+        let exe = s.exe("dbine.exe", "MZv1");
+        // Several MB, past the decoder's internal buffers: streamed in pieces.
+        let mut big = b"MZ".to_vec();
+        big.extend((0..6_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8));
+        let packed = payload(&big);
+        assert!(packed.len() < big.len());
+        replace_self(&exe, &packed).unwrap();
+        assert_eq!(fs::read(&exe).unwrap(), big);
+    }
+
+    #[test]
+    fn the_raw_exe_is_refused_as_a_payload() {
+        // The plain exe (the `windows-x86_64-portable` entry) is not what
+        // this build downloads: nothing is written.
+        refused("raw", b"MZv2 uncompressed");
+    }
+
+    #[test]
+    fn a_corrupt_payload_is_refused() {
+        let mut p = payload(b"MZ the new exe, long enough to have a body to flip");
+        let at = p.len() - 6;
+        p[at] ^= 0xFF;
+        refused("corrupt", &p);
+    }
+
+    #[test]
+    fn a_truncated_payload_is_refused() {
+        let p = payload(b"MZ the new exe, long enough to be cut short");
+        refused("truncated", &p[..p.len() - 5]);
+    }
+
+    #[test]
+    fn bytes_after_the_frame_are_refused() {
+        let mut p = payload(b"MZv2");
+        p.extend_from_slice(b"trailing");
+        refused("trailing", &p);
+    }
+
+    #[test]
+    fn a_payload_that_is_not_an_exe_is_refused() {
+        refused("notexe", &payload(b"#!/bin/sh\necho not an exe"));
+    }
+
+    #[test]
+    fn a_payload_past_the_size_cap_is_refused() {
+        let s = Scratch::new("cap");
+        let dest = s.0.join("out.new");
+        let p = payload(&[b"MZ".as_slice(), &[0u8; 100]].concat());
+        assert!(inflate_to(&p, &dest, 101).is_err());
+        assert!(inflate_to(&p, &dest, 102).is_ok());
+        assert_eq!(fs::read(&dest).unwrap().len(), 102);
     }
 
     #[test]

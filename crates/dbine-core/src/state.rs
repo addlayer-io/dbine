@@ -340,6 +340,40 @@ pub struct StateStore {
 /// own bookkeeping): they don't count as changes and never leave it.
 pub const LOCAL_PREFIX: &str = "local.";
 
+/// Writes one history entry (and, now and then, drops the oldest over
+/// [`HISTORY_MAX`]); returns its id.
+fn insert_history(c: &Connection, e: &HistoryEntry) -> Result<i64> {
+    c.execute(
+        "INSERT INTO query_history (connection_id, connection_name, driver, host, database, sql, started_at, duration_ms, rows, error, query_id, project_id, file_path)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            e.connection_id,
+            e.connection_name,
+            e.driver,
+            e.host,
+            e.database,
+            e.sql,
+            e.started_at,
+            e.duration_ms as i64,
+            e.rows.map(|r| r as i64),
+            e.error,
+            e.query_id,
+            e.project_id,
+            e.file_path
+        ],
+    )
+    .map_err(db_err)?;
+    let id = c.last_insert_rowid();
+    if id % 200 == 0 {
+        c.execute(
+            "DELETE FROM query_history WHERE id <= ?1",
+            [id - HISTORY_MAX],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(id)
+}
+
 pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -360,6 +394,9 @@ impl StateStore {
     pub(crate) fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             -- After each checkpoint the WAL goes back to at most this size,
+             -- instead of keeping the largest it ever reached.
+             PRAGMA journal_size_limit = 1048576;
              PRAGMA foreign_keys = ON;
              -- A scheduled task (`dbine --run-task`) can write while the app is open.
              PRAGMA busy_timeout = 5000;
@@ -702,6 +739,28 @@ impl StateStore {
             bump(&c)?;
         }
         Ok(())
+    }
+
+    /// The state file, or `None` for a store in memory.
+    pub fn path(&self) -> Option<std::path::PathBuf> {
+        let c = self.lock().ok()?;
+        c.path().filter(|p| !p.is_empty()).map(Into::into)
+    }
+
+    /// At a clean quit: the WAL goes into the state file and is emptied,
+    /// so the next start has nothing to replay. Waits only briefly for
+    /// another process's open transaction (a scheduled run); then the WAL
+    /// stays for the next checkpoint. `true` when it was emptied.
+    pub fn checkpoint_at_quit(&self) -> Result<bool> {
+        let c = self.lock()?;
+        c.busy_timeout(std::time::Duration::from_millis(250))
+            .map_err(db_err)?;
+        let busy = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            r.get::<_, i64>(0)
+        });
+        c.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(db_err)?;
+        Ok(busy.map_err(db_err)? == 0)
     }
 
     pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
@@ -1817,40 +1876,59 @@ impl StateStore {
 
     pub fn add_history(&self, e: &HistoryEntry) -> Result<()> {
         let c = self.lock()?;
-        c.execute(
-            "INSERT INTO query_history (connection_id, connection_name, driver, host, database, sql, started_at, duration_ms, rows, error, query_id, project_id, file_path)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                e.connection_id,
-                e.connection_name,
-                e.driver,
-                e.host,
-                e.database,
-                e.sql,
-                e.started_at,
-                e.duration_ms as i64,
-                e.rows.map(|r| r as i64),
-                e.error,
-                e.query_id,
-                e.project_id,
-                e.file_path
-            ],
-        )
-        .map_err(db_err)?;
-        let id = c.last_insert_rowid();
-        if id % 200 == 0 {
-            c.execute(
-                "DELETE FROM query_history WHERE id <= ?1",
-                [id - HISTORY_MAX],
-            )
-            .map_err(db_err)?;
-        }
+        let id = insert_history(&c, e)?;
         drop(c);
+        self.notify_history(e, id);
+        Ok(())
+    }
+
+    fn notify_history(&self, e: &HistoryEntry, id: i64) {
         self.notify(
             StateChange::new("history", Some(&id.to_string()))
                 .scoped(&e.connection_id, Some(&e.database)),
         );
-        Ok(())
+    }
+
+    /// The end of an editor run in one transaction, so one commit: its
+    /// history entry ([`Self::add_history`]) and its statements' times
+    /// (`record_statement_times`, as `(connection, database, times)`).
+    /// Either may be missing. Each part goes in on its own: one that fails
+    /// doesn't keep the other out (its error is returned after the commit).
+    pub fn record_run_end(
+        &self,
+        history: Option<&HistoryEntry>,
+        times: Option<(&str, &str, &[crate::statement_times::StatementTime])>,
+    ) -> Result<()> {
+        let mut c = self.lock()?;
+        let mut tx = c.transaction().map_err(db_err)?;
+        let mut failed = None;
+        let mut id = None;
+        if let Some(e) = history {
+            let sp = tx.savepoint().map_err(db_err)?;
+            match insert_history(&sp, e) {
+                Ok(row) => {
+                    sp.commit().map_err(db_err)?;
+                    id = Some(row);
+                }
+                Err(err) => failed = Some(err),
+            }
+        }
+        if let Some((connection_id, database, times)) = times {
+            let sp = tx.savepoint().map_err(db_err)?;
+            match crate::statement_times::write_statement_times(&sp, connection_id, database, times)
+            {
+                Ok(()) => sp.commit().map_err(db_err)?,
+                Err(err) => {
+                    failed.get_or_insert(err);
+                }
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        drop(c);
+        if let (Some(e), Some(id)) = (history, id) {
+            self.notify_history(e, id);
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Newest first; `search` matches the text, the host, the database or the
@@ -2233,6 +2311,24 @@ impl StateStore {
         drop(c);
         self.notify(StateChange::new("task_run", Some(&run.task_id)));
         Ok(())
+    }
+
+    /// The runs still going (or that stopped without ending: a process that
+    /// died leaves its run like this).
+    pub fn running_task_runs(&self) -> Result<Vec<TaskRun>> {
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare("SELECT run_json FROM task_runs WHERE status = 'running'")
+            .map_err(db_err)?;
+        let rows: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .map_err(db_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(db_err)?;
+        Ok(rows
+            .iter()
+            .filter_map(|j| serde_json::from_str(j).ok())
+            .collect())
     }
 
     /// A task's runs (all tasks' when `None`), newest first.
@@ -4698,5 +4794,118 @@ mod tests {
             StateStore::open(&path).is_ok(),
             "opening it again changes nothing"
         );
+    }
+
+    /// The commits in a state file's WAL: frames whose header carries the
+    /// database size after the commit.
+    fn wal_commits(state: &Path) -> usize {
+        let mut wal = state.as_os_str().to_owned();
+        wal.push("-wal");
+        let bytes = std::fs::read(&wal).unwrap_or_default();
+        if bytes.len() < 32 {
+            return 0;
+        }
+        let page = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        bytes[32..]
+            .chunks(24 + page)
+            .filter(|f| f.len() == 24 + page && f[4..8] != [0, 0, 0, 0])
+            .count()
+    }
+
+    fn wal_len(state: &Path) -> u64 {
+        let mut wal = state.as_os_str().to_owned();
+        wal.push("-wal");
+        std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0)
+    }
+
+    /// The WAL goes back to 1 MiB after a checkpoint instead of keeping its
+    /// largest size, and a clean quit empties it.
+    #[test]
+    fn state_wal_is_bounded_and_emptied_at_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dbine-state.sqlite");
+        let s = StateStore::open(&path).unwrap();
+        // The same file (SQLite may name it by its resolved path).
+        assert_eq!(
+            s.path().map(|p| p.canonicalize().unwrap()),
+            Some(path.canonicalize().unwrap())
+        );
+        assert_eq!(StateStore::open_in_memory().unwrap().path(), None);
+        let limit: i64 = s
+            .lock()
+            .unwrap()
+            .query_row("PRAGMA journal_size_limit", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(limit, 1_048_576);
+
+        // One big write (8 MB of WAL), checkpointed on its own, then a
+        // small one: the WAL starts over, cut back to the limit.
+        let big = serde_json::json!("x".repeat(8 << 20));
+        s.set_setting("local.big", Some(&big)).unwrap();
+        assert!(wal_len(&path) > 8 << 20);
+        s.set_setting("local.big", None).unwrap();
+        s.set_setting("local.small", Some(&serde_json::json!(1)))
+            .unwrap();
+        assert!(wal_len(&path) <= 1 << 20, "{}", wal_len(&path));
+
+        assert!(s.checkpoint_at_quit().unwrap());
+        assert_eq!(wal_len(&path), 0, "nothing to replay at the next start");
+        drop(s);
+        let again = StateStore::open(&path).unwrap();
+        assert_eq!(
+            again.get_setting("local.small").unwrap(),
+            Some(serde_json::json!(1))
+        );
+    }
+
+    /// An editor run's end is one commit: its history entry and its
+    /// statements' times; the history panel is told once.
+    #[test]
+    fn a_runs_end_is_one_commit() {
+        use crate::statement_times::StatementTime;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dbine-state.sqlite");
+        let s = StateStore::open(&path).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        s.set_change_hook(Box::new(move |c| sink.lock().unwrap().push(c.kind)));
+        assert!(s.checkpoint_at_quit().unwrap());
+        assert_eq!(wal_commits(&path), 0);
+        let h = HistoryEntry {
+            connection_id: "c1".into(),
+            database: "db".into(),
+            sql: "select 1; select 2".into(),
+            started_at: now(),
+            ..Default::default()
+        };
+        let times = [
+            StatementTime {
+                sql: "select 1".into(),
+                duration_ms: 40,
+                ok: true,
+            },
+            StatementTime {
+                sql: "select 2".into(),
+                duration_ms: 60,
+                ok: true,
+            },
+        ];
+        s.record_run_end(Some(&h), Some(("c1", "db", &times)))
+            .unwrap();
+        assert_eq!(wal_commits(&path), 1);
+        assert_eq!(*seen.lock().unwrap(), ["history"]);
+        let listed = s.list_history(None, None, 10).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].sql, "select 1; select 2");
+        let estimate = s.statement_estimate("c1", "db", "select 2").unwrap();
+        assert_eq!(estimate.map(|e| e.ms), Some(60));
+
+        // Either part alone; times only tell no window.
+        s.record_run_end(None, Some(("c1", "db", &times[..1])))
+            .unwrap();
+        s.record_run_end(Some(&h), None).unwrap();
+        assert_eq!(wal_commits(&path), 3);
+        assert_eq!(*seen.lock().unwrap(), ["history", "history"]);
+        assert_eq!(s.list_history(None, None, 10).unwrap().len(), 2);
     }
 }

@@ -58349,7 +58349,8 @@
   "crates/drivers/mysql/src/monitor.rs"
  ],
  "catálogo de drivers ilegible: {0}": [
-  "crates/dbine-drivers/src/lib.rs"
+  "crates/dbine-drivers/src/lib.rs",
+  "crates/dbine-plugin/src/updater.rs"
  ],
  "catálogo del origen: el usuario no puede leer el catálogo completo; clonar necesita VIEW DEFINITION en la base de origen y SELECT sobre sys.sql_expression_dependencies (como db_owner): {0}": [
   "crates/drivers/sqlserver/src/clone.rs"
@@ -61052,6 +61053,9 @@
  ],
  "el resultado no tiene las mismas columnas que en la primera base": [
   "src-tauri/src/commands/export.rs"
+ ],
+ "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": [
+  "crates/dbine-plugin/src/host.rs"
  ],
  "el rol actual no ve ninguna tarea: Snowflake muestra solo aquellas sobre las que tiene algún privilegio": [
   "crates/drivers/snowflake/src/jobs.rs"

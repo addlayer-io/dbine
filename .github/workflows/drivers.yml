@@ -144,7 +144,7 @@ jobs:
 
   # Only once every target built: a driver goes out everywhere or nowhere.
   # The host files first, then the index (merged into the one published
-  # now, signed with the updater key, with its .sig).
+  # now, signed with the updater key, with its .sig and its .gz).
   publish:
     permissions:
       contents: write

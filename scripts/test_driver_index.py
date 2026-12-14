@@ -6,6 +6,7 @@ Signatures are made with a throwaway key, in Python or (with `cargo tauri`
 installed) with the real `tauri signer`; never with the updater key.
 """
 
+import gzip
 import importlib.util
 import json
 import os
@@ -270,6 +271,8 @@ class UpdatePublished(unittest.TestCase):
         def gh(*args):
             if args[:2] == ("release", "upload"):
                 self.uploads += 1
+                self.uploaded = [pathlib.Path(a).name for a in args[3:] if a != "--clobber"]
+                self.gz = pathlib.Path(args[5]).read_bytes()
                 self.published = json.loads(pathlib.Path(args[3]).read_text())
                 if self.overwrite_once:
                     # Another run, which read the index before us, uploads after us.
@@ -293,6 +296,16 @@ class UpdatePublished(unittest.TestCase):
         self.assertEqual(sorted(self.published["drivers"]), ["other", "pg"])
         self.assertGreater(self.published["seq"], 10)
         self.assertEqual(self.published["schema"], 2)
+
+    def test_uploads_the_gzipped_copy_of_the_signed_bytes(self):
+        di.update_published("t", lambda i: di.merge(i, self.local(), ["pg.gz"]), self.tmp)
+        self.assertEqual(self.uploaded, ["index-t.json", "index-t.json.sig", "index-t.json.gz"])
+        signed = (self.tmp / "out" / "index-t.json").read_bytes()
+        # The same bytes the .sig is of (the app checks it after unpacking),
+        # and the same file for the same bytes.
+        self.assertEqual(gzip.decompress(self.gz), signed)
+        self.assertEqual(di.write_gz(self.tmp / "out" / "index-t.json").read_bytes(), self.gz)
+        self.assertLess(len(self.gz), len(signed))
 
     def test_lost_write_is_redone(self):
         self.overwrite_once = {"target": "t", "seq": 11, "drivers": {"other": {}, "mysql": {"0.2.0+p1.e3": entry("my.gz")}}}

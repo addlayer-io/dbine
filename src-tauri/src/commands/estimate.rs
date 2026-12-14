@@ -553,29 +553,31 @@ impl RunEta {
         self.watch.stop();
     }
 
-    /// Records the statements that ended (`whole`: the run's time and
-    /// whether it failed, when it ended on its own). Never fails the run.
-    pub(crate) async fn finish(mut self, sql: &str, whole: Option<(u64, bool)>) {
+    /// The statements that ended (`whole`: the run's time and whether it
+    /// failed, when it ended on its own), as `(connection, database,
+    /// times)` for the run's end to record (`StateStore::record_run_end`).
+    /// `None` when there's nothing to record.
+    pub(crate) async fn finish(
+        mut self,
+        sql: &str,
+        whole: Option<(u64, bool)>,
+    ) -> Option<(String, String, Vec<StatementTime>)> {
         self.watch.stop();
-        let Some(local) = self.local.take() else {
-            return;
-        };
+        let local = self.local.take()?;
         // After the estimate read the store: this run isn't its own estimate.
         let units = match local.await {
             Ok(u) => u,
             Err(e) => {
                 tracing::debug!(%e, "the run's estimate did not finish");
-                return;
+                return None;
             }
         };
         let times = self.watch.times(&units, sql, whole);
-        if let Err(e) =
-            self.state
-                .store
-                .record_statement_times(&self.connection_id, &self.database, &times)
-        {
-            tracing::warn!(%e, "could not record the statements' times");
-        }
+        Some((
+            std::mem::take(&mut self.connection_id),
+            std::mem::take(&mut self.database),
+            times,
+        ))
     }
 }
 

@@ -24,8 +24,8 @@ use std::io::{self, Read, Write};
 pub const PROTOCOL: u32 = 1;
 
 /// Biggest frame accepted (a result page, a schema…); anything bigger is a
-/// broken stream.
-const MAX_FRAME: usize = 512 * 1024 * 1024;
+/// broken stream. A host never sends one (`host::fitted`).
+pub const MAX_FRAME: usize = 512 * 1024 * 1024;
 
 /// Batches of a transfer in flight between app and host, not yet taken by
 /// the other side (`BatchAck`): what bounds a transfer's memory.
@@ -1211,11 +1211,20 @@ impl From<WireError> for Error {
 }
 
 pub fn write_frame<T: Serialize>(w: &mut impl Write, msg: &T) -> io::Result<()> {
-    let body = rmp_serde::to_vec_named(msg).map_err(io::Error::other)?;
+    write_body(w, &frame_body(msg)?)
+}
+
+/// A message's frame body, as [`write_frame`] writes it.
+pub fn frame_body<T: Serialize>(msg: &T) -> io::Result<Vec<u8>> {
+    rmp_serde::to_vec_named(msg).map_err(io::Error::other)
+}
+
+/// Write a frame whose body [`frame_body`] made.
+pub fn write_body(w: &mut impl Write, body: &[u8]) -> io::Result<()> {
     let len =
         u32::try_from(body.len()).map_err(|_| io::Error::other("mensaje demasiado grande"))?;
     w.write_all(&len.to_le_bytes())?;
-    w.write_all(&body)?;
+    w.write_all(body)?;
     w.flush()
 }
 

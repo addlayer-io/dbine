@@ -21033,6 +21033,7 @@
   "Últimas actualizaciones": "Последние обновления",
   "en la base {0}: {1}": "в базе {0}: {1}",
   "el resultado no tiene las mismas columnas que en la primera base": "в результате нет тех же столбцов, что в первой базе",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "результат занимает {0} МБ — больше {1} МБ, которые принимает канал с драйвером: уменьшите лимит строк",
   "este motor todavía no lista sus objetos por páginas": "этот движок пока не выводит свои объекты постранично",
   "\n# FT.INFO de este servidor no informa la configuración de {0}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.": "\n# FT.INFO этого сервера не сообщает конфигурацию {0}: укажите её алгоритм, TYPE, DIM и DISTANCE_METRIC перед выполнением.",
   " (un índice sobre la columna convertida a halfvec llega a 4000)": " (индекс по столбцу, приведённому к halfvec, допускает до 4000)",

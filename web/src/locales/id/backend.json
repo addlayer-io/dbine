@@ -21035,6 +21035,7 @@
   "{0}: pg_proc listed no functions": "{0}: pg_proc listed no functions",
   "en la base {0}: {1}": "di basis data {0}: {1}",
   "el resultado no tiene las mismas columnas que en la primera base": "hasil tidak memiliki kolom yang sama dengan basis data pertama",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "hasil berukuran {0} MB, lebih dari {1} MB yang diterima saluran dengan driver: turunkan batas baris",
   "este motor todavía no lista sus objetos por páginas": "mesin ini belum menampilkan objeknya per halaman",
   "\n# FT.INFO de este servidor no informa la configuración de {0}: completá su algoritmo, TYPE, DIM y DISTANCE_METRIC antes de ejecutarlo.": "\n# FT.INFO server ini tidak melaporkan konfigurasi {0}: lengkapi algoritma, TYPE, DIM, dan DISTANCE_METRIC sebelum menjalankannya.",
   " (un índice sobre la columna convertida a halfvec llega a 4000)": " (indeks pada kolom yang dikonversi ke halfvec mencapai 4000)",

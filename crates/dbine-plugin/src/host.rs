@@ -4,8 +4,8 @@
 //! others and a cancel reaches the session while it runs.
 
 use crate::proto::{
-    read_frame, read_raw, unknown_call, write_frame, Call, DriverMeta, FromHost, Hello, Ready,
-    Reply, ToHost, WireError, BATCH_WINDOW, PROTOCOL,
+    frame_body, read_frame, read_raw, unknown_call, write_body, write_frame, Call, DriverMeta,
+    FromHost, Hello, Ready, Reply, ToHost, WireError, BATCH_WINDOW, MAX_FRAME, PROTOCOL,
 };
 use dbine_driver::transfer::{BatchSink, BatchSinkRef, BatchSource, RowBatch, TransferColumn};
 use dbine_driver::{
@@ -113,6 +113,41 @@ fn off_worker<R>(f: impl FnOnce() -> R) -> R {
     }
 }
 
+/// `msg`'s frame body, within the `limit` the app reads (`MAX_FRAME`). The
+/// app drops the whole channel on a bigger frame, failing every call of
+/// this host, so a run whose rows don't fit (a high row limit, "Todas")
+/// answers its own call with an error instead, and a statement's live
+/// report goes without its rows (the run's reply has them, or says they
+/// don't fit). Anything else goes as it is.
+fn fitted(msg: FromHost, limit: usize) -> io::Result<Vec<u8>> {
+    let body = frame_body(&msg)?;
+    if body.len() <= limit {
+        return Ok(body);
+    }
+    const MIB: usize = 1024 * 1024;
+    match msg {
+        FromHost::Reply { id, .. } => {
+            let e = Error::State(format!(
+                "el resultado ocupa {} MB, más de los {} MB que admite el canal con el driver: bajá el límite de filas",
+                body.len().div_ceil(MIB),
+                limit / MIB
+            ));
+            frame_body(&FromHost::Reply {
+                id,
+                result: Err(WireError::from(&e)),
+            })
+        }
+        FromHost::StatementEnded { id, mut end } => {
+            for r in &mut end.results {
+                r.rows = Vec::new();
+                r.row_keys = None;
+            }
+            frame_body(&FromHost::StatementEnded { id, end })
+        }
+        _ => Ok(body),
+    }
+}
+
 /// Queue a frame for the writer; a full queue is waited for off the workers.
 fn send(tx: &SyncSender<FromHost>, msg: FromHost) -> io::Result<()> {
     use std::sync::mpsc::TrySendError;
@@ -177,7 +212,10 @@ fn serve(package: &str, drivers: Vec<Arc<dyn Driver>>, proto_out: std::fs::File)
     let (tx, rx) = sync_channel::<FromHost>(QUEUE);
     let writer = std::thread::spawn(move || {
         for msg in rx {
-            if write_frame(&mut out, &msg).is_err() {
+            let Ok(body) = fitted(msg, MAX_FRAME) else {
+                break;
+            };
+            if write_body(&mut out, &body).is_err() {
                 break;
             }
         }
@@ -1778,6 +1816,71 @@ fn take_stdout() -> std::fs::File {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// A run whose rows don't fit a frame answers its call with an error
+    /// (the channel, and every other call on it, stays up); a statement's
+    /// live report goes without its rows; what fits goes untouched.
+    #[test]
+    fn frames_never_outgrow_what_the_app_reads() {
+        let rows: Vec<Vec<Value>> = (0..2_000)
+            .map(|i| vec![Value::from(i), Value::from("some text")])
+            .collect();
+        let result = dbine_driver::StatementResult {
+            rows,
+            total_rows: 2_000,
+            ..Default::default()
+        };
+        let mut out = QueryOutcome::default();
+        out.results.push(result.clone());
+        let limit = 16 * 1024;
+        let reply = FromHost::Reply {
+            id: 9,
+            result: Ok(Reply::Run(out, None)),
+        };
+        assert!(frame_body(&reply).unwrap().len() > limit);
+        let body = fitted(reply, limit).unwrap();
+        assert!(body.len() <= limit);
+        match rmp_serde::from_slice::<FromHost>(&body).unwrap() {
+            FromHost::Reply {
+                id: 9,
+                result: Err(e),
+            } => {
+                assert!(
+                    e.message.contains("bajá el límite de filas"),
+                    "{}",
+                    e.message
+                )
+            }
+            other => panic!("{other:?}"),
+        }
+        let end = FromHost::StatementEnded {
+            id: 9,
+            end: dbine_driver::StatementEnd {
+                statement: 0,
+                offset: 0,
+                line: 1,
+                elapsed_ms: 1,
+                results: vec![result],
+                log: vec![],
+                errors: vec![],
+            },
+        };
+        let body = fitted(end, limit).unwrap();
+        assert!(body.len() <= limit);
+        match rmp_serde::from_slice::<FromHost>(&body).unwrap() {
+            FromHost::StatementEnded { id: 9, end } => {
+                assert!(end.results[0].rows.is_empty());
+                assert_eq!(end.results[0].total_rows, 2_000);
+            }
+            other => panic!("{other:?}"),
+        }
+        // What fits is the frame as it was.
+        let small = FromHost::BatchAck { id: 3 };
+        assert_eq!(
+            fitted(small, limit).unwrap(),
+            frame_body(&FromHost::BatchAck { id: 3 }).unwrap()
+        );
+    }
 
     /// A read waiting for the app's acks must not hold a runtime worker:
     /// on a host with a single worker, another call (the bulk load whose
