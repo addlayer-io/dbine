@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { PAUSE_AFTER_MS, onWakeAll, pauseRuns, wakeRun } from '../composables/pauseRuns';
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { confirmBox } from '../composables/confirm';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { api, errorMessage } from '../api/client';
+import { ResultRows } from '../api/resultRows';
 import { locale, t } from '../i18n';
 import { tb } from '../i18n/backend';
-import type { FunctionKind, QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
+import type { Cell, FunctionKind, QueryEngineProgress, QueryEstimate, QueryEstimateEvent, QueryMessage, QueryOutcome, QueryProgress, ScriptUnit, TxState, ConfirmItem } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue';
 import ResultsPane from '../components/ResultsPane.vue';
@@ -98,6 +99,11 @@ const outcome = computed(() => activeRun.value?.outcome ?? null);
 /** The run in progress, which live progress fills (`liveRunId`: its tab, for the template). */
 let liveRun: ResultRun | null = null;
 const liveRunId = ref<number | null>(null);
+/** The live run's rows as they arrive (`rows` channel), and, per result
+ *  index, the reactive view of the rows its tab shows (batches go through
+ *  it, so the grid grows with them). */
+let liveRows: ResultRows | null = null;
+const liveViews = new Map<number, Cell[][]>();
 const running = ref(false);
 // A run connects first: the results pane shows "Conectando…", then the run
 // ("Ejecutando…") or the connection's error with "Ver qué pasa…" and
@@ -766,7 +772,13 @@ function onProgress(p: QueryProgress) {
   });
   log.push(...kept, ...p.log);
   liveFrom = log.length;
-  o.results.push(...p.results);
+  // Each result's rows come through the run's channel, before or after this.
+  p.results.forEach((res, k) => {
+    const i = p.first_result + k;
+    if (liveRows) res.rows = liveRows.rows(i);
+    o.results.push(res);
+    liveViews.set(i, o.results[o.results.length - 1].rows);
+  });
   (o.errors ??= []).push(...p.errors);
   if (!o.error && p.errors.length) o.error = p.errors[0].message;
   if (engineReport.value && p.statement >= engineReport.value.statement) engineReport.value = null;
@@ -1263,6 +1275,11 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
   liveRun = r;
   liveRunId.value = r.id;
   liveFrom = 0;
+  liveViews.clear();
+  const rows = (liveRows = new ResultRows((i, raw) => {
+    const view = liveViews.get(i);
+    return view && toRaw(view) === raw ? view : raw;
+  }));
   const where = `${conn.value?.name ?? ''} · ${props.tab.database || t('query:defaultDatabase')}`;
   let unsafe: ConfirmItem[] | null = null;
   // Production asks once per run: not when the user already agreed, the tab
@@ -1281,6 +1298,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
       confirmChanges,
       autocommit: offersManualTx.value ? !manualTx.value : null,
       store: storing.value && !split ? storeArgs(r, props.tab.id, resultsSpace(settings.values[RESULTS_SPACE_SETTING])) : null,
+      rows,
     }).finally(() => { ui.historySeq++; });
     if (o.needs_confirmation?.length) {
       // Nothing ran: the previous results stay while the user decides.
@@ -1327,6 +1345,8 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     running.value = false;
     liveRun = null;
     liveRunId.value = null;
+    liveRows = null;
+    liveViews.clear();
     stopClock();
   }
   if (!unsafe) trimRuns(r);

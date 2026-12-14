@@ -1,3 +1,4 @@
+use crate::commands::query_rows;
 use crate::error::CommandResult;
 use crate::state::{AppState, SessionEntry};
 use dbine_driver::changes::default_changes;
@@ -113,6 +114,15 @@ pub struct ExecuteResponse {
     /// mode) was rolled back by the server, and the next run opens a new one.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub session_closed: bool,
+    /// The run's rows went through its `rows` channel, in this many
+    /// messages, and `outcome`'s results carry none: the UI waits for them
+    /// and puts them back ([`query_rows`]).
+    #[serde(skip_serializing_if = "is_zero")]
+    pub row_batches: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A statement the editor asks about before running: one that changes data
@@ -171,8 +181,11 @@ pub struct QueryProgress {
     pub iteration: u32,
     pub repeat: u32,
     pub elapsed_ms: u64,
-    /// What this statement added to the outcome.
+    /// What this statement added to the outcome, without rows: they go
+    /// through the run's `rows` channel ([`query_rows`]). The first one is
+    /// `first_result` among the outcome's results.
     pub results: Vec<StatementResult>,
+    pub first_result: usize,
     pub log: Vec<Message>,
     pub errors: Vec<ScriptError>,
 }
@@ -198,13 +211,24 @@ pub enum PlanMode {
 
 /// Run a script. Server errors don't fail the call: they come back in
 /// `error` / `errors` next to whatever ran. Connection problems do fail it.
+///
+/// `rows`: a channel for the results' rows ([`query_rows`]): they go there
+/// in batches, each statement's as it ends, and the response has none.
+/// Without it (an older caller) the response carries them.
 #[tauri::command(rename_all = "camelCase")]
 pub async fn execute_query(
     app: AppHandle,
     window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     args: ExecuteArgs,
+    rows: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> CommandResult<ExecuteResponse> {
+    let stream = rows.map(|id| {
+        let channel: tauri::ipc::Channel = id.channel_on(window.as_ref().clone());
+        Arc::new(query_rows::RowStream::new(move |json| {
+            let _ = channel.send(tauri::ipc::InvokeResponseBody::Json(json));
+        }))
+    });
     // A results-store clear while this runs: its outcome isn't stored.
     let store_generation = crate::results_store::generation();
     let conn = state
@@ -255,6 +279,7 @@ pub async fn execute_query(
             outcome: QueryOutcome::default(),
             needs_confirmation: confirm_items(&[], &found, &pos),
             session_closed: false,
+            row_batches: 0,
         });
     }
     let entry = state
@@ -273,6 +298,7 @@ pub async fn execute_query(
                 outcome: QueryOutcome::default(),
                 needs_confirmation,
                 session_closed: false,
+                row_batches: 0,
             });
         }
     }
@@ -328,6 +354,7 @@ pub async fn execute_query(
                         outcome: out,
                         needs_confirmation: Vec::new(),
                         session_closed: false,
+                        row_batches: 0,
                     });
                 }
             }
@@ -391,15 +418,23 @@ pub async fn execute_query(
                 },
             );
         })));
-        let (app2, id, sql, watch) = (
+        let (app2, id, sql, watch, stream) = (
             app.clone(),
             args.session_id.clone(),
             Arc::new(sql.to_string()),
             watch.clone(),
+            stream.clone(),
         );
+        // The driver reports its results in order: each statement's follow
+        // the ones reported before.
+        let reported = std::sync::atomic::AtomicUsize::new(0);
         out.progress_sink = Some(ProgressSinkRef(Arc::new(move |p: &StatementEnd| {
             if let Some(w) = &watch {
                 w.driver_statement_ended(p);
+            }
+            let first = reported.fetch_add(p.results.len(), Ordering::SeqCst);
+            if let Some(s) = &stream {
+                s.send(first, &p.results);
             }
             let pos = Utf16::new(&sql);
             let at = pos.at(p.offset);
@@ -418,12 +453,13 @@ pub async fn execute_query(
                     results: p
                         .results
                         .iter()
-                        .cloned()
-                        .map(|mut r| {
+                        .map(|r| {
+                            let mut r = query_rows::meta(r);
                             r.offset = r.offset.map(|o| pos.at(o));
                             r
                         })
                         .collect(),
+                    first_result: first,
                     log: p.log.clone(),
                     errors: p
                         .errors
@@ -440,39 +476,10 @@ pub async fn execute_query(
     }
     let progress = |p: Progress<'_>| {
         watch_unit(watch.as_deref(), &p);
-        let _ = app.emit(
-            "query-progress",
-            QueryProgress {
-                session_id: args.session_id.clone(),
-                statement: p.statement,
-                total: p.total,
-                start: pos.at(p.unit.start),
-                end: pos.at(p.unit.end),
-                line: p.unit.line,
-                iteration: p.iteration,
-                repeat: p.unit.repeat.max(1),
-                elapsed_ms: p.elapsed_ms,
-                results: p
-                    .results
-                    .iter()
-                    .cloned()
-                    .map(|mut r| {
-                        r.offset = r.offset.map(|o| pos.at(o));
-                        r
-                    })
-                    .collect(),
-                log: p.log.to_vec(),
-                errors: p
-                    .errors
-                    .iter()
-                    .cloned()
-                    .map(|mut e| {
-                        e.offset = e.offset.map(|o| pos.at(o));
-                        e
-                    })
-                    .collect(),
-            },
-        );
+        if let Some(s) = &stream {
+            s.send(p.first, p.results);
+        }
+        let _ = app.emit("query-progress", progress_event(&args.session_id, &p, &pos));
     };
     let run = async {
         match (args.plan, &shared_units) {
@@ -646,6 +653,8 @@ pub async fn execute_query(
             tracing::warn!(%e, "could not record the run in the history");
         }
     }
+    // Rows the channel hasn't carried yet go now; the response carries none.
+    let row_batches = stream.as_ref().map_or(0, |s| s.finish(&out));
     if let Some(store) = &args.store {
         let mut run = store.run.clone();
         // The connection that ran it, whatever the UI said (a managed
@@ -654,12 +663,24 @@ pub async fn execute_query(
             "connection_id".into(),
             serde_json::Value::String(args.connection_id.clone()),
         );
-        crate::results_store::save_later(run, out.clone(), store.max_bytes(), store_generation);
+        if stream.is_some() {
+            // The store keeps the rows; the response is the rest.
+            let rows = query_rows::take_rows(&mut out);
+            let response = out.clone();
+            query_rows::put_rows(&mut out, rows);
+            crate::results_store::save_later(run, out, store.max_bytes(), store_generation);
+            out = response;
+        } else {
+            crate::results_store::save_later(run, out.clone(), store.max_bytes(), store_generation);
+        }
+    } else if stream.is_some() {
+        query_rows::take_rows(&mut out);
     }
     Ok(ExecuteResponse {
         outcome: out,
         needs_confirmation: Vec::new(),
         session_closed,
+        row_batches,
     })
 }
 
@@ -930,6 +951,41 @@ async fn execute_bound_or_literal(
     }
 }
 
+/// The `query-progress` event of a unit that ended: its metadata, no rows.
+fn progress_event(session_id: &str, p: &Progress<'_>, pos: &Utf16) -> QueryProgress {
+    QueryProgress {
+        session_id: session_id.to_string(),
+        statement: p.statement,
+        total: p.total,
+        start: pos.at(p.unit.start),
+        end: pos.at(p.unit.end),
+        line: p.unit.line,
+        iteration: p.iteration,
+        repeat: p.unit.repeat.max(1),
+        elapsed_ms: p.elapsed_ms,
+        results: p
+            .results
+            .iter()
+            .map(|r| {
+                let mut r = query_rows::meta(r);
+                r.offset = r.offset.map(|o| pos.at(o));
+                r
+            })
+            .collect(),
+        first_result: p.first,
+        log: p.log.to_vec(),
+        errors: p
+            .errors
+            .iter()
+            .cloned()
+            .map(|mut e| {
+                e.offset = e.offset.map(|o| pos.at(o));
+                e
+            })
+            .collect(),
+    }
+}
+
 /// A unit (or one run of a `GO N` batch) ended.
 struct Progress<'a> {
     statement: usize,
@@ -938,6 +994,8 @@ struct Progress<'a> {
     iteration: u32,
     elapsed_ms: u64,
     results: &'a [StatementResult],
+    /// Where `results` start among the outcome's.
+    first: usize,
     log: &'a [Message],
     errors: &'a [ScriptError],
 }
@@ -1047,6 +1105,7 @@ async fn run_script(
                 iteration,
                 elapsed_ms,
                 results: &out.results[r0..],
+                first: r0,
                 log: &out.log[l0..],
                 errors: &out.errors[e0..],
             });
@@ -1935,9 +1994,96 @@ mod tests {
                     .at_offset(at)
                     .into());
             }
+            if let Some(n) = text.trim().strip_prefix("rows ") {
+                let n: usize = n.trim().parse().unwrap_or(0);
+                out.results.push(StatementResult {
+                    columns: vec![Default::default(), Default::default()],
+                    rows: (0..n)
+                        .map(|i| {
+                            vec![
+                                serde_json::json!(i),
+                                serde_json::json!(format!("{text}:{i}")),
+                            ]
+                        })
+                        .collect(),
+                    total_rows: n as u64,
+                    ..Default::default()
+                });
+                return Ok(());
+            }
             out.push_affected(1);
             Ok(())
         }
+    }
+
+    /// An editor run's rows reach the UI once, in order, through the
+    /// channel; its `query-progress` events carry none.
+    #[tokio::test]
+    async fn an_editor_run_sends_each_row_once_and_events_without_rows() {
+        use crate::commands::query_rows::RowStream;
+        let sql = "rows 3000;\nupdate t;\nrows 0;\nrows 7";
+        let units = sql::split_script(sql, &sql::ScriptDialect::generic());
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut s = Scripted {
+            ran: Vec::new(),
+            cancel: cancel.clone(),
+        };
+        let mut out = QueryOutcome::default();
+        let messages = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let keep = messages.clone();
+        let stream = RowStream::new(move |m| keep.lock().unwrap().push(m));
+        let events = std::sync::Mutex::new(Vec::new());
+        let pos = Utf16::new(sql);
+        // What `execute_query`'s progress does.
+        let progress = |p: Progress<'_>| {
+            stream.send(p.first, p.results);
+            events
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(progress_event("tab", &p, &pos)).unwrap());
+        };
+        let run = ScriptRun {
+            units: &units,
+            continue_on_error: true,
+            max_rows: 10_000,
+            cancelled: &cancel,
+            progress: &progress,
+            bound: None,
+        };
+        run_script(&mut s, run, &mut out).await.unwrap();
+        let live = messages.lock().unwrap().len();
+        // Nothing is sent twice at the end.
+        assert_eq!(stream.finish(&out) as usize, live);
+        let events = events.into_inner().unwrap();
+        assert_eq!(events.len(), 4);
+        let mut firsts = Vec::new();
+        for e in &events {
+            for r in e["results"].as_array().unwrap() {
+                assert_eq!(r["rows"], serde_json::json!([]), "{e}");
+            }
+            assert!(e.to_string().len() < 2_048);
+            firsts.push(e["first_result"].as_u64().unwrap());
+        }
+        // `update t` added an affected-rows result.
+        assert_eq!(firsts, [0, 1, 2, 3]);
+        assert_eq!(events[0]["results"][0]["total_rows"], 3000);
+        // Put back together as the UI does: every result's rows, in order.
+        let mut parts: Vec<Vec<serde_json::Value>> = vec![Vec::new(); out.results.len()];
+        for m in messages.lock().unwrap().iter() {
+            let m: serde_json::Value = serde_json::from_str(m).unwrap();
+            let i = m["result"].as_u64().unwrap() as usize;
+            parts[i].extend(m["rows"].as_array().unwrap().iter().cloned());
+        }
+        for (i, r) in out.results.iter().enumerate() {
+            let want: Vec<serde_json::Value> = r
+                .rows
+                .iter()
+                .map(|row| serde_json::Value::Array(row.clone()))
+                .collect();
+            assert_eq!(parts[i], want, "result {i}");
+        }
+        assert_eq!(parts[0].len(), 3000);
+        assert_eq!(parts[3].len(), 7);
     }
 
     struct Ran {

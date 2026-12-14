@@ -21697,6 +21697,7 @@
   "Últimas actualizaciones": "Ultimi aggiornamenti",
   "en la base {0}: {1}": "nel database {0}: {1}",
   "el resultado no tiene las mismas columnas que en la primera base": "il risultato non ha le stesse colonne del primo database",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "il risultato occupa {0} MB, più dei {1} MB accettati dal canale con il driver: abbassa il limite di righe",
   "este motor todavía no lista sus objetos por páginas": "questo motore non elenca ancora i suoi oggetti a pagine",
   "Índice de búsqueda {0} borrado.": "Indice di ricerca {0} eliminato.",
   "Único; empieza con una letra; sin comas.": "Univoco; inizia con una lettera; senza virgole.",
