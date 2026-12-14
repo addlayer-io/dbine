@@ -48,7 +48,11 @@ mod tests {
     fn labels_round_trip_every_ui_language() {
         let list: serde_json::Value =
             serde_json::from_str(include_str!("../../../scripts/i18n/languages.json")).unwrap();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/locales");
+        // Only each language's dbDocs.json and compare.json are read (both
+        // in scripts/ci/changes.py's RUST paths).
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("web/src/locales");
         for lang in list["languages"].as_array().unwrap() {
             let lang = lang["code"].as_str().unwrap();
             if lang == "es" {
