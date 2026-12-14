@@ -98,6 +98,13 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
         )
         .await;
     });
+    // The state's WAL into the file and emptied: nothing to replay at the
+    // next start.
+    match state.store.checkpoint_at_quit() {
+        Ok(true) => {}
+        Ok(false) => tracing::info!("state WAL left for the next checkpoint (busy)"),
+        Err(e) => tracing::warn!("state WAL checkpoint at quit: {e}"),
+    }
 }
 
 /// Resolved at startup; used by the panic hook + the `get_log_dir` command.

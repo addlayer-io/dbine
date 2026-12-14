@@ -360,6 +360,9 @@ impl StateStore {
     pub(crate) fn init(conn: Connection) -> Result<Self> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
+             -- After each checkpoint the WAL goes back to at most this size,
+             -- instead of keeping the largest it ever reached.
+             PRAGMA journal_size_limit = 1048576;
              PRAGMA foreign_keys = ON;
              -- A scheduled task (`dbine --run-task`) can write while the app is open.
              PRAGMA busy_timeout = 5000;
@@ -708,6 +711,22 @@ impl StateStore {
     pub fn path(&self) -> Option<std::path::PathBuf> {
         let c = self.lock().ok()?;
         c.path().filter(|p| !p.is_empty()).map(Into::into)
+    }
+
+    /// At a clean quit: the WAL goes into the state file and is emptied,
+    /// so the next start has nothing to replay. Waits only briefly for
+    /// another process's open transaction (a scheduled run); then the WAL
+    /// stays for the next checkpoint. `true` when it was emptied.
+    pub fn checkpoint_at_quit(&self) -> Result<bool> {
+        let c = self.lock()?;
+        c.busy_timeout(std::time::Duration::from_millis(250))
+            .map_err(db_err)?;
+        let busy = c.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
+            r.get::<_, i64>(0)
+        });
+        c.busy_timeout(std::time::Duration::from_secs(5))
+            .map_err(db_err)?;
+        Ok(busy.map_err(db_err)? == 0)
     }
 
     pub(crate) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
@@ -4703,6 +4722,52 @@ mod tests {
         assert!(
             StateStore::open(&path).is_ok(),
             "opening it again changes nothing"
+        );
+    }
+
+    fn wal_len(state: &Path) -> u64 {
+        let mut wal = state.as_os_str().to_owned();
+        wal.push("-wal");
+        std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0)
+    }
+
+    /// The WAL goes back to 1 MiB after a checkpoint instead of keeping its
+    /// largest size, and a clean quit empties it.
+    #[test]
+    fn state_wal_is_bounded_and_emptied_at_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dbine-state.sqlite");
+        let s = StateStore::open(&path).unwrap();
+        // The same file (SQLite may name it by its resolved path).
+        assert_eq!(
+            s.path().map(|p| p.canonicalize().unwrap()),
+            Some(path.canonicalize().unwrap())
+        );
+        assert_eq!(StateStore::open_in_memory().unwrap().path(), None);
+        let limit: i64 = s
+            .lock()
+            .unwrap()
+            .query_row("PRAGMA journal_size_limit", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(limit, 1_048_576);
+
+        // One big write (8 MB of WAL), checkpointed on its own, then a
+        // small one: the WAL starts over, cut back to the limit.
+        let big = serde_json::json!("x".repeat(8 << 20));
+        s.set_setting("local.big", Some(&big)).unwrap();
+        assert!(wal_len(&path) > 8 << 20);
+        s.set_setting("local.big", None).unwrap();
+        s.set_setting("local.small", Some(&serde_json::json!(1)))
+            .unwrap();
+        assert!(wal_len(&path) <= 1 << 20, "{}", wal_len(&path));
+
+        assert!(s.checkpoint_at_quit().unwrap());
+        assert_eq!(wal_len(&path), 0, "nothing to replay at the next start");
+        drop(s);
+        let again = StateStore::open(&path).unwrap();
+        assert_eq!(
+            again.get_setting("local.small").unwrap(),
+            Some(serde_json::json!(1))
         );
     }
 }
