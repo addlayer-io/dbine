@@ -52,9 +52,25 @@ channels use:
 |---|---|
 | `DBine_X.Y.Z_x64-setup.exe` (NSIS) | winget, the Windows updater |
 | `DBine_X.Y.Z_x64_en-US.msi` | direct download, winget (per machine) |
-| `DBine_x64-portable.exe` | direct download (runs without installing), the portable exe's updater |
+| `DBine_x64-portable.exe` | direct download (runs without installing) |
+| `DBine_x64-portable.exe.zst` | the portable exe's updater (the same exe, compressed) |
 | `DBine_X.Y.Z_amd64.deb` | the AUR package |
 | `DBine_X.Y.Z_amd64.AppImage`, `DBine-X.Y.Z-1.x86_64.rpm` | direct download, the Linux updater (AppImage) |
+
+How the installers are compressed (only how they're packed; what they
+install is the same):
+
+- **DMG:** Apple Silicon as ULMO (LZMA), converted from the bundler's UDZO
+  (zlib) and signed again (`release.yml`, "DMG as ULMO"); ULMO needs macOS
+  10.15, and every Apple Silicon Mac has 11 or later. Intel stays UDZO while
+  its app declares macOS 10.13.
+- **rpm:** xz level 9 (`bundle.linux.rpm.compression` in `tauri.conf.json`).
+- **deb:** xz level 9, rewritten after the bundler (`scripts/deb_xz.py`,
+  "Deb compressed with xz") and signed again: the bundler's
+  `bundle.linux.deb.compression` needs tauri-utils 2.11, newer than the
+  app's. `scripts/test_deb_xz.py` says when to move it to the config.
+- **APK:** the native library without its symbol table (`strip = true` in
+  `mobile/src-tauri/Cargo.toml`), checked when the APK is signed.
 
 ## Portable Windows exe
 
@@ -64,7 +80,11 @@ builds it from the same Windows build (`release.yml`, step "Portable exe"):
 `scripts/portable_exe.py make` checks that no installer's bundle type was
 left in it, and it's signed like the installers, with Authenticode and with
 the updater key. Its name has no version, because it updates itself by
-replacing its own file ([`updates.md`](updates.md)).
+replacing its own file ([`updates.md`](updates.md)). The update it
+downloads is `DBine_x64-portable.exe.zst`: that same signed exe compressed
+with zstd (`portable_exe.py pack`, about 0.29 of the exe's size), with its
+own updater signature; the app checks the signature and inflates it back to
+the exe. It is not a packed executable: the exe on disk is the plain one.
 
 - **Same data as an installed DBine:** connections and settings live in the
   same folders, and passwords stay in the Windows Credential Manager. It

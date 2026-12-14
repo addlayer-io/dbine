@@ -68,7 +68,7 @@ updates on. There is no switch in the interface.
 |---|---|---|
 | macOS (Apple Silicon and Intel) | `DBine_X_aarch64.app.tar.gz`, `DBine_X_x64.app.tar.gz` | replaces `DBine.app` in place (one atomic swap on APFS, so the app is never missing). **Restart to update:** if the folder cannot be written, macOS asks for an administrator's password, then the new version opens. **On quit:** the windows hide, the bundle is swapped and DBine exits. When the swap would need an administrator's password (the folder isn't writable, or the bundle belongs to another user) the quit doesn't wait on a prompt: it skips the install, and the restart button or the next run updates. |
 | Windows | `DBine_X_x64-setup.exe` (NSIS) | DBine runs its exit cleanup, starts the installer in passive mode (only a progress bar, no questions) and ends; the installer closes what is left of DBine. **Restart to update:** the installer opens the new version (`/R`). **On quit:** it doesn't (no `/R`). |
-| Windows, portable exe | `DBine_x64-portable.exe` (entry `windows-x86_64-portable`) | writes the new exe next to the running one, renames the running one to `<exe>.old` (Windows lets a running exe be renamed, not overwritten) and puts the new one under the original name; the next start removes the `.old` copy. A refused rename is retried for about 5 s (an antivirus may be scanning the new file). If a step still fails, the running exe is put back as it was, and later runs show the notice for that version instead of downloading it again. **Restart to update:** Tauri relaunches the path it started from, now the new exe. **On quit:** just exits. It never runs an installer. |
+| Windows, portable exe | `DBine_x64-portable.exe.zst` (entry `windows-x86_64-portable-zst`): the exe compressed with zstd, ~0.29 of its size; the signature is checked over the compressed bytes, as published, before anything is written | inflates the new exe next to the running one (streaming to disk; anything that isn't a zstd frame inflating to a Windows exe is refused), renames the running one to `<exe>.old` (Windows lets a running exe be renamed, not overwritten) and puts the new one under the original name; the next start removes the `.old` copy. A refused rename is retried for about 5 s (an antivirus may be scanning the new file). If a step still fails, the running exe is put back as it was, and later runs show the notice for that version instead of downloading it again. **Restart to update:** Tauri relaunches the path it started from, now the new exe. **On quit:** just exits. It never runs an installer. |
 | Linux (AppImage) | `DBine_X_amd64.AppImage` | rewrites the AppImage file in place. **Restart to update:** then restarts. **On quit:** just exits. |
 
 The Flathub build (feature `flatpak`, [`flathub.md`](flathub.md)) doesn't
@@ -240,8 +240,12 @@ update becomes ready or is replaced by a newer one; the status bar then asks
 In CI (`.github/workflows/release.yml`) the release is a **draft** until
 the four platforms are built: each job adds its installers and its part of
 `latest.json` to the draft. Once all four are in, `portable-manifest` checks
-the portable exe's signature and adds its `windows-x86_64-portable` entry
-(`scripts/portable_exe.py`), and the final `release-page` job writes the notes
+the signatures of the portable exe and of its payload, and that the payload
+inflates to the exe, and adds their `windows-x86_64-portable` (the raw exe,
+for any portable copy that asks for it) and `windows-x86_64-portable-zst`
+entries (`scripts/portable_exe.py`); it also puts the xz deb's new
+signature in `linux-x86_64-deb` (`scripts/deb_xz.py`). The final
+`release-page` job writes the notes
 and publishes it as the latest release. Installed apps read
 `releases/latest/download/latest.json`, so they never see a release with
 only some platforms in it. If a build fails, the release stays a draft; a
