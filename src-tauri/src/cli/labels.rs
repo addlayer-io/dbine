@@ -11,117 +11,10 @@ pub(crate) enum Section {
     CompareReport,
 }
 
-/// `dbDocs.json` of every UI language, as in scripts/i18n/languages.json.
-const DB_DOCS: [(&str, &str); 13] = [
-    (
-        "es",
-        include_str!("../../../web/src/locales/es/dbDocs.json"),
-    ),
-    (
-        "en",
-        include_str!("../../../web/src/locales/en/dbDocs.json"),
-    ),
-    (
-        "pt",
-        include_str!("../../../web/src/locales/pt/dbDocs.json"),
-    ),
-    (
-        "fr",
-        include_str!("../../../web/src/locales/fr/dbDocs.json"),
-    ),
-    (
-        "it",
-        include_str!("../../../web/src/locales/it/dbDocs.json"),
-    ),
-    (
-        "de",
-        include_str!("../../../web/src/locales/de/dbDocs.json"),
-    ),
-    (
-        "ru",
-        include_str!("../../../web/src/locales/ru/dbDocs.json"),
-    ),
-    (
-        "zh",
-        include_str!("../../../web/src/locales/zh/dbDocs.json"),
-    ),
-    (
-        "ja",
-        include_str!("../../../web/src/locales/ja/dbDocs.json"),
-    ),
-    (
-        "ko",
-        include_str!("../../../web/src/locales/ko/dbDocs.json"),
-    ),
-    (
-        "uk",
-        include_str!("../../../web/src/locales/uk/dbDocs.json"),
-    ),
-    (
-        "pl",
-        include_str!("../../../web/src/locales/pl/dbDocs.json"),
-    ),
-    (
-        "id",
-        include_str!("../../../web/src/locales/id/dbDocs.json"),
-    ),
-];
-
-/// `compare.json` of every UI language.
-const COMPARE: [(&str, &str); 13] = [
-    (
-        "es",
-        include_str!("../../../web/src/locales/es/compare.json"),
-    ),
-    (
-        "en",
-        include_str!("../../../web/src/locales/en/compare.json"),
-    ),
-    (
-        "pt",
-        include_str!("../../../web/src/locales/pt/compare.json"),
-    ),
-    (
-        "fr",
-        include_str!("../../../web/src/locales/fr/compare.json"),
-    ),
-    (
-        "it",
-        include_str!("../../../web/src/locales/it/compare.json"),
-    ),
-    (
-        "de",
-        include_str!("../../../web/src/locales/de/compare.json"),
-    ),
-    (
-        "ru",
-        include_str!("../../../web/src/locales/ru/compare.json"),
-    ),
-    (
-        "zh",
-        include_str!("../../../web/src/locales/zh/compare.json"),
-    ),
-    (
-        "ja",
-        include_str!("../../../web/src/locales/ja/compare.json"),
-    ),
-    (
-        "ko",
-        include_str!("../../../web/src/locales/ko/compare.json"),
-    ),
-    (
-        "uk",
-        include_str!("../../../web/src/locales/uk/compare.json"),
-    ),
-    (
-        "pl",
-        include_str!("../../../web/src/locales/pl/compare.json"),
-    ),
-    (
-        "id",
-        include_str!("../../../web/src/locales/id/compare.json"),
-    ),
-];
+/// `{"<lang>": {"doc": …, "report": …}}`: `dbDocs.json` › `doc` and
+/// `compare.json` › `report` of every UI language but Spanish, packed by
+/// build.rs (`mod catalogs`) as one zstd frame.
+const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/labels.zst"));
 
 /// That section of `web/src/locales/<lang>/<file>.json`, flattened
 /// (`kinds.view`). Spanish or an unknown language gives none: the Spanish
@@ -131,15 +24,17 @@ pub(crate) fn labels(lang: &str, section: Section) -> BTreeMap<String, String> {
     if lang == "es" {
         return out;
     }
-    let (files, key) = match section {
-        Section::DbDocs => (&DB_DOCS, "doc"),
-        Section::CompareReport => (&COMPARE, "report"),
+    let key = match section {
+        Section::DbDocs => "doc",
+        Section::CompareReport => "report",
     };
-    let Some((_, text)) = files.iter().find(|(code, _)| *code == lang) else {
+    let Some(all) = zstd::decode_all(PACKED)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    else {
         return out;
     };
-    let all: serde_json::Value = serde_json::from_str(text).unwrap_or_default();
-    crate::dbdocs::flatten(&all[key], "", &mut out);
+    crate::dbdocs::flatten(&all[lang][key], "", &mut out);
     out
 }
 
@@ -147,24 +42,28 @@ pub(crate) fn labels(lang: &str, section: Section) -> BTreeMap<String, String> {
 mod tests {
     use super::*;
 
+    /// Every UI language but Spanish (whose defaults are the labels) has
+    /// both sections, exactly as its locale files say.
     #[test]
-    fn labels_cover_every_ui_language() {
+    fn labels_round_trip_every_ui_language() {
         let list: serde_json::Value =
             serde_json::from_str(include_str!("../../../scripts/i18n/languages.json")).unwrap();
-        let mut want: Vec<&str> = list["languages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|l| l["code"].as_str().unwrap())
-            .collect();
-        want.sort_unstable();
-        for (files, section) in [(&DB_DOCS, "doc"), (&COMPARE, "report")] {
-            let mut have: Vec<&str> = files.iter().map(|(c, _)| *c).collect();
-            have.sort_unstable();
-            assert_eq!(have, want, "{section}");
-            for (code, text) in files {
-                let v: serde_json::Value = serde_json::from_str(text).unwrap();
-                assert!(v[section]["title"].is_string(), "{code} {section}");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../web/src/locales");
+        for lang in list["languages"].as_array().unwrap() {
+            let lang = lang["code"].as_str().unwrap();
+            if lang == "es" {
+                continue;
+            }
+            for (file, section, key) in [
+                ("dbDocs.json", Section::DbDocs, "doc"),
+                ("compare.json", Section::CompareReport, "report"),
+            ] {
+                let text = std::fs::read_to_string(dir.join(lang).join(file)).unwrap();
+                let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+                let mut want = BTreeMap::new();
+                crate::dbdocs::flatten(&v[key], "", &mut want);
+                assert!(want.contains_key("title"), "{lang} {file}");
+                assert_eq!(labels(lang, section), want, "{lang} {file}");
             }
         }
     }

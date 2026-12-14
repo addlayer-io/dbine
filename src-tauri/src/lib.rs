@@ -364,6 +364,7 @@ pub fn run() {
             commands::health::health,
             commands::health::get_log_dir,
             commands::health::log_ui_error,
+            commands::i18n::backend_catalog,
             commands::health::save_text_file,
             commands::health::save_binary_file,
             commands::connections::list_drivers,
