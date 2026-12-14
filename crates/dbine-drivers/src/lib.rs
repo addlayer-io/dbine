@@ -192,13 +192,25 @@ pub mod plugins {
         drivers: Vec<serde_json::Value>,
     }
 
-    /// The catalog built in. The release checks it parses
+    /// The catalog as built in: zstd-compressed by build.rs (1.5 MB of JSON
+    /// takes about 0.1 MB of the binary).
+    const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/plugins.json.zst"));
+
+    /// The catalog's JSON text, decoded from [`PACKED`] (about a millisecond).
+    fn text() -> std::io::Result<Vec<u8>> {
+        zstd::stream::decode_all(PACKED)
+    }
+
+    /// The catalog built in, decoded and parsed once, on first use; the
+    /// text is dropped once parsed. The release checks it parses
     /// (`dbine-plugin-host --check-catalog`); if it still didn't, the app
     /// runs with the built-in drivers only.
     fn file() -> &'static File {
         static FILE: OnceLock<File> = OnceLock::new();
         FILE.get_or_init(|| {
-            serde_json::from_str(include_str!(concat!(env!("OUT_DIR"), "/plugins.json")))
+            text()
+                .map_err(|e| e.to_string())
+                .and_then(|text| serde_json::from_slice(&text).map_err(|e| e.to_string()))
                 .unwrap_or_else(|e| {
                     tracing::error!("catálogo de drivers ilegible: {e}");
                     File {
@@ -351,6 +363,38 @@ pub mod plugins {
                 Arc::new(d) as Arc<dyn Driver>
             })
             .collect()
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// The source catalog, as build.rs read it (only in the tests).
+        const SOURCE: &str = include_str!(concat!(env!("OUT_DIR"), "/plugins.json"));
+
+        #[test]
+        fn the_catalog_is_built_in_compressed() {
+            // zstd's frame magic number: the binary carries the compressed form.
+            assert_eq!(&super::PACKED[..4], &[0x28, 0xb5, 0x2f, 0xfd]);
+            if SOURCE.len() > 64 * 1024 {
+                assert!(
+                    super::PACKED.len() * 5 < SOURCE.len(),
+                    "{} B compressed of {} B",
+                    super::PACKED.len(),
+                    SOURCE.len()
+                );
+            }
+        }
+
+        #[test]
+        fn the_decoded_catalog_is_the_source_file() {
+            let text = super::text().expect("the catalog decodes");
+            assert_eq!(text, SOURCE.as_bytes());
+            // The file the build pointed at, byte for byte.
+            if let Some(path) = option_env!("DBINE_PLUGIN_CATALOG").filter(|p| !p.is_empty()) {
+                assert_eq!(text, std::fs::read(path).expect("DBINE_PLUGIN_CATALOG"));
+            }
+            // And it parses as the catalog the registry reads.
+            serde_json::from_slice::<super::File>(&text).expect("the catalog parses");
+        }
     }
 }
 

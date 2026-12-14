@@ -4548,6 +4548,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "zstd 0.13.6",
 ]
 
 [[package]]
