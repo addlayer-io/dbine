@@ -341,7 +341,7 @@ jobs:
       # there. A driver file is never replaced (its id is its version);
       # the index is: the new hosts are merged into the one published now
       # (a driver release may have changed it since), signed with the
-      # updater key and uploaded with its .sig.
+      # updater key and uploaded with its .sig and its .gz.
       - name: Publish new driver versions
         if: needs.route.outputs.publish == 'true'
         shell: bash
