@@ -21699,6 +21699,7 @@
   "Últimas actualizaciones": "最近の更新",
   "en la base {0}: {1}": "データベース {0} で：{1}",
   "el resultado no tiene las mismas columnas que en la primera base": "結果の列が最初のデータベースと異なります",
+  "el resultado ocupa {0} MB, más de los {1} MB que admite el canal con el driver: bajá el límite de filas": "結果のサイズは {0} MB で、ドライバーとのチャネルが受け付ける {1} MB を超えています。行数の上限を下げてください",
   "este motor todavía no lista sus objetos por páginas": "このエンジンはまだオブジェクトをページ単位で一覧表示しません",
   "Sin permiso de escritura en el modelo no se ve el código M de las particiones: no se sabe de qué orígenes lee la tabla.": "モデルへの書き込み権限がないと、パーティションの M コードは表示されません。テーブルがどのソースから読み取るかは不明です。",
   "No se pudo leer la definición de la vista (listCollections): se muestra solo lo que encuentra la búsqueda en su código.": "ビューの定義(listCollections)を読み取れませんでした。コード内で検索により見つかった内容のみを表示しています。",
