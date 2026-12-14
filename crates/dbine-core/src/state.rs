@@ -340,6 +340,40 @@ pub struct StateStore {
 /// own bookkeeping): they don't count as changes and never leave it.
 pub const LOCAL_PREFIX: &str = "local.";
 
+/// Writes one history entry (and, now and then, drops the oldest over
+/// [`HISTORY_MAX`]); returns its id.
+fn insert_history(c: &Connection, e: &HistoryEntry) -> Result<i64> {
+    c.execute(
+        "INSERT INTO query_history (connection_id, connection_name, driver, host, database, sql, started_at, duration_ms, rows, error, query_id, project_id, file_path)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            e.connection_id,
+            e.connection_name,
+            e.driver,
+            e.host,
+            e.database,
+            e.sql,
+            e.started_at,
+            e.duration_ms as i64,
+            e.rows.map(|r| r as i64),
+            e.error,
+            e.query_id,
+            e.project_id,
+            e.file_path
+        ],
+    )
+    .map_err(db_err)?;
+    let id = c.last_insert_rowid();
+    if id % 200 == 0 {
+        c.execute(
+            "DELETE FROM query_history WHERE id <= ?1",
+            [id - HISTORY_MAX],
+        )
+        .map_err(db_err)?;
+    }
+    Ok(id)
+}
+
 pub(crate) fn now() -> String {
     chrono::Utc::now().to_rfc3339()
 }
@@ -1842,40 +1876,59 @@ impl StateStore {
 
     pub fn add_history(&self, e: &HistoryEntry) -> Result<()> {
         let c = self.lock()?;
-        c.execute(
-            "INSERT INTO query_history (connection_id, connection_name, driver, host, database, sql, started_at, duration_ms, rows, error, query_id, project_id, file_path)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-            params![
-                e.connection_id,
-                e.connection_name,
-                e.driver,
-                e.host,
-                e.database,
-                e.sql,
-                e.started_at,
-                e.duration_ms as i64,
-                e.rows.map(|r| r as i64),
-                e.error,
-                e.query_id,
-                e.project_id,
-                e.file_path
-            ],
-        )
-        .map_err(db_err)?;
-        let id = c.last_insert_rowid();
-        if id % 200 == 0 {
-            c.execute(
-                "DELETE FROM query_history WHERE id <= ?1",
-                [id - HISTORY_MAX],
-            )
-            .map_err(db_err)?;
-        }
+        let id = insert_history(&c, e)?;
         drop(c);
+        self.notify_history(e, id);
+        Ok(())
+    }
+
+    fn notify_history(&self, e: &HistoryEntry, id: i64) {
         self.notify(
             StateChange::new("history", Some(&id.to_string()))
                 .scoped(&e.connection_id, Some(&e.database)),
         );
-        Ok(())
+    }
+
+    /// The end of an editor run in one transaction, so one commit: its
+    /// history entry ([`Self::add_history`]) and its statements' times
+    /// (`record_statement_times`, as `(connection, database, times)`).
+    /// Either may be missing. Each part goes in on its own: one that fails
+    /// doesn't keep the other out (its error is returned after the commit).
+    pub fn record_run_end(
+        &self,
+        history: Option<&HistoryEntry>,
+        times: Option<(&str, &str, &[crate::statement_times::StatementTime])>,
+    ) -> Result<()> {
+        let mut c = self.lock()?;
+        let mut tx = c.transaction().map_err(db_err)?;
+        let mut failed = None;
+        let mut id = None;
+        if let Some(e) = history {
+            let sp = tx.savepoint().map_err(db_err)?;
+            match insert_history(&sp, e) {
+                Ok(row) => {
+                    sp.commit().map_err(db_err)?;
+                    id = Some(row);
+                }
+                Err(err) => failed = Some(err),
+            }
+        }
+        if let Some((connection_id, database, times)) = times {
+            let sp = tx.savepoint().map_err(db_err)?;
+            match crate::statement_times::write_statement_times(&sp, connection_id, database, times)
+            {
+                Ok(()) => sp.commit().map_err(db_err)?,
+                Err(err) => {
+                    failed.get_or_insert(err);
+                }
+            }
+        }
+        tx.commit().map_err(db_err)?;
+        drop(c);
+        if let (Some(e), Some(id)) = (history, id) {
+            self.notify_history(e, id);
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Newest first; `search` matches the text, the host, the database or the
@@ -4725,6 +4778,22 @@ mod tests {
         );
     }
 
+    /// The commits in a state file's WAL: frames whose header carries the
+    /// database size after the commit.
+    fn wal_commits(state: &Path) -> usize {
+        let mut wal = state.as_os_str().to_owned();
+        wal.push("-wal");
+        let bytes = std::fs::read(&wal).unwrap_or_default();
+        if bytes.len() < 32 {
+            return 0;
+        }
+        let page = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
+        bytes[32..]
+            .chunks(24 + page)
+            .filter(|f| f.len() == 24 + page && f[4..8] != [0, 0, 0, 0])
+            .count()
+    }
+
     fn wal_len(state: &Path) -> u64 {
         let mut wal = state.as_os_str().to_owned();
         wal.push("-wal");
@@ -4769,5 +4838,56 @@ mod tests {
             again.get_setting("local.small").unwrap(),
             Some(serde_json::json!(1))
         );
+    }
+
+    /// An editor run's end is one commit: its history entry and its
+    /// statements' times; the history panel is told once.
+    #[test]
+    fn a_runs_end_is_one_commit() {
+        use crate::statement_times::StatementTime;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("dbine-state.sqlite");
+        let s = StateStore::open(&path).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        s.set_change_hook(Box::new(move |c| sink.lock().unwrap().push(c.kind)));
+        assert!(s.checkpoint_at_quit().unwrap());
+        assert_eq!(wal_commits(&path), 0);
+        let h = HistoryEntry {
+            connection_id: "c1".into(),
+            database: "db".into(),
+            sql: "select 1; select 2".into(),
+            started_at: now(),
+            ..Default::default()
+        };
+        let times = [
+            StatementTime {
+                sql: "select 1".into(),
+                duration_ms: 40,
+                ok: true,
+            },
+            StatementTime {
+                sql: "select 2".into(),
+                duration_ms: 60,
+                ok: true,
+            },
+        ];
+        s.record_run_end(Some(&h), Some(("c1", "db", &times)))
+            .unwrap();
+        assert_eq!(wal_commits(&path), 1);
+        assert_eq!(*seen.lock().unwrap(), ["history"]);
+        let listed = s.list_history(None, None, 10).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].sql, "select 1; select 2");
+        let estimate = s.statement_estimate("c1", "db", "select 2").unwrap();
+        assert_eq!(estimate.map(|e| e.ms), Some(60));
+
+        // Either part alone; times only tell no window.
+        s.record_run_end(None, Some(("c1", "db", &times[..1])))
+            .unwrap();
+        s.record_run_end(Some(&h), None).unwrap();
+        assert_eq!(wal_commits(&path), 3);
+        assert_eq!(*seen.lock().unwrap(), ["history", "history"]);
+        assert_eq!(s.list_history(None, None, 10).unwrap().len(), 2);
     }
 }

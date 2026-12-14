@@ -611,13 +611,15 @@ pub async fn execute_query(
             crate::query_notice::quiet(cancelled, window.is_focused().ok()),
         );
     }
-    if args.record {
+    // The run's end, in one commit: its history entry and its statements'
+    // times (never fails the query: an error is only logged).
+    let history = if args.record {
         let origin = crate::commands::history::Origin {
             query_id: args.query_id.clone(),
             project_id: args.project_id.clone(),
             file_path: args.file_path.clone(),
         };
-        crate::commands::history::record(
+        crate::commands::history::entry(
             &state,
             &args.connection_id,
             &args.database,
@@ -625,11 +627,24 @@ pub async fn execute_query(
             started_at,
             &out,
             origin,
-        );
-    }
-    if let Some(eta) = eta {
-        let ok = out.errors.is_empty() && out.error.is_none();
-        eta.finish(sql, ended_alone.then_some((run_ms, ok))).await;
+        )
+    } else {
+        None
+    };
+    let times = match eta {
+        Some(eta) => {
+            let ok = out.errors.is_empty() && out.error.is_none();
+            eta.finish(sql, ended_alone.then_some((run_ms, ok))).await
+        }
+        None => None,
+    };
+    if history.is_some() || times.is_some() {
+        let times = times
+            .as_ref()
+            .map(|(c, d, t)| (c.as_str(), d.as_str(), t.as_slice()));
+        if let Err(e) = state.store.record_run_end(history.as_ref(), times) {
+            tracing::warn!(%e, "could not record the run in the history");
+        }
     }
     if let Some(store) = &args.store {
         let mut run = store.run.clone();
