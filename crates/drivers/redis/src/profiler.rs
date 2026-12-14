@@ -82,7 +82,7 @@ pub(crate) async fn start(
         let limit = Duration::from_secs(15);
         let mut c = match pinned {
             Some(p) => Monitor::Pinned(Box::new(p.blocking(limit)?)),
-            None => Monitor::Plain(client.get_connection_with_timeout(limit)?),
+            None => Monitor::Plain(Box::new(client.get_connection_with_timeout(limit)?)),
         };
         let id = c.client_id();
         c.send(&redis::cmd("MONITOR"))?;
@@ -227,7 +227,7 @@ pub(crate) fn stamp(unix: &str) -> Option<String> {
 
 /// The `MONITOR` connection: redis' own, or a pinned one (`insecure`).
 enum Monitor {
-    Plain(redis::Connection),
+    Plain(Box<redis::Connection>),
     Pinned(Box<crate::pinned::Blocking>),
 }
 
@@ -235,7 +235,7 @@ impl Monitor {
     fn client_id(&mut self) -> Option<i64> {
         let id = redis::cmd("CLIENT").arg("ID").clone();
         match self {
-            Monitor::Plain(c) => id.query(c).ok(),
+            Monitor::Plain(c) => id.query(c.as_mut()).ok(),
             Monitor::Pinned(c) => {
                 c.send(&id).ok()?;
                 match c.recv().ok()? {
