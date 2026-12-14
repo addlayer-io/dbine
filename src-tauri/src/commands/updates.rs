@@ -534,11 +534,14 @@ fn windows_block(
     (bundle != Some(tauri::utils::config::BundleType::Nsis)).then_some("package")
 }
 
-/// The manifest entry this install asks for: the portable exe has its own
-/// (`windows-x86_64-portable`, the signed exe itself); every other install
-/// takes the plugin's default, the entry of its own installer.
+/// The manifest entry this install asks for: the portable exe has its own,
+/// `windows-x86_64-portable-zst` (the signed exe compressed with zstd, with
+/// the signature of those compressed bytes; portable.rs inflates it); every
+/// other install takes the plugin's default, the entry of its own
+/// installer. `windows-x86_64-portable`, the raw exe, stays in latest.json
+/// for portable copies that ask for it.
 fn updater_target(portable: bool) -> Option<&'static str> {
-    portable.then_some("windows-x86_64-portable")
+    portable.then_some("windows-x86_64-portable-zst")
 }
 
 /// This process is the portable Windows exe (portable.rs).
@@ -555,11 +558,12 @@ fn failed_swap(app: &AppHandle, version: &str) -> bool {
             .is_ok_and(|dir| crate::portable::swap_failed_for(&dir, version))
 }
 
-/// Puts the downloaded, verified package in place. The portable exe swaps
-/// its own file and never runs an installer, which would leave an
-/// installed copy behind; when the swap fails, later runs show the notice
-/// for this version instead of downloading it again. Every other install
-/// hands the package to the plugin.
+/// Puts the downloaded, verified package in place. The portable exe
+/// inflates its payload into a new exe and swaps its own file, and never
+/// runs an installer, which would leave an installed copy behind; when the
+/// swap fails, later runs show the notice for this version instead of
+/// downloading it again. Every other install hands the package to the
+/// plugin.
 fn install_package(app: &AppHandle, update: &Update, bytes: &[u8]) -> Result<(), String> {
     if portable_exe(app) {
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -1648,7 +1652,7 @@ mod tests {
 
     #[test]
     fn only_the_portable_exe_asks_for_the_portable_entry() {
-        assert_eq!(updater_target(true), Some("windows-x86_64-portable"));
+        assert_eq!(updater_target(true), Some("windows-x86_64-portable-zst"));
         assert_eq!(updater_target(false), None);
     }
 

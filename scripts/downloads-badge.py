@@ -4,8 +4,9 @@
 It counts every download of the app from the GitHub releases:
 - the installers of each platform and format: .dmg, .exe, .msi, .deb,
   .rpm, .AppImage, .flatpak and .apk (Homebrew's cask downloads the .dmg);
-- the updates: macOS downloads the .app.tar.gz, while Windows and Linux
-  download the installer again.
+- the updates: macOS downloads the .app.tar.gz, the portable Windows exe
+  its .exe.zst, while the other Windows and Linux installs download the
+  installer again.
 
 It leaves out:
 - the drivers the app downloads on demand (the `drivers` release): one user
@@ -24,7 +25,7 @@ import json
 import sys
 
 # The files of the app itself, by how their names end.
-APP_FILES = (".dmg", ".exe", ".msi", ".deb", ".rpm", ".AppImage", ".flatpak", ".apk", ".app.tar.gz")
+APP_FILES = (".dmg", ".exe", ".msi", ".deb", ".rpm", ".AppImage", ".flatpak", ".apk", ".app.tar.gz", ".exe.zst")
 
 
 def counts(tag: str, name: str) -> bool:

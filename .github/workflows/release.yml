@@ -69,6 +69,8 @@ jobs:
         run: python3 scripts/test_build_driver_hosts.py
       - name: Tests of the promotion checks
         run: python3 scripts/test_release_promote.py
+      - name: Tests of the portable exe script
+        run: python3 scripts/test_portable_exe.py
       - id: route
         shell: bash
         env:
@@ -600,8 +602,14 @@ jobs:
       # portable_exe.py checks it's unmarked, so it updates itself as the
       # portable exe and never through an installer. Then it's signed like
       # the installers: Authenticode (Certum) and the updater key, bound to
-      # the version. A draft gets it now (portable-manifest adds it to
-      # latest.json); a plain dry run keeps it with the installers.
+      # the version. Its self-update payload, DBine_x64-portable.exe.zst, is
+      # that signed exe compressed with zstd (146.7 -> ~43 MB for 1.9.0's
+      # exe), checked to inflate back to it, and signed with the updater key
+      # as published: the app verifies those bytes before inflating them
+      # (src-tauri/src/portable.rs). The raw exe stays: first downloads,
+      # and any portable copy that asks for it. A draft gets both now
+      # (portable-manifest adds them to latest.json); a plain dry run keeps
+      # them with the installers.
       - name: Portable exe
         if: runner.os == 'Windows'
         shell: bash
@@ -626,9 +634,12 @@ jobs:
           "$PY" scripts/portable_exe.py make "target/${{ matrix.target }}/release/dbine.exe" "$exe"
           "$PY" scripts/win-sign.py "$exe"
           npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$exe"
+          command -v zstd > /dev/null || { echo "::error::zstd isn't installed on the runner: no self-update payload"; exit 1; }
+          "$PY" scripts/portable_exe.py pack "$exe" "$exe.zst"
+          npx --yes @tauri-apps/cli@^2 signer sign --app-version "$version" "$exe.zst"
           ls -la "$dir"
           if [ "$DRAFT" = true ]; then
-            gh release upload "$TAG" "$exe" "$exe.sig" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "$exe" "$exe.sig" "$exe.zst" "$exe.zst.sig" --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
       # The installer, the app it installs and the portable exe are signed by
@@ -891,11 +902,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: python3 scripts/prune-driver-assets.py --keep 5
 
-  # latest.json's entry for the portable exe (`windows-x86_64-portable`),
+  # latest.json's entries for the portable exe (`windows-x86_64-portable`,
+  # the raw exe) and its self-update payload (`windows-x86_64-portable-zst`),
   # written once every build job has merged its own platforms into the
-  # draft's latest.json, so it can't race them. The exe's updater signature
-  # is checked against tauri.conf.json's key and this version first
-  # (scripts/portable_exe.py).
+  # draft's latest.json, so they can't race them. Both updater signatures
+  # are checked against tauri.conf.json's key and this version first, and
+  # the payload against the exe (scripts/portable_exe.py).
   portable-manifest:
     permissions:
       contents: write
@@ -912,7 +924,8 @@ jobs:
         run: |
           set -euo pipefail
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D portable \
-            -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig
+            -p latest.json -p DBine_x64-portable.exe -p DBine_x64-portable.exe.sig \
+            -p DBine_x64-portable.exe.zst -p DBine_x64-portable.exe.zst.sig
           python3 scripts/portable_exe.py manifest portable/latest.json portable/DBine_x64-portable.exe \
             "$VERSION" --repo "$GITHUB_REPOSITORY"
           gh release upload "$TAG" portable/latest.json --clobber --repo "$GITHUB_REPOSITORY"
