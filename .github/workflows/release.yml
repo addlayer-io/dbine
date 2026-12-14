@@ -508,6 +508,92 @@ jobs:
           spctl -a -vv -t exec "$app" 2>&1 | tee spctl.txt
           grep -q "source=Notarized Developer ID" spctl.txt
 
+      # The Apple Silicon DMG as ULMO (LZMA) instead of the bundler's UDZO
+      # (zlib-9): 53.8 -> 42.1 MB for 1.9.0. ULMO opens on macOS 10.15 and
+      # later, and every Apple Silicon Mac runs 11 or later. The Intel DMG
+      # stays UDZO: its app still declares macOS 10.13. The conversion
+      # copies the disk's blocks, so the app inside keeps its signature and
+      # stapled ticket (checked below); the DMG's own signature doesn't
+      # survive it, so the new DMG is signed again with the same Developer ID
+      # identity and a secure timestamp, as the bundler signed the old one.
+      # The DMG itself isn't notarized, before or after. Same name, so the
+      # draft, the artifacts, the release page, the provenance and the
+      # download links see only the new one.
+      - name: DMG as ULMO (Apple Silicon)
+        if: matrix.target == 'aarch64-apple-darwin'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          dmgs=(target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::Expected one DMG, found: ${dmgs[*]}"; exit 1; }
+          dmg="${dmgs[0]}"
+          # Who signed the bundler's DMG: the new one must say the same.
+          # (Outputs go through variables: `| grep -q` can end a pipe early,
+          # which pipefail would count as a failure.)
+          signed="$(codesign -dvv "$dmg" 2>&1)" || { echo "::error::The bundler's DMG isn't signed"; exit 1; }
+          signer_before="$(grep -E "^(Authority|TeamIdentifier)=" <<< "$signed")"
+          grep -qx "TeamIdentifier=$APPLE_TEAM_ID" <<< "$signer_before" \
+            || { echo "::error::The bundler's DMG isn't signed by team $APPLE_TEAM_ID: $signer_before"; exit 1; }
+          ulmo="$RUNNER_TEMP/ulmo.dmg"
+          hdiutil convert "$dmg" -quiet -format ULMO -o "$ulmo"
+          hdiutil verify "$ulmo" -quiet
+
+          # The signing identity, in a keychain of this step only (the
+          # bundler deleted its own when it finished).
+          keychain="$RUNNER_TEMP/dmg-signing.keychain-db"
+          kc_password="$(openssl rand -hex 24)"
+          cert="$RUNNER_TEMP/dmg-signing.p12"
+          cleanup() {
+            rm -f "$cert"
+            security delete-keychain "$keychain" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          security create-keychain -p "$kc_password" "$keychain"
+          security set-keychain-settings -t 3600 -u "$keychain"
+          security unlock-keychain -p "$kc_password" "$keychain"
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$cert"
+          security import "$cert" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -f pkcs12 -T /usr/bin/codesign > /dev/null
+          rm -f "$cert"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$kc_password" "$keychain" > /dev/null
+          # In the search list too (ahead of the others, which stay), as the
+          # bundler does; xargs takes the quoted paths list-keychains prints.
+          security list-keychains -d user | xargs security list-keychains -d user -s "$keychain"
+
+          codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp --keychain "$keychain" "$ulmo"
+          codesign --verify --strict --verbose=2 "$ulmo"
+          signed="$(codesign -dvv "$ulmo" 2>&1)"
+          [ "$(grep -E "^(Authority|TeamIdentifier)=" <<< "$signed")" = "$signer_before" ] \
+            || { echo "::error::The ULMO DMG isn't signed by the same identity as the bundler's"; exit 1; }
+          grep -q "^Timestamp=" <<< "$signed" \
+            || { echo "::error::The ULMO DMG's signature has no secure timestamp"; exit 1; }
+
+          # The app inside: still signed, notarized and stapled.
+          mnt="$RUNNER_TEMP/ulmo-mount"
+          mkdir -p "$mnt"
+          hdiutil attach "$ulmo" -nobrowse -readonly -noautoopen -mountpoint "$mnt" -quiet
+          ok=true
+          codesign --verify --deep --strict "$mnt/DBine.app" || ok=false
+          xcrun stapler validate "$mnt/DBine.app" || ok=false
+          assessed="$(spctl -a -t exec -vv "$mnt/DBine.app" 2>&1)" || ok=false
+          grep -q "source=Notarized Developer ID" <<< "$assessed" || ok=false
+          hdiutil detach "$mnt" -quiet
+          [ "$ok" = true ] || { echo "::error::The app inside the ULMO DMG doesn't pass Gatekeeper"; exit 1; }
+
+          before=$(stat -f %z "$dmg")
+          mv -f "$ulmo" "$dmg"
+          echo "$(basename "$dmg"): $before -> $(stat -f %z "$dmg") bytes (ULMO)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$DRAFT" = true ]; then
+            gh release upload "$TAG" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
+          fi
+
       # The portable exe (docs/distribution.md): the exe the installers carry,
       # shipped on its own as DBine_x64-portable.exe. The bundler leaves it
       # unmarked and unsigned once it has packed the installers;
