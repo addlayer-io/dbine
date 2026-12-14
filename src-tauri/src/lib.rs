@@ -82,8 +82,8 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     dbine_ai::embedded::shutdown();
     // Profilers put server settings back (a few seconds at most).
     let state = app.state::<AppState>();
-    // No heartbeat: a scheduled run stops asking this app for approvals.
-    mcp::relay::stop(&state.store);
+    // The app's lock goes: a scheduled run stops asking it for approvals.
+    mcp::relay::stop();
     // The timeout's timer must be created inside the runtime.
     tauri::async_runtime::block_on(async {
         let _ = tokio::time::timeout(
@@ -98,6 +98,13 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
         )
         .await;
     });
+    // The state's WAL into the file and emptied: nothing to replay at the
+    // next start.
+    match state.store.checkpoint_at_quit() {
+        Ok(true) => {}
+        Ok(false) => tracing::info!("state WAL left for the next checkpoint (busy)"),
+        Err(e) => tracing::warn!("state WAL checkpoint at quit: {e}"),
+    }
 }
 
 /// Resolved at startup; used by the panic hook + the `get_log_dir` command.
@@ -269,6 +276,8 @@ pub fn run() {
             let handle = app.handle().clone();
             store.set_change_hook(Box::new(move |change| {
                 use tauri::Emitter;
+                // The scheduled runs' approvals follow the tasks.
+                mcp::relay::state_changed(&change.kind);
                 let _ = handle.emit("state-changed", change);
             }));
             let state = AppState::new(store);

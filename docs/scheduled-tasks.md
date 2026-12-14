@@ -375,15 +375,20 @@ process of its own (see [below](#how-it-runs-with-dbine-closed)), so it asks
 through the state file, as cancelling a run does
 (`src-tauri/src/mcp/relay.rs`):
 
-- While DBine is open it writes a heartbeat, `local.gui-alive`, every 3
-  seconds. A run counts DBine as open when the heartbeat is under 10 seconds
-  old; DBine removes it when it closes.
+- While DBine is open it holds an operating-system lock on `gui.lock`, next
+  to the state file. A run counts DBine as open while that lock is held.
+  Nothing is written or timed for it, and the system frees it when DBine
+  closes or crashes.
 - The run writes each request (the task, the connection and database, the
   kind, the exact code and when it ends) under
   `local.approval-request.<id>`, and checks `local.approval-answer.<id>`
   every second until the step's wait ends.
 - DBine checks for requests every second, shows each in its approval dialog
-  and writes the answer back.
+  and writes the answer back. It checks only while an enabled task has an AI
+  agent step (the only kind of step that asks), or a run of a task with one
+  is still going (the task was disabled or deleted while it ran). It looks
+  again whenever a task or a run is saved or deleted; otherwise it doesn't
+  read the state file at all.
 - The run removes both entries once it has the answer, gives up or stops.
   What a process that died left is removed by age: a request a minute past
   its end, an answer a minute old.
