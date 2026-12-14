@@ -14,6 +14,8 @@
 - **Driver updates check faster and use less memory:** checking for driver updates downloads nothing when no driver changed, and a compressed list when one did (0.6 MB). DBine opens a little faster, because it no longer reads the list of drivers before showing the window, and keeps far less of it in memory.
 - **Anonymous usage data covers every screen:** it now also counts, once a day and only by kind of screen, the notebooks, scheduled tasks and server jobs, configuration compare, the optimizer, the health check, data subsets, search, the query builder, AI contexts and the **Scheduled** and **Find in files** panels. As before, never names, queries or data; it is turned off in Settings › General.
 
+- **Server jobs under each connection:** the jobs a database server runs on its own (SQL Server Agent jobs, schedules, operators and alerts, Oracle's scheduler objects, pg_cron, MySQL events, Snowflake tasks, Databricks jobs and the rest) now live in a **Management** node under each connection in the explorer, next to its databases, instead of in a separate "On the servers" section of **Scheduled**. Open a connection and everything it has is in one tree: tables, queries, contexts and its server jobs. **Scheduled** keeps only the tasks DBine itself runs.
+
 ### Fixes
 
 - **Running a very large query with "All rows":** a query returning hundreds of thousands or millions of rows could freeze the window for seconds and then fail with an error. Rows now reach the grid in batches while the query runs: with 1 million rows of 20 columns the longest freeze goes from 11 seconds to under 0.2 seconds, there is no error, and DBine uses far less memory. A statement's rows still show as soon as it ends, and a result too big for a driver to send now fails with a message that says to lower the row limit, instead of breaking every call to that engine.
@@ -55,8 +57,6 @@
 - **Vector databases in a family of their own:** the new connection dialog and the welcome page group Qdrant, Chroma, Pinecone, Milvus, Weaviate, LanceDB, FAISS and Ahnlich under **Vector**, apart from the search engines (Elasticsearch, OpenSearch, Solr, Manticore).
 
 - **Chroma without what only Chroma Cloud had:** Chroma Cloud is shutting down, so Chroma connections no longer offer options only it had: backups (forks), SPANN indexes and sparse (BM25) columns in the collection designer, and its suggestions in the console. Converting a table into a Chroma collection makes its SPANN index HNSW and keeps a sparse vector as text in the metadata. Connecting to Chroma Cloud with its key still works, and existing collections still show their indexes and sparse vectors.
-
-- **Server jobs under each connection:** the jobs a database server runs on its own (SQL Server Agent jobs, schedules, operators and alerts, Oracle's scheduler objects, pg_cron, MySQL events, Snowflake tasks, Databricks jobs and the rest) now live in a **Management** node under each connection in the explorer, next to its databases, instead of in a separate "On the servers" section of **Scheduled**. Open a connection and everything it has is in one tree: tables, queries, contexts and its server jobs. **Scheduled** keeps only the tasks DBine itself runs.
 
 ### Fixes
 
