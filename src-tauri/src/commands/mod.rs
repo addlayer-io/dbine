@@ -56,6 +56,7 @@ pub mod projects_git;
 pub mod queries;
 pub mod query;
 pub mod query_builder;
+pub mod query_rows;
 pub mod rename;
 pub mod results;
 pub mod saved_diagrams;

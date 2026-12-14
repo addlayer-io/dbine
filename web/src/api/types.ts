@@ -810,6 +810,9 @@ export interface ExecuteResponse extends QueryOutcome {
   needs_confirmation?: ConfirmItem[];
   /** A cancel closed the tab's session: its open transaction was rolled back. */
   session_closed?: boolean;
+  /** The rows went through the run's `rows` channel in this many messages
+   *  (`resultRows.ts`); the results here carry none until they're put back. */
+  row_batches?: number;
 }
 
 // -- The results store (src-tauri/src/results_store.rs, docs/results-store.md) --
@@ -881,7 +884,11 @@ export interface QueryProgress {
   iteration: number;
   repeat: number;
   elapsed_ms: number;
+  /** What the statement added, without rows: they arrive through the run's
+   *  `rows` channel (`resultRows.ts`). The first is `first_result` among
+   *  the run's results. */
   results: StatementResult[];
+  first_result: number;
   log: Message[];
   errors: ScriptError[];
 }
