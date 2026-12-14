@@ -2313,6 +2313,24 @@ impl StateStore {
         Ok(())
     }
 
+    /// The runs still going (or that stopped without ending: a process that
+    /// died leaves its run like this).
+    pub fn running_task_runs(&self) -> Result<Vec<TaskRun>> {
+        let c = self.lock()?;
+        let mut stmt = c
+            .prepare("SELECT run_json FROM task_runs WHERE status = 'running'")
+            .map_err(db_err)?;
+        let rows: Vec<String> = stmt
+            .query_map([], |r| r.get(0))
+            .map_err(db_err)?
+            .collect::<std::result::Result<_, _>>()
+            .map_err(db_err)?;
+        Ok(rows
+            .iter()
+            .filter_map(|j| serde_json::from_str(j).ok())
+            .collect())
+    }
+
     /// A task's runs (all tasks' when `None`), newest first.
     pub fn list_task_runs(&self, task_id: Option<&str>, limit: u32) -> Result<Vec<TaskRun>> {
         let c = self.lock()?;

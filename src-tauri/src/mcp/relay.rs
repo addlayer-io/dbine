@@ -13,9 +13,10 @@
 //!   refused. With the lock free (DBine closed), it's refused at once.
 //! - The app polls the requests, shows each in DBine's approval dialog (the
 //!   same one, worded as the task's) and writes the decision. It polls only
-//!   while a run can ask: while an enabled task has an AI agent step
-//!   ([`wanted`]), looked at again whenever the tasks change
-//!   ([`state_changed`]). Otherwise it waits, with no timer.
+//!   while a run can ask: while an enabled task has an AI agent step, or a
+//!   run of a task with one is still going ([`wanted`]), looked at again
+//!   whenever the tasks or their runs change ([`state_changed`]). Otherwise
+//!   it waits, with no timer.
 //! - The run removes both keys when it has the answer, gives up or stops;
 //!   [`sweep`] removes what a process that died left, by age.
 //!
@@ -308,22 +309,48 @@ pub(crate) fn serve_once(inner: &Arc<Inner>, shown: &mut Shown, now: i64) -> usi
     live.len()
 }
 
-/// Whether a scheduled run can ask this app anything: an enabled task with
-/// an AI agent step (`--run-task` doesn't run a disabled task, and only an
-/// agent step asks). Tasks that can't be read count as one.
-pub(crate) fn wanted(store: &StateStore) -> bool {
-    use dbine_core::tasks::kinds::AI_AGENT;
-    store.list_tasks().map_or(true, |tasks| {
-        tasks
-            .iter()
-            .any(|t| t.enabled && t.steps.iter().any(|s| s.kind == AI_AGENT))
-    })
+/// Why the app serves the scheduled runs' requests, if it does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Want {
+    /// Nothing can ask: no timer, no read until the tasks change.
+    Idle,
+    /// An enabled task has an AI agent step (`--run-task` doesn't run a
+    /// disabled task, and only an agent step asks). Changes only with the
+    /// tasks, which tell the app. Also when the tasks can't be read.
+    Tasks,
+    /// Only a run still going whose task has an agent step (the task was
+    /// disabled or deleted meanwhile; or the run says so itself). It ends
+    /// in another process, which tells nobody: looked at again every poll.
+    Running,
+}
+
+pub(crate) fn wanted(store: &StateStore) -> Want {
+    use dbine_core::tasks::{kinds::AI_AGENT, ScheduledTask};
+    let agent = |t: &ScheduledTask| t.steps.iter().any(|s| s.kind == AI_AGENT);
+    let Ok(tasks) = store.list_tasks() else {
+        return Want::Tasks;
+    };
+    if tasks.iter().any(|t| t.enabled && agent(t)) {
+        return Want::Tasks;
+    }
+    let Ok(runs) = store.running_task_runs() else {
+        return Want::Tasks;
+    };
+    let asking = runs.iter().any(|r| {
+        r.steps.iter().any(|s| s.kind == AI_AGENT)
+            || tasks.iter().any(|t| t.id == r.task_id && agent(t))
+    });
+    if asking {
+        Want::Running
+    } else {
+        Want::Idle
+    }
 }
 
 /// Whether a change of this kind can change [`wanted`]: a task saved or
-/// deleted, or the whole state restored.
+/// deleted, one of its runs saved, or the whole state restored.
 fn touches_tasks(kind: &str) -> bool {
-    matches!(kind, "scheduled_task" | "restore")
+    matches!(kind, "scheduled_task" | "task_run" | "restore")
 }
 
 /// Wakes the app's loop to look at the tasks again.
@@ -359,14 +386,18 @@ pub(crate) async fn serve(inner: Arc<Inner>, changed: &Notify) {
     let mut want = wanted(store);
     let mut live = 0;
     loop {
-        if !want && live == 0 {
+        if want == Want::Idle && live == 0 {
             changed.notified().await;
             want = wanted(store);
             continue;
         }
         live = serve_once(&inner, &mut shown, now_ms());
         tokio::select! {
-            () = tokio::time::sleep(POLL) => {}
+            () = tokio::time::sleep(POLL) => {
+                if want == Want::Running {
+                    want = wanted(store);
+                }
+            }
             () = changed.notified() => want = wanted(store),
         }
     }
@@ -379,7 +410,7 @@ mod tests {
     use crate::mcp::approvals::{ApprovalKind, Decision, Origin};
     use crate::mcp::McpRuntime;
     use crate::state::AppState;
-    use dbine_core::tasks::{kinds, ScheduledTask, Step};
+    use dbine_core::tasks::{kinds, RunStatus, ScheduledTask, Step, StepRun, TaskRun};
 
     fn runtime(state: &AppState) -> Arc<Inner> {
         McpRuntime::with_log(state.clone(), ActivityLog::in_memory())
@@ -651,22 +682,120 @@ mod tests {
         }
     }
 
+    fn running(task: &str, steps: &[&str]) -> TaskRun {
+        TaskRun {
+            id: format!("run-{task}"),
+            task_id: task.into(),
+            trigger: "schedule".into(),
+            status: RunStatus::Running,
+            started_at: dbine_core::tasks::now_text(),
+            steps: steps
+                .iter()
+                .map(|k| StepRun {
+                    kind: (*k).into(),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn relay_is_wanted_only_with_an_enabled_agent_task() {
+    fn relay_is_wanted_with_an_enabled_agent_task_or_its_run_going() {
         let store = StateStore::open_in_memory().unwrap();
-        assert!(!wanted(&store), "no tasks");
+        assert_eq!(wanted(&store), Want::Idle, "no tasks");
         let mut export = agent_task(true);
+        export.id = "export".into();
         export.steps[0].kind = kinds::EXPORT.into();
         store.save_task(&export).unwrap();
-        assert!(!wanted(&store), "no agent step");
+        store.save_task_run(&running("export", &[])).unwrap();
+        assert_eq!(wanted(&store), Want::Idle, "no agent step");
         store.save_task(&agent_task(false)).unwrap();
-        assert!(!wanted(&store), "disabled: `--run-task` doesn't run it");
+        assert_eq!(
+            wanted(&store),
+            Want::Idle,
+            "disabled: `--run-task` doesn't run it"
+        );
         store.save_task(&agent_task(true)).unwrap();
-        assert!(wanted(&store));
+        assert_eq!(wanted(&store), Want::Tasks);
+
+        // Disabled while a run of it goes on: that run can still ask.
+        store.save_task_run(&running("control", &[])).unwrap();
+        store.save_task(&agent_task(false)).unwrap();
+        assert_eq!(wanted(&store), Want::Running);
+        let mut ended = running("control", &[]);
+        ended.status = RunStatus::Ok;
+        store.save_task_run(&ended).unwrap();
+        assert_eq!(wanted(&store), Want::Idle);
+
+        // Deleted (its runs go with it), and the run saves itself again:
+        // what it ran says it has an agent step.
         store.delete_task("control").unwrap();
-        assert!(!wanted(&store));
-        assert!(touches_tasks("scheduled_task") && touches_tasks("restore"));
-        assert!(!touches_tasks("task_run") && !touches_tasks("setting"));
+        assert_eq!(wanted(&store), Want::Idle);
+        store
+            .save_task_run(&running("control", &[kinds::AI_AGENT]))
+            .unwrap();
+        assert_eq!(wanted(&store), Want::Running);
+
+        for kind in ["scheduled_task", "task_run", "restore"] {
+            assert!(touches_tasks(kind), "{kind}");
+        }
+        assert!(!touches_tasks("setting") && !touches_tasks("history"));
+    }
+
+    /// A task disabled while its scheduled run goes on: the run asks
+    /// afterwards and the app still shows it; once the run ends (in its own
+    /// process, which tells nobody) the app goes back to waiting.
+    #[tokio::test]
+    async fn relay_serves_a_run_whose_task_was_disabled_meanwhile() {
+        let disk = OnDisk::new();
+        let state = &disk.state;
+        let (run, app) = (runtime(state), runtime(state));
+        let _open = disk.open_dbine();
+        let changed: &'static Notify = Box::leak(Box::new(Notify::new()));
+        state.store.set_change_hook(Box::new(move |c| {
+            if touches_tasks(&c.kind) {
+                changed.notify_one();
+            }
+        }));
+        state.store.save_task(&agent_task(true)).unwrap();
+        state.store.save_task_run(&running("control", &[])).unwrap();
+        let serving = tokio::spawn(serve(app.clone(), changed));
+        // The user disables it in the app; the run goes on.
+        state.store.save_task(&agent_task(false)).unwrap();
+        tokio::time::sleep(POLL * 5).await;
+
+        let asking = tokio::spawn({
+            let run = run.clone();
+            async move { ask(&run, request("late"), Duration::from_secs(30)).await }
+        });
+        until("the app shows it", || app.approvals.pending().len() == 1).await;
+        let shown = app.approvals.pending().remove(0);
+        app.approvals.answer(&shown.id, Decision::Approve).unwrap();
+        assert_eq!(asking.await.unwrap(), Outcome::Approved);
+
+        // The run ends in its own process: no notification here.
+        state.store.set_change_hook(Box::new(|_| {}));
+        let mut ended = running("control", &[]);
+        ended.status = RunStatus::Ok;
+        state.store.save_task_run(&ended).unwrap();
+        until("the keys are gone", || {
+            state
+                .store
+                .local_settings(REQUEST_PREFIX)
+                .unwrap()
+                .is_empty()
+        })
+        .await;
+        tokio::time::sleep(POLL * 5).await;
+        let entry = json!({ "request": request("unseen"), "expires": now_ms() + 30_000 });
+        state
+            .store
+            .set_local_quietly(&request_key("unseen"), Some(&entry))
+            .unwrap();
+        tokio::time::sleep(POLL * 15).await;
+        assert!(app.approvals.pending().is_empty(), "the loop is idle again");
+        serving.abort();
     }
 
     /// The app's loop: with no agent task it never looks at the store; an

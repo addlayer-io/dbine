@@ -385,8 +385,10 @@ through the state file, as cancelling a run does
   every second until the step's wait ends.
 - DBine checks for requests every second, shows each in its approval dialog
   and writes the answer back. It checks only while an enabled task has an AI
-  agent step (the only kind of step that asks), and looks again whenever a
-  task is saved or deleted; otherwise it doesn't read the state file at all.
+  agent step (the only kind of step that asks), or a run of a task with one
+  is still going (the task was disabled or deleted while it ran). It looks
+  again whenever a task or a run is saved or deleted; otherwise it doesn't
+  read the state file at all.
 - The run removes both entries once it has the answer, gives up or stops.
   What a process that died left is removed by age: a request a minute past
   its end, an answer a minute old.
