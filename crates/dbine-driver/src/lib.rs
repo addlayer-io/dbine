@@ -175,6 +175,16 @@ pub trait Driver: Send + Sync {
         false
     }
 
+    /// Its sessions end a result at the first row past the display cap
+    /// when the run asks for it ([`QueryOutcome::stop_at_cap`]): they stop
+    /// reading when [`QueryOutcome::push_row`] (or
+    /// [`QueryOutcome::count_row`]) returns `false`, leaving the session
+    /// usable. The app arms the stop only for such drivers; for any other
+    /// one an interactive read reads its whole result, as it always did.
+    fn stops_at_cap(&self) -> bool {
+        false
+    }
+
     /// Its sessions implement the profiler ([`Session::profiler_start`]);
     /// the UI offers "Profiler" on its databases only then.
     fn supports_profiler(&self) -> bool {

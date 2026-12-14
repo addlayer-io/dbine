@@ -176,6 +176,7 @@ fn the_host_ends_when_the_app_dies_mid_read() {
             sink: false,
             continue_on_error: None,
             live: false,
+            stop_at_cap: false,
         },
     );
     reply(&mut output, 2);

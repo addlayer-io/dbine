@@ -84,7 +84,7 @@ impl ResultColumn {
 
 /// One statement's outcome: a result set (`columns` not empty) and/or a
 /// count of affected rows.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StatementResult {
     pub columns: Vec<ResultColumn>,
     /// Cells as JSON: null, bool, number (only when it fits a JS number
@@ -127,6 +127,40 @@ pub struct StatementResult {
     /// an older driver).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_keys: Option<Vec<serde_json::Value>>,
+    /// `total_rows` is the result's whole count. `false`: the run stopped
+    /// reading at the display cap ([`QueryOutcome::stop_at_cap`]), so the
+    /// result has more rows than `total_rows` says and the UI shows "5.000+"
+    /// (a count on demand gives the total). Left out of the wire when true,
+    /// which is also what older peers' payloads mean.
+    #[serde(default = "exact", skip_serializing_if = "is_exact")]
+    pub total_exact: bool,
+}
+
+fn exact() -> bool {
+    true
+}
+
+fn is_exact(v: &bool) -> bool {
+    *v
+}
+
+impl Default for StatementResult {
+    fn default() -> Self {
+        Self {
+            columns: Vec::new(),
+            rows: Vec::new(),
+            total_rows: 0,
+            truncated: false,
+            rows_affected: None,
+            statement: None,
+            offset: None,
+            line: None,
+            tag: None,
+            elapsed_ms: None,
+            row_keys: None,
+            total_exact: true,
+        }
+    }
 }
 
 /// How serious a [`Message`] is.
@@ -346,6 +380,15 @@ pub struct QueryOutcome {
     /// Result sets before this outcome's first one (see [`Self::fork`]).
     #[serde(skip)]
     pub sink_base: usize,
+    /// An interactive read with a display cap: the first row past
+    /// `max_rows` ends the result ([`Self::push_row`] returns `false` and
+    /// marks the total as not exact) instead of reading the rest only to
+    /// count it. Set by the app (and the plugin host, from the call), only
+    /// for statements that only read; never by drivers, and never with a
+    /// sink. A driver that keeps reading anyway still gets today's exact
+    /// total.
+    #[serde(skip)]
+    pub stop_at_cap: bool,
 }
 
 /// Receives the rows of a run as they arrive (see [`QueryOutcome::sink`]).
@@ -445,6 +488,7 @@ impl QueryOutcome {
             continue_on_error: self.continue_on_error,
             progress_sink: self.progress_sink.clone(),
             current_statement: self.current_statement,
+            stop_at_cap: self.stop_at_cap,
             ..Default::default()
         }
     }
@@ -585,26 +629,81 @@ impl QueryOutcome {
     }
 
     /// Add a row to the current result set, keeping at most `max_rows`.
-    pub fn push_row(&mut self, row: Vec<serde_json::Value>, max_rows: usize) {
+    ///
+    /// Returns whether to keep reading. It is always `true` unless the run
+    /// stops at the cap ([`Self::stop_at_cap`]): then the first row past
+    /// `max_rows` isn't kept or counted, the total is marked as not exact,
+    /// and it returns `false`, so the driver can end the result there
+    /// (close its cursor) and go on with the next statement. A driver that
+    /// ignores it and reads on gets today's exact total.
+    pub fn push_row(&mut self, row: Vec<serde_json::Value>, max_rows: usize) -> bool {
         if self.results.is_empty() {
             self.begin_result(Vec::new());
         }
         let index = self.sink_base + self.results.len() - 1;
         let r = self.results.last_mut().expect("a result set");
-        r.total_rows += 1;
         if let Some(sink) = &self.sink {
+            r.total_rows += 1;
             if self.sink_error.is_none() {
                 if let Err(e) = sink.0.lock().expect("sink").row(index, &row) {
                     self.sink_error = Some(e.to_string());
                 }
             }
-            return;
+            return true;
         }
         if r.rows.len() < max_rows {
+            r.total_rows += 1;
             r.rows.push(row);
-        } else {
-            r.truncated = true;
+            return true;
         }
+        self.past_cap()
+    }
+
+    /// Whether the next row of the current result set would be kept (or
+    /// goes to a sink). When it wouldn't, a driver may count it with
+    /// [`Self::count_row`] without converting its cells.
+    pub fn wants_row(&self, max_rows: usize) -> bool {
+        self.sink.is_some() || self.results.last().is_none_or(|r| r.rows.len() < max_rows)
+    }
+
+    /// Count a row of the current result set without keeping it: for one
+    /// [`Self::wants_row`] said no to. Returns whether to keep reading, as
+    /// [`Self::push_row`] does.
+    pub fn count_row(&mut self) -> bool {
+        if self.results.is_empty() {
+            self.begin_result(Vec::new());
+        }
+        if self.sink.is_some() {
+            if let Some(r) = self.results.last_mut() {
+                r.total_rows += 1;
+            }
+            return true;
+        }
+        self.past_cap()
+    }
+
+    /// A row past the cap of the current result set, not kept.
+    fn past_cap(&mut self) -> bool {
+        let stop = self.stop_at_cap;
+        let r = self.results.last_mut().expect("a result set");
+        r.truncated = true;
+        if !stop {
+            r.total_rows += 1;
+            return true;
+        }
+        if r.total_exact && r.total_rows == r.rows.len() as u64 {
+            // The first row past the cap: the result ends here.
+            r.total_exact = false;
+            return false;
+        }
+        if !r.total_exact {
+            // The driver read on past the stop: count the row held back,
+            // and the total is exact again (as today's full read).
+            r.total_rows += 1;
+            r.total_exact = true;
+        }
+        r.total_rows += 1;
+        false
     }
 
     /// Record a statement that returned no rows.
@@ -956,6 +1055,170 @@ mod tests {
         o.merge(child);
         assert_eq!(o.results.len(), 2);
         assert_eq!(sink.lock().unwrap().0[3..], [(1, 0), (1, 99)]);
+    }
+
+    /// `push_row` as it was before the cap could stop a run: what every
+    /// unarmed run must still produce, byte for byte.
+    fn old_push_row(o: &mut QueryOutcome, row: Vec<serde_json::Value>, max_rows: usize) {
+        if o.results.is_empty() {
+            o.begin_result(Vec::new());
+        }
+        let r = o.results.last_mut().unwrap();
+        r.total_rows += 1;
+        if r.rows.len() < max_rows {
+            r.rows.push(row);
+        } else {
+            r.truncated = true;
+        }
+    }
+
+    fn col(name: &str) -> ResultColumn {
+        ResultColumn {
+            name: name.into(),
+            type_name: String::new(),
+            vector: None,
+        }
+    }
+
+    /// Without `stop_at_cap` nothing changes: every row is counted, `true`
+    /// always comes back, and the outcome serializes exactly as before
+    /// (no `total_exact` on the wire). `count_row` past the cap gives the
+    /// same outcome as converting the row.
+    #[test]
+    fn unarmed_runs_are_byte_identical() {
+        for (rows, cap) in [(0, 5), (3, 5), (5, 5), (6, 5), (12_000, 5_000), (4, 0)] {
+            let (mut new, mut old, mut counted) = (
+                QueryOutcome::default(),
+                QueryOutcome::default(),
+                QueryOutcome::default(),
+            );
+            for o in [&mut new, &mut old, &mut counted] {
+                o.begin_result(vec![col("n")]);
+            }
+            for i in 0..rows {
+                assert!(new.push_row(vec![i.into()], cap));
+                old_push_row(&mut old, vec![i.into()], cap);
+                let more = if counted.wants_row(cap) {
+                    counted.push_row(vec![i.into()], cap)
+                } else {
+                    counted.count_row()
+                };
+                assert!(more);
+            }
+            let text = serde_json::to_string(&old).unwrap();
+            assert_eq!(
+                serde_json::to_string(&new).unwrap(),
+                text,
+                "{rows} rows, cap {cap}"
+            );
+            assert_eq!(serde_json::to_string(&counted).unwrap(), text);
+            assert!(!text.contains("total_exact"));
+        }
+    }
+
+    /// Armed, the first row past the cap ends the result: not kept, not
+    /// counted, the total marked as not exact and `false` returned. A
+    /// result within the cap stays exact. The next result starts over.
+    #[test]
+    fn armed_runs_stop_at_the_first_row_past_the_cap() {
+        let mut o = QueryOutcome {
+            stop_at_cap: true,
+            ..Default::default()
+        };
+        o.begin_result(vec![col("n")]);
+        let mut read = 0;
+        for i in 0..100 {
+            read += 1;
+            if !o.push_row(vec![i.into()], 3) {
+                break;
+            }
+        }
+        assert_eq!(read, 4, "cap + 1 rows read");
+        let r = &o.results[0];
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+            (3, 3, true, false)
+        );
+        let v = serde_json::to_value(r).unwrap();
+        assert_eq!(v["total_exact"], serde_json::json!(false));
+        // Exactly the cap: exact, nothing past it.
+        o.begin_result(vec![col("n")]);
+        for i in 0..3 {
+            assert!(o.push_row(vec![i.into()], 3));
+        }
+        let r = &o.results[1];
+        assert_eq!((r.total_rows, r.truncated, r.total_exact), (3, false, true));
+        // `count_row` stops the same way, for a driver that doesn't convert.
+        o.begin_result(vec![col("n")]);
+        assert!(o.push_row(vec![1.into()], 1));
+        assert!(!o.wants_row(1));
+        assert!(!o.count_row());
+        assert!(!o.results[2].total_exact);
+        // A fork (a driver's blocking thread) stops too.
+        assert!(o.fork().stop_at_cap);
+    }
+
+    /// A driver that ignores the `false` and reads on keeps today's exact
+    /// total; a sink (an export) is never stopped.
+    #[test]
+    fn armed_runs_of_drivers_that_read_on_stay_exact() {
+        let mut o = QueryOutcome {
+            stop_at_cap: true,
+            ..Default::default()
+        };
+        o.begin_result(vec![col("n")]);
+        let mut old = QueryOutcome::default();
+        old.begin_result(vec![col("n")]);
+        for i in 0..10 {
+            o.push_row(vec![i.into()], 3);
+            old_push_row(&mut old, vec![i.into()], 3);
+        }
+        assert_eq!(
+            serde_json::to_string(&o).unwrap(),
+            serde_json::to_string(&old).unwrap()
+        );
+
+        struct Rows(usize);
+        impl RowSink for Rows {
+            fn begin(&mut self, _: usize, _: &[ResultColumn]) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn row(&mut self, _: usize, _: &[serde_json::Value]) -> std::io::Result<()> {
+                self.0 += 1;
+                Ok(())
+            }
+        }
+        let rows = Arc::new(std::sync::Mutex::new(Rows(0)));
+        let mut o = QueryOutcome {
+            stop_at_cap: true,
+            sink: Some(RowSinkRef(rows.clone())),
+            ..Default::default()
+        };
+        o.begin_result(vec![col("n")]);
+        for i in 0..10 {
+            assert!(o.push_row(vec![i.into()], 3));
+        }
+        assert!(o.wants_row(3));
+        assert_eq!((rows.lock().unwrap().0, o.results[0].total_rows), (10, 10));
+        assert!(o.results[0].total_exact);
+    }
+
+    /// Payloads without `total_exact` (older hosts, the results store's
+    /// older runs) read as exact; a default result is exact.
+    #[test]
+    fn total_exact_defaults_to_true() {
+        let r: StatementResult = serde_json::from_value(serde_json::json!({
+            "columns": [], "rows": [], "total_rows": 7, "truncated": true, "rows_affected": null
+        }))
+        .unwrap();
+        assert!(r.total_exact);
+        assert!(StatementResult::default().total_exact);
+        let r: StatementResult = serde_json::from_value(serde_json::json!({
+            "columns": [], "rows": [], "total_rows": 7, "truncated": true, "rows_affected": null,
+            "total_exact": false
+        }))
+        .unwrap();
+        assert!(!r.total_exact);
     }
 
     #[test]

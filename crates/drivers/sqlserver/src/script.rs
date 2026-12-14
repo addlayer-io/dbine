@@ -338,23 +338,25 @@ impl SqlServerSession {
                                 buf.push_str(&s);
                             }
                         }
-                        None => out.push_row(
-                            row.into_iter()
-                                .enumerate()
-                                .map(|(i, d)| match spatial.get(i) {
-                                    Some(CellKind::Spatial) => spatial_cell(d, true),
-                                    Some(CellKind::Vector) => vector_cell(d),
-                                    Some(CellKind::JsonVector) => match cell(d) {
-                                        serde_json::Value::String(t) => {
-                                            crate::vector::canonical(&t).unwrap_or(t).into()
-                                        }
-                                        other => other,
-                                    },
-                                    _ => cell(d),
-                                })
-                                .collect(),
-                            max_rows,
-                        ),
+                        None => {
+                            out.push_row(
+                                row.into_iter()
+                                    .enumerate()
+                                    .map(|(i, d)| match spatial.get(i) {
+                                        Some(CellKind::Spatial) => spatial_cell(d, true),
+                                        Some(CellKind::Vector) => vector_cell(d),
+                                        Some(CellKind::JsonVector) => match cell(d) {
+                                            serde_json::Value::String(t) => {
+                                                crate::vector::canonical(&t).unwrap_or(t).into()
+                                            }
+                                            other => other,
+                                        },
+                                        _ => cell(d),
+                                    })
+                                    .collect(),
+                                max_rows,
+                            );
+                        }
                     },
                     MessageItem::Info(m) => info(out, &m),
                     MessageItem::Error(m) => {

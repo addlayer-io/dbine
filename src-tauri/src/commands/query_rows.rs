@@ -165,6 +165,7 @@ pub fn meta(r: &StatementResult) -> StatementResult {
         tag: r.tag.clone(),
         elapsed_ms: r.elapsed_ms,
         row_keys: None,
+        total_exact: r.total_exact,
     }
 }
 
