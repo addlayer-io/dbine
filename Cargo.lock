@@ -4383,7 +4383,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "rusqlite",
