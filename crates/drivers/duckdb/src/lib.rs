@@ -1975,8 +1975,16 @@ fn run_statement(
                 .collect(),
         );
         let n = stmt.column_count();
+        // The result is materialized: its row count is the exact total for
+        // free, so only the rows kept are read and converted.
+        let total = stmt.row_count() as u64;
         let mut rows = stmt.raw_query();
-        while let Some(row) = rows.next()? {
+        loop {
+            if !out.wants_row(max_rows) {
+                count_rest(&mut rows, total, out)?;
+                break;
+            }
+            let Some(row) = rows.next()? else { break };
             out.push_row(
                 (0..n)
                     .map(|i| {
@@ -1989,6 +1997,29 @@ fn run_statement(
                     .collect(),
                 max_rows,
             );
+        }
+    }
+    Ok(())
+}
+
+/// The rows of a result past the cap: none is read when the result's own
+/// count (`total`) covers them, so the total stays exact without a
+/// "5.000+". Should the count fall short, the rest is counted row by row,
+/// never converted.
+fn count_rest(
+    rows: &mut duckdb::Rows<'_>,
+    total: u64,
+    out: &mut QueryOutcome,
+) -> duckdb::Result<()> {
+    let r = out.results.last_mut().expect("a result begun");
+    if total > r.total_rows {
+        r.total_rows = total;
+        r.truncated = true;
+        return Ok(());
+    }
+    while rows.next()?.is_some() {
+        if !out.count_row() {
+            break;
         }
     }
     Ok(())

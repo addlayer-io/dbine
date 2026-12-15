@@ -25,6 +25,9 @@ pub struct StmtResult {
     /// (name, declared type).
     pub cols: Vec<(String, String)>,
     pub rows: Vec<Vec<Value>>,
+    /// Rows the server sent past those kept in `rows` (see
+    /// [`stmt_result_keeping`]): counted, never converted.
+    pub skipped: u64,
     pub affected: u64,
 }
 
@@ -183,6 +186,13 @@ pub fn vector_cell(v: &Value) -> Value {
 }
 
 fn stmt_result(r: &Value) -> StmtResult {
+    stmt_result_keeping(r, usize::MAX)
+}
+
+/// A statement's result with only its first `keep` rows converted to
+/// cells: the server sends every row in one response, so past the grid's
+/// cap they are only counted ([`StmtResult::skipped`]).
+fn stmt_result_keeping(r: &Value, keep: usize) -> StmtResult {
     let cols: Vec<(String, String)> = r
         .get("cols")
         .and_then(Value::as_array)
@@ -208,11 +218,12 @@ fn stmt_result(r: &Value) -> StmtResult {
         .iter()
         .map(|(_, t)| dbine_driver_sqlite::vector::meta(t).is_some())
         .collect();
-    let rows = r
-        .get("rows")
-        .and_then(Value::as_array)
+    let sent = r.get("rows").and_then(Value::as_array);
+    let skipped = sent.map_or(0, |rows| rows.len().saturating_sub(keep)) as u64;
+    let rows = sent
         .map(|rows| {
             rows.iter()
+                .take(keep)
                 .map(|row| {
                     row.as_array()
                         .map(|v| {
@@ -239,6 +250,7 @@ fn stmt_result(r: &Value) -> StmtResult {
     StmtResult {
         cols,
         rows,
+        skipped,
         affected,
     }
 }
@@ -558,10 +570,13 @@ impl Client {
     /// transaction before statement `i` when none is open (manual
     /// transactions; needs Hrana 3). On Hrana 3 servers the stream's
     /// autocommit after the script is kept in [`Client::autocommit`].
+    /// `keep`: the rows of each result converted (see
+    /// [`stmt_result_keeping`]).
     pub async fn script(
         &mut self,
         sqls: &[String],
         begin: &[bool],
+        keep: usize,
     ) -> Result<(Vec<StmtResult>, Option<(usize, StepError)>)> {
         let steps = script_steps(sqls, begin);
         let mut requests = vec![json!({ "type": "batch", "batch": { "steps": steps.0 } })];
@@ -608,7 +623,7 @@ impl Client {
             if r.is_null() {
                 break;
             }
-            out.push(stmt_result(r));
+            out.push(stmt_result_keeping(r, keep));
         }
         Ok((out, None))
     }
@@ -677,6 +692,7 @@ impl Client {
     pub async fn run_read_only(
         &self,
         sql: &str,
+        keep: usize,
     ) -> Result<std::result::Result<StmtResult, StepError>> {
         let readonly = match self.describe(sql).await? {
             Some(Ok(resp)) => resp.pointer("/result/is_readonly").and_then(Value::as_bool),
@@ -729,7 +745,7 @@ impl Client {
             return Ok(Err(StepError::from_value(&e)));
         }
         match step("step_results", 1) {
-            Some(r) => Ok(Ok(stmt_result(&r))),
+            Some(r) => Ok(Ok(stmt_result_keeping(&r, keep))),
             None => Err(Error::Query("el servidor no respondió la sentencia".into())),
         }
     }
@@ -921,6 +937,52 @@ mod tests {
             "rows": [[{"type": "integer", "value": "1"}, {"type": "blob", "base64": "AAAAAAAA+D8C"}]]
         }));
         assert_eq!(r.rows, vec![vec![json!(1), json!("[1.5]")]]);
+    }
+
+    /// Past `keep` the rows are counted, not converted; the rows kept are
+    /// those a full conversion gives.
+    #[test]
+    fn rows_past_keep_are_only_counted() {
+        let resp = json!({
+            "cols": [{"name": "id", "decltype": "INTEGER"}],
+            "rows": (0..10).map(|i| json!([{"type": "integer", "value": i.to_string()}])).collect::<Vec<_>>()
+        });
+        let all = stmt_result(&resp);
+        assert_eq!((all.rows.len(), all.skipped), (10, 0));
+        let some = stmt_result_keeping(&resp, 4);
+        assert_eq!((some.rows.len(), some.skipped), (4, 6));
+        assert_eq!(some.rows[..], all.rows[..4]);
+        assert_eq!(stmt_result_keeping(&resp, 0).skipped, 10);
+        assert_eq!(stmt_result_keeping(&resp, 20).skipped, 0);
+    }
+
+    /// What skipping the conversion saves on a 1M×10 response, parsed
+    /// already (no server: the transfer itself doesn't change).
+    /// `cargo test --release -p dbine-driver-libsql --lib conversion_time -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn conversion_time() {
+        let row = json!([
+            {"type": "integer", "value": "123456"}, {"type": "integer", "value": "246912"},
+            {"type": "integer", "value": "77"}, {"type": "text", "value": "name 123456"},
+            {"type": "float", "value": 41152.0}, {"type": "text", "value": "2023-05-01"},
+            {"type": "integer", "value": "1"}, {"type": "text", "value": "e10adc3949ba59abbe56e057f20f883e"},
+            {"type": "float", "value": 185184.0}, {"type": "text", "value": "x"}
+        ]);
+        let resp = json!({
+            "cols": (0..10).map(|i| json!({"name": format!("c{i}"), "decltype": "TEXT"})).collect::<Vec<_>>(),
+            "rows": vec![row; 1_000_000]
+        });
+        for keep in [usize::MAX, 5_000] {
+            let t = std::time::Instant::now();
+            let r = stmt_result_keeping(&resp, keep);
+            eprintln!(
+                "keep {keep}: {:?} ({} converted, {} counted)",
+                t.elapsed(),
+                r.rows.len(),
+                r.skipped
+            );
+        }
     }
 
     #[test]

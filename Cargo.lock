@@ -3887,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-duckdb"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4096,7 +4096,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-libsql"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-odbc"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "dbine-driver",
  "libloading 0.8.9",
@@ -4360,7 +4360,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-sqlite"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "dbine-driver",
  "rusqlite",

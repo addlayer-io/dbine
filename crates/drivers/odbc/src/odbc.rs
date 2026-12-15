@@ -949,6 +949,20 @@ impl Stmt<'_> {
         }
     }
 
+    /// Close the cursor, discarding the rows not fetched and any result
+    /// after them (`SQLFreeStmt(SQL_CLOSE)`, the ODBC way to end a read
+    /// early): the connection and its transaction stay as they were.
+    pub fn close_cursor(&self) -> Result<()> {
+        const SQL_CLOSE: u16 = 0;
+        // SAFETY: valid statement handle.
+        let rc = unsafe { (self.api.SQLFreeStmt)(self.h.0, SQL_CLOSE) };
+        if ok(rc) {
+            Ok(())
+        } else {
+            Err(self.err())
+        }
+    }
+
     /// Next result set; false when there are no more.
     pub fn more_results(&self) -> Result<bool> {
         // SAFETY: valid statement handle.
