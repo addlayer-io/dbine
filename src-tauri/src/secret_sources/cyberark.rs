@@ -715,11 +715,19 @@ mod tests {
         for c in rustls_pki_types_from_pem(&p.ca_pem) {
             roots.add(c).unwrap();
         }
-        let verifier = rustls::server::WebPkiClientVerifier::builder(roots.into())
-            .build()
-            .unwrap();
+        let provider = rustls::crypto::CryptoProvider::get_default()
+            .unwrap()
+            .clone();
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            roots.into(),
+            provider.clone(),
+        )
+        .build()
+        .unwrap();
         let config = std::sync::Arc::new(
-            rustls::ServerConfig::builder()
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
                 .with_client_cert_verifier(verifier)
                 .with_single_cert(vec![p.server_cert.clone()], p.server_key.clone_key())
                 .unwrap(),
