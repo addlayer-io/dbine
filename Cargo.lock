@@ -3708,7 +3708,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-athena"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3768,7 +3768,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-clickhouse"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -3827,7 +3827,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-databricks"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3975,7 +3975,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-flightsql"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-cast 58.4.2",
@@ -4154,7 +4154,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-neo4j"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -4213,7 +4213,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-phoenix"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4415,7 +4415,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-trino"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "async-trait",
  "base64 0.22.1",

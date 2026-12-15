@@ -27,6 +27,7 @@ const BEGIN: u8 = 0x11;
 const COMMIT: u8 = 0x12;
 const ROLLBACK: u8 = 0x13;
 const PULL: u8 = 0x3F;
+const DISCARD: u8 = 0x2F;
 const LOGON: u8 = 0x6A;
 const SUCCESS: u8 = 0x70;
 const RECORD: u8 = 0x71;
@@ -34,7 +35,7 @@ const IGNORED: u8 = 0x7E;
 const FAILURE: u8 = 0x7F;
 
 /// Rows asked for per PULL.
-const BATCH: i64 = 1000;
+pub const BATCH: i64 = 1000;
 
 /// The versions this client speaks, most wanted first: 6.0 (VECTOR),
 /// 5.8–5.6 (GQL statuses and errors, see [`gql_compat`]), 5.4–5.0 and
@@ -575,8 +576,30 @@ impl Conn {
         extra: Value,
         on_row: &mut (dyn FnMut(&[String], Vec<Value>) + Send),
     ) -> Result<Summary> {
+        self.run_until(query, params, extra, BATCH, &mut |f, r| {
+            on_row(f, r);
+            true
+        })
+        .await
+    }
+
+    /// [`Self::run`] until `on_row` says stop (`false`): the records of the
+    /// PULL in flight are let go, and the rest of the result is DISCARDed,
+    /// which ends it as a success. Inside an explicit transaction the
+    /// transaction stays open; in auto-commit, it commits as at the end of
+    /// any read. `first`: the rows the first PULL asks for (an editor read
+    /// asks for cap + 1, so nothing past the stop travels).
+    pub async fn run_until(
+        &mut self,
+        query: &str,
+        params: Value,
+        extra: Value,
+        first: i64,
+        on_row: &mut (dyn FnMut(&[String], Vec<Value>) -> bool + Send),
+    ) -> Result<Summary> {
         self.send(RUN, &[Value::from(query), params, extra]).await?;
-        self.send(PULL, &[map([("n", Value::Int(BATCH))])]).await?;
+        self.send(PULL, &[map([("n", Value::Int(first.max(1)))])])
+            .await?;
         let (tag, meta) = self.recv().await?;
         if tag != SUCCESS {
             // PULL is IGNORED after a failed RUN.
@@ -592,19 +615,27 @@ impl Conn {
             .iter()
             .filter_map(|f| f.as_str().map(str::to_string))
             .collect();
+        let mut stopped = false;
         loop {
             let (tag, v) = self.recv().await?;
             match tag {
-                RECORD => on_row(
-                    &fields,
-                    match v {
-                        Value::List(l) => l,
-                        other => vec![other],
-                    },
-                ),
+                RECORD if stopped => {}
+                RECORD => {
+                    stopped = !on_row(
+                        &fields,
+                        match v {
+                            Value::List(l) => l,
+                            other => vec![other],
+                        },
+                    )
+                }
                 SUCCESS => {
                     if v.get("has_more") == Some(&Value::Bool(true)) {
-                        self.send(PULL, &[map([("n", Value::Int(BATCH))])]).await?;
+                        if stopped {
+                            self.send(DISCARD, &[map([("n", Value::Int(-1))])]).await?;
+                        } else {
+                            self.send(PULL, &[map([("n", Value::Int(BATCH))])]).await?;
+                        }
                         continue;
                     }
                     return Ok(Summary { fields, meta: v });

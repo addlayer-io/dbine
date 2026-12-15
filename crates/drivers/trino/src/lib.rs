@@ -148,6 +148,14 @@ pub struct TrinoDriver {
 
 #[async_trait]
 impl Driver for TrinoDriver {
+    /// An editor read ends at cap + 1 with a `DELETE` of its next page (the
+    /// protocol's cancel), out of a transaction; inside one, which a
+    /// cancelled query would abort, it reads on counting. No free total:
+    /// the direct protocol never says how many rows a result has.
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     /// Other databases as `db.table` / `db.schema.table` in one query.
     fn cross_database(&self) -> bool {
         true
@@ -713,6 +721,12 @@ impl TrinoSession {
             .body(sql.to_string());
         let mut resp = self.conn.auth(rb).send().await.map_err(http_error)?;
         let mut started = false;
+        // An editor read past the cap (`push_row` said stop) ends with a
+        // DELETE of its next page, which cancels the query. Not inside an
+        // explicit transaction: a cancelled query aborts it, so there the
+        // rest is read and only counted (the total stays exact).
+        let can_stop = self.state.transaction.is_none();
+        let mut stop = false;
         let res = loop {
             let status = resp.status();
             if status == reqwest::StatusCode::UNAUTHORIZED
@@ -775,13 +789,24 @@ impl TrinoSession {
                     })
                     .unwrap_or_default();
                 for row in page.data.unwrap_or_default() {
-                    out.push_row(
-                        row.into_iter()
-                            .enumerate()
-                            .map(|(i, v)| cell(v, types.get(i).unwrap_or(&structured::Ty::Other)))
-                            .collect(),
-                        max_rows,
-                    );
+                    // Past the cap a row is only counted, not converted.
+                    let more = if out.wants_row(max_rows) {
+                        out.push_row(
+                            row.into_iter()
+                                .enumerate()
+                                .map(|(i, v)| {
+                                    cell(v, types.get(i).unwrap_or(&structured::Ty::Other))
+                                })
+                                .collect(),
+                            max_rows,
+                        )
+                    } else {
+                        out.count_row()
+                    };
+                    if !more && can_stop {
+                        stop = true;
+                        break;
+                    }
                 }
             }
             for w in page.warnings {
@@ -792,6 +817,14 @@ impl TrinoSession {
                     code,
                     ..Default::default()
                 });
+            }
+            if stop {
+                if let Some(next) = &page.next_uri {
+                    if let Err(e) = self.conn.auth(self.conn.http.delete(next)).send().await {
+                        tracing::debug!("trino: ending a read at the cap failed: {e}");
+                    }
+                }
+                break Ok(());
             }
             let Some(next) = page.next_uri else {
                 if !started {

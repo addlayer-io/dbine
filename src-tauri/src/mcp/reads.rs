@@ -14,7 +14,7 @@
 use std::future::Future;
 
 mod allowlist;
-mod cypher;
+pub(crate) mod cypher;
 mod graphql;
 mod helixdb;
 pub(crate) use allowlist::{

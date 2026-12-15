@@ -114,6 +114,17 @@ where
 
 #[async_trait]
 impl Driver for AthenaDriver {
+    /// An editor read pages through `GetQueryResults` only up to the cap
+    /// (armed or not: the query has already run, its result is in S3), and
+    /// one with more rows reports its total as not exact, counted on click
+    /// (`count(*)` over it; `max_rows` 0 pages through every row). There is
+    /// no free total: `GetQueryRuntimeStatistics`' output rows are filled
+    /// in asynchronously after the query ends, so they can't be trusted
+    /// when the result is read.
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     /// Other databases as `db.table` / `db.schema.table` in one query.
     fn cross_database(&self) -> bool {
         true
@@ -336,7 +347,11 @@ struct Execution {
     columns: Vec<(String, String)>,
     rows: Vec<Vec<Option<String>>>,
     update_count: Option<i64>,
+    /// Paging stopped at `max_rows` with more rows left: how many isn't known.
     more: bool,
+    /// Rows only counted, not kept (`max_rows` 0: the count on click's
+    /// fallback reads every page).
+    counted: u64,
     has_result_set: bool,
 }
 
@@ -450,9 +465,14 @@ impl AthenaSession {
                 .collect();
             out.push_row(cells, max_rows);
         }
+        for _ in 0..ex.counted {
+            out.count_row();
+        }
         if ex.more {
             if let Some(last) = out.results.last_mut() {
                 last.truncated = true;
+                // Paging stopped at the cap: "5.000+", counted on click.
+                last.total_exact = false;
             }
         }
     }
@@ -529,6 +549,8 @@ impl AthenaSession {
                 for r in rows {
                     if ex.rows.len() < max_rows {
                         ex.rows.push(r);
+                    } else if max_rows == 0 {
+                        ex.counted += 1;
                     } else {
                         ex.more = true;
                     }
@@ -536,7 +558,7 @@ impl AthenaSession {
             }
             first = false;
             match page.next_token() {
-                Some(t) if ex.rows.len() < max_rows => token = Some(t.to_string()),
+                Some(t) if ex.rows.len() < max_rows || max_rows == 0 => token = Some(t.to_string()),
                 Some(_) => {
                     ex.more = true;
                     break;
@@ -1178,6 +1200,61 @@ mod tests {
             json!("2024-01-31 13:45:00.000")
         );
         assert_eq!(cell("varchar", None), Json::Null);
+    }
+
+    /// Paging stops at the cap with more rows left: "4+", not an exact
+    /// total. `max_rows` 0 (the count on click's fallback) pages through
+    /// every row, keeping none. Within the cap, exact.
+    #[tokio::test]
+    async fn paging_stops_at_the_cap_and_counts_only_when_asked() {
+        use crate::transfer::tests::{fake_athena, fake_session};
+        let handler: crate::transfer::tests::Handler = Arc::new(|op: &str, body: &Json| {
+            let row = |v: &str| serde_json::json!({"Data": [{"VarCharValue": v}]});
+            let page = |rows: Vec<Json>, next: Option<&str>| {
+                let mut v = serde_json::json!({"ResultSet": {"Rows": rows, "ResultSetMetadata":
+                    {"ColumnInfo": [{"Name": "n", "Type": "integer"}]}}});
+                if let Some(t) = next {
+                    v["NextToken"] = serde_json::json!(t);
+                }
+                (200, v.to_string())
+            };
+            match op {
+                "startqueryexecution" => (200, r#"{"QueryExecutionId":"q1"}"#.into()),
+                "getqueryexecution" => (
+                    200,
+                    serde_json::json!({"QueryExecution": {"QueryExecutionId": "q1",
+                    "StatementType": "DML", "Status": {"State": "SUCCEEDED"}}})
+                    .to_string(),
+                ),
+                "getqueryresults" => match body["NextToken"].as_str() {
+                    None => page(vec![row("n"), row("1"), row("2"), row("3")], Some("p1")),
+                    Some("p1") => page(vec![row("4"), row("5"), row("6")], Some("p2")),
+                    _ => page(vec![row("7"), row("8")], None),
+                },
+                _ => (
+                    400,
+                    r#"{"__type":"InvalidRequestException","Message":"?"}"#.into(),
+                ),
+            }
+        });
+        let url = fake_athena(handler).await;
+        let mut s = fake_session(&url);
+        async fn run(s: &mut AthenaSession, max_rows: usize) -> dbine_driver::StatementResult {
+            let mut out = QueryOutcome::default();
+            s.execute("SELECT n FROM t", max_rows, &mut out)
+                .await
+                .unwrap();
+            out.results.pop().unwrap()
+        }
+        let r = run(&mut s, 4).await;
+        assert_eq!(r.rows.len(), 4);
+        assert_eq!((r.total_rows, r.truncated, r.total_exact), (4, true, false));
+        let r = run(&mut s, 0).await;
+        assert!(r.rows.is_empty());
+        assert_eq!((r.total_rows, r.total_exact), (8, true));
+        let r = run(&mut s, 100).await;
+        assert_eq!(r.rows.len(), 8);
+        assert_eq!((r.total_rows, r.truncated, r.total_exact), (8, false, true));
     }
 
     #[test]

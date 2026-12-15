@@ -140,6 +140,13 @@ impl Driver for PhoenixDriver {
         &self.info
     }
 
+    /// An editor read stops fetching frames at the first row past the cap;
+    /// the statement's next execute closes its result set on the server.
+    /// No free total: Avatica's frames never say how many rows are left.
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }
@@ -1196,9 +1203,21 @@ impl PhoenixSession {
             let reps: Vec<String> = rs.columns.iter().map(|c| c.rep.clone()).collect();
             let mut frame = rs.frame;
             let mut offset = 0u64;
+            // An editor read ends at the first row past the cap: no more
+            // frames are fetched, and the statement's next execute closes
+            // its result set on the server (the connection, and an open
+            // transaction, go on). Past the cap a row is only counted.
+            let mut stopped = false;
             while let Some(f) = frame.take() {
                 offset += f.rows.len() as u64;
                 for row in f.rows {
+                    if !out.wants_row(max_rows) {
+                        if !out.count_row() {
+                            stopped = true;
+                            break;
+                        }
+                        continue;
+                    }
                     // Frames don't carry the column types: apply them here.
                     let row = row
                         .into_iter()
@@ -1210,9 +1229,12 @@ impl PhoenixSession {
                             _ => c,
                         })
                         .collect();
-                    out.push_row(row, max_rows);
+                    if !out.push_row(row, max_rows) {
+                        stopped = true;
+                        break;
+                    }
                 }
-                if f.done {
+                if f.done || stopped {
                     break;
                 }
                 match self
