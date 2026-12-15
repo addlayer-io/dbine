@@ -47,6 +47,8 @@ async fn vector_set_reads_count_past_the_cap() {
     let Ok(url) = std::env::var("DBINE_TEST_REDIS8_URL") else {
         return;
     };
+    // CI passes `redis://host:port`; a local run may pass `host:port`.
+    let url = url.strip_prefix("redis://").unwrap_or(&url);
     let (host, port) = url.rsplit_once(':').unwrap();
     let d = dbine_driver_redis::drivers().remove(0);
     let cfg = ConnectionConfig {
