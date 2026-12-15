@@ -283,13 +283,42 @@ async fn release_savepoint(session: &mut dyn Session) {
     }
 }
 
-/// Whether the count runs under a savepoint: inside an open transaction on
-/// a PostgreSQL-family engine, where any failed statement aborts the
-/// transaction (25P02) and a cancel too. Other engines keep their
-/// transaction after a failed or cancelled read.
-async fn needs_savepoint(driver: &dyn Driver, session: &mut dyn Session) -> bool {
-    driver.info().dialect == "postgres"
-        && matches!(session.transaction_state().await, Ok(Some(TxState::Open)))
+/// Engines of the PostgreSQL dialect without savepoints: Aurora DSQL
+/// refuses `SAVEPOINT`.
+const NO_SAVEPOINTS: &[&str] = &["dsql"];
+
+/// How the count guards an open transaction on a PostgreSQL-family
+/// engine, where any failed statement aborts it (25P02), a cancel too.
+/// Other engines keep their transaction after a failed or cancelled read.
+#[derive(Debug, PartialEq)]
+enum Guard {
+    /// No transaction open, or an engine that keeps it.
+    None,
+    /// The count runs under `SAVEPOINT dbine_count`.
+    Savepoint,
+    /// No savepoints (DSQL): no `count(*)` wrap the engine could refuse,
+    /// the statement (it just ran) is read again with nothing kept.
+    NoWrap,
+}
+
+async fn guard(driver: &dyn Driver, session: &mut dyn Session) -> Guard {
+    let info = driver.info();
+    if info.dialect != "postgres" {
+        return Guard::None;
+    }
+    let open = matches!(session.transaction_state().await, Ok(Some(TxState::Open)));
+    guard_for(info.id, open)
+}
+
+/// [`guard`] for a PostgreSQL-dialect engine `id`, its transaction `open`.
+fn guard_for(id: &str, open: bool) -> Guard {
+    if !open {
+        Guard::None
+    } else if NO_SAVEPOINTS.contains(&id) {
+        Guard::NoWrap
+    } else {
+        Guard::Savepoint
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -419,7 +448,9 @@ pub(crate) async fn count(state: &AppState, args: CountArgs) -> CommandResult<Co
     let mut session = entry.session.lock().await;
     // A cancel left over from an earlier run.
     entry.cancelled.store(false, Ordering::SeqCst);
-    let savepoint = needs_savepoint(driver, &mut **session).await;
+    let guard = guard(driver, &mut **session).await;
+    let savepoint = guard == Guard::Savepoint;
+    let wrapped = wrapped.filter(|_| guard != Guard::NoWrap);
     if savepoint {
         let mut out = QueryOutcome::default();
         let r = session.execute(SAVEPOINT, 0, &mut out).await;
@@ -565,7 +596,7 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["postgres", "mysql", "sqlserver", "oracle", "duckdb"] {
+        for id in ["mysql", "sqlserver", "oracle", "duckdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
             assert!(!arms(d(id), "select * from t"), "{id}");
         }
@@ -594,6 +625,34 @@ mod tests {
         for id in ["duckdb", "libsql", "kdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
         }
+    }
+
+    /// The PostgreSQL family stops by a cursor where one was checked
+    /// live; Redshift and DSQL read whole. A count inside an open
+    /// transaction runs under a savepoint, except on DSQL, which has none:
+    /// there it reads the statement again rather than risk a wrap.
+    #[test]
+    fn postgres_family_stops_and_guards_its_transactions() {
+        for id in [
+            "postgres",
+            "cockroachdb",
+            "yugabytedb",
+            "timescaledb",
+            "alloydb",
+        ] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "update t set a = 1 returning *"), "{id}");
+            assert!(!arms(d(id), "select * from t for update"), "{id}");
+        }
+        for id in ["redshift", "dsql"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
+        assert_eq!(guard_for("postgres", false), Guard::None);
+        assert_eq!(guard_for("postgres", true), Guard::Savepoint);
+        assert_eq!(guard_for("cockroachdb", true), Guard::Savepoint);
+        assert_eq!(guard_for("dsql", true), Guard::NoWrap);
+        assert_eq!(guard_for("dsql", false), Guard::None);
     }
 
     fn cols(names: &[&str]) -> Vec<String> {
@@ -886,5 +945,102 @@ mod tests {
             self.statement = Some(i);
             self
         }
+    }
+
+    /// End to end on PostgreSQL (the `dbine-test-postgres` container, or
+    /// `DBINE_TEST_POSTGRES_URL`): the editor's read stops at the cap by a
+    /// cursor and the next statement runs; the count gives the total by
+    /// the wrap and by reading again; inside an open transaction, under
+    /// the savepoint, a refused wrap leaves the transaction open and the
+    /// count still right.
+    ///
+    /// ```sh
+    /// cargo test -p dbine --lib -- --ignored postgres_stops_at_the_cap
+    /// ```
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn postgres_stops_at_the_cap_and_counts_on_click() {
+        let url = std::env::var("DBINE_TEST_POSTGRES_URL")
+            .unwrap_or_else(|_| "postgres://postgres:pw@localhost:25010/postgres".into());
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+        let (auth, hostpart) = rest.rsplit_once('@').unwrap();
+        let (user, pass) = auth.split_once(':').unwrap();
+        let (hostport, db) = hostpart.split_once('/').unwrap();
+        let (host, port) = hostport.rsplit_once(':').unwrap();
+        let cfg = ConnectionConfig {
+            driver: "postgres".into(),
+            host: host.into(),
+            port: port.parse().unwrap(),
+            database: db.into(),
+            username: Some(user.into()),
+            password: Some(pass.into()),
+            options: [("sslmode".to_string(), "disable".to_string())].into(),
+            ..Default::default()
+        };
+        let pg = d("postgres");
+        let mut s = pg.connect(&cfg, None).await.unwrap();
+        let s = &mut *s;
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "DROP TABLE IF EXISTS rowcap_pg_app;
+             CREATE TABLE rowcap_pg_app (id int PRIMARY KEY, name text);
+             INSERT INTO rowcap_pg_app SELECT g, 'row ' || g FROM generate_series(1, 12345) g;",
+            0,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let sql = "select * from rowcap_pg_app order by id;\nselect count(*) from rowcap_pg_app";
+        let out = query::run_editor_units(pg, s, sql, 5_000, true).await;
+        let r = &out.results[0];
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+            (5_000, 5_000, true, false)
+        );
+        // Cells come as the server's text (the simple protocol).
+        assert_eq!(r.rows[4_999][0], serde_json::json!("5000"));
+        assert_eq!(out.results[1].rows[0][0], serde_json::json!("12345"));
+        let unarmed = query::run_editor_units(pg, s, sql, 5_000, false).await;
+        assert_eq!(unarmed.results[0].rows, r.rows);
+        assert_eq!(unarmed.results[0].total_rows, 12_345);
+
+        let unit = unit_of(pg, sql, Some(0)).unwrap();
+        let wrap = count_sql(pg, &unit.text, Some(&cols(&["id", "name"])));
+        let no = AtomicBool::new(false);
+        let n = count_on(s, &unit.text, 0, wrap.as_deref(), false, &no).await;
+        assert_eq!(n.unwrap(), 12_345);
+        let n = count_on(s, &unit.text, 0, None, false, &no).await;
+        assert_eq!(n.unwrap(), 12_345);
+
+        // Inside an open transaction.
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "BEGIN; INSERT INTO rowcap_pg_app VALUES (0, 'new')",
+            0,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let out = query::run_editor_units(pg, s, &unit.text, 100, true).await;
+        assert!(!out.results[0].total_exact);
+        assert_eq!(guard(pg, s).await, Guard::Savepoint);
+        let mut out = QueryOutcome::default();
+        s.execute(SAVEPOINT, 0, &mut out).await.unwrap();
+        // A wrap the server refuses: undone, the rows read again instead.
+        let n = count_on(s, &unit.text, 0, Some("select nonsense"), true, &no).await;
+        assert_eq!(n.unwrap(), 12_346);
+        release_savepoint(s).await;
+        assert_eq!(
+            s.transaction_state().await.unwrap(),
+            Some(TxState::Open),
+            "the user's transaction survives"
+        );
+        let mut out = QueryOutcome::default();
+        s.execute("SELECT 1", 10, &mut out).await.unwrap();
+        assert_eq!(out.results[0].total_rows, 1);
+        let mut out = QueryOutcome::default();
+        s.execute("ROLLBACK; DROP TABLE rowcap_pg_app", 0, &mut out)
+            .await
+            .unwrap();
     }
 }

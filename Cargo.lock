@@ -3869,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dsql"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -4246,7 +4246,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-postgres"
-version = "0.1.27"
+version = "0.1.28"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
