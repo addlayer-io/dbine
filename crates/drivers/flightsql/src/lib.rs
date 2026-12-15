@@ -190,6 +190,14 @@ impl Driver for FlightSqlDriver {
         }
     }
 
+    /// An editor read ends at cap + 1 by dropping its `DoGet` stream (that
+    /// call is cancelled; the connection and an open transaction go on). Its
+    /// total is the server's `FlightInfo.total_records` when it gives one,
+    /// else counted on click.
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     /// Flight SQL transactions (`BeginTransaction` / `EndTransaction`), on
     /// servers that have them.
     fn supports_manual_transactions(&self) -> bool {
@@ -635,6 +643,19 @@ fn first_word(stmt: &str) -> String {
 }
 
 /// Statements that return rows (queries); the rest go as updates.
+/// A result that stopped at the cap takes the server's own count of it
+/// (`FlightInfo.total_records`, when it isn't -1): the exact total, with
+/// no click. Only one that is past the rows seen (cap + 1 of them were).
+fn stopped_total(out: &mut QueryOutcome, total: Option<u64>) {
+    let (Some(n), Some(r)) = (total, out.results.last_mut()) else {
+        return;
+    };
+    if !r.total_exact && n > r.rows.len() as u64 {
+        r.total_rows = n;
+        r.total_exact = true;
+    }
+}
+
 fn is_query(stmt: &str) -> bool {
     matches!(
         first_word(stmt).as_str(),
@@ -687,6 +708,17 @@ impl FlightSession {
         info: FlightInfo,
         mut f: impl FnMut(RecordBatch) -> Result<()>,
     ) -> Result<()> {
+        self.stream_until(info, |b| f(b).map(|()| true)).await
+    }
+
+    /// [`Self::stream`] until `f` says stop (`false`): the `DoGet` stream is
+    /// dropped there, which cancels that call only (the connection and any
+    /// open transaction go on), and the endpoints left aren't read.
+    async fn stream_until(
+        &self,
+        info: FlightInfo,
+        mut f: impl FnMut(RecordBatch) -> Result<bool>,
+    ) -> Result<()> {
         for ep in info.endpoint.iter() {
             let Some(ticket) = ep.ticket.clone() else {
                 continue;
@@ -726,7 +758,11 @@ impl FlightSession {
                     .run(async { s.try_next().await.map_err(flight_error) })
                     .await?;
                 match next {
-                    Some(b) => f(b)?,
+                    Some(b) => {
+                        if !f(b)? {
+                            return Ok(());
+                        }
+                    }
                     None => break,
                 }
             }
@@ -890,6 +926,8 @@ impl FlightSession {
             .run(async { c.execute(stmt.to_string(), tx).await.map_err(flight_error) })
             .await?;
         *self.cancel.info.lock().unwrap_or_else(|e| e.into_inner()) = Some(info.clone());
+        // The server's own count of the result (-1: unknown).
+        let total = u64::try_from(info.total_records).ok();
         let schema = info.clone().try_decode_schema().ok();
         let mut started = false;
         if let Some(s) = &schema {
@@ -897,7 +935,7 @@ impl FlightSession {
             started = true;
         }
         let r = self
-            .stream(info, |b| {
+            .stream_until(info, |b| {
                 if !started {
                     out.begin_result(
                         b.schema()
@@ -908,16 +946,25 @@ impl FlightSession {
                     );
                     started = true;
                 }
+                // Past the cap a row is only counted; an editor read ends
+                // at the first one (`stop_at_cap`).
                 for row in 0..b.num_rows() {
-                    out.push_row(
-                        b.columns()
-                            .iter()
-                            .map(|a| cells::cell(a.as_ref(), row))
-                            .collect(),
-                        max_rows,
-                    );
+                    let more = if out.wants_row(max_rows) {
+                        out.push_row(
+                            b.columns()
+                                .iter()
+                                .map(|a| cells::cell(a.as_ref(), row))
+                                .collect(),
+                            max_rows,
+                        )
+                    } else {
+                        out.count_row()
+                    };
+                    if !more {
+                        return Ok(false);
+                    }
                 }
-                Ok(())
+                Ok(true)
             })
             .await;
         *self.cancel.info.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -925,6 +972,7 @@ impl FlightSession {
         if !started {
             out.begin_result(Vec::new());
         }
+        stopped_total(out, total);
         Ok(())
     }
 
@@ -1986,6 +2034,51 @@ mod tests {
     }
 
     use super::*;
+
+    /// A read stopped at the cap takes `FlightInfo.total_records` as its
+    /// exact total; -1 (unknown), or a count below the rows seen, leaves it
+    /// "5.000+" to count on click. A result read whole keeps its own.
+    #[test]
+    fn total_records_is_the_total_of_a_stopped_read() {
+        use dbine_driver::ResultColumn;
+        let stopped = || {
+            let mut o = QueryOutcome {
+                stop_at_cap: true,
+                ..Default::default()
+            };
+            o.begin_result(vec![ResultColumn::new("n", "")]);
+            for i in 0..3 {
+                if !o.push_row(vec![i.into()], 2) {
+                    break;
+                }
+            }
+            o
+        };
+        let mut o = stopped();
+        stopped_total(&mut o, Some(1_000));
+        let r = &o.results[0];
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.total_exact),
+            (2, 1_000, true)
+        );
+        let mut o = stopped();
+        stopped_total(&mut o, None);
+        assert_eq!(
+            (o.results[0].total_rows, o.results[0].total_exact),
+            (2, false)
+        );
+        let mut o = stopped();
+        stopped_total(&mut o, Some(1));
+        assert!(!o.results[0].total_exact);
+        let mut o = QueryOutcome::default();
+        o.begin_result(vec![ResultColumn::new("n", "")]);
+        o.push_row(vec![1.into()], 2);
+        stopped_total(&mut o, Some(9));
+        assert_eq!(
+            (o.results[0].total_rows, o.results[0].total_exact),
+            (1, true)
+        );
+    }
 
     #[test]
     fn every_monitor_metric_says_what_it_is() {
