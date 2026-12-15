@@ -97,7 +97,9 @@ impl ClickHouseSession {
         let mut out = QueryOutcome::default();
         let sent = self.send_with(sql, &[], false, &[], None).await;
         let read = match sent {
-            Ok(Body::Rows(resp)) => read_rows(resp, &mut out, 100_000, false).await.map(|_| ()),
+            Ok(Body::Rows(resp)) => read_rows(resp, &mut out, 100_000, crate::Past::Count)
+                .await
+                .map(|_| ()),
             Ok(_) => Ok(()),
             Err(e) => Err(e),
         };

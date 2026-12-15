@@ -507,7 +507,7 @@ impl ClickHouseSession {
         let mut out = QueryOutcome::default();
         let res = async {
             if let Body::Rows(resp) = self.send(sql, &[], false).await? {
-                crate::read_rows(resp, &mut out, MAX_ROWS, false).await?;
+                crate::read_rows(resp, &mut out, MAX_ROWS, crate::Past::Count).await?;
             }
             Ok::<(), dbine_driver::Error>(())
         }

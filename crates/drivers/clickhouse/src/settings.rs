@@ -150,7 +150,7 @@ async fn named_rows(s: &ClickHouseSession, sql: &str, params: &[(&str, &str)]) -
     let mut out = QueryOutcome::default();
     let body = s.send_with(sql, params, false, &[], None).await;
     if let Ok(Body::Rows(resp)) = body {
-        let read = read_rows(resp, &mut out, 100_000, false).await;
+        let read = read_rows(resp, &mut out, 100_000, crate::Past::Count).await;
         s.done();
         read?;
     } else {
