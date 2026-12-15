@@ -395,7 +395,10 @@ impl LanceSession {
     }
 
     /// The batches of a query as a result set; without a sink (an export)
-    /// the stream stops once the rows past `max_rows` are known to exist.
+    /// the stream stops once the rows past `max_rows` are known to exist,
+    /// and the total is then only how far it got ("5.000+"; counted on
+    /// click). Rows past the cap are counted, never converted; with
+    /// `max_rows` 0 (the count on click) every batch is only counted.
     pub(crate) async fn push_stream<S, E>(
         mut stream: S,
         schema: &lancedb::arrow::arrow_schema::Schema,
@@ -408,15 +411,40 @@ impl LanceSession {
         E: std::fmt::Display,
     {
         out.begin_result(cells::result_columns(schema));
+        let counts_only = max_rows == 0 && out.sink.is_none();
+        let mut full = false;
         while let Some(batch) = stream.next().await {
             let batch = batch.map_err(|e| Error::Query(e.to_string()))?;
-            for row in cells::rows(&batch) {
-                out.push_row(row, max_rows);
-            }
-            let full = out.results.last().is_some_and(|r| r.truncated);
-            if full && out.sink.is_none() {
+            if full {
+                // Past the cap, and the stream has more.
+                if batch.num_rows() == 0 {
+                    continue;
+                }
+                if let Some(r) = out.results.last_mut() {
+                    r.total_exact = false;
+                    r.total_rows = r.rows.len() as u64;
+                }
                 break;
             }
+            if counts_only {
+                if let Some(r) = out.results.last_mut() {
+                    r.total_rows += batch.num_rows() as u64;
+                }
+                continue;
+            }
+            let kept = out.results.last().map_or(0, |r| r.rows.len());
+            let keep = if out.sink.is_some() {
+                batch.num_rows()
+            } else {
+                max_rows.saturating_sub(kept).min(batch.num_rows())
+            };
+            for row in cells::rows(&batch.slice(0, keep)) {
+                out.push_row(row, max_rows);
+            }
+            for _ in keep..batch.num_rows() {
+                out.count_row();
+            }
+            full = out.sink.is_none() && out.results.last().is_some_and(|r| r.truncated);
         }
         Ok(())
     }

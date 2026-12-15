@@ -1254,6 +1254,10 @@ impl CosmosSession {
         metrics: bool,
         vectors: &HashMap<String, dbine_driver::VectorMeta>,
     ) -> Result<Run> {
+        if max_rows == 0 && out.sink.is_none() {
+            // The count on click: never on its own (every read is paid).
+            return self.count_into(coll, sql, out).await;
+        }
         let limit = max_rows.saturating_add(1);
         let run = match self.query_run(coll, sql, limit, None, metrics).await {
             Err(Error::Unsupported(_)) => {
@@ -1262,14 +1266,88 @@ impl CosmosSession {
             r => r?,
         };
         push_items_with(out, &run.items, max_rows, vectors);
-        if run.more {
+        if run.more || run.items.len() > max_rows {
+            // Read only up to the cap: the total is only how far it got
+            // ("5.000+"; counted on click).
             if let Some(r) = out.results.last_mut() {
                 r.truncated = true;
+                r.total_exact = false;
+                r.total_rows = r.rows.len() as u64;
             }
         }
         out.info(format!("Costo de la consulta: {:.2} RU", run.charge));
         Ok(run)
     }
+}
+
+impl CosmosSession {
+    /// The count on click: `SELECT VALUE COUNT(1) FROM (<query>)`, the
+    /// query's top-level `ORDER BY` and `OFFSET … LIMIT` left out (a
+    /// subquery refuses both; the order doesn't change the count, the page
+    /// is applied to it here). Across partitions every partial count the
+    /// gateway returns (a page or a partition key range each) is added up,
+    /// as the run adds up their rows.
+    async fn count_into(&self, coll: &str, sql: &str, out: &mut QueryOutcome) -> Result<Run> {
+        let (count, page) = count_query(sql);
+        let run = match self.query_run(coll, &count, usize::MAX, None, false).await {
+            Err(Error::Unsupported(_)) => {
+                self.query_by_range(coll, &count, usize::MAX, out, false)
+                    .await?
+            }
+            r => r?,
+        };
+        let mut n: u64 = run.items.iter().filter_map(Value::as_u64).sum();
+        if let Some((offset, limit)) = page {
+            n = n.saturating_sub(offset).min(limit);
+        }
+        out.begin_result(Vec::new());
+        if let Some(r) = out.results.last_mut() {
+            r.total_rows = n;
+        }
+        out.info(format!("Costo de la consulta: {:.2} RU", run.charge));
+        Ok(run)
+    }
+}
+
+/// `SELECT VALUE COUNT(1) FROM (<sql>) dbine_count`, without the query's
+/// top-level `ORDER BY` (outside strings and brackets), and the top-level
+/// `OFFSET <n> LIMIT <m>` taken out and returned, to apply to the count.
+fn count_query(sql: &str) -> (String, Option<(u64, u64)>) {
+    use dbine_driver::sql::TokenKind;
+    let sql = sql.trim().trim_end_matches(';').trim_end();
+    let toks = dbine_driver::sql::name_tokens(sql, &dbine_driver::ScriptDialect::generic());
+    let word = |i: usize, w: &str| {
+        toks.get(i)
+            .is_some_and(|t| t.kind == TokenKind::Name && t.text.eq_ignore_ascii_case(w))
+    };
+    let number = |i: usize| toks.get(i).and_then(|t| t.text.parse::<u64>().ok());
+    let mut depth = 0i32;
+    let mut order = None;
+    let mut page = None;
+    for (i, t) in toks.iter().enumerate() {
+        match (t.kind, t.text) {
+            (TokenKind::Punct, "(" | "[" | "{") => depth += 1,
+            (TokenKind::Punct, ")" | "]" | "}") => depth -= 1,
+            _ if depth == 0 && order.is_none() && word(i, "order") && word(i + 1, "by") => {
+                order = Some(t.start);
+            }
+            _ if depth == 0 && word(i, "offset") && word(i + 2, "limit") => {
+                if let (Some(o), Some(l), true) =
+                    (number(i + 1), number(i + 3), i + 4 == toks.len())
+                {
+                    page = Some((t.start, (o, l)));
+                }
+                break;
+            }
+            _ => {}
+        }
+    }
+    let end = page.map_or(sql.len(), |(at, _)| at);
+    let inner = sql[..order.unwrap_or(end).min(end)].trim_end();
+    (
+        format!("SELECT VALUE COUNT(1) FROM (\n{inner}\n) dbine_count"),
+        page.map(|(_, p)| p),
+    )
 }
 
 fn error_message(body: &Value) -> String {
@@ -2219,6 +2297,31 @@ pub(crate) fn comment_text(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The count on click wraps the query in `VALUE COUNT(1)`, its
+    /// top-level ORDER BY left out (a subquery's or a string's stays).
+    #[test]
+    fn counts_wrap_the_query() {
+        let wrap = |q: &str| format!("SELECT VALUE COUNT(1) FROM (\n{q}\n) dbine_count");
+        assert_eq!(
+            count_query("SELECT * FROM c WHERE c.a > 1;"),
+            (wrap("SELECT * FROM c WHERE c.a > 1"), None)
+        );
+        assert_eq!(
+            count_query("SELECT c.id FROM c ORDER BY c.ts DESC"),
+            (wrap("SELECT c.id FROM c"), None)
+        );
+        assert_eq!(
+            count_query("SELECT * FROM c ORDER BY c.ts OFFSET 10 LIMIT 5"),
+            (wrap("SELECT * FROM c"), Some((10, 5)))
+        );
+        assert_eq!(
+            count_query("SELECT * FROM c WHERE c.g = 1 OFFSET 0 LIMIT 20"),
+            (wrap("SELECT * FROM c WHERE c.g = 1"), Some((0, 20)))
+        );
+        let q = "SELECT * FROM c WHERE c.n = 'order by' AND ARRAY_LENGTH((SELECT VALUE t FROM t IN c.tags ORDER BY t)) > 0";
+        assert_eq!(count_query(q), (wrap(q), None));
+    }
 
     /// A saved connection skips the checks as `trust_server_certificate`
     /// said; a new one verifies. The endpoint URL decides the scheme.

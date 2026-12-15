@@ -348,6 +348,7 @@ fn table(cols: &[&str], rows: Vec<Vec<Value>>) -> Table {
             })
             .collect(),
         rows,
+        capped: false,
     }
 }
 

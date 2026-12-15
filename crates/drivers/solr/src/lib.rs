@@ -255,6 +255,56 @@ fn has_limit(stmt: &str) -> bool {
         .any(|w| w.eq_ignore_ascii_case("limit"))
 }
 
+/// `SELECT count(*) FROM <collection> [WHERE …]` for a plain row read
+/// (no GROUP BY, HAVING, DISTINCT or aggregate), with its LIMIT; `None`
+/// for anything else, which isn't counted.
+fn count_sql(stmt: &str) -> Option<(String, Option<u64>)> {
+    use dbine_driver::sql::TokenKind;
+    let stmt = stmt.trim().trim_end_matches(';').trim_end();
+    let toks = dbine_driver::sql::name_tokens(stmt, &dbine_driver::ScriptDialect::generic());
+    let word = |i: usize, w: &str| {
+        toks.get(i)
+            .is_some_and(|t| t.kind == TokenKind::Name && t.text.eq_ignore_ascii_case(w))
+    };
+    if !word(0, "select") {
+        return None;
+    }
+    let mut depth = 0i32;
+    let (mut from, mut tail_at, mut limit) = (None, None, None);
+    for (i, t) in toks.iter().enumerate() {
+        match (t.kind, t.text) {
+            (TokenKind::Punct, "(") => {
+                // An aggregate in the select list: one row per group.
+                let f = i.checked_sub(1).and_then(|p| toks.get(p));
+                if from.is_none()
+                    && f.is_some_and(|f| {
+                        f.kind == TokenKind::Name
+                            && ["count", "sum", "avg", "min", "max"]
+                                .iter()
+                                .any(|a| f.text.eq_ignore_ascii_case(a))
+                    })
+                {
+                    return None;
+                }
+                depth += 1;
+            }
+            (TokenKind::Punct, ")") => depth -= 1,
+            _ if depth != 0 => {}
+            _ if word(i, "distinct") || word(i, "group") || word(i, "having") => return None,
+            _ if from.is_none() && word(i, "from") => from = Some(t.start),
+            _ if word(i, "order") || word(i, "limit") => {
+                tail_at.get_or_insert(t.start);
+                if word(i, "limit") {
+                    limit = Some(toks.get(i + 1)?.text.parse::<u64>().ok()?);
+                }
+            }
+            _ => {}
+        }
+    }
+    let body = &stmt[from?..tail_at.unwrap_or(stmt.len())];
+    Some((format!("SELECT count(*) {}", body.trim_end()), limit))
+}
+
 /// Search handlers whose requests get a plan.
 const PLAN_HANDLERS: &[&str] = &["select", "query", "browse"];
 
@@ -832,11 +882,42 @@ impl SolrSession {
         let coll = sql_collection(stmt).ok_or_else(|| {
             Error::Query("No se encontró la colección de la consulta (FROM <colección>).".into())
         })?;
+        if max_rows == 0 && out.sink.is_none() {
+            if let Some((count, limit)) = count_sql(stmt) {
+                // The count on click: `count(*)` with the statement's
+                // filter, capped by its LIMIT.
+                let url = format!("{}/solr/{coll}/sql", self.base);
+                let text = self
+                    .call(self.client.post(url).form(&[("stmt", count.as_str())]))
+                    .await?;
+                let resp = J::parse(&text)
+                    .map_err(|e| Error::Query(format!("Respuesta SQL inesperada: {e}")))?;
+                let mut one = QueryOutcome::default();
+                push_response(&resp, 1, &mut one, &[])?;
+                let cell = one
+                    .results
+                    .first()
+                    .and_then(|r| r.rows.first())
+                    .and_then(|r| r.first());
+                if let Some(n) = cell.and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_f64().filter(|f| *f >= 0.0).map(|f| f as u64))
+                        .or_else(|| v.as_str()?.trim().parse().ok())
+                }) {
+                    out.begin_result(Vec::new());
+                    if let Some(r) = out.results.last_mut() {
+                        r.total_rows = limit.map_or(n, |l| n.min(l));
+                    }
+                    return Ok(());
+                }
+            }
+        }
         // Without LIMIT Solr streams the whole result through /export.
-        let stmt = if has_limit(stmt) {
-            stmt.to_string()
-        } else {
+        let capped = !has_limit(stmt);
+        let stmt = if capped {
             format!("{stmt} LIMIT {}", max_rows + 1)
+        } else {
+            stmt.to_string()
         };
         let url = format!("{}/solr/{coll}/sql", self.base);
         let text = self
@@ -844,7 +925,18 @@ impl SolrSession {
             .await?;
         let resp =
             J::parse(&text).map_err(|e| Error::Query(format!("Respuesta SQL inesperada: {e}")))?;
-        push_response(&resp, max_rows, out, &[])
+        push_response(&resp, max_rows, out, &[])?;
+        if capped && out.sink.is_none() {
+            // Asked only up to the cap: the total is only how far it got
+            // ("5.000+").
+            if let Some(r) = out.results.last_mut() {
+                if r.total_rows > max_rows as u64 {
+                    r.total_exact = false;
+                    r.total_rows = r.rows.len() as u64;
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -1466,6 +1558,26 @@ mod plan_tests {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// The count on click keeps the filter and the LIMIT of a plain read;
+    /// groups and aggregates aren't counted.
+    #[test]
+    fn sql_counts_keep_the_filter() {
+        assert_eq!(
+            count_sql("SELECT id, y FROM books WHERE y > 3 ORDER BY y DESC;"),
+            Some(("SELECT count(*) FROM books WHERE y > 3".into(), None))
+        );
+        assert_eq!(
+            count_sql("select id from books where id in ('a', 'b') limit 70"),
+            Some((
+                "SELECT count(*) from books where id in ('a', 'b')".into(),
+                Some(70)
+            ))
+        );
+        assert_eq!(count_sql("SELECT y, count(*) FROM books GROUP BY y"), None);
+        assert_eq!(count_sql("SELECT max(y) FROM books"), None);
+        assert_eq!(count_sql("SELECT DISTINCT y FROM books"), None);
+    }
 
     fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
         c.expect("parses").iter().map(|x| x.line).collect()

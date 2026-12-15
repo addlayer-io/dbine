@@ -1317,10 +1317,21 @@ impl Session for CouchSession {
         for (i, l) in stmts.iter().enumerate() {
             let step = steps::Step::start(out, own, i, l.start, l.line);
             let r = match self.check_read_only(&l.stmt) {
-                Ok(()) => self
-                    .send(&l.stmt, max_rows, false)
-                    .await
-                    .map(|reply| push_reply(out, &reply, max_rows)),
+                Ok(()) => self.send(&l.stmt, max_rows, false).await.map(|reply| {
+                    push_reply(out, &reply, max_rows);
+                    // A query given the cap's `limit` (see `find_body`)
+                    // that reached it: its total is only how far it
+                    // got ("5.000+").
+                    let capped = matches!(&l.stmt, Stmt::Mango(q) if q.get("limit").is_none());
+                    if capped && out.sink.is_none() {
+                        if let Some(r) = out.results.last_mut() {
+                            if r.total_rows > max_rows as u64 {
+                                r.total_exact = false;
+                                r.total_rows = r.rows.len() as u64;
+                            }
+                        }
+                    }
+                }),
                 Err(e) => Err(e),
             };
             step.end(out, r)?;

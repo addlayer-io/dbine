@@ -838,9 +838,14 @@ impl RedisSession {
         for row in table.rows {
             out.push_row(row, max_rows);
         }
+        for _ in 0..table.left_out {
+            out.count_row();
+        }
         if let Some(why) = table.partial {
+            // The server's own most: the total is only what came back.
             if let Some(r) = out.results.last_mut() {
                 r.truncated = true;
+                r.total_exact = false;
             }
             out.warning(why);
         }

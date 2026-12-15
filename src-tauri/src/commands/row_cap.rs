@@ -31,24 +31,163 @@ const READ_LEADS: &[&str] = &[
 ];
 
 /// Whether `unit` (one unit of a script, as the driver splits it) only
-/// reads: its first word is a read's, and the read-only guard finds no
-/// write in it with any dialect the driver's sessions use. SQL and CQL;
-/// Cypher (Neo4j, Memgraph, Neptune) by its own conservative check
-/// ([`crate::mcp::reads::cypher::only_reads`]). The other languages' reads
-/// (a Mongo `find`, a DAX `EVALUATE`) are told apart by their driver PRs.
+/// reads (see [`reads`]).
 pub(crate) fn only_reads(driver: &dyn Driver, unit: &str) -> bool {
+    reads(driver, unit) == Some(true)
+}
+
+/// Whether `unit` only reads, in the driver's language; `None` for a
+/// language whose reads DBine doesn't tell apart (its results are never
+/// counted on click).
+/// - SQL and CQL: its first word is a read's, and the read-only guard
+///   finds no write in it with any dialect the driver's sessions use.
+/// - Cypher (Neo4j, Memgraph, Neptune): by its own conservative check
+///   ([`crate::mcp::reads::cypher::only_reads`]); not HelixDB's.
+/// - MongoDB: a `find` or `aggregate` (shell call or command document)
+///   with no `$out` / `$merge` anywhere ([`mongo_reads`]).
+/// - Elasticsearch / OpenSearch: a SQL statement that reads, bare or in
+///   a `_sql` request's `query` ([`search_reads`]); their `_search`
+///   results come whole in one answer and are never cut.
+/// - Solr: a bare SQL statement that reads; its HTTP requests answer
+///   whole too.
+fn reads(driver: &dyn Driver, unit: &str) -> Option<bool> {
     let info = driver.info();
-    if info.language == Language::Cypher && info.id != "helixdb" {
-        return crate::mcp::reads::cypher::only_reads(unit);
+    match info.language {
+        Language::Sql | Language::Cql => Some(sql_reads(driver, unit)),
+        Language::Cypher if info.id != "helixdb" => {
+            Some(crate::mcp::reads::cypher::only_reads(unit))
+        }
+        Language::Json if MONGO_IDS.contains(&info.id) => Some(mongo_reads(unit)),
+        Language::Json if SEARCH_IDS.contains(&info.id) => Some(search_reads(driver, unit)),
+        // Solr: its SQL (SolrCloud); a request's results aren't cut.
+        Language::Json if info.id == "solr" => {
+            let lead = unit.split_whitespace().next().unwrap_or("");
+            ["select", "with"]
+                .iter()
+                .any(|w| lead.eq_ignore_ascii_case(w))
+                .then(|| sql_reads(driver, unit))
+        }
+        _ => None,
     }
-    if !matches!(info.language, Language::Sql | Language::Cql) {
-        return false;
-    }
+}
+
+fn sql_reads(driver: &dyn Driver, unit: &str) -> bool {
     let Some(first) = sql::leading_keyword(unit, &driver.script_dialect()) else {
         return false;
     };
     READ_LEADS.contains(&first.as_str())
         && read_only::first_write_for_driver(driver, unit).is_none()
+}
+
+const MONGO_IDS: &[&str] = &["mongodb", "ferretdb", "documentdb"];
+const SEARCH_IDS: &[&str] = &["elasticsearch", "opensearch", "opendistro"];
+
+/// A MongoDB unit that only reads: `db.<collection>.find(…)` /
+/// `.aggregate(…)` (or `db.getCollection("…")`), or a `{ find: … }` /
+/// `{ aggregate: … }` command document, with no `$out` or `$merge`
+/// anywhere in it (strings included: a false "no" only costs the count).
+/// The driver's shell builds every other method from that head, and none
+/// of them writes.
+fn mongo_reads(unit: &str) -> bool {
+    let t = unit.trim();
+    if t.contains("$out") || t.contains("$merge") {
+        return false;
+    }
+    let method = |name: &str| matches!(name, "find" | "aggregate");
+    if let Some(doc) = t.strip_prefix('{') {
+        // The command's name is its first key, bare or quoted.
+        let key: String = doc
+            .trim_start()
+            .trim_start_matches(['"', '\''])
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        return method(&key);
+    }
+    let Some(rest) = t.strip_prefix("db") else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('.') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    // `db.getCollection("x").find(` : past the collection's call.
+    let after = if let Some(call) = rest.strip_prefix("getCollection") {
+        let call = call.trim_start();
+        let Some(args) = call.strip_prefix('(') else {
+            return false;
+        };
+        let mut quote = None;
+        let mut end = None;
+        for (i, c) in args.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'' | '`') => quote = Some(c),
+                (None, ')') => {
+                    end = Some(i);
+                    break;
+                }
+                (None, _) => {}
+            }
+        }
+        let Some(end) = end else { return false };
+        let tail = args[end + 1..].trim_start();
+        let Some(tail) = tail.strip_prefix('.') else {
+            return false;
+        };
+        tail.trim_start()
+    } else {
+        // `db.a.b.find(`: the collection is every name but the last.
+        let head = &rest[..rest.find('(').unwrap_or(rest.len())];
+        let names: Vec<&str> = head.split('.').map(str::trim).collect();
+        if names.len() < 2
+            || names.iter().any(|n| {
+                n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || "_-$".contains(c))
+            })
+        {
+            return false;
+        }
+        rest[head.rfind('.').map_or(0, |i| i + 1)..].trim_start()
+    };
+    let name: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    method(&name) && after[name.len()..].trim_start().starts_with('(')
+}
+
+/// An Elasticsearch / OpenSearch console unit that only reads, as a SQL
+/// statement: bare (`SELECT …`), or a `GET` / `POST` to `_sql` whose body's
+/// `query` is one. No other request is ever cut (see [`reads`]).
+fn search_reads(driver: &dyn Driver, unit: &str) -> bool {
+    let t = unit.trim();
+    let first = t.split_whitespace().next().unwrap_or("");
+    let is_method = |w: &str| {
+        matches!(
+            w.to_ascii_uppercase().as_str(),
+            "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PATCH"
+        )
+    };
+    if !is_method(first) {
+        return sql_reads(driver, t);
+    }
+    let (line, body) = t.split_once('\n').unwrap_or((t, ""));
+    let mut words = line.split_whitespace();
+    let method = words.next().unwrap_or("").to_ascii_uppercase();
+    let path = words.next().unwrap_or("");
+    let path = path.split('?').next().unwrap_or("");
+    let endpoint = path
+        .split('/')
+        .find(|s| s.starts_with('_') && *s != "_plugins" && *s != "_opendistro");
+    if !matches!(method.as_str(), "GET" | "POST") || endpoint != Some("_sql") {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(body.trim())
+        .ok()
+        .and_then(|b| b.get("query")?.as_str().map(|q| sql_reads(driver, q)))
+        .unwrap_or(false)
 }
 
 /// Whether an editor run's `unit` stops at the cap: a read, on a driver
@@ -108,7 +247,7 @@ pub(crate) fn count_sql(
     columns: Option<&[String]>,
 ) -> Option<String> {
     let info = driver.info();
-    if info.language != Language::Sql {
+    if info.language != Language::Sql || NO_WRAP.contains(&info.id) {
         return None;
     }
     let dialect = driver.script_dialect();
@@ -119,6 +258,16 @@ pub(crate) fn count_sql(
         columns,
     )
 }
+
+/// SQL engines whose statements can't go inside `count(*) FROM (…) alias`:
+/// their drivers count a statement run with `max_rows` 0 their own way
+/// (Cosmos DB `SELECT VALUE COUNT(1)`, IoTDB pages, DynamoDB
+/// `Select=COUNT`, OrientDB `count(*)` over a subquery without an alias,
+/// Timeplus `count()` on its batch endpoint), or never count it (streaming
+/// Timeplus and ksqlDB push queries never end).
+const NO_WRAP: &[&str] = &[
+    "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+];
 
 fn count_sql_in(
     dialect: &ScriptDialect,
@@ -438,10 +587,19 @@ pub(crate) async fn count(state: &AppState, args: CountArgs) -> CommandResult<Co
     let unit = unit_of(driver, &args.sql, args.statement).ok_or_else(|| {
         CommandError::BadRequest("No se encontró la sentencia de este resultado.".into())
     })?;
-    if !only_reads(driver, &unit.text) {
-        return Err(CommandError::BadRequest(
-            "Solo se cuenta el total de una consulta que únicamente lee.".into(),
-        ));
+    match reads(driver, &unit.text) {
+        Some(true) => {}
+        Some(false) => {
+            return Err(CommandError::BadRequest(
+                "Solo se cuenta el total de una consulta que únicamente lee.".into(),
+            ))
+        }
+        // A language whose reads aren't told apart: nothing runs.
+        None => {
+            return Err(CommandError::BadRequest(
+                "El motor no pudo contar el total de este resultado.".into(),
+            ))
+        }
     }
     let wrapped = (args.set == 0)
         .then(|| count_sql(driver, &unit.text, args.columns.as_deref()))
@@ -587,7 +745,6 @@ mod tests {
             ("mysql", "select * from t for update"),
             ("oracle", "begin p; end;"),
             ("sqlite", "delete from t"),
-            ("mongodb", "db.t.find({})"),
         ] {
             assert!(!only_reads(d(id), sql), "{id}: {sql}");
         }
@@ -639,6 +796,63 @@ mod tests {
         ] {
             assert!(!only_reads(d(id), q), "{id}: {q}");
         }
+    }
+
+    /// The other languages' reads: MongoDB's `find` / `aggregate` (shell or
+    /// command document) without `$out` / `$merge`, Elasticsearch's SQL
+    /// (bare or through `_sql`); every other request or method is no read,
+    /// and a language DBine doesn't read gives no answer.
+    #[test]
+    fn non_sql_reads_are_gated() {
+        for (id, unit) in [
+            ("mongodb", "db.t.find({})"),
+            (
+                "mongodb",
+                "db.t.find({a: {$gt: 1}}).sort({a: -1}).limit(10);",
+            ),
+            ("mongodb", " db . t . aggregate([{ $match: {} }])"),
+            ("mongodb", "db.system.profile.find()"),
+            ("mongodb", "db.getCollection('a.b (x)').find({})"),
+            ("ferretdb", r#"{ "find": "t", "filter": {} }"#),
+            ("documentdb", "{aggregate: 't', pipeline: [], cursor: {}}"),
+            ("elasticsearch", "SELECT * FROM logs"),
+            (
+                "opensearch",
+                "POST _plugins/_sql\n{\"query\": \"select * from logs\"}",
+            ),
+            (
+                "elasticsearch",
+                "POST /_sql?format=json\n{\"query\": \"SHOW TABLES\"}",
+            ),
+            ("solr", "SELECT id FROM books WHERE y > 3"),
+        ] {
+            assert_eq!(reads(d(id), unit), Some(true), "{id}: {unit}");
+        }
+        assert_eq!(reads(d("solr"), "GET /solr/books/select?q=*:*"), None);
+        for (id, unit) in [
+            ("mongodb", "db.t.insertOne({a: 1})"),
+            ("mongodb", "db.t.findOneAndUpdate({}, {$set: {a: 1}})"),
+            ("mongodb", "db.t.aggregate([{ $out: 'u' }])"),
+            ("mongodb", "db.t.aggregate([{ $merge: { into: 'u' } }])"),
+            ("mongodb", "db.t.drop()"),
+            ("mongodb", "db.getCollection('t').deleteMany({})"),
+            ("mongodb", "{ delete: 't', deletes: [] }"),
+            ("mongodb", "use other"),
+            ("mongodb", "show collections"),
+            ("elasticsearch", "DELETE FROM logs"),
+            ("elasticsearch", "GET logs/_search\n{}"),
+            (
+                "elasticsearch",
+                "POST _sql\n{\"query\": \"DELETE FROM logs\"}",
+            ),
+            ("elasticsearch", "PUT logs/_doc/1\n{}"),
+            ("cassandra", "INSERT INTO t (a) VALUES (1)"),
+        ] {
+            assert_eq!(reads(d(id), unit), Some(false), "{id}: {unit}");
+        }
+        assert_eq!(reads(d("cassandra"), "SELECT * FROM t"), Some(true));
+        assert_eq!(reads(d("redis"), "KEYS *"), None);
+        assert_eq!(reads(d("powerbi"), "EVALUATE 'Ventas'"), None);
     }
 
     /// Only drivers that stop are armed: with none converted, an editor run
@@ -818,6 +1032,13 @@ mod tests {
         assert_eq!(count_sql(d("postgres"), "values (1)", None), None);
         assert_eq!(count_sql(d("mysql"), "show tables", None), None);
         assert_eq!(count_sql(d("mongodb"), "db.t.find({})", None), None);
+        // Engines that count their own way, or never.
+        for id in [
+            "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+        ] {
+            assert_eq!(count_sql(d(id), "SELECT * FROM t", None), None, "{id}");
+        }
+        assert!(count_sql(d("lancedb"), "SELECT * FROM t", None).is_some());
     }
 
     #[test]

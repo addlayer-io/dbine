@@ -23,6 +23,9 @@ pub struct Table {
     /// Why the rows may not be all there are (valkey-search's most per
     /// KNN query): the result is marked truncated and this is a warning.
     pub partial: Option<String>,
+    /// Rows the reply held past the ones made into `rows` (only counted):
+    /// the result's total is `rows` plus these, exact.
+    pub left_out: u64,
 }
 
 impl Table {

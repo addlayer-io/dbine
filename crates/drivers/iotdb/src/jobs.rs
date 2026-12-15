@@ -657,6 +657,7 @@ mod tests {
                 })
                 .collect(),
             rows,
+            capped: false,
         }
     }
 
@@ -737,6 +738,7 @@ mod tests {
                 vector: None,
             }],
             rows: vec![vec![json!("a")]],
+            capped: false,
         };
         assert!(cqs(&t).is_empty());
         assert!(denied(&Error::Query(
@@ -764,6 +766,7 @@ mod tests {
             })
             .collect(),
             rows,
+            capped: false,
         }
     }
 
