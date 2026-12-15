@@ -573,6 +573,29 @@ mod tests {
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
     }
 
+    /// The local engines: ODBC reads stop (every preset), never Db2's
+    /// data-change reads (its RETURNING) nor locking reads. DuckDB, libSQL
+    /// and kdb+ aren't armed: their totals are exact without reading on.
+    #[test]
+    fn local_engines_are_armed_only_for_reads() {
+        for id in ["odbc", "db2", "db2i", "sybase", "informix", "teradata"] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t order by 1"), "{id}");
+            for sql in [
+                "insert into t select * from u",
+                "select * from t for update",
+                "SELECT * FROM FINAL TABLE (INSERT INTO t VALUES (1))",
+                "SELECT id FROM OLD TABLE (DELETE FROM t WHERE id = 1)",
+                "call p()",
+            ] {
+                assert!(!arms(d(id), sql), "{id}: {sql}");
+            }
+        }
+        for id in ["duckdb", "libsql", "kdb"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
+    }
+
     fn cols(names: &[&str]) -> Vec<String> {
         names.iter().map(|n| n.to_string()).collect()
     }
