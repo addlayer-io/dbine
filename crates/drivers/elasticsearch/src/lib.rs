@@ -403,6 +403,60 @@ fn sql_body_reads(req: &Request) -> bool {
     }
 }
 
+/// A run with nothing to keep (`max_rows` 0, no sink): the app's count on
+/// click, which only wants each result's total.
+fn counts_only(max_rows: usize, out: &QueryOutcome) -> bool {
+    max_rows == 0 && out.sink.is_none()
+}
+
+/// The index (or pattern) a single-index SQL read is `FROM`, and its
+/// top-level `LIMIT`; `None` for anything else (a subquery, several
+/// indices, `TOP`, a name that needs escaping in a URL).
+fn sql_count_target(stmt: &str) -> Option<(String, Option<u64>)> {
+    use dbine_driver::sql::TokenKind;
+    let stmt = stmt.trim().trim_end_matches(';').trim_end();
+    let toks = dbine_driver::sql::name_tokens(stmt, &dbine_driver::ScriptDialect::generic());
+    let word = |i: usize, w: &str| {
+        toks.get(i)
+            .is_some_and(|t| t.kind == TokenKind::Name && t.text.eq_ignore_ascii_case(w))
+    };
+    if !word(0, "select") {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut index = None;
+    let mut limit = None;
+    for (i, t) in toks.iter().enumerate() {
+        match (t.kind, t.text) {
+            (TokenKind::Punct, "(") => depth += 1,
+            (TokenKind::Punct, ")") => depth -= 1,
+            _ if depth != 0 => {}
+            _ if word(i, "top") => return None,
+            _ if index.is_none() && word(i, "from") => {
+                let at = toks.get(i + 1)?.start;
+                let raw = stmt[at..].split_whitespace().next()?;
+                let name = match raw.strip_prefix('"') {
+                    Some(q) => q.strip_suffix('"')?,
+                    None => raw,
+                };
+                let plain = !name.is_empty()
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "_-.*".contains(c));
+                if !plain {
+                    return None;
+                }
+                index = Some(name.to_string());
+            }
+            _ if word(i, "limit") => {
+                limit = Some(toks.get(i + 1)?.text.parse::<u64>().ok()?);
+            }
+            _ => {}
+        }
+    }
+    Some((index?, limit))
+}
+
 /// `_bulk` answers 200 even when items fail (`"errors": true`): how many
 /// failed and the first reason.
 pub fn bulk_failure(resp: &J) -> Option<String> {
@@ -1178,6 +1232,28 @@ impl EsSession {
                 .clear();
         }
         let segs = req.segments();
+        if counts_only(max_rows, out) && segs == ["_sql"] {
+            // The count on click of `POST _sql` with only a query: the
+            // native count, as for bare SQL.
+            let body = req.body.as_deref().and_then(|b| J::parse(b).ok());
+            let only_query = body.as_ref().and_then(J::as_obj).is_some_and(|o| {
+                o.iter()
+                    .all(|(k, _)| matches!(k.as_str(), "query" | "fetch_size"))
+            });
+            let stmt = body
+                .as_ref()
+                .and_then(|b| b.get("query"))
+                .and_then(J::as_str);
+            if let (true, Some(stmt)) = (only_query, stmt) {
+                if let Some(n) = self.sql_count(stmt).await {
+                    out.begin_result(Vec::new());
+                    if let Some(r) = out.results.last_mut() {
+                        r.total_rows = n;
+                    }
+                    return Ok(());
+                }
+            }
+        }
         let mut path = req.path.clone();
         let is_cat = segs.first() == Some(&"_cat");
         if is_cat && req.query_param("format").is_none() {
@@ -1456,6 +1532,41 @@ impl EsSession {
         }
     }
 
+    /// The count on click of a SQL read on Elasticsearch: the statement
+    /// translated to its search (`_sql/translate`), whose query goes to the
+    /// index's `_count`, capped by the statement's `LIMIT`. `None` when that
+    /// doesn't say the number of rows (aggregations, `TOP`, an index that
+    /// isn't a plain name or pattern, OpenSearch): the rows are counted
+    /// page by page instead.
+    async fn sql_count(&self, stmt: &str) -> Option<u64> {
+        if self.opensearch || self.opendistro {
+            return None;
+        }
+        let (index, limit) = sql_count_target(stmt)?;
+        let body = serde_json::json!({ "query": stmt });
+        let text = self
+            .call(self.request("POST", "/_sql/translate").json(&body))
+            .await
+            .ok()?;
+        let search = J::parse(&text).ok()?;
+        if search.get("aggregations").is_some() || search.get("aggs").is_some() {
+            return None;
+        }
+        let count = match search.get("query") {
+            Some(q) => serde_json::json!({ "query": q }),
+            None => serde_json::json!({}),
+        };
+        let text = self
+            .call(
+                self.request("POST", &format!("/{index}/_count"))
+                    .json(&count),
+            )
+            .await
+            .ok()?;
+        let n = J::parse(&text).ok()?.get("count")?.as_u64()?;
+        Some(limit.map_or(n, |l| n.min(l)))
+    }
+
     async fn run_sql(&self, stmt: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         // OpenSearch's SQL deletes when the cluster allows it.
         if self.read_only && !sql_reads(stmt) {
@@ -1468,8 +1579,23 @@ impl EsSession {
                 "Conexión de solo lectura: se bloqueó una sentencia {kw}. Solo se permiten lecturas (SELECT, SHOW, EXPLAIN)."
             )));
         }
+        if counts_only(max_rows, out) {
+            if let Some(n) = self.sql_count(stmt).await {
+                out.begin_result(Vec::new());
+                if let Some(r) = out.results.last_mut() {
+                    r.total_rows = n;
+                }
+                return Ok(());
+            }
+        }
         let (path, _) = self.sql_path();
-        let fetch = (max_rows + 1).clamp(1, 1000);
+        // The count on click (`max_rows` 0) the native way failed: it reads
+        // whole pages, counting their rows.
+        let fetch = if counts_only(max_rows, out) {
+            1000
+        } else {
+            (max_rows + 1).clamp(1, 1000)
+        };
         // OpenSearch wants a pattern after SHOW TABLES; Elasticsearch doesn't.
         let bare_show = stmt
             .split_whitespace()
@@ -1528,6 +1654,7 @@ impl EsSession {
                 .collect(),
         );
         let (path, close) = self.sql_path();
+        let count = counts_only(max_rows, out);
         let mut page = first.clone();
         loop {
             let rows = page
@@ -1536,10 +1663,15 @@ impl EsSession {
                 .and_then(J::as_arr)
                 .unwrap_or(&[]);
             for r in rows {
-                out.push_row(
-                    r.as_arr().unwrap_or(&[]).iter().map(J::cell).collect(),
-                    max_rows,
-                );
+                // Past the cap a row is only counted.
+                if out.wants_row(max_rows) {
+                    out.push_row(
+                        r.as_arr().unwrap_or(&[]).iter().map(J::cell).collect(),
+                        max_rows,
+                    );
+                } else {
+                    out.count_row();
+                }
             }
             let Some(cursor) = page
                 .get("cursor")
@@ -1549,8 +1681,19 @@ impl EsSession {
             else {
                 break;
             };
-            let done = out.results.last().is_some_and(|r| r.truncated) || rows.is_empty();
-            if done {
+            let cut = !count && out.results.last().is_some_and(|r| r.truncated);
+            if cut {
+                // The rest stays on the server: the total is only how far
+                // it got ("5.000+"; counted on click).
+                let sink = out.sink.is_some();
+                if let Some(r) = out.results.last_mut() {
+                    r.total_exact = false;
+                    if !sink {
+                        r.total_rows = r.rows.len() as u64;
+                    }
+                }
+            }
+            if cut || rows.is_empty() {
                 // Free the server-side cursor; failing to is harmless.
                 let _ = http::send(
                     self.request("POST", close)
@@ -2198,6 +2341,30 @@ async fn cancel_tasks(client: &reqwest::Client, base: &str, opaque_id: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The count on click goes to the index's `_count` only for a plain
+    /// single-index read; its `LIMIT` caps the count.
+    #[test]
+    fn sql_counts_target_one_index() {
+        let t = |s: &str| sql_count_target(s);
+        assert_eq!(
+            t("SELECT k FROM logs WHERE g = 3;"),
+            Some(("logs".into(), None))
+        );
+        assert_eq!(
+            t("select k from \"logs-*\" order by k limit 70"),
+            Some(("logs-*".into(), Some(70)))
+        );
+        assert_eq!(
+            t("SELECT k FROM logs WHERE k IN (SELECT 1 LIMIT 2)"),
+            Some(("logs".into(), None))
+        );
+        assert_eq!(t("SELECT TOP 5 k FROM logs"), None);
+        assert_eq!(t("SELECT k FROM \"my logs\""), None);
+        assert_eq!(t("SELECT k FROM a, b"), None);
+        assert_eq!(t("SELECT k FROM (SELECT k FROM a)"), None);
+        assert_eq!(t("SHOW TABLES"), None);
+    }
 
     fn change_lines(c: Option<Vec<dbine_driver::Change>>) -> Vec<u32> {
         c.expect("parses").iter().map(|x| x.line).collect()
