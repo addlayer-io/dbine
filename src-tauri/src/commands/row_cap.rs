@@ -863,10 +863,8 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["duckdb"] {
-            assert!(!d(id).stops_at_cap(), "{id}");
-            assert!(!arms(d(id), "select * from t"), "{id}");
-        }
+        assert!(!d("duckdb").stops_at_cap());
+        assert!(!arms(d("duckdb"), "select * from t"));
         // MySQL and MariaDB servers stop (sql_select_limit); the engines
         // that only speak their protocol read on.
         for id in ["mysql", "mariadb"] {
