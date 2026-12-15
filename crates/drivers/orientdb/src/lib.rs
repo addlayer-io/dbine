@@ -543,11 +543,33 @@ impl OrientSession {
                 "Conexión de solo lectura: el script Gremlin tiene pasos que escriben.".into(),
             ));
         }
-        let limit = if is_read(strip_plan_prefix(stmt)) {
-            max_rows as i64 + 1
-        } else {
-            -1
-        };
+        // The count on click (`max_rows` 0) of a SQL read: `count(*)` over
+        // it on the server; when the server refuses that, every row is read
+        // and only counted.
+        let plain_read =
+            is_read(stmt) && !is_gremlin(stmt) && strip_plan_prefix(stmt) == stmt.trim_start();
+        if max_rows == 0 && out.sink.is_none() && plain_read {
+            let body = stmt.trim().trim_end_matches(';').trim_end();
+            let count = format!("SELECT count(*) AS n FROM (\n{body}\n)");
+            if let Ok(rows) = self.command(&count, -1).await {
+                let n = rows
+                    .records
+                    .first()
+                    .and_then(|r| r.iter().find(|(k, _)| k == "n"))
+                    .and_then(|(_, v)| v.as_u64());
+                if let Some(n) = n {
+                    out.begin_result(Vec::new());
+                    if let Some(r) = out.results.last_mut() {
+                        r.total_rows = n;
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        // A read asks for one row past the cap; the count on click
+        // (`max_rows` 0) for all of them, only counted.
+        let capped = is_read(strip_plan_prefix(stmt)) && max_rows > 0;
+        let limit = if capped { max_rows as i64 + 1 } else { -1 };
         let rows = self.command(stmt, limit).await?;
         // EXPLAIN / PROFILE typed in the editor: the plan too.
         if let Some(p) = rows
@@ -566,6 +588,14 @@ impl OrientSession {
             ));
         }
         push_rows(out, &rows, max_rows);
+        if capped && out.sink.is_none() && rows.records.len() > max_rows {
+            // Read only up to the cap: the total is only how far it got
+            // ("5.000+"; counted on click).
+            if let Some(r) = out.results.last_mut() {
+                r.total_exact = false;
+                r.total_rows = r.rows.len() as u64;
+            }
+        }
         Ok(())
     }
 

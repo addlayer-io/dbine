@@ -244,11 +244,15 @@ pub(crate) fn count_sql(
     )
 }
 
-/// SQL engines whose statements can't go inside `count(*) FROM (…)`: their
-/// drivers count a statement run with `max_rows` 0 their own way (Cosmos DB
-/// `SELECT VALUE COUNT(1)`, IoTDB pages, DynamoDB `Select=COUNT`), or
-/// never count it (Timeplus and ksqlDB streaming queries never end).
-const NO_WRAP: &[&str] = &["cosmosdb", "dynamodb", "iotdb", "ksqldb", "timeplus"];
+/// SQL engines whose statements can't go inside `count(*) FROM (…) alias`:
+/// their drivers count a statement run with `max_rows` 0 their own way
+/// (Cosmos DB `SELECT VALUE COUNT(1)`, IoTDB pages, DynamoDB
+/// `Select=COUNT`, OrientDB `count(*)` over a subquery without an alias,
+/// Timeplus `count()` on its batch endpoint), or never count it (streaming
+/// Timeplus and ksqlDB push queries never end).
+const NO_WRAP: &[&str] = &[
+    "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+];
 
 fn count_sql_in(
     dialect: &ScriptDialect,
@@ -838,7 +842,9 @@ mod tests {
         assert_eq!(count_sql(d("mysql"), "show tables", None), None);
         assert_eq!(count_sql(d("mongodb"), "db.t.find({})", None), None);
         // Engines that count their own way, or never.
-        for id in ["cosmosdb", "dynamodb", "iotdb", "ksqldb", "timeplus"] {
+        for id in [
+            "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+        ] {
             assert_eq!(count_sql(d(id), "SELECT * FROM t", None), None, "{id}");
         }
         assert!(count_sql(d("lancedb"), "SELECT * FROM t", None).is_some());
