@@ -468,6 +468,12 @@ impl KsqlSession {
         out: &mut QueryOutcome,
     ) -> Result<()> {
         match route(stmt) {
+            Route::Query { push: true } | Route::Print if max_rows == 0 && out.sink.is_none() => {
+                // The count on click: a push query (and PRINT) never ends,
+                // so it's never counted; nothing runs.
+                out.begin_result(Vec::new());
+                cut_short(out);
+            }
             Route::Query { push } => self.query(stmt, push, max_rows, out).await?,
             Route::Print => self.print(stmt, max_rows, out).await?,
             Route::Set(k, v) => {
@@ -533,6 +539,10 @@ impl KsqlSession {
                         "La consulta push se detuvo a los {} s.",
                         self.push_timeout.as_secs()
                     ));
+                    // It would have gone on: not its whole result.
+                    if !header {
+                        cut_short(out);
+                    }
                     break Ok(());
                 }
                 Err(Stop::Cancelled) => break Err(Error::Cancelled),
@@ -584,7 +594,7 @@ impl KsqlSession {
                     let r = out.results.last_mut().expect("a result set");
                     if push && r.rows.len() >= max_rows {
                         // More would come: stop here.
-                        r.truncated = true;
+                        cut_short(out);
                         break Ok(());
                     }
                 }
@@ -638,7 +648,7 @@ impl KsqlSession {
                     out.push_row(vec![l.into()], max_rows);
                     let r = out.results.last_mut().expect("a result set");
                     if r.rows.len() >= max_rows {
-                        r.truncated = true;
+                        cut_short(out);
                         return Ok(());
                     }
                 }
@@ -648,6 +658,7 @@ impl KsqlSession {
                         "PRINT se detuvo a los {} s.",
                         self.push_timeout.as_secs()
                     ));
+                    cut_short(out);
                     return Ok(());
                 }
                 Err(Stop::Cancelled) => return Err(Error::Cancelled),
@@ -885,6 +896,15 @@ fn entity_table(e: &Value, max_rows: usize, out: &mut QueryOutcome) {
             })
             .collect();
         out.push_row(row, max_rows);
+    }
+}
+
+/// A push query (or PRINT) stopped before its end, at the cap or its
+/// time: the total is only how far it got ("5.000+"). It is never counted.
+fn cut_short(out: &mut QueryOutcome) {
+    if let Some(r) = out.results.last_mut() {
+        r.truncated = true;
+        r.total_exact = false;
     }
 }
 
