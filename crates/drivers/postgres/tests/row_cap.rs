@@ -541,10 +541,10 @@ async fn time_to_grid() {
         assert_eq!(whole.results[0].total_rows, n, "{id}");
         assert!(!capped.results[0].total_exact, "{id}");
         eprintln!(
-            "ROWCAP {id}: {n} rows x 10 (loaded in {:.1?}): whole read {:.0?}, capped {:.0?} ({:.0}x)",
+            "ROWCAP {id}: {n} rows x 10 (loaded in {:.1?}): whole read {} ms, capped {} ms ({:.0}x)",
             load,
-            before,
-            after,
+            before.as_millis(),
+            after.as_millis(),
             before.as_secs_f64() / after.as_secs_f64().max(1e-6)
         );
         drop_table(&mut s, &t).await;
