@@ -4017,7 +4017,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-hana"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "dbine-driver",
  "hdbconnect_async",
