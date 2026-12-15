@@ -46,12 +46,22 @@ pub(crate) fn only_reads(driver: &dyn Driver, unit: &str) -> bool {
 /// - Elasticsearch / OpenSearch: a SQL statement that reads, bare or in
 ///   a `_sql` request's `query` ([`search_reads`]); their `_search`
 ///   results come whole in one answer and are never cut.
+/// - Solr: a bare SQL statement that reads; its HTTP requests answer
+///   whole too.
 fn reads(driver: &dyn Driver, unit: &str) -> Option<bool> {
     let info = driver.info();
     match info.language {
         Language::Sql | Language::Cql => Some(sql_reads(driver, unit)),
         Language::Json if MONGO_IDS.contains(&info.id) => Some(mongo_reads(unit)),
         Language::Json if SEARCH_IDS.contains(&info.id) => Some(search_reads(driver, unit)),
+        // Solr: its SQL (SolrCloud); a request's results aren't cut.
+        Language::Json if info.id == "solr" => {
+            let lead = unit.split_whitespace().next().unwrap_or("");
+            ["select", "with"]
+                .iter()
+                .any(|w| lead.eq_ignore_ascii_case(w))
+                .then(|| sql_reads(driver, unit))
+        }
         _ => None,
     }
 }
@@ -730,9 +740,11 @@ mod tests {
                 "elasticsearch",
                 "POST /_sql?format=json\n{\"query\": \"SHOW TABLES\"}",
             ),
+            ("solr", "SELECT id FROM books WHERE y > 3"),
         ] {
             assert_eq!(reads(d(id), unit), Some(true), "{id}: {unit}");
         }
+        assert_eq!(reads(d("solr"), "GET /solr/books/select?q=*:*"), None);
         for (id, unit) in [
             ("mongodb", "db.t.insertOne({a: 1})"),
             ("mongodb", "db.t.findOneAndUpdate({}, {$set: {a: 1}})"),
