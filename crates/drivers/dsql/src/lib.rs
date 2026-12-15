@@ -842,6 +842,12 @@ impl DsqlSession {
                     );
                     in_result = true;
                 }
+                // Past the cap: counted, never converted. DSQL has no
+                // cursors (DECLARE isn't among its statements), so a result
+                // is read whole and its total stays exact.
+                SimpleQueryMessage::Row(_) if !out.wants_row(max_rows) => {
+                    out.count_row();
+                }
                 SimpleQueryMessage::Row(row) => {
                     let cells = (0..row.len())
                         .map(|i| cell(types.get(i), row.get(i)))
