@@ -3761,7 +3761,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cassandra"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3791,7 +3791,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-clickhouse"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -3806,7 +3806,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cosmosdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3836,7 +3836,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchdb"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3929,7 +3929,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dynamodb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3944,7 +3944,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-elasticsearch"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-iotdb"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4087,7 +4087,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ksqldb"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -4100,7 +4100,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-lancedb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -4150,7 +4150,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-mongodb"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4222,7 +4222,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-orientdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4284,7 +4284,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-powerbi"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-buffer 58.4.2",
@@ -4328,7 +4328,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-redis"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4358,7 +4358,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
