@@ -115,6 +115,14 @@ impl Variant {
         }
     }
 
+    /// An interactive read stops at the display cap with
+    /// `sql_select_limit` (see `session::CAP_SELECTS`): the MySQL and
+    /// MariaDB servers, managed ones included. The other engines read their
+    /// whole result, past the cap only counted.
+    pub(crate) fn caps_selects(self) -> bool {
+        matches!(self.base(), Variant::MySql | Variant::MariaDb)
+    }
+
     /// Managed services that authenticate with short-lived IAM tokens sent
     /// as the password (mysql_clear_password, over TLS).
     fn iam_tokens(self) -> bool {
@@ -473,6 +481,12 @@ impl Driver for MySqlDriver {
 
     fn info(&self) -> &DriverInfo {
         &self.info
+    }
+
+    /// The server sends no more than the cap + 1 rows of an interactive
+    /// read (`sql_select_limit`, see `session::CAP_SELECTS`).
+    fn stops_at_cap(&self) -> bool {
+        self.variant.caps_selects()
     }
 
     /// Manticore has no SQL EXPLAIN; the others at least a plain one.
