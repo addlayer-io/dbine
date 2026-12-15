@@ -3693,7 +3693,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ahnlich"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -3723,7 +3723,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3754,7 +3754,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-chroma"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -3800,7 +3800,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchbase"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3841,7 +3841,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dremio"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3854,7 +3854,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-drill"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -3935,7 +3935,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-etcd"
-version = "0.1.13"
+version = "0.1.14"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3948,7 +3948,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-faiss"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "dbine-driver",
  "dbine-transfer",
@@ -4007,7 +4007,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-helixdb"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4050,7 +4050,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-kdb"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4112,7 +4112,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-milvus"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-pinecone"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4288,7 +4288,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-qdrant"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -4319,7 +4319,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-snowflake"
-version = "0.1.20"
+version = "0.1.21"
 dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
@@ -4346,7 +4346,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-spanner"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4402,7 +4402,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-tdengine"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4430,7 +4430,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-weaviate"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
