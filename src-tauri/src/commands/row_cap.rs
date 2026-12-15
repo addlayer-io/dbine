@@ -32,11 +32,16 @@ const READ_LEADS: &[&str] = &[
 
 /// Whether `unit` (one unit of a script, as the driver splits it) only
 /// reads: its first word is a read's, and the read-only guard finds no
-/// write in it with any dialect the driver's sessions use. SQL and CQL
-/// only: the other languages' reads (a Mongo `find`, a DAX `EVALUATE`) are
-/// told apart by their driver PRs.
+/// write in it with any dialect the driver's sessions use. SQL and CQL;
+/// Cypher (Neo4j, Memgraph, Neptune) by its own conservative check
+/// ([`crate::mcp::reads::cypher::only_reads`]). The other languages' reads
+/// (a Mongo `find`, a DAX `EVALUATE`) are told apart by their driver PRs.
 pub(crate) fn only_reads(driver: &dyn Driver, unit: &str) -> bool {
-    if !matches!(driver.info().language, Language::Sql | Language::Cql) {
+    let info = driver.info();
+    if info.language == Language::Cypher && info.id != "helixdb" {
+        return crate::mcp::reads::cypher::only_reads(unit);
+    }
+    if !matches!(info.language, Language::Sql | Language::Cql) {
         return false;
     }
     let Some(first) = sql::leading_keyword(unit, &driver.script_dialect()) else {
@@ -557,6 +562,54 @@ mod tests {
         }
     }
 
+    /// Cypher reads, told apart conservatively: a read's first clause and no
+    /// write, procedure call or file load anywhere in the statement.
+    #[test]
+    fn cypher_reads_are_gated() {
+        for (id, q) in [
+            ("neo4j", "MATCH (n:Person) RETURN n.name ORDER BY n.name"),
+            (
+                "neo4j",
+                "  // c\nOPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m;",
+            ),
+            ("neo4j", "UNWIND range(1, 10) AS i RETURN i"),
+            ("neo4j", "WITH 1 AS x RETURN x"),
+            ("neo4j", "MATCH (n) WHERE n.name = 'CREATE' RETURN n"),
+            ("memgraph", "MATCH (n) RETURN count(n)"),
+        ] {
+            assert!(only_reads(d(id), q), "{id}: {q}");
+        }
+        for (id, q) in [
+            ("neo4j", "CREATE (n) RETURN n"),
+            ("neo4j", "MATCH (n) SET n.x = 1 RETURN n"),
+            ("neo4j", "MATCH (n) DETACH DELETE n"),
+            ("neo4j", "match (n) remove n.x return n"),
+            ("neo4j", "MATCH (n) MERGE (m {k: n.k}) RETURN m"),
+            ("neo4j", "MATCH (n) CALL { WITH n CREATE (m) } RETURN n"),
+            ("neo4j", "CALL db.labels()"),
+            (
+                "neo4j",
+                "MATCH (n) CALL apoc.do.it(n) YIELD value RETURN value",
+            ),
+            ("neo4j", "LOAD CSV FROM 'file:///x.csv' AS r RETURN r"),
+            (
+                "neo4j",
+                "MATCH (n) FOREACH (x IN [1] | SET n.y = x) RETURN n",
+            ),
+            ("neo4j", "MATCH (n) RETURN n; MATCH (m) DELETE m"),
+            ("neo4j", "MATCH (n) \\u0053ET n.x = 1 RETURN n"),
+            (
+                "neo4j",
+                "SHOW TRANSACTIONS YIELD transactionId TERMINATE TRANSACTIONS transactionId",
+            ),
+            ("neo4j", "MATCH (n) RETURN n.set"),
+            ("neo4j", "MATCH (n) RETURN 'unterminated"),
+            ("memgraph", "STORAGE MODE IN_MEMORY_ANALYTICAL"),
+        ] {
+            assert!(!only_reads(d(id), q), "{id}: {q}");
+        }
+    }
+
     /// Only drivers that stop are armed: with none converted, an editor run
     /// on any other engine reads exactly as before. A whole script given to
     /// the driver is armed only as a single read.
@@ -568,6 +621,27 @@ mod tests {
         for id in ["postgres", "mysql", "sqlserver", "oracle", "duckdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
             assert!(!arms(d(id), "select * from t"), "{id}");
+        }
+        // The analytics engines: reads armed, writes never. Timeplus opts
+        // out (its streaming queries stop with a total never counted).
+        for id in [
+            "clickhouse",
+            "trino",
+            "presto",
+            "phoenix",
+            "flightsql",
+            "databricks",
+            "athena",
+        ] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "insert into t select * from u"), "{id}");
+        }
+        assert!(!d("timeplus").stops_at_cap());
+        for id in ["neo4j", "memgraph"] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "MATCH (n) RETURN n"), "{id}");
+            assert!(!arms(d(id), "MATCH (n) SET n.x = 1 RETURN n"), "{id}");
         }
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
