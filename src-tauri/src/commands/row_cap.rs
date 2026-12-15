@@ -565,7 +565,7 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["postgres", "oracle", "duckdb"] {
+        for id in ["postgres", "duckdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
             assert!(!arms(d(id), "select * from t"), "{id}");
         }
@@ -587,6 +587,9 @@ mod tests {
         for id in ["babelfish", "fabric"] {
             assert!(!d(id).stops_at_cap(), "{id}");
         }
+        // Oracle stops (the fetch loop ends, the cursor closed).
+        assert!(arms(d("oracle"), "select * from dual"));
+        assert!(!arms(d("oracle"), "select * from t for update"));
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
     }

@@ -52,6 +52,19 @@ execute).
    - Test (live): `wide_lob_query_again_with_repeated_values` in
      `crates/drivers/oracle/tests/reexecute.rs`.
 
+3. **Fetch size of an open cursor** — `src/cursor.rs`
+   (`Cursor::set_fetch_array_size`), `src/statement/public.rs` and
+   `src/statement/mod.rs` (`set_fetch_array_size`).
+   - The rows each fetch asks for (`fetch_array_size`, 100 by default) can
+     only be set before the execute, when the columns aren't known yet.
+   - DBine's driver sizes it from the row's width once the execute has
+     described the query: 1,000 rows per round trip for narrow rows
+     instead of 100 (a capped read of 5,001 rows: 6 round trips, not 51),
+     never fewer than upstream's 100.
+   - Tests: `fetch_size_follows_the_row_width` in
+     `crates/drivers/oracle/src/lib.rs` and the live
+     `crates/drivers/oracle/tests/row_cap.rs`.
+
 ## Not patched
 
 The release notes of 26.0.0-beta.5 and beta.6 list other fixes (a reset
