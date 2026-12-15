@@ -334,6 +334,16 @@ impl ToOutcome<'_> {
         }
         c.to_string()
     }
+
+    /// The result set ended before its end: marked truncated, its total
+    /// only the rows kept, not exact.
+    fn cut_short(&mut self) {
+        if let Some(r) = self.out.results.last_mut() {
+            r.truncated = true;
+            r.total_exact = false;
+            r.total_rows = r.rows.len() as u64;
+        }
+    }
 }
 
 impl Sink for ToOutcome<'_> {
@@ -374,8 +384,13 @@ impl Sink for ToOutcome<'_> {
         }
         if usize::try_from(rows).map_or(true, |r| r > self.max_rows) {
             // More rows came than the caller asked for: its own cap cut the
-            // result. The grid's `push_row` marked it; a sink (a chart, a
-            // notebook load) streamed them and knows its own limit.
+            // result. The grid's `push_row` marked it, and its total is
+            // only how far it got ("5.000+"; Power BI results aren't
+            // counted on click); a sink (a chart, a notebook load) streamed
+            // them and knows its own limit.
+            if self.out.sink.is_none() {
+                self.cut_short();
+            }
             return Ok(());
         }
         if self.out.sink.is_some() {
@@ -383,9 +398,7 @@ impl Sink for ToOutcome<'_> {
             // result would be written as if whole.
             return Err(Error::Query(SINK_CUT.into()));
         }
-        if let Some(r) = self.out.results.last_mut() {
-            r.truncated = true;
-        }
+        self.cut_short();
         self.out.warning(json::CUT);
         Ok(())
     }
