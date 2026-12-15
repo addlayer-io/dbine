@@ -598,6 +598,13 @@ impl Driver for OracleDriver {
         true
     }
 
+    /// An interactive read ends its fetch loop at the first row past the
+    /// cap; its statement is kept out of the cache, so its cursor is closed
+    /// with the next call (see `fetch`).
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     /// A BLOB the grid cut at 1 KiB, or a CLOB at 64 Ki characters, read
     /// whole by its row's key (`Session::cell_value`).
     fn supports_cell_value(&self) -> bool {
@@ -2879,6 +2886,9 @@ fn run_statement_with(
         out.results.push(Default::default());
         return Ok(());
     }
+    // A read that may stop at the cap stays out of the cache: its cursor,
+    // left with rows unread, is closed with the next call instead of kept.
+    let cached = cached && !out.stop_at_cap;
     let mut stmt = c
         .statement(sql)
         .map(|b| if cached { b } else { b.exclude_from_cache() })
@@ -2953,13 +2963,19 @@ fn bind_value(v: &ParamValue) -> Box<dyn oracledb::ToDbValue> {
 
 /// A query's rows into `out`. Columns that are geometries converted to
 /// text (`spatial::converted`) are typed `SDO_GEOMETRY` and come whole.
+///
+/// Each round trip brings as many rows as fit [`FETCH_BYTES`] (100 to
+/// 1,000, see [`fetch_size`]). Past the cap a row is only counted, never
+/// converted; an interactive read ends at the first one, its cursor
+/// dropped (and closed with the next call: such a statement isn't cached).
 fn fetch(
     c: &Connection,
     sql: &str,
-    cursor: Cursor,
+    mut cursor: Cursor,
     max_rows: usize,
     out: &mut QueryOutcome,
 ) -> std::result::Result<(), oracledb::Error> {
+    cursor.set_fetch_array_size(fetch_size(cursor.columns()));
     let types: Vec<&'static oracledb::DbType> =
         cursor.columns().iter().map(|m| m.db_type()).collect();
     let names: Vec<&str> = cursor.columns().iter().map(|m| m.name()).collect();
@@ -2990,6 +3006,12 @@ fn fetch(
     );
     for row in cursor {
         let row = row?;
+        if !out.wants_row(max_rows) {
+            if out.count_row() {
+                continue;
+            }
+            break;
+        }
         out.push_row(
             types
                 .iter()
@@ -3006,6 +3028,40 @@ fn fetch(
         );
     }
     Ok(())
+}
+
+/// What one fetch round trip should bring at most, by the columns' declared
+/// widths: about 1 MiB.
+const FETCH_BYTES: u64 = 1 << 20;
+
+/// The rows per fetch for a query with these columns: as many as fit
+/// [`FETCH_BYTES`] by their declared widths (a LOB, LONG, JSON, XML or
+/// vector column counted as 32 KiB), between the client's own 100 and
+/// 1,000. A capped read of 5,001 narrow rows takes 6 round trips, not 51.
+fn fetch_size(columns: &[oracledb::Metadata]) -> u32 {
+    let width: u64 = columns
+        .iter()
+        .map(|m| match m.db_type().name() {
+            "DB_TYPE_CLOB"
+            | "DB_TYPE_NCLOB"
+            | "DB_TYPE_BLOB"
+            | "DB_TYPE_BFILE"
+            | "DB_TYPE_LONG"
+            | "DB_TYPE_LONG_NVARCHAR"
+            | "DB_TYPE_LONG_RAW"
+            | "DB_TYPE_JSON"
+            | "DB_TYPE_VECTOR"
+            | "DB_TYPE_XMLTYPE"
+            | "DB_TYPE_OBJECT" => 32 * 1024,
+            _ => u64::from(m.buffer_size()).max(8),
+        })
+        .sum();
+    fetch_rows_for(width)
+}
+
+/// [`fetch_size`] for rows `width` bytes wide.
+fn fetch_rows_for(width: u64) -> u32 {
+    (FETCH_BYTES / width.max(1)).clamp(100, 1_000) as u32
 }
 
 fn is_object_type(t: &oracledb::DbType) -> bool {
@@ -4014,6 +4070,17 @@ fn format_type(
 
 #[cfg(test)]
 mod tests {
+
+    /// A fetch brings about 1 MiB by the declared widths: 1,000 narrow rows,
+    /// never fewer than the client's own 100 however wide the row.
+    #[test]
+    fn fetch_size_follows_the_row_width() {
+        assert_eq!(super::fetch_rows_for(0), 1_000);
+        assert_eq!(super::fetch_rows_for(300), 1_000);
+        assert_eq!(super::fetch_rows_for(2_000), 524);
+        assert_eq!(super::fetch_rows_for(4_000 * 4), 100);
+        assert_eq!(super::fetch_rows_for(3 * 32 * 1024), 100);
+    }
 
     #[test]
     fn a_value_used_twice_is_bound_twice() {

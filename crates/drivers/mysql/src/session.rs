@@ -20,6 +20,22 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
+/// An interactive read that stops at the display cap
+/// ([`QueryOutcome::stop_at_cap`]): the server sends no more than `{n}`
+/// (the cap + 1) rows of a top-level SELECT and stops there, its cursor
+/// closed and the session (transaction included) as it was. The query's own
+/// LIMIT wins, a lower limit the session set stays, and the session's value
+/// comes back after the run ([`UNCAP_SELECTS`]). Subqueries, `INSERT …
+/// SELECT`, `SHOW` and routines aren't limited: their rows past the cap are
+/// only counted. Not `LEAST`: MySQL gives -1 for the unsigned default
+/// (2^64 - 1), and the variable takes only an integer (hence the CAST).
+pub(crate) const CAP_SELECTS: &str = "SET @dbine_select_limit = @@SESSION.sql_select_limit, \
+     SESSION sql_select_limit = CAST(IF(@@SESSION.sql_select_limit < {n}, \
+     @@SESSION.sql_select_limit, {n}) AS UNSIGNED)";
+
+/// The session's `sql_select_limit` as [`CAP_SELECTS`] found it.
+pub(crate) const UNCAP_SELECTS: &str = "SET SESSION sql_select_limit = @dbine_select_limit";
+
 pub struct MySqlSession {
     pub(crate) conn: Conn,
     opts: Opts,
@@ -356,18 +372,57 @@ impl MySqlSession {
         out: &mut QueryOutcome,
         sets: &mut Vec<bool>,
     ) -> Result<()> {
+        // An interactive read: the server sends no more than the cap + 1
+        // rows, the last one only telling there are more.
+        let capped = out.stop_at_cap
+            && out.sink.is_none()
+            && self.variant.caps_selects()
+            && self.cap_selects(max_rows).await;
         let from = self.query_tables(sql);
         let names = self.statement_names(sql);
         let hints = VectorHints::new(&self.vector_columns, self.variant, from, names);
-        let result = self
-            .conn
-            .query_iter(sql)
-            .await
-            .map_err(|e| stmt_err(sql, e))?;
-        let (warned, pending) = read_results(result, sql, max_rows, out, &hints, sets).await?;
+        let read = match self.conn.query_iter(sql).await {
+            Ok(result) => read_results(result, sql, max_rows, out, &hints, sets).await,
+            Err(e) => Err(stmt_err(sql, e)),
+        };
+        let (warned, pending) = match read {
+            Ok(read) => read,
+            Err(e) => {
+                if capped {
+                    self.uncap_selects().await;
+                }
+                return Err(e);
+            }
+        };
+        // The warnings first: the SET that puts the limit back clears them.
         self.report_warnings(warned, out).await;
+        if capped {
+            // Before the catalog lookups, which the limit would cut.
+            self.uncap_selects().await;
+        }
         self.settle_vectors(out, pending).await;
         Ok(())
+    }
+
+    /// Limit what a SELECT sends the client to `max_rows` + 1 rows (see
+    /// [`CAP_SELECTS`]). Whether it took.
+    async fn cap_selects(&mut self, max_rows: usize) -> bool {
+        let sql = CAP_SELECTS.replace("{n}", &(max_rows as u64 + 1).to_string());
+        match self.conn.query_drop(sql).await {
+            Ok(()) => true,
+            Err(e) => {
+                // The run reads its whole result, as an unarmed one.
+                tracing::debug!("{:?}: sql_select_limit: {e}", self.variant);
+                false
+            }
+        }
+    }
+
+    /// The session's own `sql_select_limit` back (see [`CAP_SELECTS`]).
+    async fn uncap_selects(&mut self) {
+        if let Err(e) = self.conn.query_drop(UNCAP_SELECTS).await {
+            tracing::warn!("{:?}: sql_select_limit not restored: {e}", self.variant);
+        }
     }
 
     /// `sql` sent whole, in one request. The server says what went wrong,
@@ -1054,6 +1109,14 @@ async fn read_results<P: mysql_async::prelude::Protocol>(
                         return Err(stmt_err(sql, e));
                     }
                 };
+                if !out.wants_row(max_rows) {
+                    // Past the cap a row is only counted, never converted.
+                    // Under `sql_select_limit` (an interactive read) only
+                    // one comes, and it marks the total as not exact; any
+                    // other result is read on and counted whole.
+                    out.count_row();
+                    continue;
+                }
                 let cols = row.columns();
                 let at = out.results.last().map_or(0, |r| r.rows.len());
                 let stored = kept && at < max_rows;
@@ -3404,6 +3467,34 @@ mod tests {
     #[test]
     fn literals_are_escaped() {
         assert_eq!(lit("a'b\\c"), "'a''b\\\\c'");
+    }
+
+    /// The display cap's limit: cap + 1 rows unless the session's own is
+    /// lower, kept to put back; only MySQL and MariaDB servers use it.
+    #[test]
+    fn the_cap_limits_selects_to_one_row_past_it() {
+        assert_eq!(
+            CAP_SELECTS.replace("{n}", "5001"),
+            "SET @dbine_select_limit = @@SESSION.sql_select_limit, SESSION sql_select_limit = \
+             CAST(IF(@@SESSION.sql_select_limit < 5001, @@SESSION.sql_select_limit, 5001) AS UNSIGNED)"
+        );
+        assert_eq!(
+            UNCAP_SELECTS,
+            "SET SESSION sql_select_limit = @dbine_select_limit"
+        );
+        for v in Variant::ALL {
+            assert_eq!(
+                v.caps_selects(),
+                matches!(
+                    v,
+                    Variant::MySql
+                        | Variant::MariaDb
+                        | Variant::AuroraMySql
+                        | Variant::CloudSqlMySql
+                ),
+                "{v:?}"
+            );
+        }
     }
 
     /// A script sent whole names the statement that failed, from the result

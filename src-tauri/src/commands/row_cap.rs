@@ -596,10 +596,33 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["mysql", "sqlserver", "oracle", "duckdb"] {
+        for id in ["duckdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
             assert!(!arms(d(id), "select * from t"), "{id}");
         }
+        // MySQL and MariaDB servers stop (sql_select_limit); the engines
+        // that only speak their protocol read on.
+        for id in ["mysql", "mariadb"] {
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "delete from t returning *"), "{id}");
+            assert!(!arms(d(id), "select * from t for update"), "{id}");
+        }
+        assert!(!d("tidb").stops_at_cap());
+        // SQL Server and Azure SQL stop (an attention, one SELECT per
+        // batch); Babelfish reads the attention too late, Fabric unchecked.
+        for id in ["sqlserver", "azuresql"] {
+            assert!(arms(d(id), "SELECT * FROM t"), "{id}");
+            assert!(!arms(d(id), "DELETE FROM t OUTPUT deleted.id"), "{id}");
+            assert!(!arms(d(id), "SELECT * INTO #t FROM t"), "{id}");
+        }
+        for id in ["babelfish", "fabric"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
+        // Oracle stops (the fetch loop ends, the cursor closed).
+        assert!(arms(d("oracle"), "select * from dual"));
+        assert!(!arms(d("oracle"), "select * from t for update"));
+        // Firebird stops (the fetch loop ends, the statement freed).
+        assert!(arms(d("firebird"), "select * from t"));
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
     }

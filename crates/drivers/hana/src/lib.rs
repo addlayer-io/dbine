@@ -1858,6 +1858,16 @@ async fn push_result_set(
             .collect(),
     );
     while let Some(row) = rs.next_row().await.map_err(err)? {
+        if !out.wants_row(max_rows) {
+            // Past the cap a row is only counted, never converted. A read
+            // that stops at the cap ends here: dropping the result set
+            // closes it on the server (CloseResultSet). The driver doesn't
+            // declare `stops_at_cap` until that is checked on a real server.
+            if out.count_row() {
+                continue;
+            }
+            break;
+        }
         let mut cells = Vec::with_capacity(row.len());
         for (i, v) in row.into_iter().enumerate() {
             cells.push(if texts.get(i) == Some(&true) {
