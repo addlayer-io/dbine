@@ -565,7 +565,7 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["postgres", "sqlserver", "oracle", "duckdb"] {
+        for id in ["postgres", "oracle", "duckdb"] {
             assert!(!d(id).stops_at_cap(), "{id}");
             assert!(!arms(d(id), "select * from t"), "{id}");
         }
@@ -577,6 +577,16 @@ mod tests {
             assert!(!arms(d(id), "select * from t for update"), "{id}");
         }
         assert!(!d("tidb").stops_at_cap());
+        // SQL Server and Azure SQL stop (an attention, one SELECT per
+        // batch); Babelfish reads the attention too late, Fabric unchecked.
+        for id in ["sqlserver", "azuresql"] {
+            assert!(arms(d(id), "SELECT * FROM t"), "{id}");
+            assert!(!arms(d(id), "DELETE FROM t OUTPUT deleted.id"), "{id}");
+            assert!(!arms(d(id), "SELECT * INTO #t FROM t"), "{id}");
+        }
+        for id in ["babelfish", "fabric"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
     }

@@ -160,6 +160,11 @@ impl Driver for SqlServerDriver {
         true
     }
 
+    /// See [`Variant::stops_at_cap`].
+    fn stops_at_cap(&self) -> bool {
+        self.variant.stops_at_cap()
+    }
+
     /// A `varbinary(max)` the grid cut at 1 KiB, read whole by its row's
     /// key (`Session::cell_value`).
     fn supports_cell_value(&self) -> bool {

@@ -52,6 +52,15 @@ impl Variant {
         self == Variant::SqlServer
     }
 
+    /// An interactive read of one SELECT stops at the display cap with a
+    /// TDS attention on its own connection (`script::one_select`): SQL
+    /// Server and Azure SQL Database. Babelfish reads the attention only
+    /// once the batch is over; Fabric isn't checked yet. Those read their
+    /// whole result, past the cap only counted.
+    pub fn stops_at_cap(self) -> bool {
+        matches!(self, Variant::SqlServer | Variant::AzureSql)
+    }
+
     /// "Verificar sintaxis" with `SET PARSEONLY` (`Session::check_syntax`).
     /// Babelfish's PARSEONLY depends on its escape-hatch settings.
     pub fn checks_syntax(self) -> bool {

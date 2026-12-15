@@ -226,6 +226,32 @@ impl SqlServerSession {
         let mut broken: Option<tiberius::error::Error> = None;
         let mut database: Option<String> = None;
         let mut had_result = false;
+        // An interactive read of one SELECT ends at the first row past the
+        // cap with an attention on this connection, as SSMS's cancel: the
+        // server stops the batch and the session lives on. Only where that
+        // leaves the transaction as it was; any other batch is read whole,
+        // its rows past the cap only counted (the total exact).
+        let attention = if out.stop_at_cap
+            && out.sink.is_none()
+            && params.is_none()
+            && plans.is_none()
+            && variant.stops_at_cap()
+            && one_select(text)
+            && self.attention_keeps_transaction().await
+        {
+            Some(
+                self.cancel
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .attention
+                    .clone(),
+            )
+        } else {
+            None
+        };
+        // The attention went out: what still comes of the result is dropped,
+        // and its acknowledgement ends the batch as it would have.
+        let mut stopped = false;
         let unsent = 'read: {
             let sent = match params {
                 Some(p) => self.client.query_messages(text, p).await,
@@ -338,6 +364,16 @@ impl SqlServerSession {
                                 buf.push_str(&s);
                             }
                         }
+                        None if stopped => {}
+                        // Past the cap a row is only counted, never converted.
+                        None if !out.wants_row(max_rows) => {
+                            if !out.count_row() {
+                                if let Some(a) = &attention {
+                                    a.cancel();
+                                    stopped = true;
+                                }
+                            }
+                        }
                         None => {
                             out.push_row(
                                 row.into_iter()
@@ -399,6 +435,10 @@ impl SqlServerSession {
         if let Some(db) = database {
             self.database = Some(db.clone());
             out.database = Some(db);
+        }
+        if stopped && matches!(broken, Some(tiberius::error::Error::Cancelled)) {
+            // Our own attention's acknowledgement: the read ended at the cap.
+            broken = None;
         }
         match broken {
             // Stopped by the interrupter (Babelfish's KILL breaks the
@@ -468,6 +508,23 @@ impl SqlServerSession {
             .await
     }
 
+    /// Whether an attention leaves the session's transaction as it is: none
+    /// is open, or `XACT_ABORT` is off (with it on, an attention rolls the
+    /// open transaction back). An implicit transaction the read itself
+    /// opens holds nothing else. Asked of the server; in doubt, no.
+    async fn attention_keeps_transaction(&mut self) -> bool {
+        const ASK: &str = "SELECT CAST(@@TRANCOUNT AS int), CAST(@@OPTIONS & 16384 AS int)";
+        match self.try_rows(ASK, &[]).await {
+            Ok(rows) => rows.first().is_some_and(|r| {
+                r.get::<i32, _>(0).unwrap_or(1) == 0 || r.get::<i32, _>(1).unwrap_or(1) == 0
+            }),
+            Err(e) => {
+                tracing::debug!("sqlserver: transaction before a capped read: {e}");
+                false
+            }
+        }
+    }
+
     /// The connection broke under a batch: a new one is opened for the next
     /// run and the script stops (its session state is gone).
     async fn connection_lost(
@@ -481,6 +538,109 @@ impl SqlServerSession {
         out.push_error(e.clone());
         e.into()
     }
+}
+
+/// The words that start a T-SQL statement other than a SELECT (or are a
+/// write inside one): a batch with any of them at its top level is more
+/// than one SELECT.
+const OTHER_STATEMENTS: [&str; 44] = [
+    "insert",
+    "update",
+    "delete",
+    "merge",
+    "into",
+    "exec",
+    "execute",
+    "declare",
+    "set",
+    "print",
+    "if",
+    "while",
+    "begin",
+    "waitfor",
+    "raiserror",
+    "throw",
+    "use",
+    "return",
+    "goto",
+    "create",
+    "alter",
+    "drop",
+    "truncate",
+    "commit",
+    "rollback",
+    "save",
+    "dbcc",
+    "open",
+    "fetch",
+    "close",
+    "deallocate",
+    "grant",
+    "revoke",
+    "deny",
+    "kill",
+    "bulk",
+    "backup",
+    "restore",
+    "checkpoint",
+    "reconfigure",
+    "shutdown",
+    "readtext",
+    "writetext",
+    "updatetext",
+];
+
+/// Whether a batch is a single SELECT (or `WITH … SELECT`): what an
+/// attention may end at the display cap, since nothing after it is left
+/// unrun. A `;` with more after it, another statement word at the top
+/// level ([`OTHER_STATEMENTS`]) or a second top-level SELECT that isn't a
+/// set operation's operand (`UNION`, `EXCEPT`, `INTERSECT`) make it more
+/// than one; anything the check can't tell reads whole.
+pub(crate) fn one_select(batch: &str) -> bool {
+    use dbine_driver::sql::{name_tokens, TokenKind};
+    let toks = name_tokens(batch, &ScriptDialect::tsql());
+    // A quoted name (`[set]`, `"order"`) is a name, never a keyword.
+    let word = |i: usize| {
+        toks.get(i)
+            .filter(|t| {
+                t.kind == TokenKind::Name && !matches!(batch.as_bytes()[t.start], b'[' | b'"')
+            })
+            .map(|t| t.text.to_ascii_lowercase())
+    };
+    if !matches!(word(0).as_deref(), Some("select" | "with")) {
+        return false;
+    }
+    let (mut depth, mut selects) = (0i32, 0);
+    for (i, t) in toks.iter().enumerate() {
+        match (t.kind, t.text) {
+            (TokenKind::Punct, "(") => depth += 1,
+            (TokenKind::Punct, ")") => depth -= 1,
+            (TokenKind::Punct, ";") if depth == 0 => {
+                if toks[i + 1..].iter().any(|t| t.text != ";") {
+                    return false;
+                }
+            }
+            (TokenKind::Name, _) if depth == 0 => {
+                let Some(w) = word(i) else { continue };
+                let prev = i.checked_sub(1).and_then(word);
+                if w == "select" {
+                    if !matches!(
+                        prev.as_deref(),
+                        Some("union" | "all" | "except" | "intersect")
+                    ) {
+                        selects += 1;
+                    }
+                } else if OTHER_STATEMENTS.contains(&w.as_str())
+                    // `OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY`
+                    && !(w == "fetch" && matches!(prev.as_deref(), Some("row" | "rows")))
+                {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && selects == 1
 }
 
 /// Whether a batch changes the session in a way `sp_executesql` would undo
@@ -572,6 +732,40 @@ fn is_io(e: &tiberius::error::Error) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only a batch that is one SELECT may be ended by the attention: a
+    /// second statement would be left unrun.
+    #[test]
+    fn one_select_batches_are_told_apart() {
+        for sql in [
+            "SELECT * FROM t ORDER BY id",
+            "select a, b from t where x in (select x from u) ;",
+            "SELECT TOP 10 * FROM t WITH (NOLOCK)",
+            "WITH x AS (SELECT 1 AS a UNION ALL SELECT a + 1 FROM x WHERE a < 9) SELECT * FROM x",
+            "SELECT 1 UNION SELECT 2 EXCEPT SELECT 3 INTERSECT SELECT 4;",
+            "SELECT [set], [print], \"update\" FROM t",
+            "SELECT * FROM t ORDER BY id OFFSET 10 ROWS FETCH NEXT 5 ROWS ONLY",
+            "SELECT CASE WHEN a > 1 THEN 'x' END FROM t FOR JSON PATH",
+            "-- a comment\nSELECT 1 -- SELECT 2\n/* UPDATE t */",
+        ] {
+            assert!(one_select(sql), "{sql}");
+        }
+        for sql in [
+            "SELECT 1; SELECT 2",
+            "SELECT * FROM t\nSELECT * FROM u",
+            "SELECT 1\nPRINT 'x'",
+            "SELECT * INTO #t FROM t",
+            "DECLARE @a int = 1 SELECT @a",
+            "SET NOCOUNT ON SELECT 1",
+            "EXEC dbo.p",
+            "SELECT 1 IF @@ROWCOUNT > 0 UPDATE t SET a = 1",
+            "(SELECT 1) UNION (SELECT 2)",
+            "UPDATE t SET a = 1",
+            "SELECT 1 WAITFOR DELAY '00:00:01'",
+        ] {
+            assert!(!one_select(sql), "{sql}");
+        }
+    }
 
     #[test]
     fn batches_that_change_the_session_are_not_bound() {
