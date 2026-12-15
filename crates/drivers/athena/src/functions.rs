@@ -105,6 +105,7 @@ mod tests {
                 .collect(),
             update_count: None,
             more: false,
+            counted: 0,
             has_result_set: true,
         }
     }
