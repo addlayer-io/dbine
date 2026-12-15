@@ -787,6 +787,43 @@ impl ClickHouseSession {
         ))
     }
 
+    /// The count on click on Timeplus. On the batch endpoint (`query_mode`
+    /// `table`) a read ends, and `count()` over it is its total. A streaming
+    /// read (the streaming endpoint, or a statement choosing its own
+    /// `query_mode`) never ends: it is never counted, nothing runs, and the
+    /// total stays not exact.
+    async fn timeplus_count(&self, stmt: &str, out: &mut QueryOutcome) -> Result<()> {
+        let mode = self
+            .rows(
+                "SELECT value FROM system.settings WHERE name = 'query_mode'",
+                &[],
+            )
+            .await?;
+        let batch = mode.first().and_then(|r| r.first()).and_then(Value::as_str) == Some("table")
+            && !stmt.to_ascii_lowercase().contains("query_mode");
+        let n = if batch {
+            let rows = self
+                .rows(&format!("SELECT count() FROM (\n{stmt}\n)"), &[])
+                .await?;
+            rows.first()
+                .and_then(|r| r.first())
+                .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+        } else {
+            None
+        };
+        out.begin_result(Vec::new());
+        if let Some(r) = out.results.last_mut() {
+            match n {
+                Some(n) => r.total_rows = n,
+                None => {
+                    r.truncated = true;
+                    r.total_exact = false;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Run a catalog query and collect its rows (at most 100 000).
     async fn rows(&self, sql: &str, params: &[(&str, &str)]) -> Result<Vec<Vec<Value>>> {
         self.rows_with(sql, params, &[]).await
@@ -1682,6 +1719,15 @@ impl Session for ClickHouseSession {
         let res = async {
             for (stmt, start) in statements(text) {
                 let one = async {
+                    if self.flavor == Flavor::Timeplus && max_rows == 0 && out.sink.is_none() {
+                        let lead = dbine_driver::sql::leading_keyword(
+                            &stmt,
+                            &dbine_driver::ScriptDialect::generic(),
+                        );
+                        if matches!(lead.as_deref(), Some("select" | "with")) {
+                            return self.timeplus_count(&stmt, out).await;
+                        }
+                    }
                     match self.send(&stmt, &[], true).await? {
                         Body::Written(n) => out.push_affected(n),
                         Body::Text(resp) => read_text(resp, out, max_rows).await?,
@@ -1691,6 +1737,15 @@ impl Session for ClickHouseSession {
                                 // A streaming query: stop it on the server.
                                 if let Some(f) = self.interrupter() {
                                     f();
+                                }
+                                // Its total is only how far it got
+                                // ("5.000+").
+                                let sink = out.sink.is_some();
+                                if let Some(r) = out.results.last_mut() {
+                                    r.total_exact = false;
+                                    if !sink {
+                                        r.total_rows = r.rows.len() as u64;
+                                    }
                                 }
                                 out.info(format!(
                                     "Se detuvo la consulta al llegar a {max_rows} filas."
