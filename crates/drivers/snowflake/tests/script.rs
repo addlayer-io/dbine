@@ -39,6 +39,10 @@ fn rows(stmt: &str) -> Json {
         return json!({ "resultSetMetaData": { "numRows": 1, "rowType": [{ "name": "number of rows inserted", "type": "fixed", "scale": 0 }] },
                        "data": [["3"]], "stats": { "numRowsInserted": 3 } });
     }
+    if stmt.starts_with("SELECT N FROM BIG") {
+        return json!({ "resultSetMetaData": { "numRows": 1_000_000, "rowType": [{ "name": "N", "type": "fixed", "scale": 0 }] },
+                       "data": [["1"], ["2"], ["3"]] });
+    }
     json!({ "resultSetMetaData": { "numRows": 1, "rowType": [{ "name": "X", "type": "fixed", "scale": 0 }] }, "data": [["1"]] })
 }
 
@@ -266,4 +270,32 @@ async fn check_syntax_sends_one_statement_whatever_the_account_default() {
         );
         assert_eq!(p["parameters"]["MULTI_STATEMENT_COUNT"], "1", "{p}");
     }
+}
+
+/// The statement's `numRows` is the result's exact total, for free: a read
+/// past the display cap shows it with no click. The driver never stops a
+/// read itself (it fetches up to the cap), so the app never arms it.
+#[tokio::test]
+async fn the_native_total_is_exact() {
+    let fake = Arc::new(Fake::default());
+    let url = serve(fake.clone()).await;
+    let mut cfg = ConnectionConfig {
+        driver: "snowflake".into(),
+        database: "DB1".into(),
+        username: Some("me".into()),
+        ..Default::default()
+    };
+    cfg.options.insert("account".into(), url);
+    cfg.options.insert("token".into(), "t".into());
+    let d = dbine_driver_snowflake::drivers().remove(0);
+    assert!(!d.stops_at_cap());
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    let mut out = QueryOutcome::default();
+    s.execute("SELECT N FROM BIG", 2, &mut out).await.unwrap();
+    let r = &out.results[0];
+    assert_eq!(r.rows.len(), 2);
+    assert_eq!(
+        (r.total_rows, r.truncated, r.total_exact),
+        (1_000_000, true, true)
+    );
 }
