@@ -590,6 +590,8 @@ mod tests {
         // Oracle stops (the fetch loop ends, the cursor closed).
         assert!(arms(d("oracle"), "select * from dual"));
         assert!(!arms(d("oracle"), "select * from t for update"));
+        // Firebird stops (the fetch loop ends, the statement freed).
+        assert!(arms(d("firebird"), "select * from t"));
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
     }

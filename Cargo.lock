@@ -3984,7 +3984,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-firebird"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "chrono",
  "dbine-driver",

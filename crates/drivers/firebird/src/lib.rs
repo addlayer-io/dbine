@@ -481,6 +481,13 @@ impl Driver for FirebirdDriver {
         &self.info
     }
 
+    /// An interactive read ends its fetch loop at the first row past the
+    /// cap; the statement is freed, which closes its cursor (see
+    /// `run_prepared`).
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     fn supports_explain(&self) -> bool {
         true
     }
@@ -1626,13 +1633,31 @@ fn run_statement(
             (ty, stmt) = c.prepare(&block)?;
         }
     }
-    let result = run_prepared(c, ty, &mut stmt, max_rows, out);
+    // A locking read runs as one (read whole: see `run_prepared`).
+    let run_as = if ty == StmtType::Select && locks_rows(sql) {
+        StmtType::SelectForUpd
+    } else {
+        ty
+    };
+    let result = run_prepared(c, run_as, &mut stmt, max_rows, out);
     c.free(&mut stmt);
     let manual = matches!(ty, StmtType::Commit | StmtType::Rollback);
     if result.is_ok() && autocommit && !manual {
         c.end_transaction(TrOp::Commit)?;
     }
     result.map(|()| Some(ty))
+}
+
+/// A `SELECT … WITH LOCK`, which locks each row it fetches: the server
+/// prepares it as a plain SELECT.
+fn locks_rows(sql: &str) -> bool {
+    let toks = dbine_driver::sql::name_tokens(sql, &ScriptDialect::firebird());
+    toks.windows(2).any(|w| {
+        w.iter()
+            .all(|t| t.kind == dbine_driver::sql::TokenKind::Name)
+            && w[0].text.eq_ignore_ascii_case("with")
+            && w[1].text.eq_ignore_ascii_case("lock")
+    })
 }
 
 fn run_prepared(
@@ -1650,6 +1675,17 @@ fn run_prepared(
                 if !started {
                     out.begin_result(columns_of(&row));
                     started = true;
+                }
+                if !out.wants_row(max_rows) {
+                    // Past the cap a row is only counted, never converted.
+                    // An interactive read ends at the first one: the caller
+                    // frees the statement, which closes its cursor, and the
+                    // transaction goes on. A locking read (`WITH LOCK`)
+                    // locks every row it reads: it reads on.
+                    if out.count_row() || matches!(ty, StmtType::SelectForUpd) {
+                        continue;
+                    }
+                    break;
                 }
                 out.push_row(
                     row.into_iter().map(|col| cell(col.value)).collect(),
@@ -2056,6 +2092,17 @@ fn sequence_sql(name: &str, r: &[Column]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// `WITH LOCK` locks the rows a read fetches: it is read whole.
+    #[test]
+    fn locking_reads_are_told_apart() {
+        assert!(super::locks_rows("SELECT * FROM t WHERE a = 1 WITH LOCK"));
+        assert!(super::locks_rows("select * from t with  lock skip locked"));
+        assert!(!super::locks_rows("SELECT 'with lock' FROM t"));
+        assert!(!super::locks_rows(
+            "WITH x AS (SELECT 1 FROM rdb$database) SELECT * FROM x"
+        ));
+    }
+
     #[test]
     fn firebird_lookup_uses_containing() {
         use dbine_driver::lookup::lookup_statement;
