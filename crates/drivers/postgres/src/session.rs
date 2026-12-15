@@ -935,15 +935,15 @@ impl PgSession {
                     out.plans.push(p);
                 }
                 (true, StmtKind::Read) if can_analyze => {
-                    self.run_statement(&stmt, max_rows, out).await?;
+                    self.run_statement(&stmt, None, max_rows, out).await?;
                     let p = self.plan_of(&stmt, true).await?;
                     out.plans.push(p);
                 }
-                (true, StmtKind::Other) => self.run_statement(&stmt, max_rows, out).await?,
+                (true, StmtKind::Other) => self.run_statement(&stmt, None, max_rows, out).await?,
                 (true, _) => {
                     let p = self.plan_of(&stmt, false).await?;
                     out.plans.push(p);
-                    self.run_statement(&stmt, max_rows, out).await?;
+                    self.run_statement(&stmt, None, max_rows, out).await?;
                 }
             }
         }
@@ -966,13 +966,23 @@ impl PgSession {
     /// A failed statement leaves no result, as in psql: no rows or columns
     /// the server sent before the error (a division by zero on the third
     /// row, a cancelled query).
+    ///
+    /// `cap`: the statement (the only one of `sql`) is an editor read that
+    /// stops at the display cap; it runs as a cursor where the variant has
+    /// one ([`crate::cap`]), else whole.
     async fn run_statement(
         &mut self,
         sql: &str,
+        cap: Option<&ScriptStatement>,
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
         let v = self.variant;
+        if cap.is_some() && self.tx_unsure {
+            // A cursor's BEGIN inside a transaction it doesn't know of
+            // would have its COMMIT end the user's.
+            let _ = self.transaction_state().await;
+        }
         let head = script::head(sql);
         let begin = !self.autocommit && self.tx == TxState::Idle && !script::no_begin(v, &head);
         let verb = script::verb(sql, &head);
@@ -991,6 +1001,18 @@ impl PgSession {
         let types = idle && catalog && returns_rows && !self.simple;
         let in_transaction = self.tx == TxState::Open && v != Variant::CrateDb;
         let first = out.results.len();
+        let capped = match (cap, v.cap_cursor()) {
+            (Some(u), Some(c))
+                if out.sink.is_none()
+                    && crate::cap::takes(&verb)
+                    && !self.tx_unsure
+                    && self.tx != TxState::Failed =>
+            {
+                let in_tx = begin || self.tx == TxState::Open;
+                crate::cap::wrap(c, &u.text, max_rows, in_tx).map(|w| (c, w, u.start))
+            }
+            _ => None,
+        };
         let client = &self.client;
         let notices = &mut self.notices;
         let describe = move || async move {
@@ -1019,7 +1041,19 @@ impl PgSession {
         let run = async {
             if begin {
                 if let Err(e) = client.batch_execute("BEGIN").await {
-                    return (false, Err(script::statement_error(e, "")));
+                    return (false, Err(script::statement_error(e, "")), None);
+                }
+            }
+            if let Some((c, w, start)) = &capped {
+                match run_capped(
+                    client, notices, w, *c, sql, *start, &head, &verb, max_rows, out,
+                )
+                .await
+                {
+                    Capped::Done(res, kept) => return (begin, res, Some(kept)),
+                    // The wrapping failed and was undone: the statement
+                    // runs the plain way.
+                    Capped::Plain => out.results.truncate(first),
                 }
             }
             (
@@ -1034,6 +1068,7 @@ impl PgSession {
                     out,
                 )
                 .await,
+                None,
             )
         };
         let described = async {
@@ -1043,11 +1078,21 @@ impl PgSession {
             describe().await
         };
         // Polled in this order: the describe is sent first.
-        let (stmt, (began, res)) = futures::join!(described, run);
+        // `cursor`: the result came from the capped cursor; whether what
+        // it left was undone (or ended) cleanly.
+        let (stmt, (began, res, cursor)) = futures::join!(described, run);
         if began {
             self.tx = TxState::Open;
         }
-        self.tx = script::next_state(v, self.tx, &head, res.is_ok());
+        match cursor {
+            // Under a savepoint, rolled back to when it failed: the user's
+            // transaction is as it was, still open. Outside one, the
+            // read-only transaction ended.
+            Some(true) => {}
+            // Undoing a failure failed too (a lost connection, mostly).
+            Some(false) => self.tx_unsure = true,
+            None => self.tx = script::next_state(v, self.tx, &head, res.is_ok()),
+        }
         self.drain_notices(out);
         if res.is_err() && out.sink.is_none() {
             out.results.truncate(first);
@@ -3226,6 +3271,10 @@ async fn run_script_counted(
                     None => columns,
                 });
             }
+            SimpleQueryMessage::Row(_) if !out.wants_row(max_rows) => {
+                // Past the cap: counted, never converted.
+                out.count_row();
+            }
             SimpleQueryMessage::Row(row) => {
                 let mut cells: Vec<serde_json::Value> = (0..row.len())
                     .map(|i| row.get(i).map_or(serde_json::Value::Null, Into::into))
@@ -3257,6 +3306,137 @@ async fn run_script_counted(
                 has_rows = false;
                 shaping = None;
                 *done += 1;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// How a capped read ([`crate::cap`]) ended.
+enum Capped {
+    /// Its result, and whether the session is as the run found it (the
+    /// read-only transaction ended, or the user's one back to before the
+    /// cursor); false when undoing a failure failed too.
+    Done(Result<()>, bool),
+    /// The wrapping failed and was undone: run the statement the plain way.
+    Plain,
+}
+
+/// Run `w`, the statement `sql` (at byte `start` of it) as a cursor that
+/// stops at row `max_rows + 1`, and end it: committed, released, or undone
+/// on an error or a cancel.
+#[allow(clippy::too_many_arguments)]
+async fn run_capped(
+    client: &Client,
+    notices: &mut mpsc::UnboundedReceiver<DbError>,
+    w: &crate::cap::Wrapped,
+    c: crate::cap::Cursor,
+    sql: &str,
+    start: usize,
+    head: &[String],
+    verb: &str,
+    max_rows: usize,
+    out: &mut QueryOutcome,
+) -> Capped {
+    let guard = crate::cap::UndoOnDrop::new(client, w.in_tx);
+    let mut old = None;
+    out.stop_at_cap = true;
+    let res = read_capped(client, notices, w, head, verb, max_rows, &mut old, out).await;
+    out.stop_at_cap = false;
+    while let Ok(n) = notices.try_recv() {
+        script::notice(out, &n);
+    }
+    // Sent at once on the first poll below: a drop from here on leaves it
+    // to finish on the server.
+    guard.disarm();
+    match res {
+        Ok(()) if w.in_tx => match client
+            .batch_execute(&crate::cap::release(old.as_deref()))
+            .await
+        {
+            Ok(()) => Capped::Done(Ok(()), true),
+            Err(e) => Capped::Done(Err(crate::err(e)), false),
+        },
+        Ok(()) => Capped::Done(Ok(()), true),
+        Err(e) => {
+            let undone = client
+                .batch_execute(&crate::cap::undo(w.in_tx))
+                .await
+                .is_ok();
+            while notices.try_recv().is_ok() {}
+            match crate::cap::failure(e, w, c, sql, start) {
+                crate::cap::Failure::Plain(_) if undone => Capped::Plain,
+                crate::cap::Failure::Plain(e) | crate::cap::Failure::Report(e) => {
+                    Capped::Done(Err(e), undone)
+                }
+            }
+        }
+    }
+}
+
+/// The messages of a capped read: the rows of its `FETCH` (the result),
+/// and the planner setting it read (`old`, in a transaction).
+#[allow(clippy::too_many_arguments)]
+async fn read_capped(
+    client: &Client,
+    notices: &mut mpsc::UnboundedReceiver<DbError>,
+    w: &crate::cap::Wrapped,
+    head: &[String],
+    verb: &str,
+    max_rows: usize,
+    old: &mut Option<String>,
+    out: &mut QueryOutcome,
+) -> std::result::Result<(), tokio_postgres::Error> {
+    let stream = client.simple_query_raw(&w.text).await?;
+    pin_mut!(stream);
+    // Statements of `w.text` completed.
+    let mut done = 0;
+    loop {
+        let msg = tokio::select! {
+            biased;
+            Some(n) = notices.recv() => {
+                script::notice(out, &n);
+                continue;
+            }
+            msg = stream.next() => msg,
+        };
+        let Some(msg) = msg else { break };
+        while let Ok(n) = notices.try_recv() {
+            script::notice(out, &n);
+        }
+        match msg? {
+            SimpleQueryMessage::RowDescription(cols) if done == w.fetch => {
+                out.begin_result(
+                    cols.iter()
+                        .map(|c| ResultColumn::new(c.name(), ""))
+                        .collect(),
+                );
+            }
+            // The FETCH sends at most the cap and one more row, which
+            // `count_row` takes as the end.
+            SimpleQueryMessage::Row(_) if done == w.fetch && !out.wants_row(max_rows) => {
+                out.count_row();
+            }
+            SimpleQueryMessage::Row(row) if done == w.fetch => {
+                let cells = (0..row.len())
+                    .map(|i| row.get(i).map_or(serde_json::Value::Null, Into::into))
+                    .collect();
+                out.push_row(cells, max_rows);
+            }
+            SimpleQueryMessage::Row(row) if Some(done) == w.setting => {
+                *old = row.get(0).map(str::to_string);
+            }
+            SimpleQueryMessage::CommandComplete(_) => {
+                if done == w.fetch {
+                    if let Some(r) = out.results.last_mut() {
+                        // psql's "SELECT n" only for a whole result.
+                        if r.total_exact {
+                            r.tag = script::tag(head, verb, r.total_rows);
+                        }
+                    }
+                }
+                done += 1;
             }
             _ => {}
         }
@@ -3299,6 +3479,21 @@ impl PgSession {
     async fn execute_text(
         &mut self,
         sql: &str,
+        max_rows: usize,
+        out: &mut QueryOutcome,
+    ) -> Result<()> {
+        // Only a single read stops at the cap (`run_statement`); every
+        // other run reads whole, counting past the cap without converting.
+        let arm = std::mem::take(&mut out.stop_at_cap);
+        let res = self.execute_text_armed(sql, arm, max_rows, out).await;
+        out.stop_at_cap = arm;
+        res
+    }
+
+    async fn execute_text_armed(
+        &mut self,
+        sql: &str,
+        arm: bool,
         max_rows: usize,
         out: &mut QueryOutcome,
     ) -> Result<()> {
@@ -3397,7 +3592,8 @@ impl PgSession {
         let head = script::head(&units[0].text);
         let rolls_back = self.tx == TxState::Failed && script::is_commit(&head);
         let first = out.results.len();
-        let res = self.run_statement(sql, max_rows, out).await;
+        let cap = units.first().filter(|_| arm);
+        let res = self.run_statement(sql, cap, max_rows, out).await;
         if res.is_ok() && rolls_back {
             if let Some(r) = out.results[first..].last_mut() {
                 r.tag = Some("ROLLBACK".into());

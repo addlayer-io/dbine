@@ -300,6 +300,38 @@ async fn a_cut_past_the_callers_cap_streams_in_sink_mode() {
     assert!(!out.results[0].truncated);
 }
 
+/// In the grid a cut is "5.000+": the cap's rows, the total not exact,
+/// whether the caller's cap cut it (Arrow) or the service did (JSON).
+#[tokio::test]
+async fn a_cut_in_the_grid_is_not_an_exact_total() {
+    let (base, _) = fake(
+        |b| {
+            let n = b["resultSetRowCountLimit"].as_i64().unwrap();
+            Reply::arrow(stream(&ints("[a]", &(0..n).collect::<Vec<i64>>())))
+        },
+        |_| Reply::json(500, "{}"),
+    )
+    .await;
+    let mut cx = cx_on(&base, &[], true);
+    let mut out = QueryOutcome::default();
+    execute(&mut cx, "EVALUATE 'T'", 3, &mut out).await.unwrap();
+    let r = &out.results[0];
+    assert_eq!(
+        (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+        (3, 3, true, false)
+    );
+    let cut = r#"{"results":[{"tables":[{"rows":[{"[a]":1},{"[a]":2}],"error":{"code":"x","message":"More than 100000 rows in a query result"}}]}]}"#;
+    let (base, _) = fake(|_| xmla_off(), move |_| Reply::json(200, cut)).await;
+    let mut cx = cx_on(&base, &[("query_api", "json")], false);
+    let mut out = QueryOutcome::default();
+    execute(&mut cx, "EVALUATE 'T'", 5, &mut out).await.unwrap();
+    let r = &out.results[0];
+    assert_eq!(
+        (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+        (2, 2, true, false)
+    );
+}
+
 #[tokio::test]
 async fn a_json_cut_in_sink_mode_errors_only_at_or_under_the_cap() {
     let cut = r#"{"results":[{"tables":[{"rows":[{"[a]":1},{"[a]":2}],"error":{"code":"x","message":"More than 100000 rows in a query result"}}]}]}"#;

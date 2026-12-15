@@ -64,6 +64,11 @@ impl Statement {
         )
     }
 
+    /// PATCH(dbine): see `Cursor::set_fetch_array_size`.
+    pub(crate) fn set_fetch_array_size(&mut self, value: u32) {
+        self.statement.set_fetch_array_size(value);
+    }
+
     /// Gets the response to the execution of a statement. At this point binds
     /// have been checked and transformed (if needed) into the sequence
     /// required by the server.

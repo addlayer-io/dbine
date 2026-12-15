@@ -21,7 +21,7 @@ mod transfer;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 use aws_sdk_dynamodb::types::{
     AttributeValue, ConsumedCapacity, KeySchemaElement, KeyType, Projection,
-    ReturnConsumedCapacity, TableDescription,
+    ReturnConsumedCapacity, Select, TableDescription,
 };
 use aws_sdk_dynamodb::Client;
 use dbine_driver::sql::{quote_ident, Quote};
@@ -353,6 +353,15 @@ impl DynamoSession {
                 "Conexión de solo lectura: solo se permiten sentencias SELECT.".into(),
             ));
         }
+        if is_select && max_rows == 0 && out.sink.is_none() {
+            // The count on click: never on its own (every read is paid).
+            let n = self.count(stmt).await?;
+            out.begin_result(Vec::new());
+            if let Some(r) = out.results.last_mut() {
+                r.total_rows = n;
+            }
+            return Ok(());
+        }
         let mut items = Vec::new();
         let mut token: Option<String> = None;
         let mut more = false;
@@ -419,11 +428,58 @@ impl DynamoSession {
             );
         }
         if more {
+            // Paging stopped at the cap: the total is only how far it got
+            // ("5.000+"; counted on click).
             if let Some(r) = out.results.last_mut() {
                 r.truncated = true;
+                r.total_exact = false;
             }
         }
         Ok(())
+    }
+
+    /// How many items a `SELECT` returns. A whole table or index (no
+    /// `WHERE`): `Scan` with `Select=COUNT`, page by page, so no item
+    /// travels. Anything else: the statement's pages, their items counted.
+    /// Both read (and are billed for) every item the statement reads.
+    async fn count(&self, stmt: &str) -> Result<u64> {
+        let mut n = 0u64;
+        if let Some((table, index)) = whole_table(stmt) {
+            let mut start = None;
+            loop {
+                let resp = self
+                    .client
+                    .scan()
+                    .table_name(&table)
+                    .set_index_name(index.clone())
+                    .select(Select::Count)
+                    .set_exclusive_start_key(start.take())
+                    .send()
+                    .await
+                    .map_err(err)?;
+                n += resp.count().max(0) as u64;
+                match resp.last_evaluated_key {
+                    Some(k) if !k.is_empty() => start = Some(k),
+                    _ => return Ok(n),
+                }
+            }
+        }
+        let mut token: Option<String> = None;
+        loop {
+            let resp = self
+                .client
+                .execute_statement()
+                .statement(stmt)
+                .set_next_token(token.take())
+                .send()
+                .await
+                .map_err(err)?;
+            n += resp.items().len() as u64;
+            match resp.next_token {
+                Some(t) => token = Some(t),
+                None => return Ok(n),
+            }
+        }
     }
 
     async fn table_names(&self) -> Result<Vec<String>> {
@@ -1119,6 +1175,54 @@ fn from_table(stmt: &str) -> Option<String> {
     }
 }
 
+/// `SELECT <anything> FROM "table"` or `FROM "table"."index"` and nothing
+/// after it: the table and the index a `Scan` counts.
+fn whole_table(stmt: &str) -> Option<(String, Option<String>)> {
+    let lower = stmt.to_ascii_lowercase();
+    // The last ` from `: a projection may hold quoted names, not `FROM`.
+    let at = lower.rfind(" from ").or_else(|| lower.rfind("\nfrom "))?;
+    let mut rest = stmt[at + 5..].trim().trim_end_matches(';').trim_end();
+    let mut names = Vec::new();
+    if !rest.starts_with('"') {
+        // A bare name: the table alone.
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+            .collect();
+        return (!name.is_empty() && rest.len() == name.len()).then_some((name, None));
+    }
+    loop {
+        let r = rest.strip_prefix('"')?;
+        let mut name = String::new();
+        let mut chars = r.char_indices().peekable();
+        let mut end = None;
+        while let Some((i, c)) = chars.next() {
+            if c == '"' {
+                if chars.peek().map(|(_, c)| *c) == Some('"') {
+                    chars.next();
+                    name.push('"');
+                } else {
+                    end = Some(i + 1);
+                    break;
+                }
+            } else {
+                name.push(c);
+            }
+        }
+        names.push(name);
+        rest = r[end?..].trim_start();
+        match rest.strip_prefix('.') {
+            Some(r) => rest = r.trim_start(),
+            None => break,
+        }
+    }
+    if !rest.is_empty() || names.len() > 2 {
+        return None;
+    }
+    let mut names = names.into_iter();
+    Some((names.next()?, names.next()))
+}
+
 /// Keys first (when present), then the other attributes in order of first
 /// appearance; each item's own attributes are sorted, since the SDK hands
 /// them out in a HashMap.
@@ -1378,6 +1482,29 @@ mod tests {
 
     /// The editor's units are the driver's own statements, not the
     /// dialect's: a `\"` or a `;` inside a JSON body doesn't end one.
+    /// What a `Scan` with `Select=COUNT` can count: a whole table or index,
+    /// nothing after it; anything else is counted by its own pages.
+    #[test]
+    fn whole_tables_are_scans() {
+        let w = |s: &str| whole_table(s);
+        assert_eq!(w(r#"SELECT * FROM "Music""#), Some(("Music".into(), None)));
+        assert_eq!(
+            w(r#"select a, "b" from "Mu""sic"."by_year";"#),
+            Some(("Mu\"sic".into(), Some("by_year".into())))
+        );
+        assert_eq!(w("SELECT * FROM Music"), Some(("Music".into(), None)));
+        assert_eq!(w("SELECT *\nFROM \"t\""), Some(("t".into(), None)));
+        for s in [
+            r#"SELECT * FROM "Music" WHERE Artist = 'a'"#,
+            r#"SELECT * FROM "Music" WHERE a = ' from "x"'"#,
+            r#"SELECT * FROM "a"."b"."c""#,
+            "SELECT * FROM Music WHERE a = 1",
+            "SELECT 1",
+        ] {
+            assert_eq!(w(s), None, "{s}");
+        }
+    }
+
     #[test]
     fn split_script_is_executes() {
         let d = drivers().pop().unwrap();

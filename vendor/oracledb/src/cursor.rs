@@ -96,6 +96,14 @@ impl Cursor {
     pub fn sql(&self) -> &str {
         self.statement.sql()
     }
+
+    /// PATCH(dbine): the number of rows each fetch asks the database for
+    /// from now on, once the columns are known (the execute fetched the
+    /// first rows with the statement's own size). A size from the row's
+    /// width needs the description, which only the execute brings.
+    pub fn set_fetch_array_size(&mut self, value: u32) {
+        self.statement.set_fetch_array_size(value.max(1));
+    }
 }
 
 impl Iterator for Cursor {

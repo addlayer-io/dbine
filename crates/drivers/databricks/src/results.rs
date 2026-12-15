@@ -260,6 +260,8 @@ impl DatabricksSession {
             let total = expected.unwrap_or(rows).max(rows);
             last.total_rows = last.total_rows.max(total);
             last.truncated |= cut || (out.sink.is_none() && total > rows);
+            // Cut at `row_limit`: more rows than it says, counted on click.
+            last.total_exact &= !cut;
         }
         Ok(id)
     }
@@ -457,6 +459,30 @@ mod tests {
             vec![vec![json!(1), json!("a")], vec![json!(2), Json::Null]]
         );
         assert!(r.truncated, "the server said there were more");
+        // Cut at the cap: "2+", its total counted on click.
+        assert_eq!((r.total_rows, r.total_exact), (2, false));
+    }
+
+    /// The count on click's fallback (the statement again, nothing kept):
+    /// no `row_limit`, so the manifest's `total_row_count` is the whole
+    /// result's, exact, with no row read.
+    #[tokio::test]
+    async fn without_a_limit_the_manifest_gives_the_exact_total() {
+        let seen = Seen::default();
+        let inline = succeeded(
+            manifest(123_456, 1, false),
+            json!({ "chunk_index": 0, "data_array": [["1", "a"], ["2", null]] }),
+        );
+        let base = server(&seen, Some(inline), None, None).await;
+        let mut out = QueryOutcome::default();
+        session(base)
+            .execute("SELECT id, txt FROM t", 0, &mut out)
+            .await
+            .unwrap();
+        assert!(seen.posts()[0].get("row_limit").is_none());
+        let r = &out.results[0];
+        assert!(r.rows.is_empty());
+        assert_eq!((r.total_rows, r.total_exact), (123_456, true));
     }
 
     #[tokio::test]
@@ -501,6 +527,7 @@ mod tests {
         );
         assert_eq!(r.total_rows, 3);
         assert!(!r.truncated);
+        assert!(r.total_exact);
     }
 
     #[tokio::test]
@@ -516,6 +543,7 @@ mod tests {
         let r = &out.results[0];
         assert_eq!(r.rows.len(), 2);
         assert!(r.truncated);
+        assert_eq!((r.total_rows, r.total_exact), (2, false));
     }
 
     #[tokio::test]

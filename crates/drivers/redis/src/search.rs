@@ -287,14 +287,20 @@ impl RedisSession {
                 let Value::Array(list) = reply else {
                     return None;
                 };
+                let all = list
+                    .iter()
+                    .filter(|v| matches!(v, Value::BulkString(_)))
+                    .count();
+                // Only the cap's elements are read; the rest are counted.
                 let elements: Vec<Vec<u8>> = list
                     .iter()
-                    .take(max_rows.max(1))
                     .filter_map(|v| match v {
                         Value::BulkString(b) => Some(b.clone()),
                         _ => None,
                     })
+                    .take(max_rows.max(1))
                     .collect();
+                let left_out = (all - elements.len()) as u64;
                 let (dims, _) = self.vset_shape(key).await;
                 let rows = self.vset_rows(key, &elements).await;
                 let mut t = Table {
@@ -313,6 +319,7 @@ impl RedisSession {
                         )),
                         None,
                     ],
+                    left_out,
                     ..Default::default()
                 };
                 for (e, v, a) in rows {
@@ -348,6 +355,7 @@ fn vector_cell_table(column: &str, text: String, dims: usize, t: VType) -> Table
         vectors: vec![Some(VectorMeta::dense(Some(dims as u32), t.element()))],
         message: None,
         partial: None,
+        left_out: 0,
     }
 }
 

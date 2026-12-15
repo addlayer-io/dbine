@@ -323,6 +323,12 @@ impl Driver for OdbcDriver {
         transfer::supports_bulk_load(self.preset)
     }
 
+    /// An editor read closes its cursor at the first row past the display
+    /// cap (`SQLFreeStmt(SQL_CLOSE)`, see [`run_unit`]).
+    fn stops_at_cap(&self) -> bool {
+        true
+    }
+
     fn supports_explain(&self) -> bool {
         explain::preset_supports_explain(self.preset.id)
     }
@@ -1193,6 +1199,60 @@ fn run_one(
     max_rows: usize,
     out: &mut QueryOutcome,
 ) -> Result<()> {
+    run_unit(c, slot, sql, max_rows, false, out)
+}
+
+/// Whether `stmt` is one statement for sure, so that closing its cursor
+/// at the display cap discards nothing but rows nobody will see. T-SQL
+/// runs statements written one after another, without `;`, as one batch:
+/// there it must hold a single top-level `SELECT` and nothing after a `;`.
+fn one_statement(stmt: &str, d: &ScriptDialect) -> bool {
+    let units = split_script(stmt, d)
+        .into_iter()
+        .filter(|s| s.kind != StatementKind::ClientCommand)
+        .count();
+    if units != 1 {
+        return false;
+    }
+    if !d.tsql_blocks {
+        return true;
+    }
+    let toks = name_tokens(stmt, d);
+    let mut depth = 0i32;
+    let mut selects = 0;
+    for (i, t) in toks.iter().enumerate() {
+        match (t.kind, t.text) {
+            (TokenKind::Punct, "(") => depth += 1,
+            (TokenKind::Punct, ")") => depth -= 1,
+            (TokenKind::Punct, ";") if depth == 0 && i + 1 < toks.len() => return false,
+            (TokenKind::Name, w)
+                if depth == 0
+                    && w.eq_ignore_ascii_case("select")
+                    && stmt
+                        .as_bytes()
+                        .get(t.start)
+                        .is_some_and(u8::is_ascii_alphabetic) =>
+            {
+                selects += 1
+            }
+            _ => {}
+        }
+    }
+    selects == 1
+}
+
+/// [`run_one`] for a unit of an editor run. `closes`: the unit is
+/// [`one_statement`], so a read armed to stop at the display cap
+/// ([`QueryOutcome::stop_at_cap`]) closes its cursor at the first row past
+/// it; otherwise it reads on, counting, and the total stays exact.
+fn run_unit(
+    c: &Conn,
+    slot: &StmtSlot,
+    sql: &str,
+    max_rows: usize,
+    closes: bool,
+    out: &mut QueryOutcome,
+) -> Result<()> {
     let st = c.stmt(slot)?;
     let rc = st.exec(sql)?;
     for d in st.diag_messages() {
@@ -1227,9 +1287,8 @@ fn run_one(
                 .collect();
             let vectors: Vec<bool> = cols.iter().map(|c| c.vector.is_some()).collect();
             out.begin_result(cols);
-            let mut seen = 0usize;
             while st.fetch()? {
-                if seen < max_rows {
+                let more = if out.wants_row(max_rows) {
                     let mut row = Vec::with_capacity(kinds.len());
                     for (i, k) in kinds.iter().enumerate() {
                         let cell = st.cell(i as u16 + 1, *k)?;
@@ -1240,12 +1299,17 @@ fn run_one(
                             other => other,
                         });
                     }
-                    out.push_row(row, max_rows);
+                    out.push_row(row, max_rows)
                 } else {
                     // Past the limit: count without reading the cells.
-                    out.push_row(Vec::new(), max_rows);
+                    out.count_row()
+                };
+                if !more && closes {
+                    // An editor read past its display cap: the rest is never
+                    // sent (SQLMoreResults would read it all to discard it).
+                    st.close_cursor()?;
+                    return Ok(());
                 }
-                seen += 1;
             }
         } else {
             if let Some(n) = st.row_count() {
@@ -1648,7 +1712,8 @@ impl Session for OdbcSession {
                 for (i, (s, at, line)) in stmts.iter().enumerate() {
                     let step = steps::Step::start(&mut local, own, i, *at, *line);
                     let before = local.results.len();
-                    let r = run_one(c, slot, s, max_rows, &mut local);
+                    let closes = local.stop_at_cap && one_statement(s, &dialect);
+                    let r = run_unit(c, slot, s, max_rows, closes, &mut local);
                     if r.is_ok() {
                         match leading_keyword(s, &dialect).as_deref() {
                             Some("commit" | "rollback") => changed = None,
@@ -2942,6 +3007,41 @@ mod tests {
 
     fn preset(id: &str) -> &'static Preset {
         PRESETS.iter().find(|p| p.id == id).unwrap()
+    }
+
+    /// A read closes its cursor at the cap only when it is one statement for
+    /// sure: a T-SQL batch can hold several without `;`, and closing there
+    /// would drop the results after the first.
+    #[test]
+    fn only_one_statement_closes_its_cursor() {
+        let db2 = script_dialect(preset("db2"));
+        assert!(one_statement("SELECT * FROM t ORDER BY 1", &db2));
+        assert!(one_statement("SELECT * FROM t;", &db2));
+        assert!(one_statement(
+            "WITH x AS (SELECT 1 AS a FROM sysibm.sysdummy1) SELECT * FROM x",
+            &db2
+        ));
+        assert!(!one_statement("SELECT 1 FROM t; SELECT 2 FROM t", &db2));
+        let ase = script_dialect(preset("sybase"));
+        assert!(one_statement("select * from t", &ase));
+        assert!(one_statement(
+            "select * from t where id in (select id from u);",
+            &ase
+        ));
+        assert!(one_statement("select [select] from t", &ase));
+        assert!(!one_statement("select * from t select 1", &ase));
+        assert!(!one_statement("select * from t; print 'done'", &ase));
+        assert!(!one_statement(
+            "select a from t union select a from u",
+            &ase
+        ));
+        assert!(!one_statement("select 1\ngo\nselect 2", &ase));
+    }
+
+    /// Every preset declares the stop: the app arms it only for reads.
+    #[test]
+    fn every_preset_stops_at_the_cap() {
+        assert!(drivers().iter().all(|d| d.stops_at_cap()));
     }
 
     #[test]

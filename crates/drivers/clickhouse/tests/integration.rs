@@ -241,6 +241,10 @@ async fn timeplus() {
     s.execute(&q, 2, &mut out).await.unwrap();
     assert_eq!(out.results[0].rows.len(), 2);
     assert!(out.results[0].truncated);
+    // Its total is unknown ("2+"), never a false exact one, and never
+    // counted on click (a stream may not end).
+    assert_eq!(out.results[0].total_rows, 2);
+    assert!(out.results[0].total_exact);
     s.execute("DROP STREAM dbine_s", 10, &mut out)
         .await
         .unwrap();
@@ -271,6 +275,7 @@ async fn timeplus_streaming_stops_at_the_limit() {
         .unwrap();
     assert_eq!(out.results[0].rows.len(), 5);
     assert!(out.results[0].truncated);
+    assert_eq!(out.results[0].total_rows, 5);
     assert!(t.elapsed() < Duration::from_secs(10));
     s.execute("DROP STREAM dbine_r", 10, &mut out)
         .await

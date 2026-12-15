@@ -65,6 +65,13 @@ const OUTPUT_SETTINGS: [(&str, &str); 2] = [
 ];
 /// `READONLY`: "Cannot modify '…' setting in readonly mode".
 const READONLY: u32 = 164;
+/// `SETTING_CONSTRAINT_VIOLATION`: a profile's constraint on a setting.
+const SETTING_CONSTRAINT_VIOLATION: u32 = 452;
+/// The settings that end an editor read at the display cap on the server
+/// (`max_result_rows` = cap + 1, `result_overflow_mode = break`): it stops
+/// producing rows past them, at block granularity, and the query ends as
+/// a success. Per request, so nothing stays set on the session.
+const CAP_SETTINGS: [&str; 2] = ["max_result_rows", "result_overflow_mode"];
 /// `UNKNOWN_SETTING`: "Unknown setting …" (a server older than the setting).
 const UNKNOWN_SETTING: u32 = 115;
 const DICTIONARY: &str = "dictionary";
@@ -199,6 +206,15 @@ impl Driver for ClickHouseDriver {
 
     fn info(&self) -> &DriverInfo {
         &self.info
+    }
+
+    /// ClickHouse: the server ends an editor read at cap + 1
+    /// (`max_result_rows`, `result_overflow_mode = break`), or the client
+    /// does where a profile refuses those settings. Timeplus doesn't: its
+    /// streaming queries never end, so they always stop at the cap with a
+    /// total that is never counted.
+    fn stops_at_cap(&self) -> bool {
+        self.flavor == Flavor::ClickHouse
     }
 
     /// Text with ClickHouse's backslash escapes ([`schema::string_literal`]).
@@ -500,6 +516,7 @@ impl Driver for ClickHouseDriver {
                 password: cfg.password.clone().unwrap_or_default(),
                 locked_settings: AtomicBool::new(false),
                 server_readonly: AtomicBool::new(false),
+                cap_refused: AtomicBool::new(false),
             }),
             flavor: self.flavor,
             database,
@@ -530,6 +547,9 @@ struct Conn {
     /// The server refused `readonly = 1` from DBine's read-only mode and the
     /// profile's own `readonly` (2) was checked to refuse every write.
     server_readonly: AtomicBool,
+    /// The server refused [`CAP_SETTINGS`] (a `readonly = 1` profile, or a
+    /// constraint on them): editor reads stop on the client instead.
+    cap_refused: AtomicBool,
 }
 
 impl Conn {
@@ -621,7 +641,12 @@ impl ClickHouseSession {
             if readonly {
                 settings.push(("readonly", "1"));
             }
-            settings.extend_from_slice(extra);
+            let cap_refused = self.conn.cap_refused.load(Ordering::Relaxed);
+            settings.extend(
+                extra
+                    .iter()
+                    .filter(|(k, _)| !(cap_refused && CAP_SETTINGS.contains(k))),
+            );
             let resp = self
                 .conn
                 .post()
@@ -656,6 +681,13 @@ impl ClickHouseSession {
                 Some(Refused::ReadOnly) if readonly && self.profile_readonly().await > 0 => {
                     tracing::debug!("clickhouse: readonly profile, not sending readonly");
                     self.conn.server_readonly.store(true, Ordering::Relaxed);
+                    continue;
+                }
+                Some(Refused::Cap)
+                    if !cap_refused && extra.iter().any(|(k, _)| CAP_SETTINGS.contains(k)) =>
+                {
+                    tracing::debug!("clickhouse: cap settings refused, stopping on the client");
+                    self.conn.cap_refused.store(true, Ordering::Relaxed);
                     continue;
                 }
                 _ => {}
@@ -787,6 +819,43 @@ impl ClickHouseSession {
         ))
     }
 
+    /// The count on click on Timeplus. On the batch endpoint (`query_mode`
+    /// `table`) a read ends, and `count()` over it is its total. A streaming
+    /// read (the streaming endpoint, or a statement choosing its own
+    /// `query_mode`) never ends: it is never counted, nothing runs, and the
+    /// total stays not exact.
+    async fn timeplus_count(&self, stmt: &str, out: &mut QueryOutcome) -> Result<()> {
+        let mode = self
+            .rows(
+                "SELECT value FROM system.settings WHERE name = 'query_mode'",
+                &[],
+            )
+            .await?;
+        let batch = mode.first().and_then(|r| r.first()).and_then(Value::as_str) == Some("table")
+            && !stmt.to_ascii_lowercase().contains("query_mode");
+        let n = if batch {
+            let rows = self
+                .rows(&format!("SELECT count() FROM (\n{stmt}\n)"), &[])
+                .await?;
+            rows.first()
+                .and_then(|r| r.first())
+                .and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse().ok()))
+        } else {
+            None
+        };
+        out.begin_result(Vec::new());
+        if let Some(r) = out.results.last_mut() {
+            match n {
+                Some(n) => r.total_rows = n,
+                None => {
+                    r.truncated = true;
+                    r.total_exact = false;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Run a catalog query and collect its rows (at most 100 000).
     async fn rows(&self, sql: &str, params: &[(&str, &str)]) -> Result<Vec<Vec<Value>>> {
         self.rows_with(sql, params, &[]).await
@@ -816,7 +885,7 @@ impl ClickHouseSession {
             .send_with(sql, params, false, settings, database)
             .await?
         {
-            read_rows(resp, &mut out, 100_000, false).await?;
+            read_rows(resp, &mut out, 100_000, Past::Count).await?;
         }
         self.done();
         Ok(out.results.pop().map(|r| r.rows).unwrap_or_default())
@@ -908,6 +977,20 @@ fn use_target(stmt: &str) -> Option<String> {
     (!unquoted.is_empty()).then_some(unquoted)
 }
 
+/// Whether a statement picks its own output format (`… FORMAT CSV`): its
+/// body is text, whose lines aren't rows, so the server's cap would cut it
+/// where the client can't tell. `format(…)`, the function, doesn't count.
+fn own_format(stmt: &str) -> bool {
+    let d = dialect();
+    let toks = dbine_driver::sql::name_tokens(stmt, &d);
+    toks.iter().enumerate().any(|(i, t)| {
+        t.kind == dbine_driver::sql::TokenKind::Name
+            && t.text.eq_ignore_ascii_case("format")
+            && !matches!(stmt.as_bytes().get(t.start), Some(b'"' | b'`'))
+            && !toks.get(i + 1).is_some_and(|n| n.text == "(")
+    })
+}
+
 /// The statements of a script, with their byte offsets.
 fn statements(sql: &str) -> Vec<(String, usize)> {
     split_script(sql, &dialect())
@@ -987,6 +1070,8 @@ enum Refused {
     Output,
     /// `readonly` itself (the profile has `readonly = 2`).
     ReadOnly,
+    /// One of [`CAP_SETTINGS`] (`readonly = 1`, or a profile's constraint).
+    Cap,
 }
 
 fn refused_setting(text: &str) -> Option<Refused> {
@@ -996,7 +1081,13 @@ fn refused_setting(text: &str) -> Option<Refused> {
             .any(|(k, _)| text.contains(k))
             .then_some(Refused::Output);
     }
-    if exception_code(text) != Some(READONLY) {
+    let code = exception_code(text);
+    if matches!(code, Some(READONLY | SETTING_CONSTRAINT_VIOLATION))
+        && CAP_SETTINGS.iter().any(|k| text.contains(k))
+    {
+        return Some(Refused::Cap);
+    }
+    if code != Some(READONLY) {
         return None;
     }
     if OUTPUT_SETTINGS
@@ -1084,6 +1175,13 @@ impl Lines {
         }
     }
 
+    /// Read what's left of the body without looking at it: the end of the
+    /// server's last block after a stop at the cap, so the request (and the
+    /// session it holds) ends cleanly.
+    async fn drain(mut self) {
+        while let Ok(Some(_)) = self.resp.chunk().await {}
+    }
+
     async fn rest(mut self) -> String {
         let mut s = String::from_utf8_lossy(&self.buf).to_string();
         while let Ok(Some(c)) = self.resp.chunk().await {
@@ -1093,15 +1191,29 @@ impl Lines {
     }
 }
 
+/// How a body is read past `max_rows`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Past {
+    /// Counted to the end without being parsed: the total is exact. An
+    /// editor read the server didn't cut ends here too, counted the same.
+    Count,
+    /// An editor read the server cut at cap + 1 ([`CAP_SETTINGS`]): the
+    /// first row past the cap ends the result (its total not exact), and
+    /// what's left of the server's last block is drained unread.
+    Capped,
+    /// A Timeplus query, which may stream forever: it ends at `max_rows`,
+    /// with its total unknown ("5.000+") and never counted.
+    Stream,
+}
+
 /// Read a `JSONCompactEachRowWithNamesAndTypes` body into a new result set.
-/// `stop_at_limit` stops reading once past `max_rows` (streaming queries
-/// never end on their own); otherwise the rest is counted, not kept.
-/// Returns whether it stopped early.
+/// Rows past `max_rows` are read as `past` says. Returns whether it
+/// stopped before the end of a stream ([`Past::Stream`]).
 async fn read_rows(
     resp: reqwest::Response,
     out: &mut QueryOutcome,
     max_rows: usize,
-    stop_at_limit: bool,
+    past: Past,
 ) -> Result<bool> {
     let mut lines = Lines::new(resp);
     let mut header: Vec<Vec<String>> = Vec::new();
@@ -1109,6 +1221,28 @@ async fn read_rows(
     let mut vectors: Vec<bool> = Vec::new();
     while let Some(line) = lines.next().await? {
         if line.trim().is_empty() {
+            continue;
+        }
+        // A row past the cap, counted without parsing it (an exception
+        // the server wrote instead doesn't start with `[`).
+        if header.len() == 2 && line.starts_with('[') && !out.wants_row(max_rows) {
+            match past {
+                Past::Stream => {
+                    if let Some(r) = out.results.last_mut() {
+                        r.truncated = true;
+                    }
+                    return Ok(true);
+                }
+                Past::Capped => {
+                    if !out.count_row() {
+                        lines.drain().await;
+                        return Ok(false);
+                    }
+                }
+                Past::Count => {
+                    out.count_row();
+                }
+            }
             continue;
         }
         let parsed = if line.trim() == "__exception__" {
@@ -1168,9 +1302,9 @@ async fn read_rows(
                 }
             })
             .collect();
-        out.push_row(row, max_rows);
-        if stop_at_limit && out.results.last().is_some_and(|r| r.truncated) {
-            return Ok(true);
+        if !out.push_row(row, max_rows) && past == Past::Capped {
+            lines.drain().await;
+            return Ok(false);
         }
     }
     if header.len() < 2 {
@@ -1179,7 +1313,9 @@ async fn read_rows(
     Ok(false)
 }
 
-/// A text body (the statement picked its own `FORMAT`): one row per line.
+/// A text body (the statement picked its own `FORMAT`): one row per line,
+/// those past `max_rows` only counted. Never cut by the server (its rows
+/// aren't lines), so it's read to the end and the total stays exact.
 async fn read_text(resp: reqwest::Response, out: &mut QueryOutcome, max_rows: usize) -> Result<()> {
     let mut lines = Lines::new(resp);
     out.begin_result(vec![ResultColumn {
@@ -1194,7 +1330,11 @@ async fn read_text(resp: reqwest::Response, out: &mut QueryOutcome, max_rows: us
                 body_exception(&format!("__exception__\n{rest}")).unwrap_or(Error::Query(rest))
             );
         }
-        out.push_row(vec![line.into()], max_rows);
+        if out.wants_row(max_rows) {
+            out.push_row(vec![line.into()], max_rows);
+        } else {
+            out.count_row();
+        }
     }
     Ok(())
 }
@@ -1386,9 +1526,11 @@ impl Session for ClickHouseSession {
             }
             let sent = format!("{PARSE_ONLY}{}", u.text);
             let r = match self.send(&sent, &[], false).await {
-                Ok(Body::Rows(resp)) => read_rows(resp, &mut QueryOutcome::default(), 1, false)
-                    .await
-                    .map(|_| ()),
+                Ok(Body::Rows(resp)) => {
+                    read_rows(resp, &mut QueryOutcome::default(), 1, Past::Count)
+                        .await
+                        .map(|_| ())
+                }
                 Ok(_) => Ok(()),
                 Err(e) => Err(e),
             };
@@ -1680,17 +1822,51 @@ impl Session for ClickHouseSession {
 
     async fn execute(&mut self, text: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         let res = async {
+            // An editor read stops at the cap on the server (the app arms
+            // only reads), unless the statement picks its own FORMAT.
+            let cap = (max_rows.saturating_add(1)).to_string();
             for (stmt, start) in statements(text) {
                 let one = async {
-                    match self.send(&stmt, &[], true).await? {
+                    if self.flavor == Flavor::Timeplus && max_rows == 0 && out.sink.is_none() {
+                        let lead = dbine_driver::sql::leading_keyword(
+                            &stmt,
+                            &dbine_driver::ScriptDialect::generic(),
+                        );
+                        if matches!(lead.as_deref(), Some("select" | "with")) {
+                            return self.timeplus_count(&stmt, out).await;
+                        }
+                    }
+                    let capped =
+                        out.stop_at_cap && self.flavor == Flavor::ClickHouse && !own_format(&stmt);
+                    let extra: &[(&str, &str)] = if capped {
+                        &[(CAP_SETTINGS[0], &cap), (CAP_SETTINGS[1], "break")]
+                    } else {
+                        &[]
+                    };
+                    let body = self.send_with(&stmt, &[], true, extra, None).await?;
+                    let capped = capped && !self.conn.cap_refused.load(Ordering::Relaxed);
+                    match body {
                         Body::Written(n) => out.push_affected(n),
                         Body::Text(resp) => read_text(resp, out, max_rows).await?,
                         Body::Rows(resp) => {
-                            let stop = self.flavor == Flavor::Timeplus;
-                            if read_rows(resp, out, max_rows, stop).await? {
+                            let past = match self.flavor {
+                                Flavor::Timeplus => Past::Stream,
+                                Flavor::ClickHouse if capped => Past::Capped,
+                                Flavor::ClickHouse => Past::Count,
+                            };
+                            if read_rows(resp, out, max_rows, past).await? {
                                 // A streaming query: stop it on the server.
                                 if let Some(f) = self.interrupter() {
                                     f();
+                                }
+                                // Its total is only how far it got
+                                // ("5.000+").
+                                let sink = out.sink.is_some();
+                                if let Some(r) = out.results.last_mut() {
+                                    r.total_exact = false;
+                                    if !sink {
+                                        r.total_rows = r.rows.len() as u64;
+                                    }
                                 }
                                 out.info(format!(
                                     "Se detuvo la consulta al llegar a {max_rows} filas."
@@ -1748,7 +1924,7 @@ impl Session for ClickHouseSession {
                     let raw = match self.send(&q, &[], true).await? {
                         Body::Rows(resp) => {
                             let mut local = QueryOutcome::default();
-                            read_rows(resp, &mut local, 1, false).await?;
+                            read_rows(resp, &mut local, 1, Past::Count).await?;
                             local
                                 .results
                                 .pop()
@@ -2113,6 +2289,39 @@ mod tests {
         );
         assert_eq!(refused("readonly"), Some(Refused::ReadOnly));
         assert_eq!(refused_setting("Code: 164. DB::Exception: ro_user: Cannot execute query in readonly mode. (READONLY)"), None);
+        // The display cap's settings: refused by a `readonly = 1` profile or
+        // a constraint, the read stops on the client instead.
+        assert_eq!(refused("max_result_rows"), Some(Refused::Cap));
+        assert_eq!(refused("result_overflow_mode"), Some(Refused::Cap));
+        assert_eq!(
+            refused_setting("Code: 452. DB::Exception: Setting max_result_rows should not be changed. (SETTING_CONSTRAINT_VIOLATION)"),
+            Some(Refused::Cap)
+        );
+        assert_eq!(
+            refused_setting("Code: 452. DB::Exception: Setting max_threads should not be changed. (SETTING_CONSTRAINT_VIOLATION)"),
+            None
+        );
+    }
+
+    /// A statement's own `FORMAT` clause turns the server's cap off for
+    /// it; the `format()` function, a quoted name or a string don't.
+    #[test]
+    fn own_format_is_the_clause_only() {
+        for sql in [
+            "SELECT * FROM t FORMAT CSV",
+            "select 1 format TSVWithNames",
+            "SELECT * FROM t SETTINGS max_threads = 1 FORMAT JSON",
+        ] {
+            assert!(own_format(sql), "{sql}");
+        }
+        for sql in [
+            "SELECT format('{} {}', a, b) FROM t",
+            "SELECT `format` FROM t",
+            "SELECT 'FORMAT CSV' FROM t",
+            "SELECT * FROM t -- FORMAT CSV",
+        ] {
+            assert!(!own_format(sql), "{sql}");
+        }
     }
 
     #[test]

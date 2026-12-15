@@ -468,6 +468,9 @@ struct IotDbSession {
 struct Table {
     columns: Vec<ResultColumn>,
     rows: Vec<Vec<J>>,
+    /// Asked with a `LIMIT` of its own (the server refused the whole
+    /// result): rows past those may exist.
+    capped: bool,
 }
 
 /// Statements that go to `/query` (the rest go to `/nonQuery`).
@@ -505,6 +508,23 @@ fn first_write(statements: &[String]) -> Option<String> {
 
 /// A `SELECT` capped at `n` rows: `LIMIT n` before `ALIGN BY` (IoTDB's
 /// clause order), or `None` when it already has a limit.
+/// The most rows a statement with a `LIMIT` of its own is counted with in
+/// one answer.
+const COUNT_ROW_LIMIT: usize = 10_000_000;
+
+/// A statement [`with_limit`] gave its `LIMIT`, from row `offset` on.
+fn paged_at(limited: &str, offset: usize) -> String {
+    if offset == 0 {
+        return limited.to_string();
+    }
+    let lower = limited.to_ascii_lowercase();
+    let at = lower.rfind(" limit ").expect("with_limit's LIMIT");
+    let end = limited[at + 7..]
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(limited.len(), |i| at + 7 + i);
+    format!("{} OFFSET {offset}{}", &limited[..end], &limited[end..])
+}
+
 fn with_limit(stmt: &str, n: usize) -> Option<String> {
     let w = words(stmt);
     if first_word(stmt) != "select" || w.iter().any(|x| x == "limit") {
@@ -667,11 +687,48 @@ impl IotDbSession {
                     .post("query", json!({ "sql": capped, "row_limit": row_limit }))
                     .await?;
                 match status(&v) {
-                    None => Ok(to_table(&v, self.precision)),
+                    None => Ok(Table {
+                        capped: true,
+                        ..to_table(&v, self.precision)
+                    }),
                     Some((_, m)) => Err(Error::Query(m)),
                 }
             }
             Some((_, m)) => Err(Error::Query(m)),
+        }
+    }
+
+    /// How many rows a statement returns, none of them converted: the
+    /// count on click. A `SELECT` without a `LIMIT` of its own goes in
+    /// pages of `LIMIT … OFFSET …`; anything else in one answer, which the
+    /// server refuses past its own row limit.
+    async fn count_rows(&self, sql: &str) -> Result<u64> {
+        const PAGE: usize = 50_000;
+        let rows = |v: &J| -> u64 {
+            v.get("timestamps")
+                .and_then(J::as_array)
+                .or_else(|| v.get("values")?.as_array()?.first()?.as_array())
+                .map_or(0, |a| a.len() as u64)
+        };
+        let mut total = 0u64;
+        let mut offset = 0usize;
+        loop {
+            let (text, limit) = match with_limit(sql, PAGE) {
+                Some(paged) => (paged_at(&paged, offset), PAGE),
+                None => (sql.to_string(), COUNT_ROW_LIMIT),
+            };
+            let v = self
+                .post("query", json!({ "sql": text, "row_limit": limit + 1 }))
+                .await?;
+            if let Some((_, m)) = status(&v) {
+                return Err(Error::Query(m));
+            }
+            let n = rows(&v);
+            total += n;
+            if limit == COUNT_ROW_LIMIT || n < PAGE as u64 {
+                return Ok(total);
+            }
+            offset += PAGE;
         }
     }
 
@@ -1614,11 +1671,28 @@ impl Session for IotDbSession {
             if stmt.is_empty() {
                 continue;
             }
-            let r = if is_query(stmt) {
+            let r = if is_query(stmt) && max_rows == 0 && out.sink.is_none() {
+                // The count on click.
+                self.count_rows(stmt).await.map(|n| {
+                    out.begin_result(Vec::new());
+                    if let Some(r) = out.results.last_mut() {
+                        r.total_rows = n;
+                    }
+                })
+            } else if is_query(stmt) {
                 self.query(stmt, max_rows).await.map(|t| {
+                    let more = t.capped && t.rows.len() > max_rows;
                     out.begin_result(t.columns);
                     for row in t.rows {
                         out.push_row(row, max_rows);
+                    }
+                    if more {
+                        // Asked only up to the cap: the total is only how
+                        // far it got ("5.000+"; counted on click).
+                        if let Some(r) = out.results.last_mut() {
+                            r.total_exact = false;
+                            r.total_rows = r.rows.len() as u64;
+                        }
                     }
                 })
             } else {
@@ -1849,6 +1923,17 @@ mod tests {
         );
         assert!(with_limit("SELECT * FROM root.a LIMIT 3", 5).is_none());
         assert!(with_limit("SHOW TIMESERIES", 5).is_none());
+        // The count on click's pages.
+        let paged = with_limit("select * from root.a.** align by device", 5).unwrap();
+        assert_eq!(paged_at(&paged, 0), paged);
+        assert_eq!(
+            paged_at(&paged, 10),
+            "select * from root.a.** LIMIT 5 OFFSET 10 align by device"
+        );
+        assert_eq!(
+            paged_at(&with_limit("SELECT s FROM root.a", 50000).unwrap(), 50000),
+            "SELECT s FROM root.a LIMIT 50000 OFFSET 50000"
+        );
     }
 
     #[test]

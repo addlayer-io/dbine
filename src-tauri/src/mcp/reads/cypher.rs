@@ -364,6 +364,71 @@ fn dotted(toks: &[Tok<'_>], end: usize) -> Result<(String, usize), String> {
     Ok((name, from))
 }
 
+/// The first word of a statement that only reads.
+const READ_LEADS: &[&str] = &[
+    "match", "optional", "return", "with", "unwind", "use", "show",
+];
+
+/// Words that write, call or act outside the graph anywhere in a
+/// statement: a statement with any of them, as a word of its own, isn't a
+/// read. `call` too (a procedure may write, and a subquery is not worth
+/// telling apart), and a property or a key spelled like one (`n.set`).
+const NOT_READS: &[&str] = &[
+    "alter",
+    "call",
+    "create",
+    "delete",
+    "deny",
+    "detach",
+    "disable",
+    "drop",
+    "enable",
+    "foreach",
+    "grant",
+    "insert",
+    "load",
+    "merge",
+    "nodetach",
+    "remove",
+    "rename",
+    "revoke",
+    "set",
+    "start",
+    "stop",
+    "terminate",
+];
+
+/// Whether one Cypher statement only reads, read conservatively: it starts
+/// with a read's clause (`MATCH`, `RETURN`, `WITH`, `UNWIND`, `SHOW`…) and
+/// has none of [`NOT_READS`] anywhere. What the query editor stops at the
+/// display cap and may run again to count (`row_cap`). A statement this
+/// can't read to its end, one with a `\u` escape (Neo4j decodes them
+/// before lexing) or with a second statement is not a read.
+pub(crate) fn only_reads(query: &str) -> bool {
+    if ambiguous_break(query).is_some() || query.contains("\\u") || query.contains("\\U") {
+        return false;
+    }
+    let Ok(toks) = tokens(query) else {
+        return false;
+    };
+    // One statement: nothing after a `;`.
+    let end = toks
+        .iter()
+        .rposition(|t| *t != Tok::Punct(';'))
+        .map_or(0, |i| i + 1);
+    if toks[..end].contains(&Tok::Punct(';')) {
+        return false;
+    }
+    let lead = match toks.first() {
+        Some(Tok::Word(w)) => w.to_ascii_lowercase(),
+        _ => return false,
+    };
+    READ_LEADS.contains(&lead.as_str())
+        && !toks.iter().any(
+            |t| matches!(t, Tok::Word(w) if NOT_READS.contains(&w.to_ascii_lowercase().as_str())),
+        )
+}
+
 /// Whether a Cypher statement for `driver` calls nothing but listed
 /// built-ins (`Err`: the first call that isn't, or why it wasn't read).
 /// Only Neo4j's: its are the lists, and it's the Cypher engine that

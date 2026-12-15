@@ -532,6 +532,23 @@ fn push_result(r: StmtResult, max_rows: usize, out: &mut QueryOutcome) {
     for row in r.rows {
         out.push_row(row, max_rows);
     }
+    // Rows past the cap arrived too (one response holds them all): only
+    // counted, so the total stays exact.
+    for _ in 0..r.skipped {
+        if !out.count_row() {
+            break;
+        }
+    }
+}
+
+/// The rows of each result worth converting: those the grid keeps, or
+/// every one for a row sink (an export).
+fn kept(max_rows: usize, out: &QueryOutcome) -> usize {
+    if out.sink.is_some() {
+        usize::MAX
+    } else {
+        max_rows
+    }
 }
 
 impl LibsqlSession {
@@ -766,7 +783,8 @@ impl Session for LibsqlSession {
 
     /// The whole script in one round trip (a Hrana batch that stops at the
     /// first error). The server sends every row; `max_rows` only limits
-    /// what's kept.
+    /// what's converted and kept, the rest only counted. No stop at the
+    /// display cap: the whole response has already arrived.
     async fn execute(&mut self, sql: &str, max_rows: usize, out: &mut QueryOutcome) -> Result<()> {
         if self.read_only {
             if let Some(kw) = dbine_driver::read_only::first_write(sql) {
@@ -783,7 +801,10 @@ impl Session for LibsqlSession {
             .iter()
             .map(|s| self.manual && opens_transaction(s))
             .collect();
-        let res = self.client.script(&stmts, &begin).await;
+        let res = self
+            .client
+            .script(&stmts, &begin, kept(max_rows, out))
+            .await;
         self.notices(out);
         let (results, error) = res?;
         for r in results {
@@ -839,7 +860,11 @@ impl Session for LibsqlSession {
                 kw.to_uppercase()
             )));
         }
-        match self.client.run_read_only(statement).await? {
+        match self
+            .client
+            .run_read_only(statement, kept(max_rows, out))
+            .await?
+        {
             Ok(r) => {
                 push_result(r, max_rows, out);
                 Ok(())
@@ -1156,6 +1181,42 @@ mod tests {
                 && is_syntax(&ScriptError::new("unrecognized token: \"'abc\""))
         );
         assert!(!is_syntax(&ScriptError::new("no such table: x")));
+    }
+
+    /// The rows past the cap the server sent count toward an exact total,
+    /// as when every row was converted; a sink keeps converting them all.
+    #[test]
+    fn skipped_rows_keep_the_total_exact() {
+        let r = StmtResult {
+            cols: vec![("id".into(), "INTEGER".into())],
+            rows: (0..3).map(|i| vec![serde_json::json!(i)]).collect(),
+            skipped: 7,
+            affected: 0,
+        };
+        let mut out = QueryOutcome::default();
+        push_result(r, 3, &mut out);
+        let s = &out.results[0];
+        assert_eq!(
+            (s.rows.len(), s.total_rows, s.truncated, s.total_exact),
+            (3, 10, true, true)
+        );
+        assert_eq!(kept(5_000, &out), 5_000);
+        struct Rows;
+        impl dbine_driver::RowSink for Rows {
+            fn begin(&mut self, _: usize, _: &[ResultColumn]) -> std::io::Result<()> {
+                Ok(())
+            }
+            fn row(&mut self, _: usize, _: &[serde_json::Value]) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let out = QueryOutcome {
+            sink: Some(dbine_driver::RowSinkRef(Arc::new(std::sync::Mutex::new(
+                Rows,
+            )))),
+            ..Default::default()
+        };
+        assert_eq!(kept(5_000, &out), usize::MAX);
     }
 
     /// A PRAGMA can act while it's prepared, and DDL is never sent.

@@ -1033,6 +1033,34 @@ impl MongoSession {
                 if matches!(first.as_str(), "find" | "aggregate") && !cmd.contains_key("comment") {
                     cmd.insert("comment", self.tag.as_str());
                 }
+                if stmt.shape == Shape::Cursor && counts_only(max_rows, out) {
+                    // The count on click: the server counts, no document
+                    // travels.
+                    let n = match count_command(&cmd) {
+                        Some(count) => {
+                            let mut cur = db.run_cursor_command(count).await.map_err(cmd_err)?;
+                            match cur.try_next().await.map_err(cmd_err)? {
+                                Some(d) => count_of(&d, "n"),
+                                None => 0,
+                            }
+                        }
+                        None => {
+                            // Anything else (a listing, a find with options
+                            // a pipeline can't take): its documents counted.
+                            let mut cur = db.run_cursor_command(cmd).await.map_err(cmd_err)?;
+                            let mut n = 0u64;
+                            while cur.advance().await.map_err(cmd_err)? {
+                                n += 1;
+                            }
+                            n
+                        }
+                    };
+                    out.begin_result(Vec::new());
+                    if let Some(r) = out.results.last_mut() {
+                        r.total_rows = n;
+                    }
+                    return Ok(());
+                }
                 let mut cur = db.run_cursor_command(cmd).await.map_err(cmd_err)?;
                 if stmt.shape == Shape::CountAgg {
                     let n = match cur.try_next().await.map_err(cmd_err)? {
@@ -1060,9 +1088,11 @@ impl MongoSession {
                     }
                 }
                 if more {
+                    // The cursor closes here: the total is only how far it
+                    // got ("5.000+"; counted on click).
                     let r = out.results.last_mut().expect("a result set");
                     r.truncated = true;
-                    r.total_rows += 1;
+                    r.total_exact = false;
                     out.info(format!(
                         "Se muestran los primeros {max_rows} documentos; el cursor se cerró sin leer el resto."
                     ));
@@ -1152,6 +1182,78 @@ fn command_code(e: &mongodb::error::Error) -> Option<i32> {
 /// The client refused a reply whose `ok` is `true` instead of `1`.
 fn boolean_ok(e: &mongodb::error::Error) -> bool {
     matches!(e.kind.as_ref(), ErrorKind::InvalidResponse { message, .. } if message.contains("ok value") && message.contains("Boolean(true)"))
+}
+
+/// A run with nothing to keep (`max_rows` 0, no sink): the app's count on
+/// click, which only wants each result's total.
+fn counts_only(max_rows: usize, out: &QueryOutcome) -> bool {
+    max_rows == 0 && out.sink.is_none()
+}
+
+/// The `aggregate` that counts what a `find` or an `aggregate` returns, on
+/// the server (`$count`): a find's filter, skip and limit as stages (its
+/// sort and projection don't change how many), an aggregate's pipeline as
+/// it is. `None` when the command has something a pipeline can't take
+/// (`min`/`max`, a tailable cursor…): its documents are counted instead.
+fn count_command(cmd: &Document) -> Option<Document> {
+    let (first, coll) = cmd.iter().next()?;
+    let coll = coll.as_str()?.to_string();
+    // What an `aggregate` keeps of the command (the rest is the cursor's).
+    const KEEP: &[&str] = &[
+        "collation",
+        "hint",
+        "comment",
+        "maxTimeMS",
+        "readConcern",
+        "let",
+        "allowDiskUse",
+    ];
+    let mut count = doc! { "aggregate": coll };
+    let mut pipeline: Vec<Bson> = Vec::new();
+    match first.as_str() {
+        "find" => {
+            const COUNT_FREE: &[&str] = &["projection", "sort", "batchSize", "singleBatch"];
+            for (k, v) in cmd.iter().skip(1) {
+                match k.as_str() {
+                    "filter" => pipeline.insert(0, Bson::Document(doc! { "$match": v.clone() })),
+                    "skip" | "limit" => {}
+                    k if KEEP.contains(&k) || COUNT_FREE.contains(&k) => {}
+                    _ => return None,
+                }
+            }
+            let int = |k: &str| match cmd.get(k) {
+                Some(Bson::Int32(n)) => Some(i64::from(*n)),
+                Some(Bson::Int64(n)) => Some(*n),
+                Some(Bson::Double(n)) => Some(*n as i64),
+                _ => None,
+            };
+            if let Some(n) = int("skip").filter(|n| *n > 0) {
+                pipeline.push(Bson::Document(doc! { "$skip": n }));
+            }
+            // A negative limit is a single batch of that many.
+            if let Some(n) = int("limit").map(i64::abs).filter(|n| *n > 0) {
+                pipeline.push(Bson::Document(doc! { "$limit": n }));
+            }
+        }
+        "aggregate" => {
+            pipeline = cmd.get_array("pipeline").ok()?.clone();
+            for (k, _) in cmd.iter().skip(1) {
+                if !(KEEP.contains(&k.as_str()) || matches!(k.as_str(), "pipeline" | "cursor")) {
+                    return None;
+                }
+            }
+        }
+        _ => return None,
+    }
+    pipeline.push(Bson::Document(doc! { "$count": "n" }));
+    count.insert("pipeline", pipeline);
+    count.insert("cursor", Document::new());
+    for k in KEEP {
+        if let Some(v) = cmd.get(*k) {
+            count.insert(*k, v.clone());
+        }
+    }
+    Some(count)
 }
 
 fn count_of(r: &Document, key: &str) -> u64 {
@@ -1897,6 +1999,57 @@ impl Session for MongoSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The count on click as one `$count` pipeline: a find's filter, skip
+    /// and limit (its sort and projection left out), an aggregate's own
+    /// pipeline; options a pipeline can't take count the documents instead.
+    #[test]
+    fn counts_are_count_pipelines() {
+        let c = count_command(&doc! {
+            "find": "t", "filter": { "a": 1 }, "sort": { "b": 1 }, "projection": { "a": 1 },
+            "skip": 5_i64, "limit": -20_i64, "singleBatch": true, "collation": { "locale": "es" }, "comment": "tag"
+        })
+        .unwrap();
+        assert_eq!(
+            c,
+            doc! {
+                "aggregate": "t",
+                "pipeline": [{ "$match": { "a": 1 } }, { "$skip": 5_i64 }, { "$limit": 20_i64 }, { "$count": "n" }],
+                "cursor": {}, "collation": { "locale": "es" }, "comment": "tag"
+            }
+        );
+        let c = count_command(&doc! { "find": "t", "limit": 0_i64 }).unwrap();
+        assert_eq!(c.get_array("pipeline").unwrap().len(), 1);
+        let c = count_command(&doc! {
+            "aggregate": "t", "pipeline": [{ "$match": {} }], "cursor": { "batchSize": 10 }, "allowDiskUse": true
+        })
+        .unwrap();
+        assert_eq!(
+            c,
+            doc! {
+                "aggregate": "t", "pipeline": [{ "$match": {} }, { "$count": "n" }], "cursor": {}, "allowDiskUse": true
+            }
+        );
+        assert!(count_command(&doc! { "find": "t", "max": { "_id": 1 } }).is_none());
+        assert!(count_command(&doc! { "listCollections": 1 }).is_none());
+        let mut o = QueryOutcome::default();
+        assert!(counts_only(0, &o));
+        assert!(!counts_only(1, &o));
+        o.sink = Some(dbine_driver::RowSinkRef(std::sync::Arc::new(
+            std::sync::Mutex::new(NoRows),
+        )));
+        assert!(!counts_only(0, &o));
+    }
+
+    struct NoRows;
+    impl dbine_driver::RowSink for NoRows {
+        fn begin(&mut self, _: usize, _: &[ResultColumn]) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn row(&mut self, _: usize, _: &[serde_json::Value]) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
 
     /// An index's name from the source can't add a command to the script:
     /// a line break in it stays inside the `//` warning (security scan F1).

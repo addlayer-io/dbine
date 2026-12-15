@@ -31,19 +31,163 @@ const READ_LEADS: &[&str] = &[
 ];
 
 /// Whether `unit` (one unit of a script, as the driver splits it) only
-/// reads: its first word is a read's, and the read-only guard finds no
-/// write in it with any dialect the driver's sessions use. SQL and CQL
-/// only: the other languages' reads (a Mongo `find`, a DAX `EVALUATE`) are
-/// told apart by their driver PRs.
+/// reads (see [`reads`]).
 pub(crate) fn only_reads(driver: &dyn Driver, unit: &str) -> bool {
-    if !matches!(driver.info().language, Language::Sql | Language::Cql) {
-        return false;
+    reads(driver, unit) == Some(true)
+}
+
+/// Whether `unit` only reads, in the driver's language; `None` for a
+/// language whose reads DBine doesn't tell apart (its results are never
+/// counted on click).
+/// - SQL and CQL: its first word is a read's, and the read-only guard
+///   finds no write in it with any dialect the driver's sessions use.
+/// - Cypher (Neo4j, Memgraph, Neptune): by its own conservative check
+///   ([`crate::mcp::reads::cypher::only_reads`]); not HelixDB's.
+/// - MongoDB: a `find` or `aggregate` (shell call or command document)
+///   with no `$out` / `$merge` anywhere ([`mongo_reads`]).
+/// - Elasticsearch / OpenSearch: a SQL statement that reads, bare or in
+///   a `_sql` request's `query` ([`search_reads`]); their `_search`
+///   results come whole in one answer and are never cut.
+/// - Solr: a bare SQL statement that reads; its HTTP requests answer
+///   whole too.
+fn reads(driver: &dyn Driver, unit: &str) -> Option<bool> {
+    let info = driver.info();
+    match info.language {
+        Language::Sql | Language::Cql => Some(sql_reads(driver, unit)),
+        Language::Cypher if info.id != "helixdb" => {
+            Some(crate::mcp::reads::cypher::only_reads(unit))
+        }
+        Language::Json if MONGO_IDS.contains(&info.id) => Some(mongo_reads(unit)),
+        Language::Json if SEARCH_IDS.contains(&info.id) => Some(search_reads(driver, unit)),
+        // Solr: its SQL (SolrCloud); a request's results aren't cut.
+        Language::Json if info.id == "solr" => {
+            let lead = unit.split_whitespace().next().unwrap_or("");
+            ["select", "with"]
+                .iter()
+                .any(|w| lead.eq_ignore_ascii_case(w))
+                .then(|| sql_reads(driver, unit))
+        }
+        _ => None,
     }
+}
+
+fn sql_reads(driver: &dyn Driver, unit: &str) -> bool {
     let Some(first) = sql::leading_keyword(unit, &driver.script_dialect()) else {
         return false;
     };
     READ_LEADS.contains(&first.as_str())
         && read_only::first_write_for_driver(driver, unit).is_none()
+}
+
+const MONGO_IDS: &[&str] = &["mongodb", "ferretdb", "documentdb"];
+const SEARCH_IDS: &[&str] = &["elasticsearch", "opensearch", "opendistro"];
+
+/// A MongoDB unit that only reads: `db.<collection>.find(…)` /
+/// `.aggregate(…)` (or `db.getCollection("…")`), or a `{ find: … }` /
+/// `{ aggregate: … }` command document, with no `$out` or `$merge`
+/// anywhere in it (strings included: a false "no" only costs the count).
+/// The driver's shell builds every other method from that head, and none
+/// of them writes.
+fn mongo_reads(unit: &str) -> bool {
+    let t = unit.trim();
+    if t.contains("$out") || t.contains("$merge") {
+        return false;
+    }
+    let method = |name: &str| matches!(name, "find" | "aggregate");
+    if let Some(doc) = t.strip_prefix('{') {
+        // The command's name is its first key, bare or quoted.
+        let key: String = doc
+            .trim_start()
+            .trim_start_matches(['"', '\''])
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        return method(&key);
+    }
+    let Some(rest) = t.strip_prefix("db") else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    let Some(rest) = rest.strip_prefix('.') else {
+        return false;
+    };
+    let rest = rest.trim_start();
+    // `db.getCollection("x").find(` : past the collection's call.
+    let after = if let Some(call) = rest.strip_prefix("getCollection") {
+        let call = call.trim_start();
+        let Some(args) = call.strip_prefix('(') else {
+            return false;
+        };
+        let mut quote = None;
+        let mut end = None;
+        for (i, c) in args.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'' | '`') => quote = Some(c),
+                (None, ')') => {
+                    end = Some(i);
+                    break;
+                }
+                (None, _) => {}
+            }
+        }
+        let Some(end) = end else { return false };
+        let tail = args[end + 1..].trim_start();
+        let Some(tail) = tail.strip_prefix('.') else {
+            return false;
+        };
+        tail.trim_start()
+    } else {
+        // `db.a.b.find(`: the collection is every name but the last.
+        let head = &rest[..rest.find('(').unwrap_or(rest.len())];
+        let names: Vec<&str> = head.split('.').map(str::trim).collect();
+        if names.len() < 2
+            || names.iter().any(|n| {
+                n.is_empty() || !n.chars().all(|c| c.is_alphanumeric() || "_-$".contains(c))
+            })
+        {
+            return false;
+        }
+        rest[head.rfind('.').map_or(0, |i| i + 1)..].trim_start()
+    };
+    let name: String = after
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    method(&name) && after[name.len()..].trim_start().starts_with('(')
+}
+
+/// An Elasticsearch / OpenSearch console unit that only reads, as a SQL
+/// statement: bare (`SELECT …`), or a `GET` / `POST` to `_sql` whose body's
+/// `query` is one. No other request is ever cut (see [`reads`]).
+fn search_reads(driver: &dyn Driver, unit: &str) -> bool {
+    let t = unit.trim();
+    let first = t.split_whitespace().next().unwrap_or("");
+    let is_method = |w: &str| {
+        matches!(
+            w.to_ascii_uppercase().as_str(),
+            "GET" | "POST" | "PUT" | "DELETE" | "HEAD" | "PATCH"
+        )
+    };
+    if !is_method(first) {
+        return sql_reads(driver, t);
+    }
+    let (line, body) = t.split_once('\n').unwrap_or((t, ""));
+    let mut words = line.split_whitespace();
+    let method = words.next().unwrap_or("").to_ascii_uppercase();
+    let path = words.next().unwrap_or("");
+    let path = path.split('?').next().unwrap_or("");
+    let endpoint = path
+        .split('/')
+        .find(|s| s.starts_with('_') && *s != "_plugins" && *s != "_opendistro");
+    if !matches!(method.as_str(), "GET" | "POST") || endpoint != Some("_sql") {
+        return false;
+    }
+    serde_json::from_str::<serde_json::Value>(body.trim())
+        .ok()
+        .and_then(|b| b.get("query")?.as_str().map(|q| sql_reads(driver, q)))
+        .unwrap_or(false)
 }
 
 /// Whether an editor run's `unit` stops at the cap: a read, on a driver
@@ -103,7 +247,7 @@ pub(crate) fn count_sql(
     columns: Option<&[String]>,
 ) -> Option<String> {
     let info = driver.info();
-    if info.language != Language::Sql {
+    if info.language != Language::Sql || NO_WRAP.contains(&info.id) {
         return None;
     }
     let dialect = driver.script_dialect();
@@ -114,6 +258,16 @@ pub(crate) fn count_sql(
         columns,
     )
 }
+
+/// SQL engines whose statements can't go inside `count(*) FROM (…) alias`:
+/// their drivers count a statement run with `max_rows` 0 their own way
+/// (Cosmos DB `SELECT VALUE COUNT(1)`, IoTDB pages, DynamoDB
+/// `Select=COUNT`, OrientDB `count(*)` over a subquery without an alias,
+/// Timeplus `count()` on its batch endpoint), or never count it (streaming
+/// Timeplus and ksqlDB push queries never end).
+const NO_WRAP: &[&str] = &[
+    "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+];
 
 fn count_sql_in(
     dialect: &ScriptDialect,
@@ -283,13 +437,42 @@ async fn release_savepoint(session: &mut dyn Session) {
     }
 }
 
-/// Whether the count runs under a savepoint: inside an open transaction on
-/// a PostgreSQL-family engine, where any failed statement aborts the
-/// transaction (25P02) and a cancel too. Other engines keep their
-/// transaction after a failed or cancelled read.
-async fn needs_savepoint(driver: &dyn Driver, session: &mut dyn Session) -> bool {
-    driver.info().dialect == "postgres"
-        && matches!(session.transaction_state().await, Ok(Some(TxState::Open)))
+/// Engines of the PostgreSQL dialect without savepoints: Aurora DSQL
+/// refuses `SAVEPOINT`.
+const NO_SAVEPOINTS: &[&str] = &["dsql"];
+
+/// How the count guards an open transaction on a PostgreSQL-family
+/// engine, where any failed statement aborts it (25P02), a cancel too.
+/// Other engines keep their transaction after a failed or cancelled read.
+#[derive(Debug, PartialEq)]
+enum Guard {
+    /// No transaction open, or an engine that keeps it.
+    None,
+    /// The count runs under `SAVEPOINT dbine_count`.
+    Savepoint,
+    /// No savepoints (DSQL): no `count(*)` wrap the engine could refuse,
+    /// the statement (it just ran) is read again with nothing kept.
+    NoWrap,
+}
+
+async fn guard(driver: &dyn Driver, session: &mut dyn Session) -> Guard {
+    let info = driver.info();
+    if info.dialect != "postgres" {
+        return Guard::None;
+    }
+    let open = matches!(session.transaction_state().await, Ok(Some(TxState::Open)));
+    guard_for(info.id, open)
+}
+
+/// [`guard`] for a PostgreSQL-dialect engine `id`, its transaction `open`.
+fn guard_for(id: &str, open: bool) -> Guard {
+    if !open {
+        Guard::None
+    } else if NO_SAVEPOINTS.contains(&id) {
+        Guard::NoWrap
+    } else {
+        Guard::Savepoint
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -404,10 +587,19 @@ pub(crate) async fn count(state: &AppState, args: CountArgs) -> CommandResult<Co
     let unit = unit_of(driver, &args.sql, args.statement).ok_or_else(|| {
         CommandError::BadRequest("No se encontró la sentencia de este resultado.".into())
     })?;
-    if !only_reads(driver, &unit.text) {
-        return Err(CommandError::BadRequest(
-            "Solo se cuenta el total de una consulta que únicamente lee.".into(),
-        ));
+    match reads(driver, &unit.text) {
+        Some(true) => {}
+        Some(false) => {
+            return Err(CommandError::BadRequest(
+                "Solo se cuenta el total de una consulta que únicamente lee.".into(),
+            ))
+        }
+        // A language whose reads aren't told apart: nothing runs.
+        None => {
+            return Err(CommandError::BadRequest(
+                "El motor no pudo contar el total de este resultado.".into(),
+            ))
+        }
     }
     let wrapped = (args.set == 0)
         .then(|| count_sql(driver, &unit.text, args.columns.as_deref()))
@@ -419,7 +611,9 @@ pub(crate) async fn count(state: &AppState, args: CountArgs) -> CommandResult<Co
     let mut session = entry.session.lock().await;
     // A cancel left over from an earlier run.
     entry.cancelled.store(false, Ordering::SeqCst);
-    let savepoint = needs_savepoint(driver, &mut **session).await;
+    let guard = guard(driver, &mut **session).await;
+    let savepoint = guard == Guard::Savepoint;
+    let wrapped = wrapped.filter(|_| guard != Guard::NoWrap);
     if savepoint {
         let mut out = QueryOutcome::default();
         let r = session.execute(SAVEPOINT, 0, &mut out).await;
@@ -551,10 +745,114 @@ mod tests {
             ("mysql", "select * from t for update"),
             ("oracle", "begin p; end;"),
             ("sqlite", "delete from t"),
-            ("mongodb", "db.t.find({})"),
         ] {
             assert!(!only_reads(d(id), sql), "{id}: {sql}");
         }
+    }
+
+    /// Cypher reads, told apart conservatively: a read's first clause and no
+    /// write, procedure call or file load anywhere in the statement.
+    #[test]
+    fn cypher_reads_are_gated() {
+        for (id, q) in [
+            ("neo4j", "MATCH (n:Person) RETURN n.name ORDER BY n.name"),
+            (
+                "neo4j",
+                "  // c\nOPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m;",
+            ),
+            ("neo4j", "UNWIND range(1, 10) AS i RETURN i"),
+            ("neo4j", "WITH 1 AS x RETURN x"),
+            ("neo4j", "MATCH (n) WHERE n.name = 'CREATE' RETURN n"),
+            ("memgraph", "MATCH (n) RETURN count(n)"),
+        ] {
+            assert!(only_reads(d(id), q), "{id}: {q}");
+        }
+        for (id, q) in [
+            ("neo4j", "CREATE (n) RETURN n"),
+            ("neo4j", "MATCH (n) SET n.x = 1 RETURN n"),
+            ("neo4j", "MATCH (n) DETACH DELETE n"),
+            ("neo4j", "match (n) remove n.x return n"),
+            ("neo4j", "MATCH (n) MERGE (m {k: n.k}) RETURN m"),
+            ("neo4j", "MATCH (n) CALL { WITH n CREATE (m) } RETURN n"),
+            ("neo4j", "CALL db.labels()"),
+            (
+                "neo4j",
+                "MATCH (n) CALL apoc.do.it(n) YIELD value RETURN value",
+            ),
+            ("neo4j", "LOAD CSV FROM 'file:///x.csv' AS r RETURN r"),
+            (
+                "neo4j",
+                "MATCH (n) FOREACH (x IN [1] | SET n.y = x) RETURN n",
+            ),
+            ("neo4j", "MATCH (n) RETURN n; MATCH (m) DELETE m"),
+            ("neo4j", "MATCH (n) \\u0053ET n.x = 1 RETURN n"),
+            (
+                "neo4j",
+                "SHOW TRANSACTIONS YIELD transactionId TERMINATE TRANSACTIONS transactionId",
+            ),
+            ("neo4j", "MATCH (n) RETURN n.set"),
+            ("neo4j", "MATCH (n) RETURN 'unterminated"),
+            ("memgraph", "STORAGE MODE IN_MEMORY_ANALYTICAL"),
+        ] {
+            assert!(!only_reads(d(id), q), "{id}: {q}");
+        }
+    }
+
+    /// The other languages' reads: MongoDB's `find` / `aggregate` (shell or
+    /// command document) without `$out` / `$merge`, Elasticsearch's SQL
+    /// (bare or through `_sql`); every other request or method is no read,
+    /// and a language DBine doesn't read gives no answer.
+    #[test]
+    fn non_sql_reads_are_gated() {
+        for (id, unit) in [
+            ("mongodb", "db.t.find({})"),
+            (
+                "mongodb",
+                "db.t.find({a: {$gt: 1}}).sort({a: -1}).limit(10);",
+            ),
+            ("mongodb", " db . t . aggregate([{ $match: {} }])"),
+            ("mongodb", "db.system.profile.find()"),
+            ("mongodb", "db.getCollection('a.b (x)').find({})"),
+            ("ferretdb", r#"{ "find": "t", "filter": {} }"#),
+            ("documentdb", "{aggregate: 't', pipeline: [], cursor: {}}"),
+            ("elasticsearch", "SELECT * FROM logs"),
+            (
+                "opensearch",
+                "POST _plugins/_sql\n{\"query\": \"select * from logs\"}",
+            ),
+            (
+                "elasticsearch",
+                "POST /_sql?format=json\n{\"query\": \"SHOW TABLES\"}",
+            ),
+            ("solr", "SELECT id FROM books WHERE y > 3"),
+        ] {
+            assert_eq!(reads(d(id), unit), Some(true), "{id}: {unit}");
+        }
+        assert_eq!(reads(d("solr"), "GET /solr/books/select?q=*:*"), None);
+        for (id, unit) in [
+            ("mongodb", "db.t.insertOne({a: 1})"),
+            ("mongodb", "db.t.findOneAndUpdate({}, {$set: {a: 1}})"),
+            ("mongodb", "db.t.aggregate([{ $out: 'u' }])"),
+            ("mongodb", "db.t.aggregate([{ $merge: { into: 'u' } }])"),
+            ("mongodb", "db.t.drop()"),
+            ("mongodb", "db.getCollection('t').deleteMany({})"),
+            ("mongodb", "{ delete: 't', deletes: [] }"),
+            ("mongodb", "use other"),
+            ("mongodb", "show collections"),
+            ("elasticsearch", "DELETE FROM logs"),
+            ("elasticsearch", "GET logs/_search\n{}"),
+            (
+                "elasticsearch",
+                "POST _sql\n{\"query\": \"DELETE FROM logs\"}",
+            ),
+            ("elasticsearch", "PUT logs/_doc/1\n{}"),
+            ("cassandra", "INSERT INTO t (a) VALUES (1)"),
+        ] {
+            assert_eq!(reads(d(id), unit), Some(false), "{id}: {unit}");
+        }
+        assert_eq!(reads(d("cassandra"), "SELECT * FROM t"), Some(true));
+        assert_eq!(reads(d("redis"), "KEYS *"), None);
+        assert_eq!(reads(d("powerbi"), "EVALUATE 'Ventas'"), None);
     }
 
     /// Only drivers that stop are armed: with none converted, an editor run
@@ -565,12 +863,105 @@ mod tests {
         assert!(d("sqlite").stops_at_cap());
         assert!(arms(d("sqlite"), "select * from t"));
         assert!(!arms(d("sqlite"), "insert into t values (1) returning *"));
-        for id in ["postgres", "mysql", "sqlserver", "oracle", "duckdb"] {
+        assert!(!d("duckdb").stops_at_cap());
+        assert!(!arms(d("duckdb"), "select * from t"));
+        // MySQL and MariaDB servers stop (sql_select_limit); the engines
+        // that only speak their protocol read on.
+        for id in ["mysql", "mariadb"] {
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "delete from t returning *"), "{id}");
+            assert!(!arms(d(id), "select * from t for update"), "{id}");
+        }
+        assert!(!d("tidb").stops_at_cap());
+        // SQL Server and Azure SQL stop (an attention, one SELECT per
+        // batch); Babelfish reads the attention too late, Fabric unchecked.
+        for id in ["sqlserver", "azuresql"] {
+            assert!(arms(d(id), "SELECT * FROM t"), "{id}");
+            assert!(!arms(d(id), "DELETE FROM t OUTPUT deleted.id"), "{id}");
+            assert!(!arms(d(id), "SELECT * INTO #t FROM t"), "{id}");
+        }
+        for id in ["babelfish", "fabric"] {
             assert!(!d(id).stops_at_cap(), "{id}");
-            assert!(!arms(d(id), "select * from t"), "{id}");
+        }
+        // Oracle stops (the fetch loop ends, the cursor closed).
+        assert!(arms(d("oracle"), "select * from dual"));
+        assert!(!arms(d("oracle"), "select * from t for update"));
+        // Firebird stops (the fetch loop ends, the statement freed).
+        assert!(arms(d("firebird"), "select * from t"));
+        // The analytics engines: reads armed, writes never. Timeplus opts
+        // out (its streaming queries stop with a total never counted).
+        for id in [
+            "clickhouse",
+            "trino",
+            "presto",
+            "phoenix",
+            "flightsql",
+            "databricks",
+            "athena",
+        ] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "insert into t select * from u"), "{id}");
+        }
+        assert!(!d("timeplus").stops_at_cap());
+        for id in ["neo4j", "memgraph"] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "MATCH (n) RETURN n"), "{id}");
+            assert!(!arms(d(id), "MATCH (n) SET n.x = 1 RETURN n"), "{id}");
         }
         assert!(arms_script(d("sqlite"), "select * from t;"));
         assert!(!arms_script(d("sqlite"), "select * from t; select 1"));
+    }
+
+    /// The local engines: ODBC reads stop (every preset), never Db2's
+    /// data-change reads (its RETURNING) nor locking reads. DuckDB, libSQL
+    /// and kdb+ aren't armed: their totals are exact without reading on.
+    #[test]
+    fn local_engines_are_armed_only_for_reads() {
+        for id in ["odbc", "db2", "db2i", "sybase", "informix", "teradata"] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t order by 1"), "{id}");
+            for sql in [
+                "insert into t select * from u",
+                "select * from t for update",
+                "SELECT * FROM FINAL TABLE (INSERT INTO t VALUES (1))",
+                "SELECT id FROM OLD TABLE (DELETE FROM t WHERE id = 1)",
+                "call p()",
+            ] {
+                assert!(!arms(d(id), sql), "{id}: {sql}");
+            }
+        }
+        for id in ["duckdb", "libsql", "kdb"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
+    }
+
+    /// The PostgreSQL family stops by a cursor where one was checked
+    /// live; Redshift and DSQL read whole. A count inside an open
+    /// transaction runs under a savepoint, except on DSQL, which has none:
+    /// there it reads the statement again rather than risk a wrap.
+    #[test]
+    fn postgres_family_stops_and_guards_its_transactions() {
+        for id in [
+            "postgres",
+            "cockroachdb",
+            "yugabytedb",
+            "timescaledb",
+            "alloydb",
+        ] {
+            assert!(d(id).stops_at_cap(), "{id}");
+            assert!(arms(d(id), "select * from t"), "{id}");
+            assert!(!arms(d(id), "update t set a = 1 returning *"), "{id}");
+            assert!(!arms(d(id), "select * from t for update"), "{id}");
+        }
+        for id in ["redshift", "dsql"] {
+            assert!(!d(id).stops_at_cap(), "{id}");
+        }
+        assert_eq!(guard_for("postgres", false), Guard::None);
+        assert_eq!(guard_for("postgres", true), Guard::Savepoint);
+        assert_eq!(guard_for("cockroachdb", true), Guard::Savepoint);
+        assert_eq!(guard_for("dsql", true), Guard::NoWrap);
+        assert_eq!(guard_for("dsql", false), Guard::None);
     }
 
     fn cols(names: &[&str]) -> Vec<String> {
@@ -639,6 +1030,13 @@ mod tests {
         assert_eq!(count_sql(d("postgres"), "values (1)", None), None);
         assert_eq!(count_sql(d("mysql"), "show tables", None), None);
         assert_eq!(count_sql(d("mongodb"), "db.t.find({})", None), None);
+        // Engines that count their own way, or never.
+        for id in [
+            "cosmosdb", "dynamodb", "iotdb", "ksqldb", "orientdb", "timeplus",
+        ] {
+            assert_eq!(count_sql(d(id), "SELECT * FROM t", None), None, "{id}");
+        }
+        assert!(count_sql(d("lancedb"), "SELECT * FROM t", None).is_some());
     }
 
     #[test]
@@ -863,5 +1261,102 @@ mod tests {
             self.statement = Some(i);
             self
         }
+    }
+
+    /// End to end on PostgreSQL (the `dbine-test-postgres` container, or
+    /// `DBINE_TEST_POSTGRES_URL`): the editor's read stops at the cap by a
+    /// cursor and the next statement runs; the count gives the total by
+    /// the wrap and by reading again; inside an open transaction, under
+    /// the savepoint, a refused wrap leaves the transaction open and the
+    /// count still right.
+    ///
+    /// ```sh
+    /// cargo test -p dbine --lib -- --ignored postgres_stops_at_the_cap
+    /// ```
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn postgres_stops_at_the_cap_and_counts_on_click() {
+        let url = std::env::var("DBINE_TEST_POSTGRES_URL")
+            .unwrap_or_else(|_| "postgres://postgres:pw@localhost:25010/postgres".into());
+        let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+        let (auth, hostpart) = rest.rsplit_once('@').unwrap();
+        let (user, pass) = auth.split_once(':').unwrap();
+        let (hostport, db) = hostpart.split_once('/').unwrap();
+        let (host, port) = hostport.rsplit_once(':').unwrap();
+        let cfg = ConnectionConfig {
+            driver: "postgres".into(),
+            host: host.into(),
+            port: port.parse().unwrap(),
+            database: db.into(),
+            username: Some(user.into()),
+            password: Some(pass.into()),
+            options: [("sslmode".to_string(), "disable".to_string())].into(),
+            ..Default::default()
+        };
+        let pg = d("postgres");
+        let mut s = pg.connect(&cfg, None).await.unwrap();
+        let s = &mut *s;
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "DROP TABLE IF EXISTS rowcap_pg_app;
+             CREATE TABLE rowcap_pg_app (id int PRIMARY KEY, name text);
+             INSERT INTO rowcap_pg_app SELECT g, 'row ' || g FROM generate_series(1, 12345) g;",
+            0,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let sql = "select * from rowcap_pg_app order by id;\nselect count(*) from rowcap_pg_app";
+        let out = query::run_editor_units(pg, s, sql, 5_000, true).await;
+        let r = &out.results[0];
+        assert_eq!(
+            (r.rows.len(), r.total_rows, r.truncated, r.total_exact),
+            (5_000, 5_000, true, false)
+        );
+        // Cells come as the server's text (the simple protocol).
+        assert_eq!(r.rows[4_999][0], serde_json::json!("5000"));
+        assert_eq!(out.results[1].rows[0][0], serde_json::json!("12345"));
+        let unarmed = query::run_editor_units(pg, s, sql, 5_000, false).await;
+        assert_eq!(unarmed.results[0].rows, r.rows);
+        assert_eq!(unarmed.results[0].total_rows, 12_345);
+
+        let unit = unit_of(pg, sql, Some(0)).unwrap();
+        let wrap = count_sql(pg, &unit.text, Some(&cols(&["id", "name"])));
+        let no = AtomicBool::new(false);
+        let n = count_on(s, &unit.text, 0, wrap.as_deref(), false, &no).await;
+        assert_eq!(n.unwrap(), 12_345);
+        let n = count_on(s, &unit.text, 0, None, false, &no).await;
+        assert_eq!(n.unwrap(), 12_345);
+
+        // Inside an open transaction.
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "BEGIN; INSERT INTO rowcap_pg_app VALUES (0, 'new')",
+            0,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        let out = query::run_editor_units(pg, s, &unit.text, 100, true).await;
+        assert!(!out.results[0].total_exact);
+        assert_eq!(guard(pg, s).await, Guard::Savepoint);
+        let mut out = QueryOutcome::default();
+        s.execute(SAVEPOINT, 0, &mut out).await.unwrap();
+        // A wrap the server refuses: undone, the rows read again instead.
+        let n = count_on(s, &unit.text, 0, Some("select nonsense"), true, &no).await;
+        assert_eq!(n.unwrap(), 12_346);
+        release_savepoint(s).await;
+        assert_eq!(
+            s.transaction_state().await.unwrap(),
+            Some(TxState::Open),
+            "the user's transaction survives"
+        );
+        let mut out = QueryOutcome::default();
+        s.execute("SELECT 1", 10, &mut out).await.unwrap();
+        assert_eq!(out.results[0].total_rows, 1);
+        let mut out = QueryOutcome::default();
+        s.execute("ROLLBACK; DROP TABLE rowcap_pg_app", 0, &mut out)
+            .await
+            .unwrap();
     }
 }

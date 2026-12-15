@@ -86,6 +86,22 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use steps::Step;
 
+/// A row as its transport gave it: Bolt values, or JSON (Neptune's HTTP).
+/// Converted only when it's kept ([`RawRow::json`]).
+enum RawRow {
+    Bolt(Vec<Bolt>),
+    Json(Vec<Value>),
+}
+
+impl RawRow {
+    fn json(self) -> Vec<Value> {
+        match self {
+            RawRow::Bolt(r) => r.iter().map(value::to_json).collect(),
+            RawRow::Json(r) => r,
+        }
+    }
+}
+
 pub use ddl::CONSTRAINT;
 
 /// Object kinds of the explorer.
@@ -302,6 +318,14 @@ impl Driver for GraphDriver {
     /// same units, in the same order, that `execute` numbers.
     fn split_script(&self, text: &str) -> Vec<dbine_driver::ScriptStatement> {
         cypher::statements(text)
+    }
+
+    /// Over Bolt (Neo4j, Memgraph) an editor read asks for cap + 1 rows and
+    /// DISCARDs the rest, which ends the result as a success and leaves an
+    /// explicit transaction open. Neptune answers over HTTP in one piece:
+    /// nothing to stop, its total is exact.
+    fn stops_at_cap(&self) -> bool {
+        self.flavor != Flavor::Neptune
     }
 
     /// `:begin` … `:commit` and the Auto/Manual switch (Neo4j, Memgraph).
@@ -661,6 +685,27 @@ impl GraphSession {
         read: bool,
         on_row: &mut (dyn FnMut(&[String], Vec<Value>) + Send),
     ) -> Result<Ran> {
+        self.run_rows_as(q, db, params, read, bolt::BATCH, &mut |f, row| {
+            on_row(f, row.json());
+            true
+        })
+        .await
+    }
+
+    /// [`Self::run_with_as`], each row as it came (converted to JSON only
+    /// when `on_row` asks), until `on_row` says stop (`false`): over Bolt
+    /// the rest of the result is DISCARDed ([`bolt::Conn::run_until`]),
+    /// asking for `first` rows in the first PULL. Over HTTP (Neptune) the
+    /// whole result is already in.
+    async fn run_rows_as(
+        &mut self,
+        q: &str,
+        db: Option<&str>,
+        params: Bolt,
+        read: bool,
+        first: i64,
+        on_row: &mut (dyn FnMut(&[String], RawRow) -> bool + Send),
+    ) -> Result<Ran> {
         // Inside an explicit transaction RUN takes no extra: the database,
         // access mode and metadata went with BEGIN.
         let extra = if self.tx {
@@ -673,8 +718,8 @@ impl GraphSession {
             Transport::Bolt(c) => {
                 self.dirty = true;
                 let r = c
-                    .run(q, params, extra, &mut |f, row| {
-                        on_row(f, row.iter().map(value::to_json).collect())
+                    .run_until(q, params, extra, first, &mut |f, row| {
+                        on_row(f, RawRow::Bolt(row))
                     })
                     .await;
                 self.dirty = matches!(r, Err(Error::Connect(_)));
@@ -695,7 +740,9 @@ impl GraphSession {
                 self.current.lock().expect("current").clear();
                 let reply = reply?;
                 for r in reply.rows {
-                    on_row(&reply.columns, r);
+                    if !on_row(&reply.columns, RawRow::Json(r)) {
+                        break;
+                    }
                 }
                 Ok(Ran {
                     fields: reply.columns,
@@ -856,18 +903,33 @@ impl GraphSession {
         let mut begun = false;
         let mut shapes: Vec<VectorShape> = Vec::new();
         let params = Bolt::Map(self.params.clone());
+        // An editor read (the app arms only reads; checked again here) asks
+        // for cap + 1 rows and DISCARDs the rest at the first one past the
+        // cap. Rows past the cap are only counted, never converted.
+        let stops = out.stop_at_cap && cypher::write_reason(stmt).is_none();
+        let first = if stops {
+            i64::try_from(max_rows.saturating_add(1)).unwrap_or(bolt::BATCH)
+        } else {
+            bolt::BATCH
+        };
         let ran = {
             let out_ref = &mut *out;
-            self.run_with_as(stmt, None, params, read, &mut |fields, row| {
+            self.run_rows_as(stmt, None, params, read, first, &mut |fields, row| {
                 if !begun {
                     out_ref.begin_result(columns(fields));
                     shapes = vec![VectorShape::Unseen; fields.len()];
                     begun = true;
                 }
-                for (s, v) in shapes.iter_mut().zip(&row) {
-                    s.see(v);
-                }
-                out_ref.push_row(row.iter().map(value::cell).collect(), max_rows);
+                let more = if out_ref.wants_row(max_rows) {
+                    let row = row.json();
+                    for (s, v) in shapes.iter_mut().zip(&row) {
+                        s.see(v);
+                    }
+                    out_ref.push_row(row.iter().map(value::cell).collect(), max_rows)
+                } else {
+                    out_ref.count_row()
+                };
+                more || !stops
             })
             .await?
         };

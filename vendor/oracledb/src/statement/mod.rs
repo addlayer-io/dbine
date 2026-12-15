@@ -357,6 +357,12 @@ impl CachedStatement {
         &self.options
     }
 
+    /// PATCH(dbine): the rows asked for by each fetch from now on (see
+    /// `Cursor::set_fetch_array_size`).
+    pub(crate) fn set_fetch_array_size(&mut self, value: u32) {
+        self.options.set_fetch_array_size(value);
+    }
+
     /// Returns a reference to the metadata for out variables.
     pub(crate) fn out_metadata(&self) -> &[Metadata] {
         &self.out_metadata

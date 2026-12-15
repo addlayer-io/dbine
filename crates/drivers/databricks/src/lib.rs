@@ -431,14 +431,27 @@ fn result_columns(resp: &Json) -> Vec<(String, String)> {
 struct Statement {
     columns: Vec<(String, String)>,
     rows: Vec<Vec<Json>>,
+    /// The manifest's `total_row_count`: the whole result's, unless the
+    /// server cut it (`cut`), when it only counts the rows it kept.
     total: u64,
     more: bool,
+    /// The manifest says `truncated`: the server stopped at `row_limit`
+    /// (an editor read's cap), so `total` isn't the result's.
+    cut: bool,
 }
 
 #[async_trait]
 impl Driver for DatabricksDriver {
     /// Other databases as `db.table` / `db.schema.table` in one query.
     fn cross_database(&self) -> bool {
+        true
+    }
+
+    /// Every read carries `row_limit` (see `results`): the warehouse stops
+    /// producing rows at the cap, armed or not, and a result it cut reports
+    /// its total as not exact. Without `row_limit` (a count, an export) the
+    /// manifest's `total_row_count` is the exact total, for free.
+    fn stops_at_cap(&self) -> bool {
         true
     }
 
@@ -884,6 +897,8 @@ impl DatabricksSession {
         if let Some(last) = out.results.last_mut() {
             last.total_rows = last.total_rows.max(st.total);
             last.truncated |= st.more || st.total > last.rows.len() as u64;
+            // Cut at `row_limit`: more rows than it says, counted on click.
+            last.total_exact &= !st.cut;
         }
     }
 
@@ -961,6 +976,7 @@ impl DatabricksSession {
                 .unwrap_or(false),
             ..Default::default()
         };
+        st.cut = st.more;
         let mut chunk = resp.get("result").cloned().unwrap_or(Json::Null);
         loop {
             for row in chunk

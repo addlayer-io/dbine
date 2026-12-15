@@ -18,6 +18,7 @@
 mod backup;
 mod blocking;
 mod bytea;
+mod cap;
 mod catalog;
 mod clone;
 pub(crate) mod cloud_auth;
@@ -726,6 +727,13 @@ impl Driver for PgDriver {
             )));
         }
         delta::filter(spec, buckets)
+    }
+
+    /// The variants whose cursor was checked against a live server
+    /// (`cap::Variant::cap_cursor`): an editor read runs as a cursor that
+    /// stops at the first row past the display cap.
+    fn stops_at_cap(&self) -> bool {
+        self.variant.cap_cursor().is_some()
     }
 
     /// Every variant but Denodo, which has no EXPLAIN.
