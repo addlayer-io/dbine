@@ -1214,7 +1214,11 @@ impl CassandraSession {
         out: &mut QueryOutcome,
         trace: bool,
     ) -> Result<Option<TracingInfo>> {
+        // The count on click (`max_rows` 0, nothing kept): every page,
+        // only counted.
+        let counts_only = max_rows == 0 && out.sink.is_none();
         let page = match self.paging {
+            Paging::Default if counts_only => 5000,
             Paging::Default => max_rows.clamp(100, 5000) as i32,
             Paging::Off => max_rows.saturating_add(1).clamp(5000, i32::MAX as usize) as i32,
             Paging::Size(n) => n,
@@ -1287,22 +1291,46 @@ impl CassandraSession {
                 );
                 started = true;
             }
-            for row in rows.rows::<Row>().map_err(Error::query)? {
-                let row = row.map_err(Error::query)?;
-                out.push_row(
-                    row.columns
-                        .iter()
-                        .map(|v| value::cell(v.as_ref()))
-                        .collect(),
-                    max_rows,
-                );
+            if counts_only {
+                let r = out.results.last_mut().expect("a result set");
+                r.total_rows += rows.rows_num() as u64;
+            } else {
+                // Rows past the cap are counted, not converted.
+                let n = rows.rows_num();
+                let kept = out.results.last().map_or(0, |r| r.rows.len());
+                let keep = if out.sink.is_some() {
+                    n
+                } else {
+                    max_rows.saturating_sub(kept).min(n)
+                };
+                for row in rows.rows::<Row>().map_err(Error::query)?.take(keep) {
+                    let row = row.map_err(Error::query)?;
+                    out.push_row(
+                        row.columns
+                            .iter()
+                            .map(|v| value::cell(v.as_ref()))
+                            .collect(),
+                        max_rows,
+                    );
+                }
+                for _ in keep..n {
+                    out.count_row();
+                }
             }
             match next {
+                PagingStateResponse::HasMorePages { state } if counts_only => paging = state,
                 PagingStateResponse::HasMorePages { state } => {
-                    // Past the limit: stop paging instead of reading the whole table.
+                    // Past the limit: stop paging instead of reading the
+                    // whole table. The total is only how far it got
+                    // ("5.000+"; counted on click).
+                    let sink = out.sink.is_some();
                     let r = out.results.last_mut().expect("a result set");
                     if r.rows.len() >= max_rows {
                         r.truncated = true;
+                        r.total_exact = false;
+                        if !sink {
+                            r.total_rows = r.rows.len() as u64;
+                        }
                         out.info(format!(
                             "Se muestran las primeras {max_rows} filas; la consulta tiene más."
                         ));
