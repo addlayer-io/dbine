@@ -792,9 +792,11 @@ pub fn write_reason(stmt: &Stmt) -> Option<String> {
         "GET" | "HEAD" => true,
         // The client drops a `#` fragment and resolves dot segments and
         // escapes before sending, so the path read here may not be the one
-        // CouchDB gets: a POST with any of them is not a read.
+        // CouchDB gets: a POST with any of them is not a read. It also drops
+        // tabs and line breaks anywhere in the URL, which can join a dot
+        // segment, so a control character counts too.
         "POST"
-            if path.contains(['#', '%', '\\'])
+            if path.contains(|c: char| matches!(c, '#' | '%' | '\\') || c.is_control())
                 || clean.split('/').any(|s| s == "." || s == "..") =>
         {
             false
@@ -1808,6 +1810,19 @@ mod tests {
                 write_reason(&p(&format!("POST {path} {{}}"))).is_some(),
                 "{path}"
             );
+        }
+        // The client drops tabs and line breaks before resolving dot
+        // segments. The console splits on them, so check the statement.
+        for path in [
+            "/db/_design/a/_view/b/.\t./.\t./.\t./.\t./_bulk_docs",
+            "/db/_bulk_docs/x/.\r./_find",
+        ] {
+            let st = Stmt::Http {
+                method: "POST".into(),
+                path: path.into(),
+                body: Some(json!({})),
+            };
+            assert!(write_reason(&st).is_some(), "{path:?}");
         }
         assert!(write_reason(&p("POST /db/_bulk_docs {}")).is_some());
         assert!(write_reason(&p("PUT /newdb")).is_some());

@@ -193,9 +193,11 @@ pub fn changes(text: &str) -> Option<Vec<dbine_driver::Change>> {
 pub fn read_only_allows(req: &Request) -> bool {
     // The HTTP client resolves dot segments and drops a fragment before
     // sending, so the path read here may not be the one Solr gets: anything
-    // that could change the target is not a read.
+    // that could change the target is not a read. It also drops tabs and
+    // line breaks anywhere in the URL, which can join a dot segment or a
+    // query key, so any control character is refused too.
     let raw = req.path_only();
-    if req.path.contains('#')
+    if req.path.contains(|c: char| c == '#' || c.is_control())
         || raw.contains(['\\', '%', ';'])
         || raw.split('/').any(|s| s == "." || s == "..")
         || raw.contains("//")
@@ -1678,8 +1680,12 @@ mod tests {
             "/c/select/%2e%2e/update",
             "/c/select/..;/update",
             "/c//update",
+            // The client drops tabs and line breaks before resolving.
+            "/c/select/.\t./.\t./admin/collections?action=DELETE&name=x",
+            "/c/select/.\r./update?commit=true",
+            "/admin/collections?act\tion=DELETE&name=x",
         ] {
-            assert!(!read_only_allows(&req("GET", p)), "{p}");
+            assert!(!read_only_allows(&req("GET", p)), "{p:?}");
         }
         assert!(!read_only_allows(&req("DELETE", "/books")));
     }
