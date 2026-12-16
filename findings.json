@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-15",
-      "revision": "e546afcfe47c",
+      "date": "2026-12-16",
+      "revision": "883702b0ebea",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 0
+      "found": 1
     },
     {
       "source": "trivy",
-      "date": "2026-12-15",
-      "revision": "e546afcfe47c",
+      "date": "2026-12-16",
+      "revision": "883702b0ebea",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-15",
+      "date": "2026-12-16",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-15",
-      "revision": "7a8ac664b932",
+      "revision": "e546afcfe47c",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.6
+      "score": 7.7
     }
   ],
   "findings": [
@@ -4566,6 +4566,18 @@
       "by": "mpanichella"
     },
     {
+      "id": "OSV-GHSA-rfgr-cjwv-66j6-semver-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "semver 7.8.5: node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-rfgr-cjwv-66j6",
+      "fixed_version": "5.7.3, 6.3.2, 7.8.6",
+      "found": "2026-12-16",
+      "status": "open"
+    },
+    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4588,17 +4600,6 @@
       "status": "open"
     },
     {
-      "id": "SC-CI-Tests",
-      "source": "scorecard",
-      "severity": "LOW",
-      "kind": "Repository practice",
-      "title": "CI-Tests: 7/10 — 11 out of 14 merged PRs checked by a CI test -- score normalized to 7",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
-      "found": "2026-12-14",
-      "status": "open"
-    },
-    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4614,7 +4615,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/10 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
