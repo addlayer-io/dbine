@@ -240,6 +240,21 @@ pub struct ConnectionItem {
     /// The engine has a Monitor (absent from a DBine before it).
     #[serde(default)]
     pub monitor: bool,
+    /// The explorer folders it sits in, outermost first; empty at the top
+    /// level (and from a DBine before folders reached the phone).
+    #[serde(default)]
+    pub folders: Vec<FolderStep>,
+}
+
+/// One explorer folder on a connection's path.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FolderStep {
+    pub id: String,
+    pub name: String,
+    /// The folder's color: a connection without its own takes the nearest.
+    pub color: Option<String>,
+    /// Where the explorer shows it among its sibling folders.
+    pub order: u32,
 }
 
 /// One figure of the Monitor. Labels and groups come in Spanish, as the
@@ -330,6 +345,43 @@ mod tests {
             serde_json::from_str::<Request>(&serde_json::to_string(&c).unwrap()).unwrap(),
             c
         );
+    }
+
+    #[test]
+    fn a_connection_carries_its_folders() {
+        // A DBine before folders reached the phone sends none: top level.
+        let old: ConnectionItem = serde_json::from_value(serde_json::json!({
+            "id": "a", "name": "ventas", "engine": "PostgreSQL", "color": null,
+            "locks": true, "processes": true, "kill": false, "monitor": true
+        }))
+        .unwrap();
+        assert!(old.folders.is_empty());
+        let item = ConnectionItem {
+            folders: vec![
+                FolderStep {
+                    id: "f1".into(),
+                    name: "Clientes".into(),
+                    color: None,
+                    order: 0,
+                },
+                FolderStep {
+                    id: "f2".into(),
+                    name: "ACME".into(),
+                    color: Some("#c00".into()),
+                    order: 1,
+                },
+            ],
+            ..old
+        };
+        let j = serde_json::to_value(&item).unwrap();
+        assert_eq!(
+            j["folders"],
+            serde_json::json!([
+                {"id": "f1", "name": "Clientes", "color": null, "order": 0},
+                {"id": "f2", "name": "ACME", "color": "#c00", "order": 1}
+            ])
+        );
+        assert_eq!(serde_json::from_value::<ConnectionItem>(j).unwrap(), item);
     }
 
     #[test]

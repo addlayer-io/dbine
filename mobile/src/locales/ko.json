@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "연결 검색",
+    "noMatch": "일치하는 연결이 없습니다.",
     "none": "DBine에 저장된 연결이 없습니다.",
     "loading": "불러오는 중…",
+    "back": "뒤로",
     "thisPhone": "이 휴대폰: {{code}}",
     "unpair": "연결 해제",
     "unpairConfirm": "이 휴대폰의 연결을 해제할까요? 다시 사용하려면 새 코드를 스캔해야 합니다.",

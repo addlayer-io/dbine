@@ -94,6 +94,18 @@ export interface ConnectionItem {
   processes: boolean;
   kill: boolean;
   monitor: boolean;
+  /** The explorer folders it sits in, outermost first. Absent from a
+   *  DBine before folders reached the phone: the top level. */
+  folders?: FolderStep[];
+}
+
+/** One explorer folder on a connection's path. */
+export interface FolderStep {
+  id: string;
+  name: string;
+  color: string | null;
+  /** Where the explorer shows it among its sibling folders. */
+  order: number;
 }
 
 export interface MetricRow {

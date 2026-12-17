@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Verbindung suchen",
+    "noMatch": "Keine passende Verbindung gefunden.",
     "none": "DBine hat keine gespeicherten Verbindungen.",
     "loading": "Wird geladen…",
+    "back": "Zurück",
     "thisPhone": "Dieses Smartphone: {{code}}",
     "unpair": "Trennen",
     "unpairConfirm": "Dieses Smartphone trennen? Um es wieder zu verwenden, muss ein neuer Code gescannt werden.",
