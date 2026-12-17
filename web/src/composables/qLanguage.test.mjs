@@ -136,3 +136,13 @@ test("the lexer reads q: no ' strings, symbols aren't quotes, / comments", () =>
   assert.deepEqual(kinds, [['string', '"s/x"'], ['comment', '/ note'], ['comment', '/\nblock\n\\']]);
   assert.equal(maskCode('x:1 / c', syn), 'x:1    ');
 });
+
+test('after `from` the tables open without asking', () => {
+  for (const text of ['select from |', 'select price by sym from |', 'exec sym from |', 'delete from |']) {
+    const l = labels(complete(text));
+    assert.ok(l.includes('trade') && l.includes('quote'), text);
+  }
+  // Elsewhere an empty word still waits for ⌃Space.
+  assert.equal(complete('select price |').result, null);
+  assert.equal(complete('x: from |').result, null);
+});

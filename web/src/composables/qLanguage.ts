@@ -235,7 +235,10 @@ export function qCompletion(ctx: CompletionContext, names: QNames): { result: Co
   const symbol = text.startsWith('`');
   // A file handle (`:path) or a number: nothing to offer.
   if (ctx.matchBefore(/`:[\w.:/\\-]*$/) || /^`?\d/.test(text)) return none;
-  if (!text.replace(/^`/, '') && !ctx.explicit && !symbol) return none;
+  // After a query's `from` a table goes: the list opens without ⌃Space.
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const afterFrom = /\b(?:select|exec|update|delete)\b.*\bfrom\s+$/.test(ctx.state.sliceDoc(line.from, ctx.pos));
+  if (!text.replace(/^`/, '') && !ctx.explicit && !symbol && !afterFrom) return none;
   const from = (word?.from ?? ctx.pos) + (symbol ? 1 : 0);
 
   const tables = Object.keys(names.tables);

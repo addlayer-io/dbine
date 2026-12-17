@@ -490,7 +490,8 @@ export function daxCompletion(ctx: CompletionContext, names: DaxNames): { result
   const word = ctx.matchBefore(/[\p{L}\p{N}_.]*$/u);
   const typed = word?.text ?? '';
   if (typed.includes('.') || /^\d/.test(typed)) return none;
-  if (!typed && !ctx.explicit) return none;
+  // After EVALUATE a table goes: the list opens without ⌃Space.
+  if (!typed && !ctx.explicit && upper(last) !== 'EVALUATE') return none;
   // Right after a name or a reference (`'T'x`, `[M]x`): nothing goes there.
   if (last && !typed && (last.type === 'name' || last.type === 'ref') && last.end === at) return none;
   // Where a VAR, a DEFINE TABLE or a DEFINE FUNCTION is named, or a
