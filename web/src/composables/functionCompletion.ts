@@ -887,6 +887,71 @@ export function cypherNameCompletion(ctx: CompletionContext, graph: GraphNames):
   return none;
 }
 
+// -- InfluxDB's names in Flux ---------------------------------------------------------------------
+/** What InfluxDB knows: the buckets, the tab's bucket's measurements, and
+ *  each measurement's field keys (undefined: not loaded yet). */
+export interface FluxNames {
+  buckets: readonly string[];
+  measurements: readonly string[];
+  fields: (measurement: string) => readonly string[] | undefined;
+}
+
+export interface FluxNameResult {
+  result: CompletionResult | null;
+  kind?: 'bucket' | 'measurement' | 'field';
+  /** A measurement whose fields the slot needs and aren't loaded. */
+  needColumns?: string;
+  /** The slot takes buckets or measurements and none are known yet. */
+  needNames?: boolean;
+}
+
+/** `r._measurement ==` or `r["_measurement"] !=`, at the end. */
+const fluxCompared = (key: string) => new RegExp(String.raw`(?:\.\s*${key}|\[\s*"${key}"\s*\])\s*[!=]=\s*$`);
+const FLUX_MEASUREMENT = fluxCompared('_measurement');
+const FLUX_FIELD = fluxCompared('_field');
+
+/** InfluxDB's names inside the Flux string that names one: the buckets in
+ *  `from(bucket: "`, the measurements where `_measurement` is compared, and
+ *  where `_field` is, the fields of the measurement the query compares
+ *  `_measurement` to. Null anywhere else. */
+export function fluxNameCompletion(ctx: CompletionContext, names: FluxNames): FluxNameResult {
+  const none: FluxNameResult = { result: null };
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const from = Math.min(readFrom(ctx, ctx.pos), line.from);
+  const source = ctx.state.sliceDoc(from, ctx.pos);
+  const scan = scanCode(source, LEX.flux);
+  if (scan.inside !== 'string' || scan.quote !== '"') return none;
+  const typed = source.slice(scan.stringStart + 1);
+  if (/[\\\n]/.test(typed)) return none;
+  const before = source.slice(0, scan.stringStart);
+  const masked = scan.masked.slice(0, scan.stringStart);
+  const result = (list: readonly string[]): CompletionResult => ({
+    from: ctx.pos - typed.length,
+    options: list.map((n) => {
+      const escaped = JSON.stringify(n).slice(1, -1);
+      return escaped === n ? { label: n, type: 'class', boost: 1 } : { label: n, type: 'class', boost: 1, apply: escaped };
+    }),
+    validFor: /^[^"\\]*$/,
+  });
+  if (/\bbucket\s*:\s*$/.test(masked)) {
+    return names.buckets.length ? { result: result(names.buckets), kind: 'bucket' } : { result: result([]), kind: 'bucket', needNames: true };
+  }
+  if (FLUX_MEASUREMENT.test(before)) {
+    return names.measurements.length
+      ? { result: result(names.measurements), kind: 'measurement' }
+      : { result: result([]), kind: 'measurement', needNames: true };
+  }
+  if (FLUX_FIELD.test(before)) {
+    const compared = [...before.matchAll(/(?:\.\s*_measurement|\[\s*"_measurement"\s*\])\s*==\s*"((?:[^"\\\n]|\\.)*)"/g)];
+    const last = compared[compared.length - 1];
+    if (!last) return none;
+    const measurement = JSON.parse(`"${last[1]}"`) as string;
+    const fields = names.fields(measurement);
+    return fields ? { result: result(fields), kind: 'field' } : { result: result([]), kind: 'field', needColumns: measurement };
+  }
+  return none;
+}
+
 // -- the source -----------------------------------------------------------------------------------
 /** The catalog's entries that fit where the cursor is, or null. `dialect`:
  *  the editor's, for how SQL comments nest (sqlLexer.ts). */

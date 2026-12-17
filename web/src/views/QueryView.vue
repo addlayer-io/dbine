@@ -274,6 +274,18 @@ const schema = computed(() => namesIn(props.tab.database, conns.knownObjects(pro
 /** The database's object names by kind, for the languages whose slots take
  *  a given kind (a command console's keys, indexes or stores, Cypher's
  *  labels and relationship types). */
+/** InfluxDB (Flux): each loaded measurement's field keys, its columns
+ *  typed `field` (the others are `_time` and the tags). */
+const fieldNames = computed(() => {
+  if (driver.value?.language !== 'flux') return undefined;
+  const { connectionId, database } = props.tab;
+  const out: Record<string, string[]> = {};
+  for (const o of conns.knownObjects(connectionId, database)) {
+    const cols = conns.columns[objKey(connectionId, database, o.schema, o.name)]?.items;
+    if (cols) out[o.name] = cols.filter((c) => c.data_type === 'field').map((c) => c.name);
+  }
+  return out;
+});
 const objectNames = computed(() => {
   const out: Record<string, string[]> = {};
   for (const o of conns.knownObjects(props.tab.connectionId, props.tab.database)) (out[o.kind] ??= []).push(o.name);
@@ -2096,6 +2108,7 @@ function runOverflow(i: number) {
           :databases="otherDatabases"
           :database-names="databaseNames"
           :object-names="objectNames"
+          :field-names="fieldNames"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"
