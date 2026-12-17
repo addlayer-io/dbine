@@ -614,7 +614,7 @@ without them `Error::Unsupported`, which the Tauri command
 `routine_parameters` turns into an empty list. A read-only session forwards
 it, and the plugin protocol carries it as `Call::RoutineParameters`.
 
-## Names in document, graph and HTTP consoles
+## Names in document, graph, command and HTTP consoles
 
 Outside SQL, completion offers the database's own names where a request
 names one:
@@ -628,6 +628,23 @@ names one:
 | Pinecone | after `/indexes/` | indexes |
 | Milvus | in the body's `"collectionName": "` | collections and aliases |
 | CouchDB | the path right after the method | the connection's databases |
+
+In the command consoles, completion offers names where the command takes
+one. Which argument takes a name comes from the engine's command catalog
+(the server's own, for Redis and Valkey), so module commands are covered
+too:
+
+| Engine | Where | Names |
+|---|---|---|
+| Redis, Valkey, Dragonfly | an argument the command's syntax calls `key`, `source` or `destination` (`GET `, `DEL a `, `LMOVE `, `XREAD … STREAMS `) | keys |
+| Redis, Valkey, Dragonfly | an argument called `index` (`FT.SEARCH `, `FT.INFO `) | search indexes |
+| etcd | the key of `get`, `put`, `del` (`--flags` don't count) | keys |
+| Ahnlich, Ahnlich AI | the store of `GETSTORE `, `LISTSTOREENTRIES `… and after `IN ` | stores |
+| Faiss | the index after `search`, `info`, `add` and the other commands that take an existing one (not `create`) | indices |
+
+A key with spaces or quotes goes in quoted (`"my key"`). The explorer loads
+only part of a big keyspace: reaching the slot asks the server for the keys
+that start with what you typed.
 
 In Cypher (Neo4j, HelixDB), completion offers the graph's names where a
 query takes one:
