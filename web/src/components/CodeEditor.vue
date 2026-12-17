@@ -45,6 +45,7 @@ import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
   type NameNode,
 } from '../composables/sqlCompletion';
+import { consoleNameCompletion } from '../composables/consoleCompletion';
 import { collectionCompletion, functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
 import { VIM_SETTING, bindingLabel, commandDef, commandForEvent, defaultBinding, freedDefault, keyOfEvent, recordingKeys, registerCommand, runCommand } from '../composables/commands';
 import { useSettingsStore } from '../stores/settings';
@@ -85,6 +86,9 @@ const props = withDefaults(defineProps<{
    *  like `schema` (null: not loaded yet); only on engines whose queries
    *  read them (`cross_database`). */
   databases?: Record<string, Record<string, string[]> | null>;
+  /** The connection's database names, for the HTTP consoles whose request
+   *  names one (CouchDB's `POST /db/_find`). */
+  databaseNames?: string[];
   placeholder?: string;
   /** "Calidad de código": the problems of a text (QueryView asks the
    *  backend). Null: no marks. */
@@ -141,7 +145,7 @@ const props = withDefaults(defineProps<{
    *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
   syntaxCheck?: boolean;
 }>(), {
-  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
 });
@@ -512,11 +516,16 @@ function graphqlExtension(): Extension {
  *  database's collections (functionCompletion.collectionCompletion). The
  *  store knows only the collections loaded so far: reaching `db.` asks for
  *  them (`needPrefix`, opening the connection first with `needNames`), and
- *  the list opens again when they arrive if the cursor stayed. */
+ *  the list opens again when they arrive if the cursor stayed. The HTTP
+ *  consoles (Elasticsearch, Solr, Qdrant, Milvus, Pinecone, Chroma, CouchDB)
+ *  get the index, collection or database where their request names one
+ *  (composables/consoleCompletion.ts), asked for the same way. */
 function jsonExtension(): Extension {
   const support = json();
   const source = (ctx: CompletionContext): CompletionResult | null => {
-    const result = collectionCompletion(ctx, Object.keys(props.schema));
+    const objects = Object.keys(props.schema);
+    const request = consoleNameCompletion(ctx, props.driverId, { objects, databases: props.databaseNames });
+    const result = request ?? collectionCompletion(ctx, objects);
     if (!result) return null;
     const n = names();
     if (!result.options.length && !n.namesAsked) {
@@ -524,6 +533,8 @@ function jsonExtension(): Extension {
       reopenAt = ctx.pos;
       emit('needNames');
     }
+    // The connection's databases are all known once it's open: nothing to search.
+    if (request?.names === 'databases') return result.options.length ? result : null;
     const typed = ctx.state.sliceDoc(result.from, ctx.pos);
     const asked = `\u0002${typed.toLowerCase()}`;
     if (!n.asked.has(asked)) {
@@ -1119,7 +1130,7 @@ watch(() => [props.language, props.dialect], () => {
   view?.dispatch({ effects: lang.reconfigure(languageExt()) });
 });
 // New names: the sources read them when asked (names()), nothing to rebuild.
-watch(() => [props.schema, props.databases], () => {
+watch(() => [props.schema, props.databases, props.databaseNames], () => {
   if (!view) return;
   // The columns asked for after a dot arrived: show them if the cursor stayed.
   const at = reopenAt;

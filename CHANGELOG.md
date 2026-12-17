@@ -8,6 +8,7 @@
 
 ### Fixes
 
+- **HTTP consoles: completion of index and collection names:** in Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus and CouchDB, completion offered no names in a request. It now lists the indices or collections where the request names one (after `GET /`, `/solr/`, `/collections/` or `/indexes/`, in Milvus's `"collectionName"`, and CouchDB's databases after the method), filtered as you type and asked of the server when they aren't loaded yet.
 - **MongoDB: completion after `db.` lists the collections:** typing `db.` in a MongoDB query only offered the shell's methods. It now lists the database's collections first, filtered as you type, and asks the server for them when they aren't loaded yet. A collection whose name isn't a plain identifier goes in as `db.getCollection("name")`.
 
 ## [1.10.0] - 2026-12-15
