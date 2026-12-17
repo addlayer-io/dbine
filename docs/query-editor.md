@@ -377,7 +377,9 @@ completed as keywords, not as functions.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The
-  q-sql and control words stay keywords.
+  q-sql and control words stay keywords. Right after a query's `from`
+  (`select`, `exec`, `update`, `delete`) the list opens by itself with the
+  tables.
 
 - **SQL lines of the Elasticsearch, OpenSearch, Open Distro and Solr
   consoles.** A line starting with `SELECT`, `SHOW`, `DESCRIBE` or `DESC`
@@ -743,7 +745,9 @@ files before they have a connection.
   only that `EVALUATE`, with the unit's `DEFINE`.
 - **Completion.** The tables, columns and measures come from the explorer,
   and the functions from the model's catalog
-  ([function completion](#function-completion)).
+  ([function completion](#function-completion)). Right after `EVALUATE `
+  the list opens by itself with the tables; elsewhere an empty word waits
+  for ⌃Space.
   - After `'`: the model's tables and the `DEFINE TABLE` names of the unit;
     picking one closes the quote.
   - After `'Table'[` or `Table[`: that table's columns, then its measures.

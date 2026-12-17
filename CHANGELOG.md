@@ -4,6 +4,7 @@
 
 ### Improvements
 
+- **Power BI and kdb+: the table list opens as you type:** after DAX's `EVALUATE ` and after q's `select … from ` (also `exec`, `update`, `delete`), the list of tables only opened with Ctrl+Space. It now opens by itself there, as it does after SQL's `FROM`.
 - **Phone app: the connections in their folders:** the phone showed every connection of the computer in one list. It now shows the folders of DBine's explorer, in the same order: tap a folder to go in, and the back button goes up one. Searching looks in every folder and shows where each result is, and a connection without its own color takes its folder's. It needs DBine on the computer and the phone app both updated; with an older one the list stays flat.
 
 ### Fixes
