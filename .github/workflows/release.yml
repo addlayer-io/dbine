@@ -73,6 +73,10 @@ jobs:
         run: |
           python3 scripts/test_portable_exe.py
           python3 scripts/test_deb_xz.py
+      - name: Tests of the driver index and prune scripts
+        run: |
+          python3 scripts/test_driver_index.py
+          python3 scripts/test_prune.py
       - id: route
         shell: bash
         env:
@@ -231,17 +235,44 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
+  # Room in the `drivers` release (GitHub's 1000 assets) for this version's
+  # new hosts, before any build uploads them: the prune after publishing
+  # comes too late when a release adds many (1.10.0 hit the cap halfway).
+  # It deletes only what that prune would, with this version counted in the
+  # last five, and fails here, before the builds, if that isn't enough.
+  drivers-room:
+    permissions:
+      contents: write
+    needs: route
+    if: needs.route.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: drivers-prune
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Make room for the new driver hosts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ needs.route.outputs.tag }}
+        run: python3 scripts/prune-driver-assets.py --keep 5 --make-room --releasing "$TAG" --ref "$GITHUB_SHA"
+
   build:
     permissions:
       contents: write
-    needs: [route, driver-shards]
+    needs: [route, driver-shards, drivers-room]
     # A run that fills a draft release (a tag run, or a stage) needs every
     # shard. A plain dry run goes on anyway and builds here the drivers a
     # failed shard didn't leave.
     # That only gets it past a passing failure (a lost runner): a driver that
     # doesn't compile or runs out of memory fails again in "Build new driver
     # versions", before the app build.
-    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.draft != 'true') }}
+    # A publishing run also needs room for its driver hosts (drivers-room).
+    if: ${{ !cancelled() && needs.route.result == 'success' && (needs.driver-shards.result == 'success' || needs.route.outputs.draft != 'true') && (needs.drivers-room.result == 'success' || needs.route.outputs.publish != 'true') }}
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     environment: ${{ matrix.environment }}

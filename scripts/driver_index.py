@@ -56,6 +56,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE = "drivers"
+# GitHub holds at most this many assets in a release. Replacing the index
+# (json, .sig, .gz with --clobber) needs free slots while it runs: at the cap
+# the upload fails after taking the old file away, so it isn't tried there.
+CAP = 1000
+INDEX_SLOTS = 3
 # A signed index is trusted for this long (plus the app's grace, a week):
 # a mirror can't keep serving one forever. The `drivers-index-refresh`
 # workflow re-signs every index weekly, well before it runs out.
@@ -413,6 +418,9 @@ def update_published(target, change, work, dry_run=False, signer=None, conf=DEFA
             print(f"index-{target}.json: {n} cambios (simulado, no se sube)", flush=True)
             return index
         sign(out, signer, conf)
+        free = CAP - len(release_assets()[1])
+        if free < INDEX_SLOTS:
+            raise Fail(f"el release {RELEASE} tiene {CAP - free} de {CAP} archivos: subir index-{target}.json necesita {INDEX_SLOTS} lugares libres (prune-driver-assets.py --make-room)")
         gh("release", "upload", RELEASE, str(out), str(out) + ".sig", str(gz), "--clobber")
         print(f"index-{target}.json: {n} cambios subidos (seq {index['seq']})", flush=True)
         time.sleep(settle)
