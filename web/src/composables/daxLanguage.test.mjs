@@ -276,7 +276,7 @@ test('after DEFINE MEASURE or COLUMN: only the tables, the new name\'s own comes
 test('nothing in strings, comments, numbers, dotted names or where a name is given', () => {
   for (const text of [
     'EVALUATE { "Sa‸', '// Sa‸', '-- Sa‸', '/* Sa‸', 'EVALUATE { 12‸', 'EVALUATE INFO.V‸', 'DEFINE VAR to‸', 'DEFINE TABLE to‸',
-    'DEFINE FUNCTION f‸', 'EVALUATE ‸', "EVALUATE 'Sales'‸",
+    'DEFINE FUNCTION f‸', "EVALUATE 'Sales'‸",
     // A user-defined function's parameters and their types.
     'DEFINE FUNCTION f = (S‸', 'DEFINE FUNCTION f = (a : SCALAR, S‸', 'DEFINE FUNCTION f = (x : S‸', 'DEFINE FUNCTION Local.Add = (\n\ta,\n\tS‸',
   ]) {
@@ -396,4 +396,14 @@ test('no :name parameters, and its own snippets', () => {
   assert.deepEqual(abbrs, ['ev', 'def', 'sc', 'topn', 'calc', 'var', 'info', 'cmp']);
   // Every snippet body parses as CodeMirror's template (no nested fields).
   for (const s of snippetsFor(powerbi, [])) assert.ok(!/\$\{\d+:[^}]*\$\{/.test(s.body), s.abbr);
+});
+
+test('after EVALUATE the tables open without asking', () => {
+  for (const text of ['EVALUATE ‸', 'evaluate ‸', 'DEFINE VAR x = 1\nEVALUATE\n‸']) {
+    const l = labels(complete(text));
+    assert.ok(l.includes('Sales'), text);
+  }
+  // Elsewhere an empty word still waits for ⌃Space.
+  assert.equal(complete('DEFINE VAR x = 1 ‸').result, null);
+  assert.equal(complete('EVALUATE Sales ‸').result, null);
 });
