@@ -382,6 +382,18 @@ has to be updated.
 
 It runs after an app release and after a driver release, one at a time.
 
+**Room before publishing:** pruning after a release comes too late when the
+release itself adds more hosts than there is room for. So every publish first
+runs it with `--make-room`, before any host goes up: in an app release (and its
+promotion) for the new hosts of that version's catalog, in a driver release for
+one host per platform, plus the slots the index rewrite needs. If there is room
+it does nothing; otherwise it prunes as above with the version being released
+counted among the last five (its fail-safe check moves to the version before,
+whose hosts are all there), and if that still isn't enough it fails before the
+upload. Hosts no index lists go first, so a prune at the cap frees room before
+it rewrites an index; an index is never replaced while the release lacks room
+for it.
+
 ## Environment variables
 
 | Variable | What it does |

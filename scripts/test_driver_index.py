@@ -313,6 +313,15 @@ class UpdatePublished(unittest.TestCase):
         self.assertEqual(self.uploads, 2)
         self.assertEqual(sorted(self.published["drivers"]), ["mysql", "other", "pg"])
 
+    def test_refuses_to_replace_the_index_at_the_cap(self):
+        # At GitHub's 1000 assets, --clobber took the old index away and then
+        # couldn't upload the new one (1.10.0's prune): not tried there.
+        full = {f"h{i}.gz": {} for i in range(di.CAP - di.INDEX_SLOTS + 1)}
+        with mock.patch.object(di, "release_assets", lambda: ("o/r", full)):
+            with self.assertRaisesRegex(di.Fail, "lugares libres"):
+                di.update_published("t", lambda i: di.merge(i, self.local(), ["pg.gz"]), self.tmp)
+        self.assertEqual(self.uploads, 0)
+
     def test_dry_run_uploads_nothing(self):
         index = di.update_published("t", lambda i: di.merge(i, self.local(), ["pg.gz"]), self.tmp, dry_run=True)
         self.assertEqual(self.uploads, 0)

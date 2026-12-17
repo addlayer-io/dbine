@@ -145,10 +145,32 @@ jobs:
   # Only once every target built: a driver goes out everywhere or nowhere.
   # The host files first, then the index (merged into the one published
   # now, signed with the updater key, with its .sig and its .gz).
-  publish:
+  # Room in the `drivers` release (GitHub's 1000 assets) for this driver's
+  # hosts, one per target, before any upload (release.yml, drivers-room).
+  room:
     permissions:
       contents: write
     needs: [route, build]
+    if: needs.route.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: drivers-prune
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Make room for the new hosts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: python3 scripts/prune-driver-assets.py --keep 5 --make-room --need 4
+
+  publish:
+    permissions:
+      contents: write
+    needs: [route, build, room]
     if: needs.route.outputs.publish == 'true'
     name: publish ${{ matrix.target }}
     runs-on: ubuntu-latest
