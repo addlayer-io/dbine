@@ -793,6 +793,100 @@ export function collectionCompletion(ctx: CompletionContext, collections: readon
   return { from: word.from, options, validFor: /^\w*$/ };
 }
 
+// -- the graph's names in Cypher -----------------------------------------------------------------
+/** What the graph knows: its labels, its relationship types, and each one's
+ *  properties (undefined: not loaded yet). */
+export interface GraphNames {
+  labels: readonly string[];
+  relationships: readonly string[];
+  properties: (name: string) => readonly string[] | undefined;
+}
+
+export interface CypherNames {
+  result: CompletionResult | null;
+  /** A label or type whose properties the slot needs and aren't loaded. */
+  needColumns?: string;
+  /** The slot takes labels or types and none are known yet. */
+  needNames?: boolean;
+}
+
+const CYPHER_IDENT = /^[A-Za-z_]\w*$/;
+const cypherName = (name: string, type: string): Completion =>
+  CYPHER_IDENT.test(name) ? { label: name, type, boost: 1 } : { label: name, type, boost: 1, apply: `\`${name.replace(/`/g, '``')}\`` };
+/** A name in a pattern, bare or in backticks (masked inside: blanks). */
+const C_NAME = String.raw`(?:[A-Za-z_]\w*|\`[^\`]*\`)`;
+/** The colon of a label or type expression up to the cursor: `:`, `:A:`,
+ *  `:A|`, `:A&!`, `:A|:`. */
+const LABEL_SLOT = new RegExp(String.raw`:\s*!?\s*(?:${C_NAME}\s*[:|&]\s*:?\s*!?\s*)*$`);
+
+/** The first label or type a pattern gives `variable` in `text` (masked;
+ *  the name read from `source`, the same text unmasked). */
+function boundTo(variable: string, text: string, source: string): string | null {
+  const m = new RegExp(String.raw`[(\[]\s*${variable}\s*:\s*!?\s*(${C_NAME})`).exec(text);
+  if (!m) return null;
+  const at = m.index + m[0].length - m[1].length;
+  const name = source.slice(at, at + m[1].length);
+  return name.startsWith('`') ? name.slice(1, -1).replace(/``/g, '`') : name;
+}
+
+/** Cypher's names where a query takes one: labels after a node pattern's
+ *  colon (`(n:`, `:A|`, and a predicate's `WHERE n:`), relationship types
+ *  after a relationship pattern's (`-[r:`), and the properties of the label
+ *  or type a variable is bound to after `n.` and in a pattern's map
+ *  (`(n:Person {`). Null where none goes (a string, a comment, a map's
+ *  value, an unbound variable: functions may go there). */
+export function cypherNameCompletion(ctx: CompletionContext, graph: GraphNames): CypherNames {
+  const none: CypherNames = { result: null };
+  const word = ctx.matchBefore(/\w*$/) ?? { from: ctx.pos, text: '' };
+  const from = readFrom(ctx, word.from);
+  const source = ctx.state.sliceDoc(from, word.from);
+  const scan = scanCode(source, LEX.cypher);
+  if (scan.inside !== 'code') return none;
+  // The statement the cursor is in.
+  const start = scan.masked.lastIndexOf(';') + 1;
+  const text = scan.masked.slice(start);
+  const raw = source.slice(start);
+  const result = (options: Completion[]): CompletionResult => ({ from: word.from, options, validFor: /^\w*$/ });
+  const properties = (name: string): CypherNames => {
+    const props = graph.properties(name);
+    return props ? { result: result(props.map((p) => ({ label: p, type: 'property', boost: 1 }))) } : { result: result([]), needColumns: name };
+  };
+  const open = openBracket(text);
+
+  // A label or a relationship type.
+  if (LABEL_SLOT.test(text)) {
+    const colon = text.length - (LABEL_SLOT.exec(text)?.[0].length ?? 0);
+    if (open?.ch === '{') {
+      // A map's key (`{name:`) is no label: its value follows.
+      const inMap = text.slice(open.at + 1, colon);
+      if (/^\s*(?:[^,]*,)*\s*\w+\s*$/.test(inMap) && !/[()[\]]/.test(inMap)) return none;
+    }
+    // `-` before `[` makes a relationship pattern; a `[` alone is a list.
+    const relationship = open?.ch === '[' && /[-<]\s*$/.test(text.slice(0, open.at));
+    const names = relationship ? graph.relationships : graph.labels;
+    if (!names.length) return { result: result([]), needNames: true };
+    return { result: result(names.map((n) => cypherName(n, relationship ? 'type' : 'class'))) };
+  }
+
+  // A property after a bound variable's dot.
+  const dot = /(?<![\w.$`])([A-Za-z_]\w*)\s*\.\s*$/.exec(text);
+  if (dot) {
+    const name = boundTo(dot[1], text, raw);
+    return name ? properties(name) : none;
+  }
+
+  // A key in a pattern's map: `(n:Person {`, `{name: 'x', `.
+  if (open?.ch === '{' && /^(?:[^,:]*:[^,]*,)*\s*$/.test(text.slice(open.at + 1))) {
+    const m = new RegExp(String.raw`[(\[]\s*(?:[A-Za-z_]\w*)?\s*:\s*!?\s*(${C_NAME})(?:\s*[:|&]\s*!?\s*${C_NAME})*\s*$`).exec(text.slice(0, open.at));
+    if (m) {
+      const at = m.index + m[0].length - m[0].slice(m[0].indexOf(m[1], m[0].indexOf(':'))).length;
+      const label = raw.slice(at, at + m[1].length);
+      return properties(label.startsWith('`') ? label.slice(1, -1).replace(/``/g, '`') : label);
+    }
+  }
+  return none;
+}
+
 // -- the source -----------------------------------------------------------------------------------
 /** The catalog's entries that fit where the cursor is, or null. `dialect`:
  *  the editor's, for how SQL comments nest (sqlLexer.ts). */

@@ -8,6 +8,7 @@
 
 ### Fixes
 
+- **Neo4j and HelixDB: completion of labels, relationship types and properties:** completion in a Cypher query offered only functions. It now lists the labels after a node pattern's colon (`(n:`, `WHERE n:`), the relationship types after a relationship pattern's (`-[r:`), and the properties of the label or type a variable is bound to after its dot (`n.`) and in a pattern's map (`(n:Person {`). A name that isn't a plain identifier goes in backticks, and names not loaded yet are asked of the server.
 - **HTTP consoles: completion of index and collection names:** in Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus and CouchDB, completion offered no names in a request. It now lists the indices or collections where the request names one (after `GET /`, `/solr/`, `/collections/` or `/indexes/`, in Milvus's `"collectionName"`, and CouchDB's databases after the method), filtered as you type and asked of the server when they aren't loaded yet.
 - **MongoDB: completion after `db.` lists the collections:** typing `db.` in a MongoDB query only offered the shell's methods. It now lists the database's collections first, filtered as you type, and asks the server for them when they aren't loaded yet. A collection whose name isn't a plain identifier goes in as `db.getCollection("name")`.
 

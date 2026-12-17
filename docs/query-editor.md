@@ -614,7 +614,7 @@ without them `Error::Unsupported`, which the Tauri command
 `routine_parameters` turns into an empty list. A read-only session forwards
 it, and the plugin protocol carries it as `Call::RoutineParameters`.
 
-## Names in document and HTTP consoles
+## Names in document, graph and HTTP consoles
 
 Outside SQL, completion offers the database's own names where a request
 names one:
@@ -628,6 +628,21 @@ names one:
 | Pinecone | after `/indexes/` | indexes |
 | Milvus | in the body's `"collectionName": "` | collections and aliases |
 | CouchDB | the path right after the method | the connection's databases |
+
+In Cypher (Neo4j, HelixDB), completion offers the graph's names where a
+query takes one:
+
+| Where | Names |
+|---|---|
+| after a node pattern's colon (`(n:`, `(:`, `:A:`, `:A\|`, `:A&!`) and a label predicate (`WHERE n:`) | labels |
+| after a relationship pattern's colon (`-[r:`, `<-[:A\|`) | relationship types |
+| after `n.`, where the query binds `n` to a label or type (`(n:Person)`, `[r:ACTED_IN]`) | that label's or type's properties |
+| a key in a pattern's map (`(n:Person {`, `{name: 'x', `) | the label's properties |
+
+A name that isn't a plain identifier goes in backticks (`` `Big Thing` ``).
+No names are offered in a map's value, a string or a comment, or after the
+dot of a variable bound to no label (functions such as `apoc.` go there).
+A label whose properties aren't loaded yet asks the server for them.
 
 The list filters as you type. A path segment that starts with `_` is the
 engine's API (`/_cat`, `/_all_dbs`), so no names are offered there. A name
