@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixes
+
+- **MongoDB: completion after `db.` lists the collections:** typing `db.` in a MongoDB query only offered the shell's methods. It now lists the database's collections first, filtered as you type, and asks the server for them when they aren't loaded yet. A collection whose name isn't a plain identifier goes in as `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### New

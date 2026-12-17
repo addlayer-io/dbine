@@ -772,6 +772,27 @@ function jsonCompletion(ctx: CompletionContext, index: FunctionIndex): Completio
   return { from: word.from, options: own.length ? own : index.methodOptions, validFor: /^\w*$/ };
 }
 
+// -- the MongoDB shell's collections ------------------------------------------------------------
+/** A collection name the shell takes after `db.` as is. */
+const SHELL_IDENT = /^[A-Za-z_$][\w$]*$/;
+
+/** Right after `db.` (the shell's database, not `x.db.` or `mydb.`), outside
+ *  strings and comments: the database's collections, above the shell's
+ *  methods the catalog offers there. A name that is no identifier
+ *  (`order-items`) goes in as `getCollection("order-items")`. With no
+ *  names known, an empty list: the slot is reached, the names are missing. */
+export function collectionCompletion(ctx: CompletionContext, collections: readonly string[]): CompletionResult | null {
+  const word = ctx.matchBefore(/\w*$/) ?? { from: ctx.pos, text: '' };
+  const from = readFrom(ctx, word.from, JSON_TOKENS);
+  const scan = scanCode(ctx.state.sliceDoc(from, word.from), LEX.json);
+  if (scan.inside !== 'code') return null;
+  const db = /(?<![\w$])db\s*\.\s*$/.exec(scan.masked);
+  if (!db || /\.\s*$/.test(scan.masked.slice(0, db.index))) return null;
+  const options: Completion[] = collections.map((name) =>
+    SHELL_IDENT.test(name) ? { label: name, type: 'class', boost: 1 } : { label: name, type: 'class', boost: 1, apply: `getCollection(${JSON.stringify(name)})` });
+  return { from: word.from, options, validFor: /^\w*$/ };
+}
+
 // -- the source -----------------------------------------------------------------------------------
 /** The catalog's entries that fit where the cursor is, or null. `dialect`:
  *  the editor's, for how SQL comments nest (sqlLexer.ts). */

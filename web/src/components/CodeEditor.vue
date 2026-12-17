@@ -45,7 +45,7 @@ import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
   type NameNode,
 } from '../composables/sqlCompletion';
-import { functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
+import { collectionCompletion, functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
 import { VIM_SETTING, bindingLabel, commandDef, commandForEvent, defaultBinding, freedDefault, keyOfEvent, recordingKeys, registerCommand, runCommand } from '../composables/commands';
 import { useSettingsStore } from '../stores/settings';
 import type { HoverItem, TableHoverState, TableHoverTarget } from '../composables/tableHover';
@@ -507,12 +507,41 @@ function graphqlExtension(): Extension {
   return [graphqlLanguage, graphqlLanguage.data.of({ autocomplete: source })];
 }
 
+/** JSON (the MongoDB shell, the other document engines): the catalog's
+ *  operators and methods come from `functionsAt`; after `db.`, the
+ *  database's collections (functionCompletion.collectionCompletion). The
+ *  store knows only the collections loaded so far: reaching `db.` asks for
+ *  them (`needPrefix`, opening the connection first with `needNames`), and
+ *  the list opens again when they arrive if the cursor stayed. */
+function jsonExtension(): Extension {
+  const support = json();
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const result = collectionCompletion(ctx, Object.keys(props.schema));
+    if (!result) return null;
+    const n = names();
+    if (!result.options.length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+    const asked = `\u0002${typed.toLowerCase()}`;
+    if (!n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needPrefix', typed);
+    }
+    return result.options.length ? result : null;
+  };
+  return [support, support.language.data.of({ autocomplete: source })];
+}
+
 function languageExt(): Extension {
   if (props.dialect === 'q') return qExtension();
   switch (props.language) {
     case 'dax': return daxExtension();
     case 'graphql': return graphqlExtension();
-    case 'json': return json();
+    case 'json': return jsonExtension();
     case 'cql': return sqlLanguage(Cassandra);
     case 'sql': return sqlLanguage(DIALECTS[props.dialect] ?? StandardSQL);
     default: return [];

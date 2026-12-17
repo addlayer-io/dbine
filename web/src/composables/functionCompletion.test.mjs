@@ -21,7 +21,7 @@ const { json } = await import('@codemirror/lang-json');
 const { ensureSyntaxTree } = await import('@codemirror/language');
 const {
   functionCompletion, functionFlavor, functionIndex, matchShown, scanCode, withoutFunctionNames, exprSlot, tableSlotKind, offersAny, LOOK_BACK,
-  consoleSqlFrom, execStyle, procedureCompletion, procedureKeyword, procedureSlot, procedureSnippet,
+  consoleSqlFrom, execStyle, procedureCompletion, procedureKeyword, procedureSlot, procedureSnippet, collectionCompletion,
 } = await import('./functionCompletion.ts');
 const { qCompletion } = await import('./qLanguage.ts');
 
@@ -761,4 +761,39 @@ test('procedures after EXEC and CALL, with their parameters', () => {
   // Procedures are never offered where an expression or a table goes.
   assert.deepEqual(labels(functionCompletion(ctxOf('SELECT cer‸'), idx, 'sql')), ['upper']);
   assert.equal(functionCompletion(ctxOf('SELECT * FROM cer‸'), idx, 'sql'), null);
+});
+
+// -- the MongoDB shell's collections ----------------------------------------------------------
+const collAt = (text, names = ['resumen', 'orders', 'order-items'], explicit = false) =>
+  collectionCompletion(ctxOf(text, { lang: json().language, explicit }), names);
+
+test('`db.` offers the database\'s collections, as you type', () => {
+  assert.deepEqual(labels(collAt('db.‸')), ['resumen', 'orders', 'order-items']);
+  assert.deepEqual(labels(collAt('db.‸', ['resumen'])), ['resumen']);
+  const r = collAt('db.res‸');
+  assert.equal(r.from, 3);
+  assert.ok(r.validFor.test('resu'));
+  assert.ok(r.options.every((o) => o.type === 'class'));
+  // Collections rank above the shell's methods (`db.createCollection`).
+  assert.ok(r.options.every((o) => (o.boost ?? 0) > 0));
+  // In a script, after other statements and inside an expression.
+  assert.deepEqual(labels(collAt('db.a.find({})\nvar n = db.‸')), ['resumen', 'orders', 'order-items']);
+  assert.deepEqual(labels(collAt('  db . ‸')), ['resumen', 'orders', 'order-items']);
+  assert.deepEqual(labels(collAt('function f() { return db.‸')), ['resumen', 'orders', 'order-items']);
+  assert.deepEqual(labels(collAt('[db.‸')), ['resumen', 'orders', 'order-items']);
+});
+
+test('a collection whose name is no identifier goes through getCollection', () => {
+  const r = collAt('db.‸');
+  assert.equal(r.options.find((o) => o.label === 'resumen').apply, undefined);
+  assert.equal(r.options.find((o) => o.label === 'order-items').apply, 'getCollection("order-items")');
+  assert.equal(collAt('db.‸', ['say "hi"']).options[0].apply, 'getCollection("say \\"hi\\"")');
+});
+
+test('collections only right after `db.`', () => {
+  for (const text of ['db.orders.‸', 'db.orders.fi‸', 'mydb.‸', 'x.db.‸', 'x. db.‸', 'mydb .‸', '"db.‸', "'db.‸", '// db.‸', 'db‸', '{ "a": "db.‸" }']) {
+    assert.equal(collAt(text), null, text);
+  }
+  // No names known yet: the slot is reached, with nothing to offer (the editor asks for them).
+  assert.deepEqual(collAt('db.‸', []).options, []);
 });
