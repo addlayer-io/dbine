@@ -104,3 +104,14 @@ test('other engines and other lines: nothing', () => {
   assert.equal(at('elasticsearch', 'SELECT * FROM ‸'), null);
   assert.equal(at('elasticsearch', '# GET /‸'), null);
 });
+
+test('Faiss: the index after a command that takes one', () => {
+  assert.deepEqual(labels(at('faiss', 'search ‸')), OBJECTS);
+  assert.deepEqual(labels(at('faiss', 'info ‸')), OBJECTS);
+  assert.deepEqual(labels(at('faiss', '# a comment\nRANGE_SEARCH do‸')), OBJECTS);
+  assert.equal(at('faiss', 'search do‸').from, 7);
+  assert.deepEqual(labels(at('faiss', 'drop ‸')), OBJECTS);
+  for (const text of ['create ‸', 'list ‸', 'search docs ‸', 'search docs {"k": ‸', 'restore ‸', '‸', 'sea‸', '# search ‸']) {
+    assert.equal(at('faiss', text), null, text);
+  }
+});
