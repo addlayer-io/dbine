@@ -176,6 +176,12 @@ jobs:
         working-directory: web
         run: node --test $(find src -name '*.test.mjs' | sort)
 
+      # The phone app's unit tests (mobile/src/**/*.test.mjs: the connection
+      # folders). They import no package: no npm install.
+      - name: Phone app unit tests
+        working-directory: mobile
+        run: node --test $(find src -name '*.test.mjs' | sort)
+
   # Format and Clippy, side by side with the tests. When `rust` is true. Clippy only checks (no
   # binaries), so it needs no extra disk.
   clippy:

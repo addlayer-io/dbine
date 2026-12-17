@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Buscar conexão",
+    "noMatch": "Nenhuma conexão corresponde.",
     "none": "O DBine não tem conexões salvas.",
     "loading": "Carregando…",
+    "back": "Voltar",
     "thisPhone": "Este celular: {{code}}",
     "unpair": "Desvincular",
     "unpairConfirm": "Desvincular este celular? Para usá-lo de novo, é preciso escanear um código novo.",

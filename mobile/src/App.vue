@@ -8,6 +8,7 @@ import PairView from './views/PairView.vue';
 import ConnectionsView from './views/ConnectionsView.vue';
 import ConnectionView from './views/ConnectionView.vue';
 import ActivityView from './views/ActivityView.vue';
+import { historyState, type Place } from './folderTree';
 
 // Pairing first; then two sections at the bottom (connections, activity),
 // and a connection's own screen above them.
@@ -15,6 +16,34 @@ import ActivityView from './views/ActivityView.vue';
 const status = ref<Status | null>(null);
 const open = ref<ConnectionItem | null>(null);
 const canKill = ref(false);
+/** The connection folder shown (ids from the top, ConnectionsView). */
+const path = ref<string[]>([]);
+
+// Entering a folder or a connection is a step in the page's history, so
+// the phone's back button (which goes back in it while it can) leaves the
+// connection, then goes up a folder at a time, and only then the app.
+function enterFolder(id: string) {
+  path.value = [...path.value, id];
+  history.pushState(historyState(path.value, false), '');
+}
+function openConnection(c: ConnectionItem, k: boolean) {
+  open.value = c;
+  canKill.value = k;
+  history.pushState(historyState(path.value, true), '');
+}
+/** Back the way the steps came (the arrows and the header's folders). */
+function back(steps = 1) {
+  if (steps > 0) history.go(-steps);
+}
+/** The bottom bar leaves an open connection the way back does. */
+function leaveConnection() {
+  if (open.value) back();
+}
+window.addEventListener('popstate', (e) => {
+  const place = (e.state ?? historyState([], false)) as Place;
+  path.value = [...place.path];
+  if (!place.open) open.value = null;
+});
 const section = ref<'connections' | 'activity'>('connections');
 const { t } = useTranslation();
 /** A pairing link that opened the app. */
@@ -45,6 +74,7 @@ async function refresh() {
 
 async function unpaired() {
   open.value = null;
+  path.value = [];
   await api.unpair();
   await refresh();
 }
@@ -67,19 +97,22 @@ onMounted(async () => {
     <PairView v-if="!status.paired" :code="link" @paired="paired" @cancel-link="link = null" />
     <template v-else>
       <main class="main">
-        <ConnectionView v-if="open" :conn="open" :can-kill="canKill" @back="open = null" />
+        <ConnectionView v-if="open" :conn="open" :can-kill="canKill" @back="back()" />
         <ConnectionsView
           v-else-if="section === 'connections'"
           :desktop="status.desktop ?? ''"
           :fingerprint="status.fingerprint ?? ''"
-          @open="(c, k) => { open = c; canKill = k; }"
+          :path="path"
+          @open="openConnection"
+          @enter="enterFolder"
+          @up="back"
           @unpair="unpaired"
         />
         <ActivityView v-else />
       </main>
       <nav class="nav">
-        <button :class="{ on: section === 'connections' && !open }" @click="section = 'connections'; open = null">{{ $t('nav.connections') }}</button>
-        <button :class="{ on: section === 'activity' && !open }" @click="section = 'activity'; open = null">{{ $t('nav.activity') }}</button>
+        <button :class="{ on: section === 'connections' && !open }" @click="section = 'connections'; leaveConnection()">{{ $t('nav.connections') }}</button>
+        <button :class="{ on: section === 'activity' && !open }" @click="section = 'activity'; leaveConnection()">{{ $t('nav.activity') }}</button>
       </nav>
     </template>
   </template>

@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Cerca connessione",
+    "noMatch": "Nessuna connessione corrisponde.",
     "none": "DBine non ha connessioni salvate.",
     "loading": "Caricamento…",
+    "back": "Indietro",
     "thisPhone": "Questo telefono: {{code}}",
     "unpair": "Dissocia",
     "unpairConfirm": "Dissociare questo telefono? Per usarlo di nuovo bisogna scansionare un nuovo codice.",

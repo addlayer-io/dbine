@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "搜索连接",
+    "noMatch": "没有匹配的连接。",
     "none": "DBine 没有已保存的连接。",
     "loading": "加载中…",
+    "back": "返回",
     "thisPhone": "这部手机：{{code}}",
     "unpair": "取消配对",
     "unpairConfirm": "要取消这部手机的配对吗？再次使用需要扫描新的二维码。",
