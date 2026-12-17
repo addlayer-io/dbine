@@ -45,6 +45,7 @@ import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
   type NameNode,
 } from '../composables/sqlCompletion';
+import { commandNameCompletion } from '../composables/commandCompletion';
 import { consoleNameCompletion } from '../composables/consoleCompletion';
 import { collectionCompletion, cypherNameCompletion, functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
 import { VIM_SETTING, bindingLabel, commandDef, commandForEvent, defaultBinding, freedDefault, keyOfEvent, recordingKeys, registerCommand, runCommand } from '../composables/commands';
@@ -86,12 +87,14 @@ const props = withDefaults(defineProps<{
    *  like `schema` (null: not loaded yet); only on engines whose queries
    *  read them (`cross_database`). */
   databases?: Record<string, Record<string, string[]> | null>;
+  /** The database's object names by kind (the driver's object kinds:
+   *  `key`, `index`, `collection`, `label`…), for the languages whose slots
+   *  take a given kind (a command console's key or store, Cypher's labels
+   *  and relationship types). */
+  objectNames?: Record<string, string[]>;
   /** The connection's database names, for the HTTP consoles whose request
    *  names one (CouchDB's `POST /db/_find`). */
   databaseNames?: string[];
-  /** A graph's labels and relationship types (Cypher), apart: `schema`
-   *  holds their properties by name. */
-  graph?: { labels: string[]; relationships: string[] } | null;
   placeholder?: string;
   /** "Calidad de código": the problems of a text (QueryView asks the
    *  backend). Null: no marks. */
@@ -148,7 +151,7 @@ const props = withDefaults(defineProps<{
    *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
   syntaxCheck?: boolean;
 }>(), {
-  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], graph: null, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
 });
@@ -520,7 +523,8 @@ function graphqlExtension(): Extension {
  *  store knows only the collections loaded so far: reaching `db.` asks for
  *  them (`needPrefix`, opening the connection first with `needNames`), and
  *  the list opens again when they arrive if the cursor stayed. The HTTP
- *  consoles (Elasticsearch, Solr, Qdrant, Milvus, Pinecone, Chroma, CouchDB)
+ *  consoles (Elasticsearch, Solr, Qdrant, Milvus, Pinecone, Chroma, CouchDB,
+ *  and Faiss's commands)
  *  get the index, collection or database where their request names one
  *  (composables/consoleCompletion.ts), asked for the same way. */
 function jsonExtension(): Extension {
@@ -560,8 +564,9 @@ function cypherExtension(): Extension {
   const source = (ctx: CompletionContext): CompletionResult | null => {
     const n = names();
     const { result, needColumns, needNames } = cypherNameCompletion(ctx, {
-      labels: props.graph?.labels ?? [],
-      relationships: props.graph?.relationships ?? [],
+      labels: props.objectNames.label ?? [],
+      // Neo4j's `relationship` kind, HelixDB's `edge`.
+      relationships: [...(props.objectNames.relationship ?? []), ...(props.objectNames.edge ?? [])],
       properties: (name) => (props.schema[name]?.length ? props.schema[name] : undefined),
     });
     if (!result) return null;
@@ -591,6 +596,48 @@ function cypherExtension(): Extension {
   return EditorState.languageData.of(() => [{ autocomplete: source }]);
 }
 
+/** Command consoles (Redis, Valkey, Dragonfly, etcd, Ahnlich): the keys,
+ *  search indexes or stores where the command's syntax in the catalog
+ *  takes one (composables/commandCompletion.ts); the commands themselves
+ *  come from `functionsAt`. The explorer knows only part of a big keyspace:
+ *  the names holding what's typed are asked of the server (`needPrefix`,
+ *  opening the connection first with `needNames`), and the list opens
+ *  again when they arrive if the cursor stayed. */
+function commandExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    // The arguments' syntax is the catalog's: read it first, and the list
+    // opens again when it arrives if the cursor stayed.
+    if (props.functions === null) {
+      functionsReopenAt = ctx.pos;
+      askFunctions();
+      return null;
+    }
+    const byKind = props.objectNames;
+    const result = commandNameCompletion(ctx, props.functions, {
+      key: byKind.key ?? [],
+      index: byKind.index ?? [],
+      // Ahnlich's stores are its `collection` objects.
+      store: byKind.collection ?? [],
+    });
+    if (!result) return null;
+    const n = names();
+    if (!result.options.length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+    const asked = `\u0002${typed.toLowerCase()}`;
+    if (!n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needPrefix', typed);
+    }
+    return result.options.length ? result : null;
+  };
+  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+}
+
 function languageExt(): Extension {
   if (props.dialect === 'q') return qExtension();
   switch (props.language) {
@@ -598,6 +645,7 @@ function languageExt(): Extension {
     case 'graphql': return graphqlExtension();
     case 'json': return jsonExtension();
     case 'cypher': return cypherExtension();
+    case 'redis': return commandExtension();
     case 'cql': return sqlLanguage(Cassandra);
     case 'sql': return sqlLanguage(DIALECTS[props.dialect] ?? StandardSQL);
     default: return [];
@@ -1175,7 +1223,7 @@ watch(() => [props.language, props.dialect], () => {
   view?.dispatch({ effects: lang.reconfigure(languageExt()) });
 });
 // New names: the sources read them when asked (names()), nothing to rebuild.
-watch(() => [props.schema, props.databases, props.databaseNames, props.graph], () => {
+watch(() => [props.schema, props.databases, props.databaseNames, props.objectNames], () => {
   if (!view) return;
   // The columns asked for after a dot arrived: show them if the cursor stayed.
   const at = reopenAt;

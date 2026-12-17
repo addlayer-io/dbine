@@ -271,18 +271,13 @@ function namesIn(database: string, objs: DbObject[]): Record<string, string[]> {
 /** What completion knows of the tab's database: the tree's folders, the
  *  names searched as they're typed (`searchPrefix`), lookups. */
 const schema = computed(() => namesIn(props.tab.database, conns.knownObjects(props.tab.connectionId, props.tab.database)));
-/** Cypher: the graph's labels and relationship types apart (Neo4j's
- *  `label`/`relationship` kinds, HelixDB's `label`/`edge`); `schema` holds
- *  their properties. */
-const graph = computed(() => {
-  if (driver.value?.language !== 'cypher') return null;
-  const labels: string[] = [];
-  const relationships: string[] = [];
-  for (const o of conns.knownObjects(props.tab.connectionId, props.tab.database)) {
-    if (o.kind === 'label') labels.push(o.name);
-    else if (o.kind === 'relationship' || o.kind === 'edge') relationships.push(o.name);
-  }
-  return { labels, relationships };
+/** The database's object names by kind, for the languages whose slots take
+ *  a given kind (a command console's keys, indexes or stores, Cypher's
+ *  labels and relationship types). */
+const objectNames = computed(() => {
+  const out: Record<string, string[]> = {};
+  for (const o of conns.knownObjects(props.tab.connectionId, props.tab.database)) (out[o.kind] ??= []).push(o.name);
+  return out;
 });
 /** q completes the connection's functions and variables too (they have no
  *  columns, so they aren't in `schema`); DAX, the model's measures. */
@@ -2100,7 +2095,7 @@ function runOverflow(i: number) {
           :routines="routines"
           :databases="otherDatabases"
           :database-names="databaseNames"
-          :graph="graph"
+          :object-names="objectNames"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"

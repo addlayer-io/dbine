@@ -28,6 +28,10 @@ const PATHS: Record<string, { path: RegExp; names: ConsoleNames; api?: boolean }
   couchdb: { path: /^\/?([^/?,]*)$/, names: 'databases', api: true },
 };
 
+/** Faiss's commands that take an existing index as their first word
+ *  (`create` names a new one; `list`, `restore` and `delete_backup` none). */
+const FAISS = /^\s*(?:info|search|range_search|reconstruct|reconstruct_n|add|add_with_ids|update|remove_ids|drop_field|train|set|rename|drop|backup)\s+([^\s{]*)$/i;
+
 /** Milvus names the collection in the body: `"collectionName": "‸`. */
 const MILVUS_BODY = /"collectionName"\s*:\s*"([^"\\]*)$/;
 
@@ -38,7 +42,8 @@ const option = (label: string, apply: string): Completion =>
  *  request names one: Elasticsearch/OpenSearch's index and CouchDB's
  *  database right after the method, Solr's collection after `/solr/`,
  *  Qdrant's and Chroma's after `/collections/`, Pinecone's index after
- *  `/indexes/`, Milvus's collection in the body's `collectionName`. Null
+ *  `/indexes/`, Milvus's collection in the body's `collectionName`, Faiss's
+ *  index after a command that takes one (`search docs`). Null
  *  anywhere else; empty options when the slot is reached with no names
  *  known yet. */
 export function consoleNameCompletion(
@@ -48,6 +53,17 @@ export function consoleNameCompletion(
 ): ConsoleNameResult | null {
   const line = ctx.state.doc.lineAt(ctx.pos);
   const before = ctx.state.sliceDoc(line.from, ctx.pos);
+
+  if (driverId === 'faiss') {
+    const m = FAISS.exec(before);
+    if (!m) return null;
+    return {
+      from: ctx.pos - m[1].length,
+      options: names.objects.map((n) => option(n, n)),
+      validFor: /^[^\s{]*$/,
+      names: 'objects',
+    };
+  }
 
   if (driverId === 'milvus') {
     const m = MILVUS_BODY.exec(before);
