@@ -307,6 +307,11 @@ const otherDatabases = computed(() => {
   return out;
 });
 
+/** The connection's databases, for the consoles whose request names one
+ *  (CouchDB's `POST /db/_find`). */
+const NO_DATABASES: string[] = [];
+const databaseNames = computed(() => conns.live[props.tab.connectionId]?.databases ?? NO_DATABASES);
+
 /** Names for completion once the connection is open: the first page of
  *  the database's names (more come by prefix as they're typed). q and DAX
  *  complete every name of their (small) namespace or model, so those read
@@ -2081,6 +2086,7 @@ function runOverflow(i: number) {
           :tables="tables"
           :routines="routines"
           :databases="otherDatabases"
+          :database-names="databaseNames"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"

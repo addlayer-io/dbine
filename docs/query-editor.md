@@ -614,6 +614,29 @@ without them `Error::Unsupported`, which the Tauri command
 `routine_parameters` turns into an empty list. A read-only session forwards
 it, and the plugin protocol carries it as `Call::RoutineParameters`.
 
+## Names in document and HTTP consoles
+
+Outside SQL, completion offers the database's own names where a request
+names one:
+
+| Engine | Where | Names |
+|---|---|---|
+| MongoDB | after `db.` | collections; a name that isn't a plain identifier goes in as `db.getCollection("name")` |
+| Elasticsearch, OpenSearch | the path right after the method (`GET /`, and after a comma in `GET /a,`) | indices, aliases and data streams |
+| Solr | after `/solr/`, `/api/collections/` or `/api/cores/` | collections |
+| Qdrant, Chroma | after `/collections/` | collections (and Qdrant's aliases) |
+| Pinecone | after `/indexes/` | indexes |
+| Milvus | in the body's `"collectionName": "` | collections and aliases |
+| CouchDB | the path right after the method | the connection's databases |
+
+The list filters as you type. A path segment that starts with `_` is the
+engine's API (`/_cat`, `/_all_dbs`), so no names are offered there. A name
+that isn't a plain path segment goes in URL-encoded (`my%20docs`), and in
+Milvus's JSON with its quotes escaped. The explorer may know only part of a
+big database: reaching the slot asks the server for the names that start
+with what you typed, and the list opens again when they arrive if the
+cursor stayed.
+
 ## Compare a query with another
 
 **Comparar con…** in the editor's menu (right-click) takes the selection, or
