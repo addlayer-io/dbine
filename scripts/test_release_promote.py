@@ -205,6 +205,33 @@ class WorkflowTests(unittest.TestCase):
         gated = {name for name, block in self.blocks(text) if re.search(r"(?m)^    if: .*outputs\.publish == 'true'", block)}
         self.assertEqual(gated, rp.PUBLISH_ONLY_JOBS)
 
+    def test_a_job_the_stage_needs_runs_even_after_a_job_it_skips(self):
+        """An `if:` without a status function has an implicit success(), which a
+        skipped job anywhere up the chain of `needs` turns false. A stage skips
+        drivers-room, and build (which needs it) went on, but android-upload
+        and portable-manifest, which need build, were skipped with it."""
+        text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
+        blocks = dict(self.blocks(text))
+        needs = {}
+        for name, block in blocks.items():
+            m = re.search(r"(?m)^    needs: \[?([^\]\n]*)\]?$", block)
+            needs[name] = [n.strip() for n in m.group(1).split(",")] if m else []
+
+        def ancestors(name):
+            return set(needs[name]).union(*(ancestors(n) for n in needs[name]))
+
+        checked = []
+        for name, block in blocks.items():
+            if name in rp.PUBLISH_ONLY_JOBS or not ancestors(name) & rp.PUBLISH_ONLY_JOBS:
+                continue
+            cond = re.search(r"(?m)^    if: (.*)$", block)
+            self.assertRegex(cond.group(1) if cond else "", r"!cancelled\(\)", name)
+            # With no implicit success(), each job it needs is checked by name.
+            for needed in needs[name]:
+                self.assertIn(f"needs.{needed}.result == 'success'", cond.group(1), name)
+            checked.append(name)
+        self.assertEqual(sorted(checked), ["android-upload", "build", "portable-manifest"])
+
     def test_the_required_jobs_exist_in_release_yml(self):
         text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
         ids = {name for name, _ in self.blocks(text)}
