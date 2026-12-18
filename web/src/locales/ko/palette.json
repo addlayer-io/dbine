@@ -70,6 +70,7 @@
     "settings": {
       "sync": "동기화",
       "drivers": "드라이버",
+      "ai": "AI 어시스턴트",
       "mcp": "MCP 클라이언트(AI 어시스턴트)",
       "devices": "페어링된 휴대폰",
       "mail": "메일",
