@@ -16,7 +16,17 @@ const { CompletionContext } = await import('@codemirror/autocomplete');
 const { fluxNameCompletion } = await import('./functionCompletion.ts');
 
 const FIELDS = { cpu: ['usage_user', 'usage_system'], 'disk io': ['reads'] };
-const NAMES = { buckets: ['telegraf', 'my bucket'], measurements: ['cpu', 'mem', 'disk io'], fields: (m) => FIELDS[m] };
+/** Each bucket's measurements and fields; `archive` isn't loaded yet. */
+const BUCKETS = {
+  telegraf: { measurements: ['cpu', 'mem', 'disk io'], fields: FIELDS },
+  logs: { measurements: ['http'], fields: { http: ['status'] } },
+};
+const NAMES = {
+  buckets: ['telegraf', 'my bucket'],
+  bucket: 'telegraf',
+  measurements: (b) => BUCKETS[b]?.measurements,
+  fields: (b, m) => BUCKETS[b]?.fields[m],
+};
 
 /** `‸` marks the cursor. */
 function at(text, names = NAMES) {
@@ -37,9 +47,10 @@ test('buckets in from(bucket: "…")', () => {
 });
 
 test('measurements where _measurement is compared', () => {
-  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r._measurement == "‸')), NAMES.measurements);
-  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r["_measurement"] == "c‸")')), NAMES.measurements);
-  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r._measurement != "‸')), NAMES.measurements);
+  const telegraf = BUCKETS.telegraf.measurements;
+  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r._measurement == "‸')), telegraf);
+  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r["_measurement"] == "c‸")')), telegraf);
+  assert.deepEqual(labels(at(Q + '  |> filter(fn: (r) => r._measurement != "‸')), telegraf);
   assert.equal(at(Q + '  |> filter(fn: (r) => r._measurement == "‸').kind, 'measurement');
 });
 
@@ -63,7 +74,7 @@ test('a quote in a name is escaped', () => {
 });
 
 test('no names known yet: empty, the slot reached', () => {
-  const r = at('from(bucket: "‸', { buckets: [], measurements: [], fields: () => undefined });
+  const r = at('from(bucket: "‸', { buckets: [], bucket: 'telegraf', measurements: () => [], fields: () => undefined });
   assert.deepEqual(r.result.options, []);
   assert.equal(r.needNames, true);
 });
@@ -75,4 +86,32 @@ test('nothing elsewhere', () => {
   ]) {
     assert.equal(at(text).result, null, text);
   }
+});
+
+test('the measurements and fields of the bucket the query reads', () => {
+  const logs = 'from(bucket: "logs")\n  |> range(start: -1h)\n';
+  const r = at(logs + '  |> filter(fn: (r) => r._measurement == "‸');
+  assert.deepEqual(labels(r), ['http']);
+  assert.equal(r.bucket, 'logs');
+  assert.deepEqual(labels(at(logs + '  |> filter(fn: (r) => r._measurement == "http" and r._field == "‸')), ['status']);
+  // No from(): the tab's bucket.
+  const tab = at('filter(fn: (r) => r._measurement == "‸');
+  assert.deepEqual(labels(tab), BUCKETS.telegraf.measurements);
+  assert.equal(tab.bucket, 'telegraf');
+  // Two queries: the one the cursor is in.
+  assert.deepEqual(labels(at(logs + '\n' + Q + '  |> filter(fn: (r) => r._measurement == "‸')), BUCKETS.telegraf.measurements);
+});
+
+test('a bucket not loaded yet is asked for', () => {
+  const r = at('from(bucket: "archive")\n  |> filter(fn: (r) => r._measurement == "‸');
+  assert.deepEqual(r.result.options, []);
+  assert.equal(r.needDatabase, 'archive');
+  assert.equal(r.needNames, undefined);
+});
+
+test('another bucket\'s measurement whose fields aren\'t loaded asks for them there', () => {
+  const r = at('from(bucket: "logs")\n  |> filter(fn: (r) => r._measurement == "dns" and r._field == "‸');
+  assert.deepEqual(r.result.options, []);
+  assert.equal(r.needColumns, 'dns');
+  assert.equal(r.bucket, 'logs');
 });

@@ -888,19 +888,26 @@ export function cypherNameCompletion(ctx: CompletionContext, graph: GraphNames):
 }
 
 // -- InfluxDB's names in Flux ---------------------------------------------------------------------
-/** What InfluxDB knows: the buckets, the tab's bucket's measurements, and
- *  each measurement's field keys (undefined: not loaded yet). */
+/** What InfluxDB knows: the buckets, the tab's bucket, and each bucket's
+ *  measurements and each measurement's field keys (undefined: not loaded
+ *  yet). */
 export interface FluxNames {
   buckets: readonly string[];
-  measurements: readonly string[];
-  fields: (measurement: string) => readonly string[] | undefined;
+  bucket: string;
+  measurements: (bucket: string) => readonly string[] | undefined;
+  fields: (bucket: string, measurement: string) => readonly string[] | undefined;
 }
 
 export interface FluxNameResult {
   result: CompletionResult | null;
   kind?: 'bucket' | 'measurement' | 'field';
+  /** The bucket the slot's measurements and fields are of: the one the
+   *  query's `from(bucket: "…")` reads, else the tab's. */
+  bucket?: string;
   /** A measurement whose fields the slot needs and aren't loaded. */
   needColumns?: string;
+  /** A bucket whose measurements the slot needs and aren't loaded. */
+  needDatabase?: string;
   /** The slot takes buckets or measurements and none are known yet. */
   needNames?: boolean;
 }
@@ -910,10 +917,13 @@ const fluxCompared = (key: string) => new RegExp(String.raw`(?:\.\s*${key}|\[\s*
 const FLUX_MEASUREMENT = fluxCompared('_measurement');
 const FLUX_FIELD = fluxCompared('_field');
 
+const FLUX_FROM = /\bfrom\s*\(\s*bucket\s*:\s*"((?:[^"\\\n]|\\.)*)"/g;
+
 /** InfluxDB's names inside the Flux string that names one: the buckets in
  *  `from(bucket: "`, the measurements where `_measurement` is compared, and
  *  where `_field` is, the fields of the measurement the query compares
- *  `_measurement` to. Null anywhere else. */
+ *  `_measurement` to; both of the bucket the query's last `from()` before
+ *  the cursor reads, else the tab's. Null anywhere else. */
 export function fluxNameCompletion(ctx: CompletionContext, names: FluxNames): FluxNameResult {
   const none: FluxNameResult = { result: null };
   const line = ctx.state.doc.lineAt(ctx.pos);
@@ -936,18 +946,22 @@ export function fluxNameCompletion(ctx: CompletionContext, names: FluxNames): Fl
   if (/\bbucket\s*:\s*$/.test(masked)) {
     return names.buckets.length ? { result: result(names.buckets), kind: 'bucket' } : { result: result([]), kind: 'bucket', needNames: true };
   }
+  const reads = [...before.matchAll(FLUX_FROM)];
+  const bucket = reads.length ? (JSON.parse(`"${reads[reads.length - 1][1]}"`) as string) : names.bucket;
   if (FLUX_MEASUREMENT.test(before)) {
-    return names.measurements.length
-      ? { result: result(names.measurements), kind: 'measurement' }
-      : { result: result([]), kind: 'measurement', needNames: true };
+    const list = names.measurements(bucket);
+    if (!list) return { result: result([]), kind: 'measurement', bucket, needDatabase: bucket };
+    return list.length || bucket !== names.bucket
+      ? { result: result(list), kind: 'measurement', bucket }
+      : { result: result([]), kind: 'measurement', bucket, needNames: true };
   }
   if (FLUX_FIELD.test(before)) {
     const compared = [...before.matchAll(/(?:\.\s*_measurement|\[\s*"_measurement"\s*\])\s*==\s*"((?:[^"\\\n]|\\.)*)"/g)];
     const last = compared[compared.length - 1];
     if (!last) return none;
     const measurement = JSON.parse(`"${last[1]}"`) as string;
-    const fields = names.fields(measurement);
-    return fields ? { result: result(fields), kind: 'field' } : { result: result([]), kind: 'field', needColumns: measurement };
+    const fields = names.fields(bucket, measurement);
+    return fields ? { result: result(fields), kind: 'field', bucket } : { result: result([]), kind: 'field', bucket, needColumns: measurement };
   }
   return none;
 }
