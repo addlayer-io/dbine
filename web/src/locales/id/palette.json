@@ -70,6 +70,7 @@
     "settings": {
       "sync": "Sinkronisasi",
       "drivers": "Driver",
+      "ai": "Asisten AI",
       "mcp": "Klien MCP (asisten AI)",
       "devices": "Ponsel yang ditautkan",
       "mail": "Surel",

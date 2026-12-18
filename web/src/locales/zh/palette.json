@@ -70,6 +70,7 @@
     "settings": {
       "sync": "同步",
       "drivers": "驱动",
+      "ai": "AI 助手",
       "mcp": "MCP 客户端（AI 助手）",
       "devices": "已配对的手机",
       "mail": "邮件",

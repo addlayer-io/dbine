@@ -168,6 +168,10 @@ front (it would not fit in the context): it asks for it as it needs it.
 
 ## Providers
 
+Models and providers are set up in one place, **Settings › AI assistant** (also
+"AI assistant" in the command palette). The chat's header only switches among the models that are
+ready; with none, the chat and the optimizer open that section.
+
 DBine has no AI service of its own. It uses what is on the machine, in this
 order, or a provider with the user's own API key:
 
@@ -205,8 +209,8 @@ model.
 
 ### Your own API key
 
-Settings in the assistant (the gear) › **With your API key**: paste a key and
-the assistant uses that provider. **The provider bills the user's account** for
+**Settings › AI assistant** › **With your API key**: paste a key and the
+assistant uses that provider. **The provider bills the user's account** for
 what is used; AddLayer charges nothing and sees nothing of it.
 
 | Provider | Address | Key |

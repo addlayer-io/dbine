@@ -3,10 +3,9 @@ import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
-import { errorMessage } from '../api/client';
 import { tb } from '../i18n/backend';
-import { aiApi, isApiProvider, vendorOf, type AiModel, type AiProvider, type AiProviderKind } from '../api/ai';
-import AiApiKeyDialog from './AiApiKeyDialog.vue';
+import { vendorOf } from '../api/ai';
+import AiModelSelect from './AiModelSelect.vue';
 import { newQuery } from '../composables/actions';
 import SparklesIcon from './SparklesIcon.vue';
 import { useAiStore, type UiMessage } from '../stores/ai';
@@ -19,6 +18,8 @@ import { markdownParts, withDestinations } from '../composables/markdown';
 import { confirmExternalLink, onMarkdownClick } from '../composables/externalLink';
 import { vKeyActivate } from '../composables/keyActivate';
 import { destructive } from '../composables/fixError';
+import { downloadAiModel as download, downloadPercent as pct, modelName, modelSize as gb } from '../composables/aiModels';
+import { useUiStore } from '../stores/ui';
 
 // The AI assistant (right sidebar, ⌘I). It writes code; it never runs it:
 // its code goes into the open query (appended, or replacing it when it
@@ -30,17 +31,17 @@ const ai = useAiStore();
 const { t } = useTranslation();
 const tabs = useTabsStore();
 const conns = useConnectionsStore();
+const ui = useUiStore();
 
 onMounted(() => ai.init());
 
 const input = ref('');
 const list = ref<HTMLElement | null>(null);
-const showSetup = ref(false);
 // "Historial": past conversations ("Nueva conversación" archives the current one).
 const showHistory = ref(false);
 function toggleHistory() {
   showHistory.value = !showHistory.value;
-  if (showHistory.value) { showSetup.value = false; ai.loadHistory(); }
+  if (showHistory.value) ai.loadHistory();
 }
 function openChat(id: string) {
   ai.restore(id);
@@ -85,17 +86,6 @@ const chatContexts = computed(() => {
 });
 const leftOutName = (name: string) => (name === 'global' ? t('ai:contexts.global') : name);
 
-/** What the model selector shows: the model's own name (the built-in
- *  catalog's label, "Qwen2.5-Coder 32B"), or the provider's when it has no
- *  model to choose (Claude Code, Codex). The provider is the group header. */
-function modelName(p: AiProvider, m: AiModel): string {
-  if (p.kind === 'embedded') {
-    const c = ai.detect?.catalog.find((x) => x.id === m.id);
-    if (c) return tb(c.label);
-  }
-  return m.id || tb(p.label);
-}
-
 /** The approval card's texts: a read of rows, of the structure, or a change. */
 const approvalTitle = { data: 'ai:approval.title', structure: 'ai:approval.titleStructure', write: 'ai:approval.titleWrite' } as const;
 const approvalNote = { data: 'ai:approval.note', structure: 'ai:approval.noteStructure', write: 'ai:approval.noteWrite' } as const;
@@ -106,14 +96,6 @@ const modelLabel = computed(() => {
   if (!p) return '';
   const m = p.models.find((x) => x.id === (ai.model ?? '')) ?? { id: ai.model ?? '', detail: null };
   return `${modelName(p, m)}${p.local ? `, ${t('ai:approval.local')}` : ''}`;
-});
-
-const selectValue = computed({
-  get: () => (provider.value ? `${provider.value.kind}|${ai.model ?? ''}` : ''),
-  set: (v: string) => {
-    const [kind, ...rest] = v.split('|');
-    ai.choose(kind as AiProviderKind, rest.join('|'));
-  },
 });
 
 // -- conversation ------------------------------------------------------------------
@@ -184,12 +166,6 @@ async function copy(code: string) {
 }
 
 // -- setup -------------------------------------------------------------------------------
-const busy = ref<string | null>(null);
-/** The API-key provider whose form is open. */
-const keyFor = ref<AiProvider | null>(null);
-async function download(id: string) {
-  try { await ai.downloadModel(id); } catch (e) { ElMessage.error(errorMessage(e)); }
-}
 // A bigger built-in model this machine handles comfortably than the one in
 // use: offered once in the chat (the setup panel always marks it).
 const BETTER_DISMISSED = 'dbine.ai.betterModelDismissed';
@@ -206,20 +182,6 @@ function dismissBetter(id: string) {
   betterDismissed.value = id;
   try { localStorage.setItem(BETTER_DISMISSED, id); } catch { /* not kept */ }
 }
-async function startOllama() {
-  busy.value = 'ollama';
-  try { await aiApi.startOllama(); await ai.refresh(); } catch (e) { ElMessage.error(errorMessage(e)); } finally { busy.value = null; }
-}
-async function pullOllama() {
-  try { await ai.pullOllama(ai.detect?.ollama_recommended_model ?? 'qwen2.5-coder:7b'); } catch (e) { ElMessage.error(errorMessage(e)); }
-}
-function pct(id: string) {
-  const d = ai.downloads[id];
-  return d && d.total ? Math.floor((d.done / d.total) * 100) : 0;
-}
-function gb(n: number) {
-  return `${(n / 1e9).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
-}
 const phaseText = computed(() => ({
   schema: t('ai:phase.schema'),
   engine: `${t('ai:phase.engine')} ${tb(ai.phaseNote)}`,
@@ -235,22 +197,13 @@ const phaseText = computed(() => ({
     <header class="ai-head">
       <el-icon class="ai-logo"><SparklesIcon /></el-icon>
       <strong>{{ $t('ai:title') }}</strong>
-      <el-select v-if="provider" v-model="selectValue" size="small" class="ai-model" :title="`${tb(provider.label)} · ${tb(provider.status)}`">
-        <el-option-group v-for="p in ai.usable" :key="p.kind" :label="tb(p.label)">
-          <el-option v-for="m in p.models" :key="p.kind + m.id" :value="`${p.kind}|${m.id}`" :label="modelName(p, m)">
-            <span>{{ modelName(p, m) }}</span>
-            <span v-if="m.detail" class="ai-opt-detail">{{ tb(m.detail) }}</span>
-          </el-option>
-        </el-option-group>
-      </el-select>
+      <AiModelSelect class="ai-model" />
       <div style="flex: 1" />
       <button :aria-label="$t('ai:head.history')" class="ai-icon" :title="$t('ai:head.history')" :class="{ on: showHistory }" @click="toggleHistory"><el-icon><ei-clock /></el-icon></button>
-      <button :aria-label="$t('ai:head.setup')" class="ai-icon" :title="$t('ai:head.setup')" :class="{ on: showSetup }" @click="showSetup = !showSetup; showHistory = false"><el-icon><ei-setting /></el-icon></button>
       <button :aria-label="$t('ai:head.newChat')" class="ai-icon" :title="$t('ai:head.newChat')" :disabled="!ai.messages.length" @click="ai.clear()"><el-icon><ei-document-add /></el-icon></button>
       <button :aria-label="$t('ai:head.close')" class="ai-icon" :title="$t('ai:head.close')" @click="$emit('close')"><el-icon><ei-close /></el-icon></button>
     </header>
 
-    <!-- Setup: no provider, or asked for -->
     <section v-if="showHistory" class="ai-history">
       <div class="ai-history-head">
         <strong>{{ $t('ai:history.title') }}</strong>
@@ -267,63 +220,22 @@ const phaseText = computed(() => ({
       </div>
     </section>
 
-    <section v-else-if="needsSetup || showSetup || !ai.detect" class="ai-setup">
+    <!-- No model yet: it's chosen in Settings › AI assistant -->
+    <section v-else-if="needsSetup || !ai.detect" class="ai-setup">
       <div v-if="!ai.detect" class="ai-muted"><el-icon class="is-loading"><ei-loading /></el-icon> {{ $t('ai:setup.detecting') }}</div>
       <template v-else>
-        <p v-if="needsSetup" class="ai-lead">
+        <p class="ai-lead">
           <i18next :translation="$t('ai:setup.lead')">
             <template #model><b>{{ $t('ai:setup.leadModel') }}</b></template>
           </i18next>
         </p>
-        <h4>{{ $t('ai:setup.embedded') }}</h4>
-        <p v-if="!ai.detect.embedded_enabled" class="ai-muted">{{ $t('ai:setup.embeddedUnavailable') }}</p>
-        <div v-for="m in ai.detect.catalog" v-else :key="m.id" class="ai-model-row">
-          <div>
-            <strong>{{ tb(m.label) }}</strong>
-            <span v-if="m.recommended" class="ai-tag">{{ $t('ai:setup.recommended') }}</span>
-            <span class="ai-muted">{{ tb(m.detail) }}</span>
-            <el-progress v-if="ai.downloads[m.id]" :percentage="pct(m.id)" :stroke-width="4" style="margin-top: 4px" />
-          </div>
-          <el-button v-if="m.installed" size="small" @click="ai.choose('embedded', m.id); showSetup = false">{{ $t('ai:setup.use') }}</el-button>
-          <el-button v-else-if="ai.downloads[m.id]" size="small" :title="$t('ai:setup.pauseHint')" @click="ai.cancelDownload(m.id)">{{ $t('ai:setup.pause') }}</el-button>
-          <el-button v-else size="small" type="primary" plain @click="download(m.id)">{{ $t('ai:setup.download', { size: gb(m.size) }) }}</el-button>
-        </div>
-
-        <h4>{{ $t('ai:setup.detected') }}</h4>
-        <div v-for="p in ai.providers.filter((x) => x.kind !== 'embedded' && !isApiProvider(x.kind))" :key="p.kind" class="ai-prov">
-          <span class="ai-dot" :class="{ ok: p.available, warn: p.installed && !p.available }" />
-          <div>
-            <strong>{{ tb(p.label) }}</strong>
-            <span class="ai-muted">{{ tb(p.status) }}</span>
-          </div>
-          <el-button v-if="p.action === 'start_ollama'" size="small" :loading="busy === 'ollama'" @click="startOllama">{{ $t('common:open') }}</el-button>
-          <el-button v-else-if="p.action === 'pull_model' && !ai.downloads[`ollama:${ai.detect.ollama_recommended_model}`]" size="small" @click="pullOllama">
-            {{ $t('ai:setup.pull', { model: ai.detect.ollama_recommended_model }) }}
-          </el-button>
-          <span v-else-if="p.action === 'pull_model'" class="ai-muted">{{ tb(ai.downloads[`ollama:${ai.detect.ollama_recommended_model}`]?.status) }}</span>
-          <el-button v-else-if="p.available" size="small" text @click="ai.choose(p.kind); showSetup = false">{{ $t('ai:setup.use') }}</el-button>
-        </div>
-        <p class="ai-muted ai-small">
-          {{ $t('ai:setup.cliNote') }}
-        </p>
-
-        <h4>{{ $t('ai:api.heading') }}</h4>
         <p class="ai-muted ai-small">{{ $t('ai:api.lead') }}</p>
-        <div v-for="p in ai.providers.filter((x) => isApiProvider(x.kind))" :key="p.kind" class="ai-prov" :data-test="`ai-api-${p.kind}`">
-          <span class="ai-dot" :class="{ ok: p.available, warn: (p.key_saved || !!p.base_url) && !p.available }" />
-          <div>
-            <strong>{{ tb(p.label) }}</strong>
-            <span class="ai-muted">{{ tb(p.status) }}</span>
-          </div>
-          <el-button size="small" text @click="keyFor = p">{{ $t(p.key_saved || p.base_url ? 'ai:api.edit' : 'ai:api.configure') }}</el-button>
-          <el-button v-if="p.available" size="small" text @click="ai.choose(p.kind); showSetup = false">{{ $t('ai:setup.use') }}</el-button>
-        </div>
-        <el-button size="small" :loading="ai.detecting" @click="ai.refresh()"><el-icon><ei-refresh /></el-icon>&nbsp;{{ $t('ai:setup.redetect') }}</el-button>
+        <el-button type="primary" size="small" data-test="ai-open-settings" @click="ui.openSettings('ai')">{{ $t('scheduled:agent.openAiSettings') }}</el-button>
       </template>
     </section>
 
     <!-- Conversation -->
-    <template v-if="provider && !showSetup && !showHistory">
+    <template v-if="provider && !showHistory">
       <div class="ai-context">
         <span :title="contextLine">{{ contextLine }}</span>
       </div>
@@ -440,7 +352,6 @@ const phaseText = computed(() => ({
         <el-button v-else class="ai-send" type="primary" :disabled="!input.trim()" @click="send()"><el-icon><ei-promotion /></el-icon>&nbsp;{{ $t('ai:compose.send') }}</el-button>
       </div>
     </template>
-    <AiApiKeyDialog :provider="keyFor" @close="keyFor = null" @changed="ai.refresh()" />
   </aside>
 </template>
 
@@ -450,22 +361,14 @@ const phaseText = computed(() => ({
 .ai-logo { color: var(--nm-accent); }
 .ai-head strong { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--nm-text-strong); }
 .ai-model { width: 170px; }
-.ai-opt-detail { float: right; margin-left: 12px; color: var(--nm-text-dim); font-size: 11px; }
 .ai-icon { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border: none; border-radius: 4px; background: transparent; color: var(--nm-text-dim); cursor: pointer; }
 .ai-icon:hover:not(:disabled), .ai-icon.on { background: var(--ide-hover); color: var(--nm-text-strong); }
 .ai-icon:disabled { opacity: 0.4; cursor: default; }
 
 .ai-setup { padding: 10px 12px; overflow: auto; }
-.ai-setup h4 { margin: 14px 0 6px; font-size: 12px; color: var(--nm-text-strong); }
 .ai-lead { margin: 0 0 4px; line-height: 1.5; }
 .ai-muted { color: var(--nm-text-dim); font-size: 12px; }
 .ai-small { font-size: 11.5px; line-height: 1.45; }
-.ai-model-row, .ai-prov { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--nm-border-soft, var(--nm-border)); }
-.ai-model-row > div, .ai-prov > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.ai-tag { align-self: flex-start; font-size: 10.5px; padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--nm-success) 18%, transparent); color: var(--nm-success); }
-.ai-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--nm-text-muted); flex: none; }
-.ai-dot.ok { background: var(--nm-success); }
-.ai-dot.warn { background: var(--nm-warning); }
 
 .ai-context { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 11.5px; color: var(--nm-text-dim); border-bottom: 1px solid var(--nm-border); }
 .ai-context > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
