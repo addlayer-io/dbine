@@ -84,8 +84,19 @@ async fn progress_of_a_concurrent_index_build() {
     run(&mut setup, &format!("CREATE TABLE {table} (id int)"))
         .await
         .unwrap();
-    // The table goes even when an assertion fails.
+    // The table goes even when an assertion fails. A failed run leaves the
+    // build and the writer behind: end their sessions first, or the DROP
+    // and the build wait for each other (deadlock detected).
     let outcome = tokio::spawn(index_build(d, cfg, table.clone())).await;
+    run(
+        &mut setup,
+        &format!(
+            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
+             WHERE pid <> pg_backend_pid() AND query LIKE '%{table}%'"
+        ),
+    )
+    .await
+    .unwrap();
     run(&mut setup, &format!("DROP TABLE IF EXISTS {table}"))
         .await
         .unwrap();
@@ -125,12 +136,14 @@ async fn index_build(d: Arc<dyn Driver>, cfg: ConnectionConfig, table: String) {
         let r = run(&mut worker, &build).await;
         (r, worker)
     });
-    // It goes through "initializing" first.
+    // It goes through "initializing" first. The server sets the phase
+    // before it counts the writers to wait for: until then the percent is
+    // unknown, so wait for both.
     const WAITING: &str = "CREATE INDEX CONCURRENTLY: waiting for writers before build";
     let mut seen = Vec::new();
     for _ in 0..50 {
         if let Some(p) = monitor.statement_progress(&id).await.unwrap() {
-            let waiting = p.phase.as_deref() == Some(WAITING);
+            let waiting = p.phase.as_deref() == Some(WAITING) && p.percent.is_some();
             seen.push(p);
             if waiting {
                 break;
