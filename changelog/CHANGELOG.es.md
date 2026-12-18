@@ -1,5 +1,17 @@
 # Cambios
 
+## [1.10.1] - 2026-12-18
+
+### Mejoras
+- **Power BI y kdb+: la lista de tablas se abre al escribir:** después de `EVALUATE ` en DAX y de `select … from ` en q (también `exec`, `update`, `delete`), la lista de tablas solo se abría con Ctrl+Space. Ahora se abre sola ahí, como después de `FROM` en SQL.
+- **App del teléfono: las conexiones en sus carpetas:** el teléfono mostraba todas las conexiones de la computadora en una sola lista. Ahora muestra las carpetas del explorador de DBine, en el mismo orden: tocá una carpeta para entrar y el botón de volver sube un nivel. La búsqueda mira en todas las carpetas y muestra dónde está cada resultado, y una conexión sin color propio toma el de su carpeta. Hace falta tener actualizados DBine en la computadora y la app del teléfono; con una versión más vieja la lista sigue plana.
+### Correcciones
+- **InfluxDB: autocompletado de buckets, measurements y campos en Flux:** el autocompletado en una consulta Flux solo ofrecía funciones. Ahora lista los buckets en `from(bucket: "`, los measurements donde se compara `_measurement` y los campos del measurement donde se compara `_field`, tomados del bucket que lee el `from()` de la consulta (el de la pestaña cuando no hay ninguno), y le pide al servidor los que todavía no se cargaron.
+- **Redis, etcd, Ahnlich y Faiss: autocompletado de claves, índices y stores:** el autocompletado en estas consolas solo ofrecía los comandos. Ahora lista las claves donde un comando recibe una clave (`GET `, `DEL a `, `XREAD … STREAMS `; `get`, `put`, `del` de etcd), los índices de búsqueda de los comandos `FT.*`, los stores de Ahnlich (`GETSTORE `, `… IN `) y los índices de Faiss después de sus comandos. Qué argumento recibe un nombre sale del catálogo de comandos del motor, así que también se cubren los comandos de módulos; una clave con espacios va entre comillas, y las claves que todavía no se cargaron se piden al servidor según lo que escribiste.
+- **Neo4j y HelixDB: autocompletado de etiquetas, tipos de relación y propiedades:** el autocompletado en una consulta Cypher solo ofrecía funciones. Ahora lista las etiquetas después de los dos puntos de un patrón de nodo (`(n:`, `WHERE n:`), los tipos de relación después de los de un patrón de relación (`-[r:`), y las propiedades de la etiqueta o el tipo al que está ligada una variable después de su punto (`n.`) y en el mapa de un patrón (`(n:Person {`). Un nombre que no es un identificador simple va entre comillas invertidas, y los nombres que todavía no se cargaron se piden al servidor.
+- **Consolas HTTP: autocompletado de nombres de índices y colecciones:** en Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus y CouchDB, el autocompletado no ofrecía nombres en una solicitud. Ahora lista los índices o las colecciones donde la solicitud nombra uno (después de `GET /`, `/solr/`, `/collections/` o `/indexes/`, en el `"collectionName"` de Milvus, y las bases de CouchDB después del método), filtrados mientras escribís y pedidos al servidor cuando todavía no se cargaron.
+- **MongoDB: el autocompletado después de `db.` lista las colecciones:** al escribir `db.` en una consulta de MongoDB solo se ofrecían los métodos del shell. Ahora lista primero las colecciones de la base, filtradas mientras escribís, y se las pide al servidor cuando todavía no se cargaron. Una colección cuyo nombre no es un identificador simple entra como `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### Nuevo
