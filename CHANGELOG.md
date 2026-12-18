@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-18
+
 ### Improvements
 
 - **Power BI and kdb+: the table list opens as you type:** after DAX's `EVALUATE ` and after q's `select … from ` (also `exec`, `update`, `delete`), the list of tables only opened with Ctrl+Space. It now opens by itself there, as it does after SQL's `FROM`.
