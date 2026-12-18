@@ -271,6 +271,29 @@ function namesIn(database: string, objs: DbObject[]): Record<string, string[]> {
 /** What completion knows of the tab's database: the tree's folders, the
  *  names searched as they're typed (`searchPrefix`), lookups. */
 const schema = computed(() => namesIn(props.tab.database, conns.knownObjects(props.tab.connectionId, props.tab.database)));
+/** The database's object names by kind, for the languages whose slots take
+ *  a given kind (a command console's keys, indexes or stores, Cypher's
+ *  labels and relationship types). */
+/** InfluxDB (Flux): each bucket's loaded measurements' field keys, their
+ *  columns typed `field` (the others are `_time` and the tags); the tab's
+ *  bucket and those a query read from (`from(bucket: …)`). */
+const fieldNames = computed(() => {
+  if (driver.value?.language !== 'flux') return undefined;
+  const { connectionId } = props.tab;
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const db of new Set([props.tab.database, ...(conns.live[connectionId]?.databases ?? [])])) {
+    for (const o of conns.knownObjects(connectionId, db)) {
+      const cols = conns.columns[objKey(connectionId, db, o.schema, o.name)]?.items;
+      if (cols) (out[db] ??= {})[o.name] = cols.filter((c) => c.data_type === 'field').map((c) => c.name);
+    }
+  }
+  return out;
+});
+const objectNames = computed(() => {
+  const out: Record<string, string[]> = {};
+  for (const o of conns.knownObjects(props.tab.connectionId, props.tab.database)) (out[o.kind] ??= []).push(o.name);
+  return out;
+});
 /** q completes the connection's functions and variables too (they have no
  *  columns, so they aren't in `schema`); DAX, the model's measures. */
 const otherNames = computed(() => {
@@ -297,7 +320,8 @@ const routines = computed(() => routineSignatures(props.tab.connectionId, props.
  *  (`db.table`), those databases for completion: each one's names once
  *  loaded (on demand, when its name is typed with a dot), null before. */
 const otherDatabases = computed(() => {
-  if (!driver.value?.cross_database) return undefined;
+  // Flux reads any bucket with `from(bucket: …)`.
+  if (!driver.value?.cross_database && driver.value?.language !== 'flux') return undefined;
   const { connectionId } = props.tab;
   const out: Record<string, Record<string, string[]> | null> = {};
   for (const db of conns.live[connectionId]?.databases ?? []) {
@@ -306,6 +330,11 @@ const otherDatabases = computed(() => {
   }
   return out;
 });
+
+/** The connection's databases, for the consoles whose request names one
+ *  (CouchDB's `POST /db/_find`). */
+const NO_DATABASES: string[] = [];
+const databaseNames = computed(() => conns.live[props.tab.connectionId]?.databases ?? NO_DATABASES);
 
 /** Names for completion once the connection is open: the first page of
  *  the database's names (more come by prefix as they're typed). q and DAX
@@ -2081,6 +2110,10 @@ function runOverflow(i: number) {
           :tables="tables"
           :routines="routines"
           :databases="otherDatabases"
+          :database-names="databaseNames"
+          :object-names="objectNames"
+          :field-names="fieldNames"
+          :database="props.tab.database"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"

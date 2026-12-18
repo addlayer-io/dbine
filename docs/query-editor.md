@@ -377,7 +377,9 @@ completed as keywords, not as functions.
 - **q (kdb+).** The catalog joins q's own completion: a name that q already
   offers gains its parameters (`[x;y]`), and the others are added: q's words,
   the `.q` functions and the user's functions by namespace (`.u.upd`). The
-  q-sql and control words stay keywords.
+  q-sql and control words stay keywords. Right after a query's `from`
+  (`select`, `exec`, `update`, `delete`) the list opens by itself with the
+  tables.
 
 - **SQL lines of the Elasticsearch, OpenSearch, Open Distro and Solr
   consoles.** A line starting with `SELECT`, `SHOW`, `DESCRIBE` or `DESC`
@@ -614,6 +616,72 @@ without them `Error::Unsupported`, which the Tauri command
 `routine_parameters` turns into an empty list. A read-only session forwards
 it, and the plugin protocol carries it as `Call::RoutineParameters`.
 
+## Names in document, graph, command and HTTP consoles
+
+Outside SQL, completion offers the database's own names where a request
+names one:
+
+| Engine | Where | Names |
+|---|---|---|
+| MongoDB | after `db.` | collections; a name that isn't a plain identifier goes in as `db.getCollection("name")` |
+| Elasticsearch, OpenSearch | the path right after the method (`GET /`, and after a comma in `GET /a,`) | indices, aliases and data streams |
+| Solr | after `/solr/`, `/api/collections/` or `/api/cores/` | collections |
+| Qdrant, Chroma | after `/collections/` | collections (and Qdrant's aliases) |
+| Pinecone | after `/indexes/` | indexes |
+| Milvus | in the body's `"collectionName": "` | collections and aliases |
+| CouchDB | the path right after the method | the connection's databases |
+
+In the command consoles, completion offers names where the command takes
+one. Which argument takes a name comes from the engine's command catalog
+(the server's own, for Redis and Valkey), so module commands are covered
+too:
+
+| Engine | Where | Names |
+|---|---|---|
+| Redis, Valkey, Dragonfly | an argument the command's syntax calls `key`, `source` or `destination` (`GET `, `DEL a `, `LMOVE `, `XREAD … STREAMS `) | keys |
+| Redis, Valkey, Dragonfly | an argument called `index` (`FT.SEARCH `, `FT.INFO `) | search indexes |
+| etcd | the key of `get`, `put`, `del` (`--flags` don't count) | keys |
+| Ahnlich, Ahnlich AI | the store of `GETSTORE `, `LISTSTOREENTRIES `… and after `IN ` | stores |
+| Faiss | the index after `search`, `info`, `add` and the other commands that take an existing one (not `create`) | indices |
+
+A key with spaces or quotes goes in quoted (`"my key"`). The explorer loads
+only part of a big keyspace: reaching the slot asks the server for the keys
+that start with what you typed.
+
+In Flux (InfluxDB 2), completion offers names inside the strings that take
+one: the buckets in `from(bucket: "`, the measurements of the bucket the
+query reads where `_measurement` is compared (`r._measurement == "`,
+`r["_measurement"] != "`), and where `_field` is, the field keys of the
+measurement the query compares `_measurement` to (not its tags). The bucket is
+the one in the query's last `from(bucket: …)` before the cursor, or the tab's
+bucket when the query has none. A quote in a name is escaped. Measurements not
+loaded yet are asked of the server: the tab's bucket's by what you typed,
+another bucket's all at once the first time it's named, and a measurement's
+fields when it's reached.
+
+In Cypher (Neo4j, HelixDB), completion offers the graph's names where a
+query takes one:
+
+| Where | Names |
+|---|---|
+| after a node pattern's colon (`(n:`, `(:`, `:A:`, `:A\|`, `:A&!`) and a label predicate (`WHERE n:`) | labels |
+| after a relationship pattern's colon (`-[r:`, `<-[:A\|`) | relationship types |
+| after `n.`, where the query binds `n` to a label or type (`(n:Person)`, `[r:ACTED_IN]`) | that label's or type's properties |
+| a key in a pattern's map (`(n:Person {`, `{name: 'x', `) | the label's properties |
+
+A name that isn't a plain identifier goes in backticks (`` `Big Thing` ``).
+No names are offered in a map's value, a string or a comment, or after the
+dot of a variable bound to no label (functions such as `apoc.` go there).
+A label whose properties aren't loaded yet asks the server for them.
+
+The list filters as you type. A path segment that starts with `_` is the
+engine's API (`/_cat`, `/_all_dbs`), so no names are offered there. A name
+that isn't a plain path segment goes in URL-encoded (`my%20docs`), and in
+Milvus's JSON with its quotes escaped. The explorer may know only part of a
+big database: reaching the slot asks the server for the names that start
+with what you typed, and the list opens again when they arrive if the
+cursor stayed.
+
 ## Compare a query with another
 
 **Comparar con…** in the editor's menu (right-click) takes the selection, or
@@ -688,7 +756,9 @@ files before they have a connection.
   only that `EVALUATE`, with the unit's `DEFINE`.
 - **Completion.** The tables, columns and measures come from the explorer,
   and the functions from the model's catalog
-  ([function completion](#function-completion)).
+  ([function completion](#function-completion)). Right after `EVALUATE `
+  the list opens by itself with the tables; elsewhere an empty word waits
+  for ⌃Space.
   - After `'`: the model's tables and the `DEFINE TABLE` names of the unit;
     picking one closes the quote.
   - After `'Table'[` or `Table[`: that table's columns, then its measures.

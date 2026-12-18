@@ -20,9 +20,9 @@
 use crate::state::AppState;
 use dbine_link::net::Relays;
 use dbine_link::proto::{
-    Call, ConnectionItem, EventRow, Events, HealthRow, HealthView, Hello, LockRow, MetricRow,
-    MonitorView, PairResult, ProcessRow, QueriesView, QueryRow, Request, Response, RunRow, StepRow,
-    TaskItem,
+    Call, ConnectionItem, EventRow, Events, FolderStep, HealthRow, HealthView, Hello, LockRow,
+    MetricRow, MonitorView, PairResult, ProcessRow, QueriesView, QueryRow, Request, Response,
+    RunRow, StepRow, TaskItem,
 };
 use dbine_link::{Accepted, BoxIo, Invite, Keys, Remote};
 use serde::{Deserialize, Serialize};
@@ -1257,6 +1257,7 @@ impl Inner {
                 Response::ok(0, &view)
             }
             Call::Connections => {
+                let paths = folder_paths(&state.store.list_folders().map_err(|e| e.to_string())?);
                 let list: Vec<ConnectionItem> = state
                     .store
                     .list_connections()
@@ -1274,6 +1275,7 @@ impl Inner {
                             processes: caps.processes,
                             kill: caps.kill_session && !c.config.read_only,
                             monitor: caps.monitor,
+                            folders: path_of(&paths, c.folder_id.as_deref()),
                         })
                     })
                     .collect();
@@ -1568,6 +1570,53 @@ pub mod commands {
     }
 }
 
+/// Each explorer folder's path for the phone, outermost first, with its
+/// place among its siblings (`folders` comes in the explorer's order). A
+/// folder whose parents loop (a broken store) stops where the loop starts.
+fn folder_paths(
+    folders: &[dbine_core::state::ConnectionFolder],
+) -> HashMap<String, Vec<FolderStep>> {
+    let by_id: HashMap<&str, (usize, &dbine_core::state::ConnectionFolder)> = folders
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (f.id.as_str(), (i, f)))
+        .collect();
+    folders
+        .iter()
+        .map(|f| {
+            let mut path = Vec::new();
+            let mut seen = std::collections::HashSet::new();
+            let mut at = Some(f.id.as_str());
+            while let Some(id) = at {
+                let Some((order, folder)) = by_id.get(id) else {
+                    break;
+                };
+                if !seen.insert(id) {
+                    break;
+                }
+                path.push(FolderStep {
+                    id: folder.id.clone(),
+                    name: folder.name.clone(),
+                    color: folder.color.clone(),
+                    order: *order as u32,
+                });
+                at = folder.parent_id.as_deref();
+            }
+            path.reverse();
+            (f.id.clone(), path)
+        })
+        .collect()
+}
+
+/// A connection's folder path; the top level when it has none or its
+/// folder is gone.
+fn path_of(paths: &HashMap<String, Vec<FolderStep>>, folder_id: Option<&str>) -> Vec<FolderStep> {
+    folder_id
+        .and_then(|id| paths.get(id))
+        .cloned()
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1599,6 +1648,17 @@ mod tests {
             .execute_batch("CREATE TABLE t (x INTEGER);")
             .unwrap();
         let state = AppState::new(StateStore::open_in_memory().unwrap());
+        for (id, name, parent) in [("cli", "Clientes", None), ("acme", "ACME", Some("cli"))] {
+            state
+                .store
+                .save_folder(&dbine_core::state::ConnectionFolder {
+                    id: id.into(),
+                    name: name.into(),
+                    parent_id: parent.map(Into::into),
+                    color: None,
+                })
+                .unwrap();
+        }
         state
             .store
             .save_connection(&SavedConnection {
@@ -1611,7 +1671,7 @@ mod tests {
                     ..Default::default()
                 },
                 save_password: false,
-                folder_id: None,
+                folder_id: Some("acme".into()),
                 tags: vec![],
                 mcp_level: None,
                 updated_at: String::new(),
@@ -1692,6 +1752,8 @@ mod tests {
         assert_eq!(conns.len(), 1);
         assert_eq!(conns[0].name, "base a");
         assert!(conns[0].monitor);
+        let path: Vec<&str> = conns[0].folders.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(path, ["Clientes", "ACME"]);
         let mon: dbine_link::proto::MonitorView = serde_json::from_value(
             ask(
                 &mut ch,
@@ -1933,6 +1995,43 @@ mod tests {
     /// Leaving the local network through a third party is never a default:
     /// a fresh install, and settings saved before the option existed, stay
     /// on the local network (docs/mobile-companion.md, "Security model").
+    #[test]
+    fn a_connection_gets_its_folder_path() {
+        use dbine_core::state::ConnectionFolder;
+        let f =
+            |id: &str, name: &str, parent: Option<&str>, color: Option<&str>| ConnectionFolder {
+                id: id.into(),
+                name: name.into(),
+                parent_id: parent.map(Into::into),
+                color: color.map(Into::into),
+            };
+        // In the explorer's order: Internos before Clientes at the top.
+        let folders = vec![
+            f("int", "Internos", None, None),
+            f("cli", "Clientes", None, Some("#0a0")),
+            f("acme", "ACME", Some("cli"), None),
+            // A broken store (a folder inside itself) must not hang.
+            f("x", "X", Some("y"), None),
+            f("y", "Y", Some("x"), None),
+        ];
+        let paths = folder_paths(&folders);
+        let names = |id: &str| {
+            paths[id]
+                .iter()
+                .map(|s| s.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names("acme"), ["Clientes", "ACME"]);
+        assert_eq!(names("int"), ["Internos"]);
+        assert_eq!(paths["acme"][0].color.as_deref(), Some("#0a0"));
+        assert!(paths["int"][0].order < paths["cli"][0].order);
+        assert!(paths["x"].len() <= folders.len());
+        // A connection in an unknown folder sits at the top level.
+        assert!(path_of(&paths, Some("gone")).is_empty());
+        assert!(path_of(&paths, None).is_empty());
+        assert_eq!(path_of(&paths, Some("acme")).len(), 2);
+    }
+
     #[test]
     fn internet_is_off_unless_chosen() {
         assert_eq!(LinkSettings::default().remote, RemoteSetting::Off);

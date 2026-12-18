@@ -772,6 +772,200 @@ function jsonCompletion(ctx: CompletionContext, index: FunctionIndex): Completio
   return { from: word.from, options: own.length ? own : index.methodOptions, validFor: /^\w*$/ };
 }
 
+// -- the MongoDB shell's collections ------------------------------------------------------------
+/** A collection name the shell takes after `db.` as is. */
+const SHELL_IDENT = /^[A-Za-z_$][\w$]*$/;
+
+/** Right after `db.` (the shell's database, not `x.db.` or `mydb.`), outside
+ *  strings and comments: the database's collections, above the shell's
+ *  methods the catalog offers there. A name that is no identifier
+ *  (`order-items`) goes in as `getCollection("order-items")`. With no
+ *  names known, an empty list: the slot is reached, the names are missing. */
+export function collectionCompletion(ctx: CompletionContext, collections: readonly string[]): CompletionResult | null {
+  const word = ctx.matchBefore(/\w*$/) ?? { from: ctx.pos, text: '' };
+  const from = readFrom(ctx, word.from, JSON_TOKENS);
+  const scan = scanCode(ctx.state.sliceDoc(from, word.from), LEX.json);
+  if (scan.inside !== 'code') return null;
+  const db = /(?<![\w$])db\s*\.\s*$/.exec(scan.masked);
+  if (!db || /\.\s*$/.test(scan.masked.slice(0, db.index))) return null;
+  const options: Completion[] = collections.map((name) =>
+    SHELL_IDENT.test(name) ? { label: name, type: 'class', boost: 1 } : { label: name, type: 'class', boost: 1, apply: `getCollection(${JSON.stringify(name)})` });
+  return { from: word.from, options, validFor: /^\w*$/ };
+}
+
+// -- the graph's names in Cypher -----------------------------------------------------------------
+/** What the graph knows: its labels, its relationship types, and each one's
+ *  properties (undefined: not loaded yet). */
+export interface GraphNames {
+  labels: readonly string[];
+  relationships: readonly string[];
+  properties: (name: string) => readonly string[] | undefined;
+}
+
+export interface CypherNames {
+  result: CompletionResult | null;
+  /** A label or type whose properties the slot needs and aren't loaded. */
+  needColumns?: string;
+  /** The slot takes labels or types and none are known yet. */
+  needNames?: boolean;
+}
+
+const CYPHER_IDENT = /^[A-Za-z_]\w*$/;
+const cypherName = (name: string, type: string): Completion =>
+  CYPHER_IDENT.test(name) ? { label: name, type, boost: 1 } : { label: name, type, boost: 1, apply: `\`${name.replace(/`/g, '``')}\`` };
+/** A name in a pattern, bare or in backticks (masked inside: blanks). */
+const C_NAME = String.raw`(?:[A-Za-z_]\w*|\`[^\`]*\`)`;
+/** The colon of a label or type expression up to the cursor: `:`, `:A:`,
+ *  `:A|`, `:A&!`, `:A|:`. */
+const LABEL_SLOT = new RegExp(String.raw`:\s*!?\s*(?:${C_NAME}\s*[:|&]\s*:?\s*!?\s*)*$`);
+
+/** The first label or type a pattern gives `variable` in `text` (masked;
+ *  the name read from `source`, the same text unmasked). */
+function boundTo(variable: string, text: string, source: string): string | null {
+  const m = new RegExp(String.raw`[(\[]\s*${variable}\s*:\s*!?\s*(${C_NAME})`).exec(text);
+  if (!m) return null;
+  const at = m.index + m[0].length - m[1].length;
+  const name = source.slice(at, at + m[1].length);
+  return name.startsWith('`') ? name.slice(1, -1).replace(/``/g, '`') : name;
+}
+
+/** Cypher's names where a query takes one: labels after a node pattern's
+ *  colon (`(n:`, `:A|`, and a predicate's `WHERE n:`), relationship types
+ *  after a relationship pattern's (`-[r:`), and the properties of the label
+ *  or type a variable is bound to after `n.` and in a pattern's map
+ *  (`(n:Person {`). Null where none goes (a string, a comment, a map's
+ *  value, an unbound variable: functions may go there). */
+export function cypherNameCompletion(ctx: CompletionContext, graph: GraphNames): CypherNames {
+  const none: CypherNames = { result: null };
+  const word = ctx.matchBefore(/\w*$/) ?? { from: ctx.pos, text: '' };
+  const from = readFrom(ctx, word.from);
+  const source = ctx.state.sliceDoc(from, word.from);
+  const scan = scanCode(source, LEX.cypher);
+  if (scan.inside !== 'code') return none;
+  // The statement the cursor is in.
+  const start = scan.masked.lastIndexOf(';') + 1;
+  const text = scan.masked.slice(start);
+  const raw = source.slice(start);
+  const result = (options: Completion[]): CompletionResult => ({ from: word.from, options, validFor: /^\w*$/ });
+  const properties = (name: string): CypherNames => {
+    const props = graph.properties(name);
+    return props ? { result: result(props.map((p) => ({ label: p, type: 'property', boost: 1 }))) } : { result: result([]), needColumns: name };
+  };
+  const open = openBracket(text);
+
+  // A label or a relationship type.
+  if (LABEL_SLOT.test(text)) {
+    const colon = text.length - (LABEL_SLOT.exec(text)?.[0].length ?? 0);
+    if (open?.ch === '{') {
+      // A map's key (`{name:`) is no label: its value follows.
+      const inMap = text.slice(open.at + 1, colon);
+      if (/^\s*(?:[^,]*,)*\s*\w+\s*$/.test(inMap) && !/[()[\]]/.test(inMap)) return none;
+    }
+    // `-` before `[` makes a relationship pattern; a `[` alone is a list.
+    const relationship = open?.ch === '[' && /[-<]\s*$/.test(text.slice(0, open.at));
+    const names = relationship ? graph.relationships : graph.labels;
+    if (!names.length) return { result: result([]), needNames: true };
+    return { result: result(names.map((n) => cypherName(n, relationship ? 'type' : 'class'))) };
+  }
+
+  // A property after a bound variable's dot.
+  const dot = /(?<![\w.$`])([A-Za-z_]\w*)\s*\.\s*$/.exec(text);
+  if (dot) {
+    const name = boundTo(dot[1], text, raw);
+    return name ? properties(name) : none;
+  }
+
+  // A key in a pattern's map: `(n:Person {`, `{name: 'x', `.
+  if (open?.ch === '{' && /^(?:[^,:]*:[^,]*,)*\s*$/.test(text.slice(open.at + 1))) {
+    const m = new RegExp(String.raw`[(\[]\s*(?:[A-Za-z_]\w*)?\s*:\s*!?\s*(${C_NAME})(?:\s*[:|&]\s*!?\s*${C_NAME})*\s*$`).exec(text.slice(0, open.at));
+    if (m) {
+      const at = m.index + m[0].length - m[0].slice(m[0].indexOf(m[1], m[0].indexOf(':'))).length;
+      const label = raw.slice(at, at + m[1].length);
+      return properties(label.startsWith('`') ? label.slice(1, -1).replace(/``/g, '`') : label);
+    }
+  }
+  return none;
+}
+
+// -- InfluxDB's names in Flux ---------------------------------------------------------------------
+/** What InfluxDB knows: the buckets, the tab's bucket, and each bucket's
+ *  measurements and each measurement's field keys (undefined: not loaded
+ *  yet). */
+export interface FluxNames {
+  buckets: readonly string[];
+  bucket: string;
+  measurements: (bucket: string) => readonly string[] | undefined;
+  fields: (bucket: string, measurement: string) => readonly string[] | undefined;
+}
+
+export interface FluxNameResult {
+  result: CompletionResult | null;
+  kind?: 'bucket' | 'measurement' | 'field';
+  /** The bucket the slot's measurements and fields are of: the one the
+   *  query's `from(bucket: "…")` reads, else the tab's. */
+  bucket?: string;
+  /** A measurement whose fields the slot needs and aren't loaded. */
+  needColumns?: string;
+  /** A bucket whose measurements the slot needs and aren't loaded. */
+  needDatabase?: string;
+  /** The slot takes buckets or measurements and none are known yet. */
+  needNames?: boolean;
+}
+
+/** `r._measurement ==` or `r["_measurement"] !=`, at the end. */
+const fluxCompared = (key: string) => new RegExp(String.raw`(?:\.\s*${key}|\[\s*"${key}"\s*\])\s*[!=]=\s*$`);
+const FLUX_MEASUREMENT = fluxCompared('_measurement');
+const FLUX_FIELD = fluxCompared('_field');
+
+const FLUX_FROM = /\bfrom\s*\(\s*bucket\s*:\s*"((?:[^"\\\n]|\\.)*)"/g;
+
+/** InfluxDB's names inside the Flux string that names one: the buckets in
+ *  `from(bucket: "`, the measurements where `_measurement` is compared, and
+ *  where `_field` is, the fields of the measurement the query compares
+ *  `_measurement` to; both of the bucket the query's last `from()` before
+ *  the cursor reads, else the tab's. Null anywhere else. */
+export function fluxNameCompletion(ctx: CompletionContext, names: FluxNames): FluxNameResult {
+  const none: FluxNameResult = { result: null };
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const from = Math.min(readFrom(ctx, ctx.pos), line.from);
+  const source = ctx.state.sliceDoc(from, ctx.pos);
+  const scan = scanCode(source, LEX.flux);
+  if (scan.inside !== 'string' || scan.quote !== '"') return none;
+  const typed = source.slice(scan.stringStart + 1);
+  if (/[\\\n]/.test(typed)) return none;
+  const before = source.slice(0, scan.stringStart);
+  const masked = scan.masked.slice(0, scan.stringStart);
+  const result = (list: readonly string[]): CompletionResult => ({
+    from: ctx.pos - typed.length,
+    options: list.map((n) => {
+      const escaped = JSON.stringify(n).slice(1, -1);
+      return escaped === n ? { label: n, type: 'class', boost: 1 } : { label: n, type: 'class', boost: 1, apply: escaped };
+    }),
+    validFor: /^[^"\\]*$/,
+  });
+  if (/\bbucket\s*:\s*$/.test(masked)) {
+    return names.buckets.length ? { result: result(names.buckets), kind: 'bucket' } : { result: result([]), kind: 'bucket', needNames: true };
+  }
+  const reads = [...before.matchAll(FLUX_FROM)];
+  const bucket = reads.length ? (JSON.parse(`"${reads[reads.length - 1][1]}"`) as string) : names.bucket;
+  if (FLUX_MEASUREMENT.test(before)) {
+    const list = names.measurements(bucket);
+    if (!list) return { result: result([]), kind: 'measurement', bucket, needDatabase: bucket };
+    return list.length || bucket !== names.bucket
+      ? { result: result(list), kind: 'measurement', bucket }
+      : { result: result([]), kind: 'measurement', bucket, needNames: true };
+  }
+  if (FLUX_FIELD.test(before)) {
+    const compared = [...before.matchAll(/(?:\.\s*_measurement|\[\s*"_measurement"\s*\])\s*==\s*"((?:[^"\\\n]|\\.)*)"/g)];
+    const last = compared[compared.length - 1];
+    if (!last) return none;
+    const measurement = JSON.parse(`"${last[1]}"`) as string;
+    const fields = names.fields(bucket, measurement);
+    return fields ? { result: result(fields), kind: 'field', bucket } : { result: result([]), kind: 'field', bucket, needColumns: measurement };
+  }
+  return none;
+}
+
 // -- the source -----------------------------------------------------------------------------------
 /** The catalog's entries that fit where the cursor is, or null. `dialect`:
  *  the editor's, for how SQL comments nest (sqlLexer.ts). */

@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Cari koneksi",
+    "noMatch": "Tidak ada koneksi yang cocok.",
     "none": "DBine tidak memiliki koneksi tersimpan.",
     "loading": "Memuat…",
+    "back": "Kembali",
     "thisPhone": "Ponsel ini: {{code}}",
     "unpair": "Lepas tautan",
     "unpairConfirm": "Lepas tautan ponsel ini? Untuk menggunakannya lagi, harus memindai kode baru.",

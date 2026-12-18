@@ -20,11 +20,22 @@ with its .sig (driver_index.update_published). A host that isn't in its index
 and went up less than a day ago is left alone: a driver release that hasn't
 published its index yet.
 
+Hosts no index lists go first, then each index, then the hosts it dropped:
+that order frees room before the indexes are rewritten, at the cap too.
+
 Nothing is deleted if the hosts of the newest app release aren't all there
 (the naming drifted from build-driver-hosts.py, or the listing failed) or a
 target's index is missing.
 
   scripts/prune-driver-assets.py [--keep 5] [--dry-run]
+  scripts/prune-driver-assets.py --make-room [--releasing vX.Y.Z [--ref <sha>]] [--need N]
+
+--make-room runs before a publish uploads new hosts: it deletes only if the
+release lacks room for them (N, or the hosts of the releasing app's catalog
+that aren't there yet) plus the index rewrite, and then with that app version
+in the window (it isn't published yet, so the fail-safe check is on the one
+before it). It fails before the upload, not halfway through it, if pruning
+can't free enough.
 
 Needs the tags fetched (`git fetch --tags`), `gh` with write access and, to
 sign the indexes, TAURI_SIGNING_PRIVATE_KEY (driver_index.py).
@@ -139,55 +150,117 @@ def check_safe(newest_tag, newest_hosts, names, indexes):
     return None
 
 
+def window(keep, releasing=None, ref=None):
+    """[(tag, version, floors)] of the app versions whose hosts stay, newest
+    first: the last `keep` app tags, or, with `releasing` (the tag an app
+    release is publishing, built from `ref`), that one and the `keep` - 1
+    before it. Its tag may not exist yet (a promotion tags after the drivers)."""
+    published = [t for t in app_tags(keep + 1) if t != releasing]
+    out = [(t, t[1:], floors_of(t)) for t in published]
+    if releasing:
+        out.insert(0, (releasing, releasing[1:], floors_of(ref or releasing)))
+    return out[:keep]
+
+
+def read_indexes(tmp):
+    indexes = {}
+    for target in TARGETS:
+        try:
+            index = driver_index.download(target, Path(tmp) / "read")
+        except (subprocess.CalledProcessError, ValueError, driver_index.Fail) as e:
+            sys.exit(f"no pude leer index-{target}.json ({e}); no se borra nada")
+        if index is not None:
+            indexes[target] = index
+    return indexes
+
+
+def split_drop(drop, indexes):
+    """(hosts no index lists, hosts some index lists): the first can go at
+    once; the second only after their index drops them."""
+    listed = {e["file"] for index in indexes.values() for entries in index["drivers"].values() for e in entries.values()}
+    return [a for a in drop if a["name"] not in listed], [a for a in drop if a["name"] in listed]
+
+
+def apply(repo, drop, indexes, tmp, settle):
+    delete = lambda a: run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"])
+    unlisted, listed = split_drop(drop, indexes)
+    # Hosts no index names go first: that frees room for rewriting the
+    # indexes when the release is full (driver_index.INDEX_SLOTS).
+    for a in unlisted:
+        delete(a)
+    # Then each index, before its hosts: an app that reads it never picks a
+    # host about to go.
+    gone = {}
+    for a in listed:
+        gone.setdefault(ASSET.match(a["name"]).group(3), set()).add(a["name"])
+    for target, files in sorted(gone.items()):
+        if target in indexes:
+            driver_index.update_published(target, lambda index, f=files: driver_index.drop(index, f), Path(tmp) / target, settle=settle, must_exist=True)
+    for a in listed:
+        delete(a)
+
+
+def room_needed(need, releasing_floors, names):
+    """Free slots a publish needs: its new hosts (`need`, or those of the
+    releasing app's catalog not in the release yet) plus the index rewrite."""
+    if need is None:
+        need = len(hosts_of(releasing_floors) - names) if releasing_floors is not None else 0
+    return need + driver_index.INDEX_SLOTS
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--keep", type=int, default=5)
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--settle", type=int, default=45, help="segundos antes de releer cada índice subido")
+    ap.add_argument("--make-room", action="store_true", help="antes de publicar: borrar solo si no hay lugar para los hosts nuevos")
+    ap.add_argument("--releasing", help="el tag de la versión de la app que se publica (con --make-room)")
+    ap.add_argument("--ref", help="el commit que se publica, si el tag todavía no existe")
+    ap.add_argument("--need", type=int, help="cuántos hosts nuevos se suben (sin esto, los del catálogo de --releasing que faltan)")
     args = ap.parse_args()
+    if args.releasing and not re.fullmatch(r"v\d+\.\d+\.\d+", args.releasing):
+        sys.exit(f"--releasing {args.releasing}: no es un tag de la app (vX.Y.Z)")
 
-    names_tags = app_tags(args.keep)
-    if not names_tags:
+    tags = window(args.keep, args.releasing, args.ref)
+    if not tags:
         sys.exit("no hay tags de la app (git fetch --tags)")
-    tags = [(t[1:], floors_of(t)) for t in names_tags]
 
     repo, by_name = driver_index.release_assets()
     assets = list(by_name.values())
-    with tempfile.TemporaryDirectory() as tmp:
-        indexes = {}
-        for target in TARGETS:
-            try:
-                index = driver_index.download(target, Path(tmp) / "read")
-            except (subprocess.CalledProcessError, ValueError, driver_index.Fail) as e:
-                sys.exit(f"no pude leer index-{target}.json ({e}); no se borra nada")
-            if index is not None:
-                indexes[target] = index
+    names = set(by_name)
+    releasing_floors = tags[0][2] if args.releasing else None
+    if args.make_room:
+        need = room_needed(args.need, releasing_floors, names)
+        free = driver_index.CAP - len(assets)
+        print(f"{len(assets)} archivos en el release; hacen falta {need} lugares y hay {free}")
+        if free >= need:
+            return
 
-        # Fail safe: the names rebuilt for the newest release must all be
-        # there, and every target's index.
-        reason = check_safe(names_tags[0], hosts_of(tags[0][1]), set(by_name), indexes)
+    with tempfile.TemporaryDirectory() as tmp:
+        indexes = read_indexes(tmp)
+
+        # Fail safe: the names rebuilt for the newest published release must
+        # all be there, and every target's index. A release being published
+        # hasn't uploaded its hosts yet: the check is on the one before it.
+        published = [t for t in tags if t[0] != args.releasing]
+        if not published:
+            sys.exit("no hay una versión publicada de la app en la ventana; no se borra nada")
+        reason = check_safe(published[0][0], hosts_of(published[0][2]), names, indexes)
         if reason:
             sys.exit(reason)
 
-        keep = keep_set(tags, indexes)
+        keep = keep_set([(v, floors) for _, v, floors in tags], indexes)
         now = datetime.datetime.now(datetime.timezone.utc)
         drop = to_drop(assets, keep, indexes, now)
-        print(f"versiones que se conservan: {', '.join(names_tags)} ({len(keep)} archivos entre catálogos, más nuevos y a los que pasan solas)")
+        print(f"versiones que se conservan: {', '.join(t for t, _, _ in tags)} ({len(keep)} archivos entre catálogos, más nuevos y a los que pasan solas)")
         print(f"{len(assets)} archivos en el release; se borran {len(drop)}")
         for a in drop:
             print("  -", a["name"])
+        if args.make_room and driver_index.CAP - len(assets) + len(drop) < need:
+            sys.exit(f"aun borrando {len(drop)} no alcanza: hacen falta {need} lugares. Bajá --keep a mano o sacá hosts que ya nadie use.")
         if args.dry_run or not drop:
             return
-
-        # The index first: an app that reads it never picks a host about to go.
-        gone = {}
-        for a in drop:
-            gone.setdefault(ASSET.match(a["name"]).group(3), set()).add(a["name"])
-        for target, files in sorted(gone.items()):
-            if target in indexes:
-                driver_index.update_published(target, lambda index, f=files: driver_index.drop(index, f), Path(tmp) / target, settle=args.settle, must_exist=True)
-        for a in drop:
-            run(["gh", "api", "-X", "DELETE", f"repos/{repo}/releases/assets/{a['id']}"])
+        apply(repo, drop, indexes, tmp, args.settle)
 
 
 if __name__ == "__main__":

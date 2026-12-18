@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Search connection",
+    "noMatch": "No connection matches.",
     "none": "DBine has no saved connections.",
     "loading": "Loading…",
+    "back": "Back",
     "thisPhone": "This phone: {{code}}",
     "unpair": "Unpair",
     "unpairConfirm": "Unpair this phone? To use it again you have to scan a new code.",

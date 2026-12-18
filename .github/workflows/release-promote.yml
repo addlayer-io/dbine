@@ -123,6 +123,22 @@ jobs:
           STAGE_RUN: ${{ inputs.stage_run }}
         run: gh run download "$STAGE_RUN" --repo "$GITHUB_REPOSITORY" -p 'dbine-drivers-*' -D staged-drivers
 
+      # Room in the `drivers` release (GitHub's 1000 assets) for every new
+      # host of the four targets, before the first upload (release.yml,
+      # drivers-room). The tag doesn't exist yet: the catalog is the staged
+      # commit's.
+      - name: Make room for the new driver hosts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          need=$(cat staged-drivers/dbine-drivers-*/new-files.txt | tr -d '\r' | sed '/^$/d' | sort -u | wc -l)
+          python3 scripts/prune-driver-assets.py --keep 5 --make-room --releasing "$TAG" --ref "$GITHUB_SHA" --need "$need"
+
       # Files first, then the index that points to them, target by target. The
       # file ids are their versions, so a repeat uploads the same bytes, and
       # the index is merged into the published one: repeating changes nothing.

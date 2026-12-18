@@ -45,7 +45,9 @@ import {
   fileCompletion, isTableSlot, nameCompletion, nameTree, quotePath, readerPathAt, readerSnippet, tableSlotAt,
   type NameNode,
 } from '../composables/sqlCompletion';
-import { functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
+import { commandNameCompletion } from '../composables/commandCompletion';
+import { consoleNameCompletion } from '../composables/consoleCompletion';
+import { collectionCompletion, cypherNameCompletion, fluxNameCompletion, functionCompletion, functionFlavor, functionIndex, offersAny, withoutFunctionNames, type FunctionIndex } from '../composables/functionCompletion';
 import { VIM_SETTING, bindingLabel, commandDef, commandForEvent, defaultBinding, freedDefault, keyOfEvent, recordingKeys, registerCommand, runCommand } from '../composables/commands';
 import { useSettingsStore } from '../stores/settings';
 import type { HoverItem, TableHoverState, TableHoverTarget } from '../composables/tableHover';
@@ -85,6 +87,20 @@ const props = withDefaults(defineProps<{
    *  like `schema` (null: not loaded yet); only on engines whose queries
    *  read them (`cross_database`). */
   databases?: Record<string, Record<string, string[]> | null>;
+  /** The database's object names by kind (the driver's object kinds:
+   *  `key`, `index`, `collection`, `label`…), for the languages whose slots
+   *  take a given kind (a command console's key or store, Cypher's labels
+   *  and relationship types). */
+  objectNames?: Record<string, string[]>;
+  /** The connection's database names, for the HTTP consoles whose request
+   *  names one (CouchDB's `POST /db/_find`). */
+  databaseNames?: string[];
+  /** InfluxDB: each bucket's measurements' field keys (their columns typed
+   *  `field`), for Flux's `r._field == "`; a measurement not there isn't
+   *  loaded. */
+  fieldNames?: Record<string, Record<string, string[]>>;
+  /** The tab's database (InfluxDB's bucket), whose names `schema` holds. */
+  database?: string;
   placeholder?: string;
   /** "Calidad de código": the problems of a text (QueryView asks the
    *  backend). Null: no marks. */
@@ -141,7 +157,7 @@ const props = withDefaults(defineProps<{
    *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
   syntaxCheck?: boolean;
 }>(), {
-  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], fieldNames: () => ({}), database: '', objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
 });
@@ -507,12 +523,189 @@ function graphqlExtension(): Extension {
   return [graphqlLanguage, graphqlLanguage.data.of({ autocomplete: source })];
 }
 
+/** JSON (the MongoDB shell, the other document engines): the catalog's
+ *  operators and methods come from `functionsAt`; after `db.`, the
+ *  database's collections (functionCompletion.collectionCompletion). The
+ *  store knows only the collections loaded so far: reaching `db.` asks for
+ *  them (`needPrefix`, opening the connection first with `needNames`), and
+ *  the list opens again when they arrive if the cursor stayed. The HTTP
+ *  consoles (Elasticsearch, Solr, Qdrant, Milvus, Pinecone, Chroma, CouchDB,
+ *  and Faiss's commands)
+ *  get the index, collection or database where their request names one
+ *  (composables/consoleCompletion.ts), asked for the same way. */
+function jsonExtension(): Extension {
+  const support = json();
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const objects = Object.keys(props.schema);
+    const request = consoleNameCompletion(ctx, props.driverId, { objects, databases: props.databaseNames });
+    const result = request ?? collectionCompletion(ctx, objects);
+    if (!result) return null;
+    const n = names();
+    if (!result.options.length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    // The connection's databases are all known once it's open: nothing to search.
+    if (request?.names === 'databases') return result.options.length ? result : null;
+    const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+    const asked = `\u0002${typed.toLowerCase()}`;
+    if (!n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needPrefix', typed);
+    }
+    return result.options.length ? result : null;
+  };
+  return [support, support.language.data.of({ autocomplete: source })];
+}
+
+/** Cypher (Neo4j, HelixDB): the graph's labels, relationship types and
+ *  properties where a pattern or an expression takes them
+ *  (functionCompletion.cypherNameCompletion); the functions come from the
+ *  catalog (`functionsAt`). Names not loaded yet are asked for like SQL's
+ *  (`needNames`, `needPrefix`, `needColumns`), and the list opens again when
+ *  they arrive if the cursor stayed. */
+function cypherExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const n = names();
+    const { result, needColumns, needNames } = cypherNameCompletion(ctx, {
+      labels: props.objectNames.label ?? [],
+      // Neo4j's `relationship` kind, HelixDB's `edge`.
+      relationships: [...(props.objectNames.relationship ?? []), ...(props.objectNames.edge ?? [])],
+      properties: (name) => (props.schema[name]?.length ? props.schema[name] : undefined),
+    });
+    if (!result) return null;
+    if (needNames && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    if (needColumns) {
+      if (!n.asked.has(needColumns)) {
+        n.asked.add(needColumns);
+        reopenAt = ctx.pos;
+        emit('needColumns', [needColumns]);
+      }
+    } else if (!result.options.some((o) => o.type === 'property')) {
+      // A label or type being typed: the ones holding it on the server.
+      const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+      const asked = `\u0002${typed.toLowerCase()}`;
+      if (!n.asked.has(asked)) {
+        n.asked.add(asked);
+        reopenAt = ctx.pos;
+        emit('needPrefix', typed);
+      }
+    }
+    return result.options.length ? result : null;
+  };
+  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+}
+
+/** Command consoles (Redis, Valkey, Dragonfly, etcd, Ahnlich): the keys,
+ *  search indexes or stores where the command's syntax in the catalog
+ *  takes one (composables/commandCompletion.ts); the commands themselves
+ *  come from `functionsAt`. The explorer knows only part of a big keyspace:
+ *  the names holding what's typed are asked of the server (`needPrefix`,
+ *  opening the connection first with `needNames`), and the list opens
+ *  again when they arrive if the cursor stayed. */
+function commandExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    // The arguments' syntax is the catalog's: read it first, and the list
+    // opens again when it arrives if the cursor stayed.
+    if (props.functions === null) {
+      functionsReopenAt = ctx.pos;
+      askFunctions();
+      return null;
+    }
+    const byKind = props.objectNames;
+    const result = commandNameCompletion(ctx, props.functions, {
+      key: byKind.key ?? [],
+      index: byKind.index ?? [],
+      // Ahnlich's stores are its `collection` objects.
+      store: byKind.collection ?? [],
+    });
+    if (!result) return null;
+    const n = names();
+    if (!result.options.length && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+    const asked = `\u0002${typed.toLowerCase()}`;
+    if (!n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needPrefix', typed);
+    }
+    return result.options.length ? result : null;
+  };
+  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+}
+
+/** Flux (InfluxDB 2): the buckets, measurements and fields inside the
+ *  strings that name them (functionCompletion.fluxNameCompletion); the
+ *  functions come from the catalog (`functionsAt`). Names not loaded yet
+ *  are asked for (`needNames`, `needPrefix`, `needColumns`), and the list
+ *  opens again when they arrive if the cursor stayed. */
+function fluxExtension(): Extension {
+  const source = (ctx: CompletionContext): CompletionResult | null => {
+    const tab = props.database;
+    const { result, kind, bucket, needColumns, needDatabase, needNames } = fluxNameCompletion(ctx, {
+      buckets: props.databaseNames,
+      bucket: tab,
+      measurements: (b) => {
+        if (b === tab) return Object.keys(props.schema);
+        const other = props.databases?.[b];
+        // A bucket the connection doesn't list: nothing to offer or ask.
+        if (other === undefined) return [];
+        return other ? Object.keys(other) : undefined;
+      },
+      fields: (b, m) => props.fieldNames[b]?.[m],
+    });
+    if (!result) return null;
+    const n = names();
+    if (needNames && !n.namesAsked) {
+      n.namesAsked = true;
+      reopenAt = ctx.pos;
+      emit('needNames');
+    }
+    if (needDatabase !== undefined && !n.asked.has(`\u0001${needDatabase}`)) {
+      n.asked.add(`\u0001${needDatabase}`);
+      reopenAt = ctx.pos;
+      emit('needDatabase', needDatabase);
+    }
+    const asked = needColumns && `${bucket}\u0000${needColumns}`;
+    if (needColumns && asked && !n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needColumns', [needColumns], bucket === tab ? undefined : bucket);
+    }
+    if (kind === 'measurement' && bucket === tab) {
+      // The tab's bucket may hold more measurements than the explorer loaded.
+      const typed = ctx.state.sliceDoc(result.from, ctx.pos);
+      const prefix = `\u0002${typed.toLowerCase()}`;
+      if (!n.asked.has(prefix)) {
+        n.asked.add(prefix);
+        reopenAt = ctx.pos;
+        emit('needPrefix', typed);
+      }
+    }
+    return result.options.length ? result : null;
+  };
+  return EditorState.languageData.of(() => [{ autocomplete: source }]);
+}
+
 function languageExt(): Extension {
   if (props.dialect === 'q') return qExtension();
   switch (props.language) {
     case 'dax': return daxExtension();
     case 'graphql': return graphqlExtension();
-    case 'json': return json();
+    case 'json': return jsonExtension();
+    case 'cypher': return cypherExtension();
+    case 'redis': return commandExtension();
+    case 'flux': return fluxExtension();
     case 'cql': return sqlLanguage(Cassandra);
     case 'sql': return sqlLanguage(DIALECTS[props.dialect] ?? StandardSQL);
     default: return [];
@@ -1090,7 +1283,7 @@ watch(() => [props.language, props.dialect], () => {
   view?.dispatch({ effects: lang.reconfigure(languageExt()) });
 });
 // New names: the sources read them when asked (names()), nothing to rebuild.
-watch(() => [props.schema, props.databases], () => {
+watch(() => [props.schema, props.databases, props.databaseNames, props.objectNames, props.fieldNames], () => {
   if (!view) return;
   // The columns asked for after a dot arrived: show them if the cursor stayed.
   const at = reopenAt;

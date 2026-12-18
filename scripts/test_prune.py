@@ -6,6 +6,7 @@ import importlib.util
 import pathlib
 import subprocess
 import unittest
+from unittest import mock
 
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("prune", HERE / "prune-driver-assets.py")
@@ -105,6 +106,47 @@ class FromGit(unittest.TestCase):
         self.assertNotIn("sqlite", floors)  # built into the app
         for i in floors.values():
             self.assertRegex(i, r"^\d+\.\d+\.\d+\+p\d+\.e\d+$")
+
+
+class MakeRoom(unittest.TestCase):
+    """--make-room: before a publish uploads its hosts (1.10.0 hit the cap
+    halfway through publishing them)."""
+
+    def test_need_is_the_missing_hosts_plus_the_index(self):
+        floors = {"pg": "0.1.9+p1.e3"}
+        there = {prune.file_name("pg", "0.1.9+p1.e3", prune.TARGETS[0])}
+        need = prune.room_needed(None, floors, there)
+        self.assertEqual(need, len(prune.TARGETS) - 1 + prune.driver_index.INDEX_SLOTS)
+        self.assertEqual(prune.room_needed(4, floors, there), 4 + prune.driver_index.INDEX_SLOTS)
+        self.assertEqual(prune.room_needed(None, None, there), prune.driver_index.INDEX_SLOTS)
+
+    def test_window_puts_the_releasing_version_first(self):
+        floors = lambda ref: {"pg": ref}
+        with mock.patch.object(prune, "app_tags", lambda keep: ["v1.10.0", "v1.9.0", "v1.8.0", "v1.7.2"][:keep]), \
+             mock.patch.object(prune, "floors_of", floors):
+            # A tag run: the tag exists already, and counts once.
+            self.assertEqual([t for t, _, _ in prune.window(3, "v1.10.0")], ["v1.10.0", "v1.9.0", "v1.8.0"])
+            # A promotion: no tag yet, the catalog comes from the staged commit.
+            w = prune.window(3, "v1.11.0", "abc123")
+            self.assertEqual([t for t, _, _ in w], ["v1.11.0", "v1.10.0", "v1.9.0"])
+            self.assertEqual(w[0][1:], ("1.11.0", {"pg": "abc123"}))
+            # Without one, the last tags, as before.
+            self.assertEqual([t for t, _, _ in prune.window(2)], ["v1.10.0", "v1.9.0"])
+
+    def test_unlisted_hosts_go_before_any_index_is_rewritten(self):
+        indexes = index_all({"pg": {"0.1.4+p1.e3": {}}})
+        listed = {"id": 1, "name": prune.file_name("pg", "0.1.4+p1.e3", T)}
+        unlisted = {"id": 2, "name": prune.file_name("pg", "0.1.3+p1.e3", T)}
+        self.assertEqual(prune.split_drop([listed, unlisted], indexes), ([unlisted], [listed]))
+        log = []
+        with mock.patch.object(prune, "run", lambda cmd, capture=True: log.append(("delete", cmd[-1].rsplit("/", 1)[1]))), \
+             mock.patch.object(prune.driver_index, "update_published", lambda target, *a, **k: log.append(("index", target))):
+            prune.apply("o/r", [listed, unlisted], indexes, "/tmp", 0)
+        self.assertEqual(log, [("delete", "2"), ("index", T), ("delete", "1")])
+
+
+def index_all(entries):
+    return {t: index(t, entries) if t == T else {"target": t, "drivers": {}} for t in prune.TARGETS}
 
 
 if __name__ == "__main__":

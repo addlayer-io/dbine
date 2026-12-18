@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Improvements
+
+- **Power BI and kdb+: the table list opens as you type:** after DAX's `EVALUATE ` and after q's `select … from ` (also `exec`, `update`, `delete`), the list of tables only opened with Ctrl+Space. It now opens by itself there, as it does after SQL's `FROM`.
+- **Phone app: the connections in their folders:** the phone showed every connection of the computer in one list. It now shows the folders of DBine's explorer, in the same order: tap a folder to go in, and the back button goes up one. Searching looks in every folder and shows where each result is, and a connection without its own color takes its folder's. It needs DBine on the computer and the phone app both updated; with an older one the list stays flat.
+
+### Fixes
+
+- **InfluxDB: completion of buckets, measurements and fields in Flux:** completion in a Flux query offered only functions. It now lists the buckets in `from(bucket: "`, the measurements where `_measurement` is compared, and the measurement's fields where `_field` is, taken from the bucket the query's `from()` reads (the tab's bucket when there is none), and asks the server for those not loaded yet.
+- **Redis, etcd, Ahnlich and Faiss: completion of keys, indexes and stores:** completion in these consoles offered only the commands. It now lists the keys where a command takes a key (`GET `, `DEL a `, `XREAD … STREAMS `; etcd's `get`, `put`, `del`), the search indexes of `FT.*` commands, Ahnlich's stores (`GETSTORE `, `… IN `) and Faiss's indices after its commands. Which argument takes a name comes from the engine's command catalog, so module commands are covered too; a key with spaces goes in quoted, and keys not loaded yet are asked of the server by what you typed.
+- **Neo4j and HelixDB: completion of labels, relationship types and properties:** completion in a Cypher query offered only functions. It now lists the labels after a node pattern's colon (`(n:`, `WHERE n:`), the relationship types after a relationship pattern's (`-[r:`), and the properties of the label or type a variable is bound to after its dot (`n.`) and in a pattern's map (`(n:Person {`). A name that isn't a plain identifier goes in backticks, and names not loaded yet are asked of the server.
+- **HTTP consoles: completion of index and collection names:** in Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus and CouchDB, completion offered no names in a request. It now lists the indices or collections where the request names one (after `GET /`, `/solr/`, `/collections/` or `/indexes/`, in Milvus's `"collectionName"`, and CouchDB's databases after the method), filtered as you type and asked of the server when they aren't loaded yet.
+- **MongoDB: completion after `db.` lists the collections:** typing `db.` in a MongoDB query only offered the shell's methods. It now lists the database's collections first, filtered as you type, and asks the server for them when they aren't loaded yet. A collection whose name isn't a plain identifier goes in as `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### New

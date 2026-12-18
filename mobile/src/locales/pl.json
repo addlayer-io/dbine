@@ -18,8 +18,10 @@
   },
   "connections": {
     "filter": "Szukaj połączenia",
+    "noMatch": "Żadne połączenie nie pasuje.",
     "none": "DBine nie ma zapisanych połączeń.",
     "loading": "Ładowanie…",
+    "back": "Wstecz",
     "thisPhone": "Ten telefon: {{code}}",
     "unpair": "Odłącz",
     "unpairConfirm": "Odłączyć ten telefon? Aby znów z niego korzystać, trzeba będzie zeskanować nowy kod.",
