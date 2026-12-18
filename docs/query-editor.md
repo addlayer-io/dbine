@@ -649,12 +649,15 @@ only part of a big keyspace: reaching the slot asks the server for the keys
 that start with what you typed.
 
 In Flux (InfluxDB 2), completion offers names inside the strings that take
-one: the buckets in `from(bucket: "`, the tab's bucket's measurements where
-`_measurement` is compared (`r._measurement == "`, `r["_measurement"] != "`),
-and where `_field` is, the field keys of the measurement the query compares
-`_measurement` to (not its tags). A quote in a name is escaped. Measurements
-not loaded yet are asked of the server by what you typed, and a
-measurement's fields when it's reached.
+one: the buckets in `from(bucket: "`, the measurements of the bucket the
+query reads where `_measurement` is compared (`r._measurement == "`,
+`r["_measurement"] != "`), and where `_field` is, the field keys of the
+measurement the query compares `_measurement` to (not its tags). The bucket is
+the one in the query's last `from(bucket: …)` before the cursor, or the tab's
+bucket when the query has none. A quote in a name is escaped. Measurements not
+loaded yet are asked of the server: the tab's bucket's by what you typed,
+another bucket's all at once the first time it's named, and a measurement's
+fields when it's reached.
 
 In Cypher (Neo4j, HelixDB), completion offers the graph's names where a
 query takes one:

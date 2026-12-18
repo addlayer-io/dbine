@@ -95,9 +95,12 @@ const props = withDefaults(defineProps<{
   /** The connection's database names, for the HTTP consoles whose request
    *  names one (CouchDB's `POST /db/_find`). */
   databaseNames?: string[];
-  /** InfluxDB: each measurement's field keys (its columns typed `field`),
-   *  for Flux's `r._field == "`; a measurement not there isn't loaded. */
-  fieldNames?: Record<string, string[]>;
+  /** InfluxDB: each bucket's measurements' field keys (their columns typed
+   *  `field`), for Flux's `r._field == "`; a measurement not there isn't
+   *  loaded. */
+  fieldNames?: Record<string, Record<string, string[]>>;
+  /** The tab's database (InfluxDB's bucket), whose names `schema` holds. */
+  database?: string;
   placeholder?: string;
   /** "Calidad de código": the problems of a text (QueryView asks the
    *  backend). Null: no marks. */
@@ -154,7 +157,7 @@ const props = withDefaults(defineProps<{
    *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
   syntaxCheck?: boolean;
 }>(), {
-  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], fieldNames: () => ({}), objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
+  language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], fieldNames: () => ({}), database: '', objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
 });
@@ -648,10 +651,18 @@ function commandExtension(): Extension {
  *  opens again when they arrive if the cursor stayed. */
 function fluxExtension(): Extension {
   const source = (ctx: CompletionContext): CompletionResult | null => {
-    const { result, kind, needColumns, needNames } = fluxNameCompletion(ctx, {
+    const tab = props.database;
+    const { result, kind, bucket, needColumns, needDatabase, needNames } = fluxNameCompletion(ctx, {
       buckets: props.databaseNames,
-      measurements: Object.keys(props.schema),
-      fields: (m) => props.fieldNames[m],
+      bucket: tab,
+      measurements: (b) => {
+        if (b === tab) return Object.keys(props.schema);
+        const other = props.databases?.[b];
+        // A bucket the connection doesn't list: nothing to offer or ask.
+        if (other === undefined) return [];
+        return other ? Object.keys(other) : undefined;
+      },
+      fields: (b, m) => props.fieldNames[b]?.[m],
     });
     if (!result) return null;
     const n = names();
@@ -660,17 +671,23 @@ function fluxExtension(): Extension {
       reopenAt = ctx.pos;
       emit('needNames');
     }
-    if (needColumns && !n.asked.has(needColumns)) {
-      n.asked.add(needColumns);
+    if (needDatabase !== undefined && !n.asked.has(`\u0001${needDatabase}`)) {
+      n.asked.add(`\u0001${needDatabase}`);
       reopenAt = ctx.pos;
-      emit('needColumns', [needColumns]);
+      emit('needDatabase', needDatabase);
     }
-    if (kind === 'measurement') {
-      // The bucket may hold more measurements than the explorer loaded.
+    const asked = needColumns && `${bucket}\u0000${needColumns}`;
+    if (needColumns && asked && !n.asked.has(asked)) {
+      n.asked.add(asked);
+      reopenAt = ctx.pos;
+      emit('needColumns', [needColumns], bucket === tab ? undefined : bucket);
+    }
+    if (kind === 'measurement' && bucket === tab) {
+      // The tab's bucket may hold more measurements than the explorer loaded.
       const typed = ctx.state.sliceDoc(result.from, ctx.pos);
-      const asked = `\u0002${typed.toLowerCase()}`;
-      if (!n.asked.has(asked)) {
-        n.asked.add(asked);
+      const prefix = `\u0002${typed.toLowerCase()}`;
+      if (!n.asked.has(prefix)) {
+        n.asked.add(prefix);
         reopenAt = ctx.pos;
         emit('needPrefix', typed);
       }

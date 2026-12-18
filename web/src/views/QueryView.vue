@@ -274,15 +274,18 @@ const schema = computed(() => namesIn(props.tab.database, conns.knownObjects(pro
 /** The database's object names by kind, for the languages whose slots take
  *  a given kind (a command console's keys, indexes or stores, Cypher's
  *  labels and relationship types). */
-/** InfluxDB (Flux): each loaded measurement's field keys, its columns
- *  typed `field` (the others are `_time` and the tags). */
+/** InfluxDB (Flux): each bucket's loaded measurements' field keys, their
+ *  columns typed `field` (the others are `_time` and the tags); the tab's
+ *  bucket and those a query read from (`from(bucket: …)`). */
 const fieldNames = computed(() => {
   if (driver.value?.language !== 'flux') return undefined;
-  const { connectionId, database } = props.tab;
-  const out: Record<string, string[]> = {};
-  for (const o of conns.knownObjects(connectionId, database)) {
-    const cols = conns.columns[objKey(connectionId, database, o.schema, o.name)]?.items;
-    if (cols) out[o.name] = cols.filter((c) => c.data_type === 'field').map((c) => c.name);
+  const { connectionId } = props.tab;
+  const out: Record<string, Record<string, string[]>> = {};
+  for (const db of new Set([props.tab.database, ...(conns.live[connectionId]?.databases ?? [])])) {
+    for (const o of conns.knownObjects(connectionId, db)) {
+      const cols = conns.columns[objKey(connectionId, db, o.schema, o.name)]?.items;
+      if (cols) (out[db] ??= {})[o.name] = cols.filter((c) => c.data_type === 'field').map((c) => c.name);
+    }
   }
   return out;
 });
@@ -317,7 +320,8 @@ const routines = computed(() => routineSignatures(props.tab.connectionId, props.
  *  (`db.table`), those databases for completion: each one's names once
  *  loaded (on demand, when its name is typed with a dot), null before. */
 const otherDatabases = computed(() => {
-  if (!driver.value?.cross_database) return undefined;
+  // Flux reads any bucket with `from(bucket: …)`.
+  if (!driver.value?.cross_database && driver.value?.language !== 'flux') return undefined;
   const { connectionId } = props.tab;
   const out: Record<string, Record<string, string[]> | null> = {};
   for (const db of conns.live[connectionId]?.databases ?? []) {
@@ -2109,6 +2113,7 @@ function runOverflow(i: number) {
           :database-names="databaseNames"
           :object-names="objectNames"
           :field-names="fieldNames"
+          :database="props.tab.database"
           :placeholder="$t('query:editorPlaceholder')"
           :lint="lintSource"
           @run="(t: string, from: number) => run(t, 'none', from)"
