@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-17",
-      "revision": "db9eba5bc346",
+      "date": "2026-12-18",
+      "revision": "5f017d43b7da",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
     },
     {
       "source": "trivy",
-      "date": "2026-12-17",
-      "revision": "db9eba5bc346",
+      "date": "2026-12-18",
+      "revision": "5f017d43b7da",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-17",
+      "date": "2026-12-18",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -36,11 +36,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-17",
-      "revision": "a308ca183503",
+      "date": "2026-12-18",
+      "revision": "5f017d43b7da",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.5
+      "score": 7.6
     }
   ],
   "findings": [
@@ -4604,7 +4604,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 8/10 — 7 out of 8 merged PRs checked by a CI test -- score normalized to 8",
+      "title": "CI-Tests: 9/10 — 9 out of 10 merged PRs checked by a CI test -- score normalized to 9",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-16",
@@ -4626,7 +4626,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/8 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/10 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
