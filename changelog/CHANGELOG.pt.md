@@ -1,5 +1,17 @@
 # Alterações
 
+## [1.10.1] - 2026-12-18
+
+### Melhorias
+- **Power BI e kdb+: a lista de tabelas abre enquanto você digita:** depois de `EVALUATE ` no DAX e de `select … from ` no q (também `exec`, `update`, `delete`), a lista de tabelas só abria com Ctrl+Space. Agora ela abre sozinha ali, como depois de `FROM` no SQL.
+- **App do celular: as conexões em suas pastas:** o celular mostrava todas as conexões do computador em uma única lista. Agora ele mostra as pastas do explorador do DBine, na mesma ordem: toque em uma pasta para entrar, e o botão de voltar sobe um nível. A busca olha em todas as pastas e mostra onde está cada resultado, e uma conexão sem cor própria assume a de sua pasta. É preciso ter o DBine no computador e o app do celular atualizados; com uma versão mais antiga a lista continua plana.
+### Correções
+- **InfluxDB: preenchimento de buckets, measurements e campos no Flux:** o preenchimento em uma consulta Flux só oferecia funções. Agora ele lista os buckets em `from(bucket: "`, os measurements onde `_measurement` é comparado e os campos do measurement onde `_field` é comparado, tirados do bucket que o `from()` da consulta lê (o da aba quando não há nenhum), e pede ao servidor os que ainda não foram carregados.
+- **Redis, etcd, Ahnlich e Faiss: preenchimento de chaves, índices e stores:** o preenchimento nesses consoles só oferecia os comandos. Agora ele lista as chaves onde um comando recebe uma chave (`GET `, `DEL a `, `XREAD … STREAMS `; `get`, `put`, `del` do etcd), os índices de busca dos comandos `FT.*`, os stores do Ahnlich (`GETSTORE `, `… IN `) e os índices do Faiss depois de seus comandos. Qual argumento recebe um nome vem do catálogo de comandos do mecanismo, então os comandos de módulos também são cobertos; uma chave com espaços vai entre aspas, e as chaves ainda não carregadas são pedidas ao servidor conforme o que você digitou.
+- **Neo4j e HelixDB: preenchimento de rótulos, tipos de relacionamento e propriedades:** o preenchimento em uma consulta Cypher só oferecia funções. Agora ele lista os rótulos depois dos dois-pontos de um padrão de nó (`(n:`, `WHERE n:`), os tipos de relacionamento depois dos de um padrão de relacionamento (`-[r:`) e as propriedades do rótulo ou tipo ao qual uma variável está ligada depois do seu ponto (`n.`) e no mapa de um padrão (`(n:Person {`). Um nome que não é um identificador simples vai entre crases, e os nomes ainda não carregados são pedidos ao servidor.
+- **Consoles HTTP: preenchimento de nomes de índices e coleções:** no Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus e CouchDB, o preenchimento não oferecia nomes em uma requisição. Agora ele lista os índices ou as coleções onde a requisição cita um (depois de `GET /`, `/solr/`, `/collections/` ou `/indexes/`, no `"collectionName"` do Milvus e os bancos do CouchDB depois do método), filtrados enquanto você digita e pedidos ao servidor quando ainda não foram carregados.
+- **MongoDB: o preenchimento depois de `db.` lista as coleções:** digitar `db.` em uma consulta do MongoDB só oferecia os métodos do shell. Agora ele lista primeiro as coleções do banco, filtradas enquanto você digita, e as pede ao servidor quando ainda não foram carregadas. Uma coleção cujo nome não é um identificador simples entra como `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### Novidades

@@ -1,6 +1,18 @@
 # Zmiany
 
 
+## [1.10.1] - 2026-12-18
+
+### Ulepszenia
+- **Power BI i kdb+: lista tabel otwiera się podczas pisania:** po `EVALUATE ` w DAX i po `select … from ` w q (także `exec`, `update`, `delete`) lista tabel otwierała się tylko przez Ctrl+Space. Teraz otwiera się tam sama, tak jak po `FROM` w SQL.
+- **Aplikacja mobilna: połączenia w swoich folderach:** telefon pokazywał wszystkie połączenia komputera na jednej liście. Teraz pokazuje foldery eksploratora DBine w tej samej kolejności: dotknij folderu, aby wejść, a przycisk wstecz przechodzi o jeden poziom wyżej. Wyszukiwanie obejmuje wszystkie foldery i pokazuje, gdzie znajduje się każdy wynik, a połączenie bez własnego koloru przyjmuje kolor swojego folderu. Potrzebne są zaktualizowane DBine na komputerze i aplikacja na telefonie; ze starszą wersją lista pozostaje płaska.
+### Poprawki
+- **InfluxDB: uzupełnianie bucketów, measurementów i pól we Flux:** uzupełnianie w zapytaniu Flux proponowało tylko funkcje. Teraz wyświetla buckety w `from(bucket: "`, measurementy tam, gdzie porównywane jest `_measurement`, oraz pola measurementu tam, gdzie porównywane jest `_field`, pobrane z bucketu odczytywanego przez `from()` zapytania (a gdy go brak, z bucketu karty), i dopytuje serwer o te, które nie zostały jeszcze wczytane.
+- **Redis, etcd, Ahnlich i Faiss: uzupełnianie kluczy, indeksów i store'ów:** uzupełnianie w tych konsolach proponowało tylko polecenia. Teraz wyświetla klucze tam, gdzie polecenie przyjmuje klucz (`GET `, `DEL a `, `XREAD … STREAMS `; `get`, `put`, `del` w etcd), indeksy wyszukiwania poleceń `FT.*`, store'y Ahnlich (`GETSTORE `, `… IN `) i indeksy Faiss po jego poleceniach. To, który argument przyjmuje nazwę, wynika z katalogu poleceń silnika, więc obejmuje to także polecenia modułów; klucz ze spacjami podaje się w cudzysłowie, a niewczytane jeszcze klucze są pobierane z serwera na podstawie wpisanego tekstu.
+- **Neo4j i HelixDB: uzupełnianie etykiet, typów relacji i właściwości:** uzupełnianie w zapytaniu Cypher proponowało tylko funkcje. Teraz wyświetla etykiety po dwukropku we wzorcu węzła (`(n:`, `WHERE n:`), typy relacji po dwukropku we wzorcu relacji (`-[r:`) oraz właściwości etykiety lub typu, z którym powiązana jest zmienna, po jej kropce (`n.`) i w mapie wzorca (`(n:Person {`). Nazwa, która nie jest zwykłym identyfikatorem, trafia w odwrotne apostrofy, a niewczytane jeszcze nazwy są pobierane z serwera.
+- **Konsole HTTP: uzupełnianie nazw indeksów i kolekcji:** w Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus i CouchDB uzupełnianie nie proponowało nazw w żądaniu. Teraz wyświetla indeksy lub kolekcje tam, gdzie żądanie podaje jedną z nich (po `GET /`, `/solr/`, `/collections/` lub `/indexes/`, w `"collectionName"` w Milvus oraz bazy CouchDB po metodzie), filtrowane w trakcie pisania i pobierane z serwera, gdy nie zostały jeszcze wczytane.
+- **MongoDB: uzupełnianie po `db.` wyświetla kolekcje:** wpisanie `db.` w zapytaniu MongoDB proponowało tylko metody powłoki. Teraz najpierw wyświetla kolekcje bazy danych, filtrowane w trakcie pisania, i pobiera je z serwera, gdy nie zostały jeszcze wczytane. Kolekcja, której nazwa nie jest zwykłym identyfikatorem, jest wstawiana jako `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### Nowości

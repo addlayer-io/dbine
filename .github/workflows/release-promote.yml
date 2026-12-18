@@ -271,6 +271,14 @@ jobs:
           TAG: ${{ needs.verify.outputs.tag }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          failed=0
           for wf in flathub winget aur; do
-            gh workflow run "$wf.yml" --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f "tag=$TAG" -f dry_run=false
+            # One disabled in the repository's settings is off on purpose.
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf.yml" --jq .state)" || state=unknown
+            if [[ "$state" == disabled_* ]]; then
+              echo "::notice::$wf.yml is disabled ($state): not started."
+              continue
+            fi
+            gh workflow run "$wf.yml" --repo "$GITHUB_REPOSITORY" --ref "$DEFAULT_BRANCH" -f "tag=$TAG" -f dry_run=false || failed=1
           done
+          exit "$failed"

@@ -1,5 +1,17 @@
 # Modifiche
 
+## [1.10.1] - 2026-12-18
+
+### Miglioramenti
+- **Power BI e kdb+: l'elenco delle tabelle si apre mentre scrivi:** dopo `EVALUATE ` in DAX e dopo `select … from ` in q (anche `exec`, `update`, `delete`), l'elenco delle tabelle si apriva solo con Ctrl+Space. Ora si apre da solo in quei punti, come dopo `FROM` in SQL.
+- **App per telefono: le connessioni nelle loro cartelle:** il telefono mostrava tutte le connessioni del computer in un unico elenco. Ora mostra le cartelle dell'explorer di DBine, nello stesso ordine: tocca una cartella per entrare, e il pulsante indietro risale di un livello. La ricerca guarda in tutte le cartelle e indica dove si trova ogni risultato, e una connessione senza un colore proprio prende quello della sua cartella. Servono DBine sul computer e l'app per telefono aggiornati; con una versione più vecchia l'elenco resta piatto.
+### Correzioni
+- **InfluxDB: completamento di bucket, measurement e campi in Flux:** il completamento in una query Flux proponeva solo funzioni. Ora elenca i bucket in `from(bucket: "`, i measurement dove si confronta `_measurement` e i campi del measurement dove si confronta `_field`, presi dal bucket che legge il `from()` della query (quello della scheda se non ce n'è nessuno), e chiede al server quelli non ancora caricati.
+- **Redis, etcd, Ahnlich e Faiss: completamento di chiavi, indici e store:** il completamento in queste console proponeva solo i comandi. Ora elenca le chiavi dove un comando riceve una chiave (`GET `, `DEL a `, `XREAD … STREAMS `; `get`, `put`, `del` di etcd), gli indici di ricerca dei comandi `FT.*`, gli store di Ahnlich (`GETSTORE `, `… IN `) e gli indici di Faiss dopo i suoi comandi. Quale argomento riceve un nome deriva dal catalogo dei comandi del motore, quindi sono coperti anche i comandi dei moduli; una chiave con spazi va tra virgolette, e le chiavi non ancora caricate vengono chieste al server in base a ciò che hai digitato.
+- **Neo4j e HelixDB: completamento di etichette, tipi di relazione e proprietà:** il completamento in una query Cypher proponeva solo funzioni. Ora elenca le etichette dopo i due punti di un pattern di nodo (`(n:`, `WHERE n:`), i tipi di relazione dopo quelli di un pattern di relazione (`-[r:`) e le proprietà dell'etichetta o del tipo a cui è legata una variabile dopo il suo punto (`n.`) e nella mappa di un pattern (`(n:Person {`). Un nome che non è un identificatore semplice va tra apici inversi, e i nomi non ancora caricati vengono chiesti al server.
+- **Console HTTP: completamento dei nomi di indici e collezioni:** in Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus e CouchDB, il completamento non proponeva nomi in una richiesta. Ora elenca gli indici o le collezioni dove la richiesta ne nomina uno (dopo `GET /`, `/solr/`, `/collections/` o `/indexes/`, nel `"collectionName"` di Milvus, e i database di CouchDB dopo il metodo), filtrati mentre scrivi e chiesti al server quando non sono ancora caricati.
+- **MongoDB: il completamento dopo `db.` elenca le collezioni:** digitare `db.` in una query MongoDB proponeva solo i metodi della shell. Ora elenca prima le collezioni del database, filtrate mentre scrivi, e le chiede al server quando non sono ancora caricate. Una collezione il cui nome non è un identificatore semplice entra come `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### Novità
