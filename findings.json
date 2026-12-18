@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-18",
-      "revision": "fc18eec25099",
+      "revision": "be0d937a707a",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 1
+      "found": 0
     },
     {
       "source": "trivy",
       "date": "2026-12-18",
-      "revision": "fc18eec25099",
+      "revision": "be0d937a707a",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -37,7 +37,7 @@
     {
       "source": "scorecard",
       "date": "2026-12-18",
-      "revision": "5f017d43b7da",
+      "revision": "fc18eec25099",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 7.6
@@ -4566,18 +4566,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-rfgr-cjwv-66j6-semver-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "semver 7.8.5: node-semver has Regular Expression Denial of Service (ReDoS) in range parsing",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-rfgr-cjwv-66j6",
-      "fixed_version": "5.7.3, 6.3.2, 7.8.6",
-      "found": "2026-12-16",
-      "status": "open"
-    },
-    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4604,7 +4592,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 9/10 — 9 out of 10 merged PRs checked by a CI test -- score normalized to 9",
+      "title": "CI-Tests: 9/10 — 10 out of 11 merged PRs checked by a CI test -- score normalized to 9",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-16",
@@ -4626,7 +4614,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/10 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/11 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
