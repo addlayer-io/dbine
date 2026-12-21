@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-18
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

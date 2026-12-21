@@ -6,7 +6,9 @@ import os
 import pathlib
 import re
 import sys
+import subprocess
 import tempfile
+import textwrap
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -205,6 +207,33 @@ class WorkflowTests(unittest.TestCase):
         gated = {name for name, block in self.blocks(text) if re.search(r"(?m)^    if: .*outputs\.publish == 'true'", block)}
         self.assertEqual(gated, rp.PUBLISH_ONLY_JOBS)
 
+    def test_a_job_the_stage_needs_runs_even_after_a_job_it_skips(self):
+        """An `if:` without a status function has an implicit success(), which a
+        skipped job anywhere up the chain of `needs` turns false. A stage skips
+        drivers-room, and build (which needs it) went on, but android-upload
+        and portable-manifest, which need build, were skipped with it."""
+        text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
+        blocks = dict(self.blocks(text))
+        needs = {}
+        for name, block in blocks.items():
+            m = re.search(r"(?m)^    needs: \[?([^\]\n]*)\]?$", block)
+            needs[name] = [n.strip() for n in m.group(1).split(",")] if m else []
+
+        def ancestors(name):
+            return set(needs[name]).union(*(ancestors(n) for n in needs[name]))
+
+        checked = []
+        for name, block in blocks.items():
+            if name in rp.PUBLISH_ONLY_JOBS or not ancestors(name) & rp.PUBLISH_ONLY_JOBS:
+                continue
+            cond = re.search(r"(?m)^    if: (.*)$", block)
+            self.assertRegex(cond.group(1) if cond else "", r"!cancelled\(\)", name)
+            # With no implicit success(), each job it needs is checked by name.
+            for needed in needs[name]:
+                self.assertIn(f"needs.{needed}.result == 'success'", cond.group(1), name)
+            checked.append(name)
+        self.assertEqual(sorted(checked), ["android-upload", "build", "portable-manifest"])
+
     def test_the_required_jobs_exist_in_release_yml(self):
         text = (self.ROOT / "release.yml").read_text(encoding="utf-8")
         ids = {name for name, _ in self.blocks(text)}
@@ -212,6 +241,44 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn(name, ids)
         for target in rp.BUILD_JOBS:
             self.assertIn(f"name: {target}", text)
+
+    def packaging(self, states, failing=()):
+        """Runs the packaging job's script with a fake gh; (exit code, the
+        workflows it started)."""
+        text = (self.ROOT / "release-promote.yml").read_text(encoding="utf-8")
+        block = dict(self.blocks(text))["packaging"]
+        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
+        with tempfile.TemporaryDirectory() as d:
+            started = os.path.join(d, "started")
+            cases = "\n".join(f"  *workflows/{w}.yml*) echo {s} ;;" for w, s in states.items())
+            fails = "\n".join(f"  {w}.yml) exit 1 ;;" for w in failing)
+            gh = os.path.join(d, "gh")
+            with open(gh, "w", encoding="utf-8") as f:
+                f.write(f"""#!/bin/bash
+if [ "$1" = api ]; then case "$*" in
+{cases}
+esac; exit 0; fi
+case "$*" in *aur.yml*) [[ "{states.get("aur")}" == active ]] || exit 1 ;; esac
+case "$3" in
+{fails}
+esac
+echo "$3" >> {started}
+""")
+            os.chmod(gh, 0o755)
+            env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "GITHUB_REPOSITORY": "o/r",
+                   "TAG": "v1.9.0", "DEFAULT_BRANCH": "main"}
+            code = subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode
+            names = open(started, encoding="utf-8").read().split() if os.path.exists(started) else []
+        return code, names
+
+    def test_packaging_skips_a_workflow_disabled_by_hand(self):
+        states = {"flathub": "active", "winget": "active", "aur": "disabled_manually"}
+        self.assertEqual(self.packaging(states), (0, ["flathub.yml", "winget.yml"]))
+
+    def test_packaging_starts_the_others_when_one_fails_and_still_fails(self):
+        states = {"flathub": "active", "winget": "active", "aur": "active"}
+        self.assertEqual(self.packaging(states), (0, ["flathub.yml", "winget.yml", "aur.yml"]))
+        self.assertEqual(self.packaging(states, failing=["flathub"]), (1, ["winget.yml", "aur.yml"]))
 
     def test_verify_can_see_drafts_and_promotion_is_guarded(self):
         text = (self.ROOT / "release-promote.yml").read_text(encoding="utf-8")

@@ -40,7 +40,7 @@ BUILD_JOBS = ["windows-x64", "macos-arm64", "macos-x64", "linux-x64"]
 REQUIRED_JOBS = ["route", "android", "android-upload", *BUILD_JOBS, "portable-manifest"]
 SHARDS_PER_TARGET = 5
 # Jobs that only publish: a stage skips them.
-PUBLISH_ONLY_JOBS = {"release-page", "prune-drivers", "provenance"}
+PUBLISH_ONLY_JOBS = {"drivers-room", "release-page", "prune-drivers", "provenance"}
 
 VERSION = re.compile(r"^\d+\.\d+\.\d+$")
 

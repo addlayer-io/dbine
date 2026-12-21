@@ -1,5 +1,17 @@
 # 更新日志
 
+## [1.10.1] - 2026-12-18
+
+### 改进
+- **Power BI 和 kdb+：输入时自动打开表列表：** 在 DAX 的 `EVALUATE ` 之后，以及 q 的 `select … from ` 之后（也包括 `exec`、`update`、`delete`），表列表过去只能用 Ctrl+Space 打开。现在会在这些位置自动打开，就像 SQL 的 `FROM` 之后一样。
+- **手机应用：连接按文件夹显示：** 手机过去把电脑上的所有连接放在一个列表里。现在会按相同顺序显示 DBine 资源管理器中的文件夹：点按文件夹进入，返回按钮上移一级。搜索会遍历所有文件夹，并显示每个结果所在的位置；没有自己颜色的连接会采用所在文件夹的颜色。需要电脑上的 DBine 和手机应用都更新到新版；如果其中一方是旧版本，列表仍是平铺的。
+### 修复
+- **InfluxDB：Flux 中 bucket、measurement 和字段的补全：** Flux 查询中的补全过去只提供函数。现在会在 `from(bucket: "` 中列出 bucket，在比较 `_measurement` 的位置列出 measurement，在比较 `_field` 的位置列出该 measurement 的字段，来源是查询的 `from()` 读取的 bucket（没有时使用标签页的 bucket），尚未加载的内容会向服务器请求。
+- **Redis、etcd、Ahnlich 和 Faiss：键、索引和 store 的补全：** 这些控制台中的补全过去只提供命令。现在会在命令需要键的位置列出键（`GET `、`DEL a `、`XREAD … STREAMS `；etcd 的 `get`、`put`、`del`），列出 `FT.*` 命令的搜索索引、Ahnlich 的 store（`GETSTORE `、`… IN `），以及 Faiss 命令之后的索引。哪个参数需要名称取自引擎的命令目录，因此模块命令也包含在内；带空格的键会加引号，尚未加载的键会根据您输入的内容向服务器请求。
+- **Neo4j 和 HelixDB：标签、关系类型和属性的补全：** Cypher 查询中的补全过去只提供函数。现在会在节点模式的冒号之后（`(n:`、`WHERE n:`）列出标签，在关系模式的冒号之后（`-[r:`）列出关系类型，并在变量的点之后（`n.`）以及模式的映射中（`(n:Person {`）列出该变量所绑定标签或类型的属性。不是普通标识符的名称会放在反引号中，尚未加载的名称会向服务器请求。
+- **HTTP 控制台：索引和集合名称的补全：** 在 Elasticsearch、OpenSearch、Solr、Qdrant、Pinecone、Chroma、Milvus 和 CouchDB 中，请求里的补全过去不提供名称。现在会在请求需要索引或集合名称的位置列出它们（在 `GET /`、`/solr/`、`/collections/` 或 `/indexes/` 之后，在 Milvus 的 `"collectionName"` 中，以及 CouchDB 方法之后的数据库），输入时会过滤，尚未加载时会向服务器请求。
+- **MongoDB：`db.` 之后的补全会列出集合：** 在 MongoDB 查询中输入 `db.` 过去只提供 shell 的方法。现在会先列出数据库的集合，输入时过滤，尚未加载时向服务器请求。名称不是普通标识符的集合会写成 `db.getCollection("name")`。
+
 ## [1.10.0] - 2026-12-15
 
 ### 新增

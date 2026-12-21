@@ -1,6 +1,18 @@
 # Perubahan
 
 
+## [1.10.1] - 2026-12-18
+
+### Peningkatan
+- **Power BI dan kdb+: daftar tabel terbuka saat mengetik:** setelah `EVALUATE ` di DAX dan setelah `select … from ` di q (juga `exec`, `update`, `delete`), daftar tabel hanya terbuka dengan Ctrl+Space. Kini daftar itu terbuka sendiri di sana, seperti setelah `FROM` di SQL.
+- **Aplikasi ponsel: koneksi dalam folder masing-masing:** ponsel menampilkan semua koneksi komputer dalam satu daftar. Kini ponsel menampilkan folder penjelajah DBine dengan urutan yang sama: ketuk folder untuk masuk, dan tombol kembali naik satu tingkat. Pencarian mencakup semua folder dan menunjukkan lokasi setiap hasil, dan koneksi tanpa warna sendiri memakai warna foldernya. DBine di komputer dan aplikasi ponsel sama-sama harus diperbarui; dengan versi yang lebih lama, daftar tetap datar.
+### Perbaikan
+- **InfluxDB: pelengkapan bucket, measurement, dan field di Flux:** pelengkapan di kueri Flux hanya menawarkan fungsi. Kini pelengkapan menampilkan bucket di `from(bucket: "`, measurement di tempat `_measurement` dibandingkan, dan field milik measurement di tempat `_field` dibandingkan, diambil dari bucket yang dibaca `from()` pada kueri (bucket tab jika tidak ada), dan meminta ke server untuk yang belum dimuat.
+- **Redis, etcd, Ahnlich, dan Faiss: pelengkapan kunci, indeks, dan store:** pelengkapan di konsol ini hanya menawarkan perintah. Kini pelengkapan menampilkan kunci di tempat perintah menerima kunci (`GET `, `DEL a `, `XREAD … STREAMS `; `get`, `put`, `del` di etcd), indeks pencarian pada perintah `FT.*`, store Ahnlich (`GETSTORE `, `… IN `), dan indeks Faiss setelah perintahnya. Argumen mana yang menerima nama diambil dari katalog perintah mesin, sehingga perintah modul juga tercakup; kunci yang mengandung spasi ditulis dalam tanda kutip, dan kunci yang belum dimuat diminta ke server berdasarkan apa yang Anda ketik.
+- **Neo4j dan HelixDB: pelengkapan label, tipe relasi, dan properti:** pelengkapan di kueri Cypher hanya menawarkan fungsi. Kini pelengkapan menampilkan label setelah titik dua pada pola node (`(n:`, `WHERE n:`), tipe relasi setelah titik dua pada pola relasi (`-[r:`), dan properti dari label atau tipe yang terikat pada sebuah variabel setelah titiknya (`n.`) serta di dalam map pola (`(n:Person {`). Nama yang bukan pengenal sederhana ditulis dalam backtick, dan nama yang belum dimuat diminta ke server.
+- **Konsol HTTP: pelengkapan nama indeks dan koleksi:** di Elasticsearch, OpenSearch, Solr, Qdrant, Pinecone, Chroma, Milvus, dan CouchDB, pelengkapan tidak menawarkan nama dalam sebuah permintaan. Kini pelengkapan menampilkan indeks atau koleksi di tempat permintaan menyebut salah satunya (setelah `GET /`, `/solr/`, `/collections/`, atau `/indexes/`, pada `"collectionName"` Milvus, dan basis data CouchDB setelah metode), disaring saat mengetik dan diminta ke server bila belum dimuat.
+- **MongoDB: pelengkapan setelah `db.` menampilkan koleksi:** mengetik `db.` di kueri MongoDB hanya menawarkan metode shell. Kini pelengkapan menampilkan koleksi basis data terlebih dahulu, disaring saat mengetik, dan meminta ke server bila belum dimuat. Koleksi yang namanya bukan pengenal sederhana dimasukkan sebagai `db.getCollection("name")`.
+
 ## [1.10.0] - 2026-12-15
 
 ### Baru
