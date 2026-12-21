@@ -2,11 +2,14 @@
 
 ## [Unreleased]
 
+### Improvements
+
+- **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.
+
 ## [1.10.1] - 2026-12-18
 
 ### Improvements
 
-- **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.
 - **Power BI and kdb+: the table list opens as you type:** after DAX's `EVALUATE ` and after q's `select … from ` (also `exec`, `update`, `delete`), the list of tables only opened with Ctrl+Space. It now opens by itself there, as it does after SQL's `FROM`.
 - **Phone app: the connections in their folders:** the phone showed every connection of the computer in one list. It now shows the folders of DBine's explorer, in the same order: tap a folder to go in, and the back button goes up one. Searching looks in every folder and shows where each result is, and a connection without its own color takes its folder's. It needs DBine on the computer and the phone app both updated; with an older one the list stays flat.
 
