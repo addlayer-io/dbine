@@ -126,7 +126,7 @@ rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["std", 
 # aws-lc-sys must be the version aws-lc-rs uses, or the binary links AWS-LC
 # twice (+0.69 MB); a test in rsa_lc.rs checks Cargo.lock has only one.
 aws-lc-rs = "1"
-aws-lc-sys = "0.47"
+aws-lc-sys = "0.48"
 # CyberArk's Central Credential Provider: a client certificate in a PKCS#12
 # file, or a PEM key encrypted with a passphrase (PKCS#8).
 p12-keystore = "0.4"
