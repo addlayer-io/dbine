@@ -447,6 +447,35 @@ export function parallelFkSchema(tables = 120): TableSchema[] {
   });
 }
 
+/** What the AI's detection finds (Settings › AI assistant). */
+function sampleAiDetect(ready: boolean) {
+  const p = (kind: string, label: string, status: string, o: Record<string, unknown> = {}) => ({
+    kind, label, status, installed: false, available: false, local: false, models: [], action: null, path: null, key_saved: false, base_url: null, ...o,
+  });
+  const key = { action: 'configure_key' };
+  return {
+    providers: [
+      p('embedded', 'Integrado en DBine', 'sin instalar nada: descargá un modelo', { installed: true, local: true, action: 'download_model' }),
+      p('ollama', 'Ollama', ready ? '1 modelo(s)' : 'no instalado', ready ? { installed: true, available: true, local: true, models: [{ id: 'qwen2.5-coder:7b', detail: null }] } : { local: true }),
+      p('claude_code', 'Claude Code', ready ? 'instalado · usa tu cuenta de Claude' : 'no instalado', ready ? { installed: true, available: true, models: [{ id: 'sonnet', detail: null }, { id: 'opus', detail: null }] } : {}),
+      p('codex', 'Codex', 'no instalado'),
+      p('lm_studio', 'LM Studio', 'no instalado', { local: true }),
+      p('openai', 'OpenAI', 'sin configurar: pegá tu clave de API', key),
+      p('anthropic', 'Anthropic', 'sin configurar: pegá tu clave de API', key),
+      p('azure_openai', 'Azure OpenAI', 'sin configurar: pegá tu clave de API', key),
+      p('gemini', 'Google Gemini', 'sin configurar: pegá tu clave de API', key),
+      p('xai', 'xAI Grok', 'sin configurar: pegá tu clave de API', key),
+      p('openai_compatible', 'Compatible con OpenAI', 'falta la URL del servidor', key),
+    ],
+    catalog: [
+      { id: 'qwen2.5-coder-3b', label: 'Qwen2.5-Coder 3B', detail: 'rápido y liviano · 2,1 GB', size: 2104932800, installed: false, downloading: false, recommended: false },
+      { id: 'qwen2.5-coder-7b', label: 'Qwen2.5-Coder 7B', detail: 'mejores respuestas en SQL · 4,7 GB', size: 4683073536, installed: false, downloading: false, recommended: true },
+    ],
+    embedded_enabled: true,
+    ollama_recommended_model: 'qwen2.5-coder:7b',
+  };
+}
+
 // -- Configuración (view=settings&section=general|sync&state=none|pending|remote|active|error) ---------
 export function installSettingsMock(state: string) {
   let cb = 0;
@@ -478,6 +507,9 @@ export function installSettingsMock(state: string) {
         case 'sync_status': return status;
         case 'list_secret_accounts': return SAMPLE_ACCOUNTS;
         case 'list_settings': return { 'grid.copyFormat': 'csv', 'query.maxRows': 5000 };
+        // …&section=ai: one provider ready, one refused, the rest to configure (&state=none: nothing ready).
+        case 'ai_detect': return sampleAiDetect(state !== 'none');
+        case 'ai_approval_setting': return { required: true, locked: false };
         // …&section=lint: the first rules of the backend's catalog (src-tauri/src/lint RULES).
         case 'lint_rules': return [
           { id: 'syntax', severity: 'error', groups: ['sql'] },

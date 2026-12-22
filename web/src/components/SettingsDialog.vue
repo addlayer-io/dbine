@@ -43,6 +43,7 @@ import { GRID_TYPES_KEY } from '../composables/gridHeader';
 import MailSettings from './MailSettings.vue';
 import McpSettings from './McpSettings.vue';
 import AiApprovalSetting from './AiApprovalSetting.vue';
+import AiProvidersSettings from './AiProvidersSettings.vue';
 import CliCommandSetting from './CliCommandSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
@@ -718,9 +719,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <CliCommandSetting />
       </section>
 
-      <!-- The local MCP server (docs/mcp.md) -->
+      <!-- The AI: models and providers, approvals, instructions (docs/ai-assistant.md) -->
       <section v-else-if="section === 'ai'" class="st-body">
         <h3>{{ $t('ai:contexts.settingsNav') }}</h3>
+        <AiProvidersSettings />
         <AiApprovalSetting />
         <p class="st-ai-note">{{ $t('ai:contexts.globalHelp') }}</p>
         <el-input
@@ -735,6 +737,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <p class="st-ai-note">{{ $t('ai:contexts.sharing') }}</p>
       </section>
 
+      <!-- The local MCP server (docs/mcp.md) -->
       <section v-else-if="section === 'mcp'" class="st-body">
         <McpSettings />
       </section>

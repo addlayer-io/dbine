@@ -70,6 +70,7 @@
     "settings": {
       "sync": "Synchronisierung",
       "drivers": "Treiber",
+      "ai": "KI-Assistent",
       "mcp": "MCP-Clients (KI-Assistenten)",
       "devices": "Gekoppelte Smartphones",
       "mail": "E-Mail",

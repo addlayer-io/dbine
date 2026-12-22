@@ -218,6 +218,7 @@ function actions(layout: WorkbenchLayout): Action[] {
     // -- Preferencias (Configuración's sections; ⌘, opens General)
     settings('settings.sync', 'sync'),
     settings('settings.drivers', 'drivers'),
+    settings('settings.ai', 'ai'),
     settings('settings.mcp', 'mcp'),
     settings('settings.devices', 'devices'),
     settings('settings.mail', 'mail'),

@@ -70,6 +70,7 @@
     "settings": {
       "sync": "Sincronização",
       "drivers": "Drivers",
+      "ai": "Assistente de IA",
       "mcp": "Clientes MCP (assistentes de IA)",
       "devices": "Telefones vinculados",
       "mail": "E-mail",

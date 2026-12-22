@@ -337,9 +337,9 @@ const sourceLabel = (s: string) => t(`optimizer:source.${s}`);
             <el-button size="small" @click="addOwn">{{ $t('optimizer:addOwn') }}</el-button>
           </div>
 
-          <el-alert v-if="aiMissing" type="info" :closable="false" show-icon class="ov-alert">
+          <el-alert v-if="aiMissing && !ai.provider" type="info" :closable="false" show-icon class="ov-alert">
             <template #title>{{ $t('optimizer:aiMissing') }}</template>
-            <el-button size="small" class="ov-alert-btn" @click="ui.aiOpen = true">{{ $t('optimizer:openAssistant') }}</el-button>
+            <el-button size="small" class="ov-alert-btn" @click="ui.openSettings('ai')">{{ $t('scheduled:agent.openAiSettings') }}</el-button>
           </el-alert>
           <p v-if="aiInfo" class="nm-muted ov-ai-info">{{ aiInfo.text }}</p>
 
