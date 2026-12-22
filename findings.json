@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-21",
-      "revision": "a8eb66dd1f84",
+      "date": "2026-12-22",
+      "revision": "578f19f5ceee",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 0
+      "found": 1
     },
     {
       "source": "trivy",
-      "date": "2026-12-21",
-      "revision": "a8eb66dd1f84",
+      "date": "2026-12-22",
+      "revision": "578f19f5ceee",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-21",
+      "date": "2026-12-22",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -4564,6 +4564,18 @@
       "dismissed": "2026-10-21",
       "reason": "used in tests — The flagged assert! message at crates/drivers/snowflake/src/lib.rs:1357 is inside the #[cfg(test)] mod tests at the end of the file, so it is not compiled into the shipped app and only prints hard-coded test fixtures (names, SQL text, dates or error kinds) when that unit test fai",
       "by": "mpanichella"
+    },
+    {
+      "id": "OSV-GHSA-67xj-gfww-g738-postcss-selector-parser-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "postcss-selector-parser 7.1.7: postcss-selector-parser: Quadratic complexity in selector parsing allows CPU exhaustion",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-67xj-gfww-g738",
+      "fixed_version": "6.1.6, 7.1.8",
+      "found": "2026-12-22",
+      "status": "open"
     },
     {
       "id": "SC-Binary-Artifacts",
