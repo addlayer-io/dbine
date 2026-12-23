@@ -83,3 +83,4 @@ mod vector_live_tests;
 pub mod vector_map;
 pub mod vector_search;
 pub(crate) mod vectors;
+pub mod whole_result;

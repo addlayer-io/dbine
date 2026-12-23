@@ -28155,7 +28155,8 @@
   "crates/dbine-core/src/conn_import/mod.rs"
  ],
  "La conexión ya no existe.": [
-  "src-tauri/src/commands/row_cap.rs"
+  "src-tauri/src/commands/row_cap.rs",
+  "src-tauri/src/commands/whole_result.rs"
  ],
  "La configuración SQL del workspace (los parámetros que pone a todos los warehouses, la política de seguridad y el acceso a datos) solo la lee un administrador del workspace": [
   "crates/drivers/databricks/src/settings.rs"
@@ -65938,7 +65939,8 @@
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
  "la consulta no devolvió ese resultado": [
-  "src-tauri/src/commands/export.rs"
+  "src-tauri/src/commands/export.rs",
+  "src-tauri/src/commands/whole_result.rs"
  ],
  "la consulta no devolvió filas para el gráfico": [
   "crates/dbine-driver/src/aggregate.rs"
@@ -68539,7 +68541,8 @@
   "crates/dbine-drivers/src/lib.rs",
   "src-tauri/src/commands/data_compare.rs",
   "src-tauri/src/commands/row_cap.rs",
-  "src-tauri/src/commands/security.rs"
+  "src-tauri/src/commands/security.rs",
+  "src-tauri/src/commands/whole_result.rs"
  ],
  "no hay jobs en el workspace que este usuario pueda ver": [
   "crates/drivers/databricks/src/jobs.rs"
