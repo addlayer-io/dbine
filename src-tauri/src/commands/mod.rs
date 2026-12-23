@@ -37,6 +37,9 @@ mod grid_new_rows_live_tests;
 pub mod health;
 pub mod history;
 pub mod i18n;
+pub(crate) mod import_match;
+#[cfg(test)]
+mod import_match_live_tests;
 pub mod imports;
 pub mod jobs;
 pub mod library;

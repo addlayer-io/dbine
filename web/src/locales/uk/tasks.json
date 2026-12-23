@@ -230,7 +230,9 @@
   "importExport": {
     "phase": {
       "reading": "Читання файлу",
-      "inserting": "Вставлення рядків"
+      "inserting": "Вставлення рядків",
+      "checking": "Перевірка ключів",
+      "writing": "Запис рядків"
     },
     "estimated": "із ~{{total}} орієнтовно"
   },

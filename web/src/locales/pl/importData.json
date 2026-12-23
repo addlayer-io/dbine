@@ -94,6 +94,29 @@
     "ofRows_one": "z {{total}} wiersza",
     "ofRows_few": "z {{total}} wierszy",
     "ofRows_many": "z {{total}} wierszy",
-    "ofRows_other": "z {{total}} wiersza"
+    "ofRows_other": "z {{total}} wiersza",
+    "counts": "Wstawione: {{inserted}} · Zaktualizowane: {{updated}} · Pominięte: {{skipped}}"
+  },
+  "existing": {
+    "label": "Wiersze, które już istnieją",
+    "modes": {
+      "insert": "Wstaw wszystkie (powtórzony klucz przerywa import)",
+      "update": "Zaktualizuj istniejące; pomiń nowe",
+      "upsert": "Zaktualizuj istniejące i wstaw nowe",
+      "insert_new": "Wstaw tylko nowe; pomiń istniejące"
+    },
+    "matchBy": "Porównuj według",
+    "primaryKey": "Klucz główny ({{columns}})",
+    "uniqueKey": "Klucz unikalny {{name}} ({{columns}})",
+    "customKey": "Wybrane przeze mnie kolumny…",
+    "pickColumns": "Kolumny klucza",
+    "noKeyHint": "Tabela nie ma klucza głównego ani kluczy unikalnych: wiersze można tylko wstawić.",
+    "keyTag": "klucz",
+    "errors": {
+      "noKey": "Tabela nie ma klucza do porównania wierszy",
+      "pickKey": "Wybierz kolumny do porównania wierszy",
+      "unmapped": "Przypisz kolumnę pliku do każdej kolumny klucza; brakuje: {{columns}}",
+      "nothingToUpdate": "Aby zaktualizować, przypisz co najmniej jedną kolumnę oprócz klucza"
+    }
   }
 }

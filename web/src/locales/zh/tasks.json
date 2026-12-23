@@ -197,7 +197,9 @@
   "importExport": {
     "phase": {
       "reading": "正在读取文件",
-      "inserting": "正在插入行"
+      "inserting": "正在插入行",
+      "checking": "正在检查键",
+      "writing": "正在写入行"
     },
     "estimated": "共约 {{total}}（估算）"
   },

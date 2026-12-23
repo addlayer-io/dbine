@@ -73,6 +73,29 @@
     "partial_other": "停止するまでに {{n}} 行がインポートされました。",
     "cancelledMessage": "インポートをキャンセルしました。",
     "cancelImport": "インポートをキャンセル",
-    "ofRows_other": "/ {{total}} 行"
+    "ofRows_other": "/ {{total}} 行",
+    "counts": "挿入：{{inserted}} · 更新：{{updated}} · スキップ：{{skipped}}"
+  },
+  "existing": {
+    "label": "既に存在する行",
+    "modes": {
+      "insert": "すべて挿入（キーが重複するとインポートは失敗します）",
+      "update": "既存の行を更新し、新しい行は無視",
+      "upsert": "既存の行を更新し、新しい行を挿入",
+      "insert_new": "新しい行だけを挿入し、既存の行はスキップ"
+    },
+    "matchBy": "照合キー",
+    "primaryKey": "主キー（{{columns}}）",
+    "uniqueKey": "一意キー {{name}}（{{columns}}）",
+    "customKey": "選択した列…",
+    "pickColumns": "キー列",
+    "noKeyHint": "このテーブルには主キーも一意キーもありません。すべての行を挿入することしかできません。",
+    "keyTag": "キー",
+    "errors": {
+      "noKey": "このテーブルには行を照合するキーがありません",
+      "pickKey": "行を照合する列を選択してください",
+      "unmapped": "キーの各列にファイルの列を割り当ててください。不足：{{columns}}",
+      "nothingToUpdate": "更新するには、キー以外の列を少なくとも 1 つ割り当ててください"
+    }
   }
 }

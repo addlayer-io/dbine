@@ -230,7 +230,9 @@
   "importExport": {
     "phase": {
       "reading": "Чтение файла",
-      "inserting": "Вставка строк"
+      "inserting": "Вставка строк",
+      "checking": "Проверка ключей",
+      "writing": "Запись строк"
     },
     "estimated": "из ~{{total}} по оценке"
   },

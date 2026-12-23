@@ -87,6 +87,29 @@
     "partial_many": "Se llegaron a importar {{n}} filas antes de detenerse.",
     "ofRows_one": "de {{total}} fila",
     "ofRows_many": "de {{total}} filas",
-    "ofRows_other": "de {{total}} filas"
+    "ofRows_other": "de {{total}} filas",
+    "counts": "Insertadas: {{inserted}} · Actualizadas: {{updated}} · Salteadas: {{skipped}}"
+  },
+  "existing": {
+    "label": "Filas que ya existen",
+    "modes": {
+      "insert": "Insertar todas (una clave repetida hace fallar la importación)",
+      "update": "Actualizar las que existen; ignorar las nuevas",
+      "upsert": "Actualizar las que existen e insertar las nuevas",
+      "insert_new": "Insertar solo las nuevas; saltear las que existen"
+    },
+    "matchBy": "Comparar por",
+    "primaryKey": "Clave primaria ({{columns}})",
+    "uniqueKey": "Clave única {{name}} ({{columns}})",
+    "customKey": "Columnas que elijo…",
+    "pickColumns": "Columnas de la clave",
+    "noKeyHint": "La tabla no tiene clave primaria ni claves únicas: solo se pueden insertar todas las filas.",
+    "keyTag": "clave",
+    "errors": {
+      "noKey": "La tabla no tiene una clave para comparar las filas",
+      "pickKey": "Elegí las columnas para comparar las filas",
+      "unmapped": "Asigná una columna del archivo a cada columna de la clave; falta: {{columns}}",
+      "nothingToUpdate": "Para actualizar, asigná al menos una columna además de la clave"
+    }
   }
 }

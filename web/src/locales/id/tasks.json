@@ -197,7 +197,9 @@
   "importExport": {
     "phase": {
       "reading": "Membaca berkas",
-      "inserting": "Menyisipkan baris"
+      "inserting": "Menyisipkan baris",
+      "checking": "Memeriksa kunci",
+      "writing": "Menulis baris"
     },
     "estimated": "dari ~{{total}} perkiraan"
   },

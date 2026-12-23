@@ -87,6 +87,29 @@
     "partial_many": "{{n}} linhas foram importadas antes de parar.",
     "ofRows_one": "de {{total}} linha",
     "ofRows_many": "de {{total}} linhas",
-    "ofRows_other": "de {{total}} linhas"
+    "ofRows_other": "de {{total}} linhas",
+    "counts": "Inseridas: {{inserted}} · Atualizadas: {{updated}} · Puladas: {{skipped}}"
+  },
+  "existing": {
+    "label": "Linhas que já existem",
+    "modes": {
+      "insert": "Inserir todas (uma chave repetida faz a importação falhar)",
+      "update": "Atualizar as existentes; ignorar as novas",
+      "upsert": "Atualizar as existentes e inserir as novas",
+      "insert_new": "Inserir só as novas; pular as existentes"
+    },
+    "matchBy": "Comparar por",
+    "primaryKey": "Chave primária ({{columns}})",
+    "uniqueKey": "Chave única {{name}} ({{columns}})",
+    "customKey": "Colunas que eu escolho…",
+    "pickColumns": "Colunas da chave",
+    "noKeyHint": "A tabela não tem chave primária nem chaves únicas: só é possível inserir todas as linhas.",
+    "keyTag": "chave",
+    "errors": {
+      "noKey": "A tabela não tem uma chave para comparar as linhas",
+      "pickKey": "Escolha as colunas para comparar as linhas",
+      "unmapped": "Associe uma coluna do arquivo a cada coluna da chave; falta: {{columns}}",
+      "nothingToUpdate": "Para atualizar, associe pelo menos uma coluna além da chave"
+    }
   }
 }

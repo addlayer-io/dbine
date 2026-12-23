@@ -560,9 +560,62 @@ The statements' durations are recorded when each one ends (the
   - `create_table: TableSchema | null`: creates it before importing;
   - `mapping: [{ source, target }]`
   - `batch: number`
-- **Returns:** `{ rows, elapsed_ms }`
-- **Progress:** event `import-progress` with `{ id, rows }`.
+  - `existing: insert | update | upsert | insert_new` (default `insert`):
+    what to do with the rows whose key the table already has, for an
+    existing table only (see below);
+  - `key: string[]`: the target columns the rows are matched by (every
+    choice but `insert`). Each must be among the mapped targets.
+- **Returns:** `{ rows, inserted, updated, skipped, elapsed_ms, matched_by? }`.
+  `rows` are the file's rows; `skipped` the ones left out (their key exists
+  for `insert_new`, it doesn't for `update`); `matched_by` is `engine` or
+  `lookup` (see below), absent for a plain insert.
+- **Progress:** event `import-progress` with `{ id, rows, total?, phase,
+  counts? }`: `phase` is `reading`, `inserting`, `checking` (the keys) or
+  `writing`; `counts` (`{ inserted, updated, skipped }`) arrives while a
+  lookup import writes.
 - **Cancel:** `cancel_query` with `session_id = "import:<id>"`.
+
+### Rows that already exist (matching by key)
+
+Into an existing table, the dialog's "Rows that already exist" choice:
+
+| Choice | `existing` | Rows whose key exists | The others |
+|---|---|---|---|
+| Insert all (the default) | `insert` | fail the import (the engine refuses the duplicate) | inserted |
+| Update the existing ones | `update` | updated (every mapped column but the key) | skipped |
+| Update and insert the new ones | `upsert` | updated | inserted |
+| Insert only the new ones | `insert_new` | skipped, left as they are | inserted |
+
+The key is the table's primary key by default; "Match by" also offers each
+unique key (a partial one, with a filter, is left out) and "Columns I pick".
+Every column of the key must be mapped from a file column, and `update`
+needs one more mapped column; otherwise the dialog says what is missing and
+doesn't start. A table with no primary key and no unique key only offers
+"Insert all". A new table always inserts.
+
+Before writing anything the file is read once to check the keys: a row
+without a value in a key column, or two rows with the same key, stop the
+import with the row numbers (which one would win would depend on the order
+the engine applies them). Then, by engine
+([engine-support.md](engine-support.md#import-into-an-existing-table-by-key)):
+
+- **`engine`**: the engine writes by mode itself (`Session::write_rows` with
+  the mode in `Driver::write_modes`). SQL engines bulk load the file into a
+  staging table and apply set-based statements (`UPDATE … FROM/JOIN` or
+  `MERGE … WHEN MATCHED`, then `INSERT … WHERE NOT EXISTS`) in one
+  transaction: a failure leaves the table as it was. The counts are the
+  engine's.
+- **`lookup`**: elsewhere DBine looks each batch's keys up with the driver's
+  own `IN` filter (`Driver::filtered_browse`), then sends the existing rows
+  to the driver's update script and the new ones to its insert script, in
+  one transaction per batch where the engine has them. The counts come from
+  the lookup; numbers are compared by value, and a row the engine returned
+  for a key no file value matched exactly (a case-insensitive collation, a
+  padded `CHAR`) matches ignoring case and trailing spaces. A failed batch
+  stops the import; the batches before it stay, and the message says how
+  many rows they inserted and updated.
+
+The summary shows "Inserted · Updated · Skipped"; the Tasks panel too.
 
 ## Run a script file (restore a dump)
 

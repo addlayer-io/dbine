@@ -197,7 +197,9 @@
   "importExport": {
     "phase": {
       "reading": "ファイルを読み込み中",
-      "inserting": "行を挿入中"
+      "inserting": "行を挿入中",
+      "checking": "キーを確認しています",
+      "writing": "行を書き込んでいます"
     },
     "estimated": "/ 推定約 {{total}}"
   },

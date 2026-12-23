@@ -230,7 +230,9 @@
   "importExport": {
     "phase": {
       "reading": "Odczytywanie pliku",
-      "inserting": "Wstawianie wierszy"
+      "inserting": "Wstawianie wierszy",
+      "checking": "Sprawdzanie kluczy",
+      "writing": "Zapisywanie wierszy"
     },
     "estimated": "z ~{{total}} szacowanych"
   },

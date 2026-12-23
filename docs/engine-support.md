@@ -7507,6 +7507,84 @@ mode, in the unit tests.
 | InfluxDB, TDengine, IoTDB, ksqlDB | Update, upsert, replace | Time series and streams: points are appended (or overwrite the same timestamp and tags); there's no update or delete by a key column. Insert works. |
 | Snowflake, BigQuery, Databricks, Trino/Presto/Starburst, Athena, Dremio, Cloud Spanner, Firebird, SAP HANA, ODBC engines (Db2, Sybase, Informix, Teradata, Vertica…), Aurora DSQL, Flight SQL, Phoenix, Couchbase, Cosmos DB, CouchDB, Neo4j/Memgraph, OrientDB | Update, upsert, replace | **Explicit pending item.** Each needs its own staging step in its crate (a temporary or work table its bulk load reaches, and its `MERGE` / `UPSERT` / `UPDATE … FROM`, in a transaction where it has one); most have no container or emulator to test it against. Insert works through their bulk load. |
 
+The notebook keeps these four modes; "insert only the new rows" is the
+import's (next section).
+
+## Import into an existing table by key
+
+Importing a file into an existing table can match the file's rows to the
+table's by a key (the primary key, a unique key or columns the user picks)
+and update the rows that exist, update them and insert the new ones, or
+insert only the new ones
+([api-commands.md](api-commands.md#rows-that-already-exist-matching-by-key)).
+Two paths, chosen per engine and per choice:
+
+- **Engine:** the mode is in `Driver::write_modes`, so the driver writes by
+  key itself (`Session::write_rows`, as a notebook's write cell does, plus
+  `WriteMode::InsertNew`). SQL engines bulk load into a staging table and
+  apply `UPDATE … FROM/JOIN` (or `MERGE … WHEN MATCHED`) and
+  `INSERT … WHERE NOT EXISTS` in one transaction: a failure leaves the table
+  as it was, and the counts are the engine's. Set-based statements are used
+  rather than `ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE … WHEN NOT
+  MATCHED`: they need no unique index on the chosen columns, tell inserted
+  from updated rows apart, and behave the same on every engine.
+- **Lookup:** for every other engine DBine looks each batch's keys up with
+  the driver's own server-side `IN` filter (`Driver::filtered_browse`), then
+  writes the rows that exist with the driver's update script and the new ones
+  with its insert script, one transaction per batch where the engine has
+  transactions. The counts come from the lookup, not from guesses. A failed
+  batch stops the import; the batches before it stay, and the message says
+  how many rows they wrote.
+
+**Tested against real servers** (`dbine-test-*` containers), every choice,
+matching by the primary key and by another unique column, plus a repeated
+key refused with nothing written: SQL Server 2022, PostgreSQL 16, MySQL 8,
+MariaDB, Oracle 23, MongoDB 7, and SQLite and DuckDB files, on both paths
+(the engine's, then every case again through the lookup); CockroachDB,
+Firebird 5, ClickHouse and Elasticsearch 8 through the lookup
+(`src-tauri/src/commands/import_match_live_tests.rs`). FAISS and MongoDB's
+"insert only the new ones" also in their driver tests.
+
+| Engine | Update, upsert | Insert only the new ones |
+|---|---|---|
+| SQL Server, Azure SQL; PostgreSQL and the variants with `COPY`; MySQL, MariaDB, TiDB; Oracle; SQLite; libSQL; DuckDB | engine, one transaction | engine, one transaction |
+| MongoDB, FerretDB, DocumentDB | engine (`update` with `upsert`) | engine (`$setOnInsert` with `upsert`: an existing document is left as it is) |
+| Ahnlich, Ahnlich AI, FAISS | engine | engine (an existing key is skipped) |
+| Qdrant, Chroma, Pinecone, LanceDB, Milvus, HelixDB, Weaviate, kdb+ | engine | lookup |
+| Every other engine an import writes into: CockroachDB, Redshift, CrateDB, H2, Yellowbrick, Materialize, RisingWave, Fabric, Babelfish, Snowflake, BigQuery, Databricks, Trino/Presto/Starburst, Athena, Dremio, Cloud Spanner, Firebird, SAP HANA, the ODBC engines (Db2, Sybase, Informix, Teradata, Vertica…), Aurora DSQL, Phoenix, ClickHouse, Timeplus, Cassandra, ScyllaDB, Keyspaces, Elasticsearch, OpenSearch, Solr, DynamoDB, Couchbase, Cosmos DB, CouchDB, Neo4j/Memgraph, OrientDB, InfluxDB, TDengine, IoTDB, ksqlDB | lookup | lookup |
+
+Engine notes for the lookup path:
+
+- **ClickHouse, Timeplus:** no transactions; an update is an asynchronous
+  mutation (`ALTER TABLE … UPDATE`) per row, applied in order by the server
+  shortly after the import ends. **Explicit pending item:** a native path
+  that updates a batch in one mutation (or through a `ReplacingMergeTree`
+  insert), since many mutations are costly on large tables.
+- **Cassandra, ScyllaDB, Keyspaces, DynamoDB:** an update addresses the row
+  by its primary key; matching by another column needs the engine to filter
+  by it (Cassandra: an index or `ALLOW FILTERING`).
+- **Documents (Elasticsearch, OpenSearch, Solr, CouchDB, Couchbase):** a
+  document found by the key is written by its own `_id` (as the grid edits
+  it). No transactions; a written document is searchable after the index's
+  refresh. One lookup reads at most 10,000 documents (the search engines'
+  default result window): a custom key that isn't unique and matches more
+  stops the import.
+- **Time series and streams (InfluxDB, TDengine, IoTDB, ksqlDB):** where the
+  engine has no update script, "insert only the new ones" works and
+  update/upsert stop at the first batch with a row to update, with the
+  engine's reason (the batches before it stay).
+
+### Engines without it
+
+| Engine | Reason |
+|---|---|
+| Redis, Valkey, Dragonfly | Keys aren't looked up by a value: the driver has no server-side filter, and an import writes each row whole as `HSET <table>:<first column>`, so "insert all" already replaces the row with the same first column. **Explicit pending item:** a native path (`EXISTS` per key, `HSETNX`/`HSET`). |
+| etcd | Key-value with no tables: an import doesn't write into an existing table. |
+| Drill, NetSuite, Power BI | Read-only for imports. |
+
+The dialog doesn't probe the engine before the import starts: an engine that
+can't look rows up stops it with the reason before writing anything.
+
 ## Copy connection string
 
 **Copiar cadena de conexión…** ([`connection-strings.md`](connection-strings.md)) is in **all engines**: each gets at least its native URI, DSN or connection string, and the formats of the client libraries that reach it (the per-engine list is in that page). It adds no methods to the driver: the strings are built in `src-tauri/src/connstring` from the saved connection's fields.

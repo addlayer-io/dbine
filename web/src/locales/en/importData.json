@@ -86,6 +86,29 @@
     "doneDetail_many": "{{n}} rows into {table} · {{seconds}} s",
     "partial_many": "{{n}} rows were imported before it stopped.",
     "ofRows_one": "of {{total}} row",
-    "ofRows_other": "of {{total}} rows"
+    "ofRows_other": "of {{total}} rows",
+    "counts": "Inserted: {{inserted}} · Updated: {{updated}} · Skipped: {{skipped}}"
+  },
+  "existing": {
+    "label": "Rows that already exist",
+    "modes": {
+      "insert": "Insert all (a duplicate key fails the import)",
+      "update": "Update the existing ones; ignore the new ones",
+      "upsert": "Update the existing ones and insert the new ones",
+      "insert_new": "Insert only the new ones; skip the existing ones"
+    },
+    "matchBy": "Match by",
+    "primaryKey": "Primary key ({{columns}})",
+    "uniqueKey": "Unique key {{name}} ({{columns}})",
+    "customKey": "Columns I pick…",
+    "pickColumns": "Key columns",
+    "noKeyHint": "The table has no primary key or unique keys: rows can only be inserted.",
+    "keyTag": "key",
+    "errors": {
+      "noKey": "The table has no key to match rows by",
+      "pickKey": "Pick the columns to match rows by",
+      "unmapped": "Map a file column to every key column; missing: {{columns}}",
+      "nothingToUpdate": "To update, map at least one column besides the key"
+    }
   }
 }

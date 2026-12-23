@@ -73,6 +73,29 @@
     "partial_other": "停止前已导入 {{n}} 行。",
     "cancelledMessage": "导入已取消。",
     "cancelImport": "取消导入",
-    "ofRows_other": "/ {{total}} 行"
+    "ofRows_other": "/ {{total}} 行",
+    "counts": "已插入：{{inserted}} · 已更新：{{updated}} · 已跳过：{{skipped}}"
+  },
+  "existing": {
+    "label": "已存在的行",
+    "modes": {
+      "insert": "全部插入（键重复会导致导入失败）",
+      "update": "更新已存在的行；忽略新行",
+      "upsert": "更新已存在的行并插入新行",
+      "insert_new": "只插入新行；跳过已存在的行"
+    },
+    "matchBy": "匹配依据",
+    "primaryKey": "主键（{{columns}}）",
+    "uniqueKey": "唯一键 {{name}}（{{columns}}）",
+    "customKey": "我选择的列…",
+    "pickColumns": "键列",
+    "noKeyHint": "该表没有主键或唯一键：只能插入所有行。",
+    "keyTag": "键",
+    "errors": {
+      "noKey": "该表没有可用于匹配行的键",
+      "pickKey": "选择用于匹配行的列",
+      "unmapped": "请为每个键列映射一个文件列；缺少：{{columns}}",
+      "nothingToUpdate": "要更新，请至少映射一个键以外的列"
+    }
   }
 }

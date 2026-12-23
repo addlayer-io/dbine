@@ -197,7 +197,9 @@
   "importExport": {
     "phase": {
       "reading": "파일을 읽는 중",
-      "inserting": "행을 삽입하는 중"
+      "inserting": "행을 삽입하는 중",
+      "checking": "키 확인 중",
+      "writing": "행 쓰는 중"
     },
     "estimated": "/ 예상 ~{{total}}"
   },

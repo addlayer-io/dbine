@@ -132,6 +132,9 @@
  " (y {0} documentos más de ese envío)": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ " (ya se habían insertado {0} y actualizado {1}, que quedan)": [
+  "src-tauri/src/commands/imports.rs"
+ ],
  " ({0} filas de historial copiadas de «{1}.{2}»)": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
@@ -7896,6 +7899,9 @@
  ],
  "Chroma no devolvió la colección «{0}»: {1}": [
   "crates/drivers/chroma/src/lib.rs"
+ ],
+ "Chroma no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/chroma/src/transfer.rs"
  ],
  "Chroma no expone por la API su configuración (el archivo del servidor o sus variables CHROMA_…: puerto, persistencia, CORS, telemetría…): solo los límites que informa a los clientes.": [
   "crates/drivers/chroma/src/settings.rs"
@@ -25172,6 +25178,9 @@
  "HelixDB no es un motor de claves: el explorador lista etiquetas de nodos y de aristas.": [
   "crates/drivers/helixdb/src/unsupported.rs"
  ],
+ "HelixDB no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/helixdb/src/transfer.rs"
+ ],
  "HelixDB no está listo para recibir consultas.": [
   "crates/drivers/helixdb/src/ops.rs"
  ],
@@ -29498,6 +29507,9 @@
  "LanceDB no ejecuta «{0}…». La consola acepta {1}.": [
   "crates/drivers/lancedb/src/stmt.rs"
  ],
+ "LanceDB no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/lancedb/src/transfer.rs"
+ ],
  "LanceDB no hace «{0}» en ALTER TABLE: ADD COLUMN, DROP COLUMN, RENAME COLUMN, RENAME TO, ALTER COLUMN … TYPE / DROP NOT NULL, SET UNENFORCED PRIMARY KEY y SET, UNSET o REPLACE CONFIG / METADATA.": [
   "crates/drivers/lancedb/src/stmt.rs"
  ],
@@ -33212,6 +33224,9 @@
  "Milvus no detiene una carga, una compactación, un flush, una construcción de índices ni una importación en curso. Una colección que se está cargando se puede liberar deshabilitando su carga.": [
   "crates/drivers/milvus/src/jobs.rs"
  ],
+ "Milvus no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/milvus/src/transfer.rs"
+ ],
  "Milvus no fija la dimensión de los vectores dispersos: queda SparseFloatVector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -35213,6 +35228,7 @@
   "src-tauri/src/notebook/write.rs"
  ],
  "No se escribió nada: la tabla quedó como estaba. {0}": [
+  "src-tauri/src/commands/imports.rs",
   "src-tauri/src/notebook/write.rs"
  ],
  "No se guardó el cambio ({0}) ni se pudo dejar el objeto como estaba ({1}). Para dejarlo como estaba:\n{2}": [
@@ -40783,6 +40799,9 @@
  "Pinecone no dio el host del índice «{0}».": [
   "crates/drivers/pinecone/src/lib.rs"
  ],
+ "Pinecone no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/pinecone/src/transfer.rs"
+ ],
  "Pinecone no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -42740,6 +42759,9 @@
  ],
  "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos": [
   "crates/drivers/qdrant/src/lib.rs"
+ ],
+ "Qdrant no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/qdrant/src/transfer.rs"
  ],
  "Qdrant no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
@@ -57134,6 +57156,9 @@
  "Weaviate no deja ver las consultas de otros clientes: no guarda un registro de las consultas lentas. Sus tiempos por tipo de consulta están en el Monitor, con el puerto de métricas.": [
   "crates/drivers/weaviate/src/unsupported.rs"
  ],
+ "Weaviate no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/weaviate/src/transfer.rs"
+ ],
  "Weaviate no escribió {0} de los {1} objetos del lote: {2}": [
   "crates/drivers/weaviate/src/transfer.rs"
  ],
@@ -61848,6 +61873,9 @@
  "elegí la carpeta": [
   "src-tauri/src/sync.rs"
  ],
+ "elegí la clave para buscar las filas que ya existen": [
+  "src-tauri/src/commands/import_match.rs"
+ ],
  "elegí la columna clave para actualizar por clave": [
   "crates/dbine-driver/src/write.rs",
   "src-tauri/src/notebook/write.rs"
@@ -62300,6 +62328,7 @@
   "src-tauri/src/cli/mod.rs"
  ],
  "error leyendo el archivo (fila {0}): {1}": [
+  "src-tauri/src/commands/import_match.rs",
   "src-tauri/src/commands/imports.rs"
  ],
  "error leyendo el archivo: {0}": [
@@ -64878,6 +64907,9 @@
  "kdb+ no cambió el límite de memoria, que sigue en {0}: con -w solo se puede subir.": [
   "crates/drivers/kdb/src/props.rs"
  ],
+ "kdb+ no escribe en modo «insertar solo las filas nuevas»": [
+  "crates/drivers/kdb/src/write.rs"
+ ],
  "kdb+ no informó su línea de comandos (.z.X, desde 4.0): faltan -b, -l y -u.": [
   "crates/drivers/kdb/src/settings.rs"
  ],
@@ -65207,6 +65239,9 @@
  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": [
   "crates/dbine-driver/src/value_search/sql.rs"
  ],
+ "la búsqueda de {0} claves en la tabla devolvió más de {1} filas: no se puede saber cuáles existen": [
+  "src-tauri/src/commands/import_match.rs"
+ ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -65221,6 +65256,9 @@
  ],
  "la búsqueda no devolvió filas": [
   "crates/dbine-driver/src/value_search/sql.rs"
+ ],
+ "la búsqueda por clave no devolvió la columna «{0}»": [
+  "src-tauri/src/commands/import_match.rs"
  ],
  "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {0}": [
   "crates/drivers/cassandra/src/search.rs"
@@ -65533,6 +65571,9 @@
  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": [
   "crates/dbine-driver/src/cell.rs",
   "crates/drivers/mongodb/src/ddl.rs"
+ ],
+ "la clave usa columnas que el archivo no llena: {0}. Asigná una columna del archivo a cada una": [
+  "src-tauri/src/commands/import_match.rs"
  ],
  "la clave {0} está repetida en el mapa y solo quedaría una": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -66302,6 +66343,9 @@
  "la fila {0} da un documento de {1} bytes, y Couchbase admite hasta {2} bytes por documento": [
   "crates/drivers/couchbase/src/transfer.rs"
  ],
+ "la fila {0} no tiene valor en «{1}», que es parte de la clave: no se puede buscar en la tabla": [
+  "src-tauri/src/commands/import_match.rs"
+ ],
  "la firma de la actualización no es válida": [
   "src-tauri/src/commands/updates.rs"
  ],
@@ -66387,6 +66431,9 @@
  ],
  "la importación escribe en este índice": [
   "crates/drivers/pinecone/src/jobs.rs"
+ ],
+ "la importación no reemplaza el contenido de la tabla": [
+  "src-tauri/src/commands/imports.rs"
  ],
  "la información del sistema (DBC.DBCInfoV)": [
   "crates/drivers/odbc/src/settings/sql_misc.rs"
@@ -67129,6 +67176,9 @@
  ],
  "las filas no cumplen la restricción CHECK {0} (ORA-02293)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
+ ],
+ "las filas {0} y {1} tienen la misma clave ({2}: {3}): cada clave tiene que estar una sola vez en el archivo": [
+  "src-tauri/src/commands/import_match.rs"
  ],
  "las marcas (flags) de la instancia": [
   "crates/drivers/mysql/src/settings/mysql.rs"
@@ -70465,6 +70515,9 @@
  "par de claves": [
   "crates/drivers/snowflake/src/security.rs"
  ],
+ "para actualizar hace falta al menos una columna además de la clave": [
+  "src-tauri/src/commands/imports.rs"
+ ],
  "para actualizar un documento hace falta su _id": [
   "crates/drivers/elasticsearch/src/ddl.rs"
  ],
@@ -73309,6 +73362,9 @@
  "una tabla de ksqlDB necesita una columna PRIMARY KEY: falta en {0}": [
   "crates/drivers/ksqldb/src/ddl.rs"
  ],
+ "una tabla nueva no tiene filas: elegí «insertar todas las filas»": [
+  "src-tauri/src/commands/imports.rs"
+ ],
  "una tabla virtual depende de su módulo (FTS, R*Tree…) y de sus tablas internas": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
@@ -74574,6 +74630,9 @@
  "{0} no escribe en modo «insertar o actualizar» desde un notebook": [
   "src-tauri/src/notebook/write.rs"
  ],
+ "{0} no escribe en modo «insertar solo las filas nuevas» desde un notebook": [
+  "src-tauri/src/notebook/write.rs"
+ ],
  "{0} no escribe en modo «insertar» desde un notebook": [
   "src-tauri/src/notebook/write.rs"
  ],
@@ -74692,6 +74751,9 @@
  ],
  "{0} no permite cambiar variables del servidor con SET: cambialas desde {1}: {2}.": [
   "crates/drivers/mysql/src/settings/mysql.rs"
+ ],
+ "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": [
+  "src-tauri/src/commands/import_match.rs"
  ],
  "{0} no puede correr después de sí misma.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"

@@ -73,6 +73,29 @@
     "partial_other": "{{n}} baris sempat diimpor sebelum berhenti.",
     "cancelledMessage": "Impor dibatalkan.",
     "cancelImport": "Batalkan impor",
-    "ofRows_other": "dari {{total}} baris"
+    "ofRows_other": "dari {{total}} baris",
+    "counts": "Disisipkan: {{inserted}} · Diperbarui: {{updated}} · Dilewati: {{skipped}}"
+  },
+  "existing": {
+    "label": "Baris yang sudah ada",
+    "modes": {
+      "insert": "Sisipkan semua (kunci ganda membuat impor gagal)",
+      "update": "Perbarui yang sudah ada; abaikan yang baru",
+      "upsert": "Perbarui yang sudah ada dan sisipkan yang baru",
+      "insert_new": "Sisipkan yang baru saja; lewati yang sudah ada"
+    },
+    "matchBy": "Cocokkan berdasarkan",
+    "primaryKey": "Kunci primer ({{columns}})",
+    "uniqueKey": "Kunci unik {{name}} ({{columns}})",
+    "customKey": "Kolom yang saya pilih…",
+    "pickColumns": "Kolom kunci",
+    "noKeyHint": "Tabel tidak punya kunci primer maupun kunci unik: baris hanya bisa disisipkan.",
+    "keyTag": "kunci",
+    "errors": {
+      "noKey": "Tabel tidak punya kunci untuk mencocokkan baris",
+      "pickKey": "Pilih kolom untuk mencocokkan baris",
+      "unmapped": "Petakan kolom berkas ke setiap kolom kunci; yang kurang: {{columns}}",
+      "nothingToUpdate": "Untuk memperbarui, petakan setidaknya satu kolom selain kunci"
+    }
   }
 }
