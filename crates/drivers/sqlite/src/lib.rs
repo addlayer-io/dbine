@@ -161,6 +161,7 @@ impl Driver for SqliteDriver {
             create_database: false,
             drop_database: false,
             foreign_keys: true,
+            enforced_foreign_keys: true,
             monitor: true,
             database_properties: true,
             server_settings: true,

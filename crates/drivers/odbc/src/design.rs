@@ -276,6 +276,7 @@ pub fn capabilities(p: &Preset) -> Capabilities {
         create_database: db,
         drop_database: db,
         foreign_keys: reports_foreign_keys(p),
+        enforced_foreign_keys: enforces_foreign_keys(p),
         monitor: crate::monitor::supports(p),
         blocking: crate::blocking::supports_blocking(p),
         kill_session: crate::blocking::supports_kill(p),
@@ -423,6 +424,25 @@ pub fn lookup_text(
             "este motor no recibe parámetros aparte del texto".into(),
         )),
     })
+}
+
+/// The keys the catalog reports are enforced, with their `ON DELETE` rule,
+/// when rows are deleted (the data grid's delete preview). Not where they
+/// are information only (Vertica, Netezza, NuoDB), where enforced and
+/// unenforced ones look alike through ODBC (Teradata's soft references,
+/// Virtuoso, Access), nor for a generic ODBC source, whose engine is unknown.
+pub fn enforces_foreign_keys(p: &Preset) -> bool {
+    reports_foreign_keys(p)
+        && !matches!(
+            eng(p),
+            Eng::Generic
+                | Eng::Vertica
+                | Eng::Netezza
+                | Eng::NuoDb
+                | Eng::Teradata
+                | Eng::Virtuoso
+                | Eng::Access
+        )
 }
 
 /// Foreign keys exist in the engine (enforced or informational) and the

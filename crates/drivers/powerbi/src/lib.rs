@@ -312,6 +312,7 @@ impl Driver for PowerBiDriver {
             // The workspace, its capacity and the model (see `settings`).
             server_settings: true,
             billed_metadata: false,
+            enforced_foreign_keys: false,
         }
     }
 

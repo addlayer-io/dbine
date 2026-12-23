@@ -428,6 +428,7 @@ impl Driver for SnowflakeDriver {
             // `SHOW PARAMETERS IN ACCOUNT / DATABASE` (see `settings`).
             server_settings: true,
             billed_metadata: false,
+            enforced_foreign_keys: false,
         }
     }
 

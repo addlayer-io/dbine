@@ -460,6 +460,14 @@ pub struct Capabilities {
     /// explorer's filter searches the server on Enter, not as you type.
     #[serde(default)]
     pub billed_metadata: bool,
+    /// The engine enforces the foreign keys `database_schema` reports and
+    /// their `ON DELETE` actions when rows are deleted (`CASCADE`, `SET
+    /// NULL`, `SET DEFAULT`, or refusing the delete): the data grid then
+    /// previews what a delete takes with it (docs/delete-preview.md). Off
+    /// where the keys are informational (declared but never checked) or
+    /// absent. Implies `foreign_keys`.
+    #[serde(default)]
+    pub enforced_foreign_keys: bool,
 }
 
 #[cfg(test)]

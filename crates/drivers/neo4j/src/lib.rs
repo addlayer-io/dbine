@@ -371,6 +371,7 @@ impl Driver for GraphDriver {
             create_database: dbs,
             drop_database: dbs,
             foreign_keys: false,
+            enforced_foreign_keys: false,
             monitor: true,
             blocking: locks,
             kill_session: locks,

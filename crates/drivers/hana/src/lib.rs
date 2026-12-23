@@ -543,6 +543,7 @@ impl Driver for HanaDriver {
             create_database: true,
             drop_database: true,
             foreign_keys: true,
+            enforced_foreign_keys: true,
             monitor: true,
             // M_BLOCKED_TRANSACTIONS and ALTER SYSTEM DISCONNECT SESSION.
             blocking: true,
