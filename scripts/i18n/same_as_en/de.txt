@@ -508,3 +508,12 @@ configCompare.json:col.status
 importConnections.json:docker.container
 importConnections.json:docker.image
 importConnections.json:docker.port
+tunnel.json:tabs.network
+tunnel.json:ssm.title
+tunnel.json:ssm.region
+tunnel.json:k8s.title
+tunnel.json:k8s.namespace
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment
+tunnel.json:k8s.name

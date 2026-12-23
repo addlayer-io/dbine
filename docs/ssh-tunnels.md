@@ -4,6 +4,10 @@ A connection can reach its server through an SSH server (a bastion), and
 optionally pass through other bastions first. It's for databases that are
 only reachable from inside a network.
 
+Other ways to the server, in the same tab: AWS SSM Session Manager and
+Kubernetes port forwarding ([`networking.md`](networking.md)). A connection
+uses one of them at most.
+
 ## How to use it
 
 In the connection form, the **SSH tunnel** panel:

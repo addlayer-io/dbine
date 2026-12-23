@@ -559,3 +559,9 @@ configCompare.json:col.name
 configCompare.json:col.status
 importConnections.json:docker.image
 importConnections.json:docker.port
+tunnel.json:ssm.title
+tunnel.json:k8s.title
+tunnel.json:k8s.namespace
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment

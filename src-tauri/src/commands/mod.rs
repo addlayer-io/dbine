@@ -30,6 +30,7 @@ pub mod export;
 pub mod feedback;
 pub mod find_in_files;
 pub mod folders;
+pub mod forwards;
 pub mod functions;
 pub mod git_cli;
 #[cfg(test)]

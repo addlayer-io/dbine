@@ -48,7 +48,8 @@
     "ssh": "SSH tunnel",
     "ssl": "SSL/TLS",
     "advanced": "Advanced",
-    "empty": "This engine has no options here."
+    "empty": "This engine has no options here.",
+    "network": "Tunnel"
   },
   "profiles": {
     "nav": "SSH profiles",
@@ -82,5 +83,47 @@
     "usedByCount_one": "Used by 1 connection",
     "usedByCount_other": "Used by {{count}} connections",
     "unused": "No connection uses it"
+  },
+  "sandboxed": "DBine's Flathub version can't run system programs (aws, kubectl): use the version from dbine.com.",
+  "chip": {
+    "ssh": "Connects through an SSH tunnel",
+    "ssm": "Connects through AWS SSM Session Manager",
+    "k8s": "Connects with kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Forward a port through an AWS Systems Manager managed node",
+    "target": "Managed node",
+    "profile": "AWS profile",
+    "profilePlaceholder": "(the default one)",
+    "region": "Region",
+    "regionPlaceholder": "(the profile's)",
+    "document": "Document:",
+    "toNode": "to the node's own port {{port}}",
+    "toHost": "to {{host}}:{{port}} through the node",
+    "permission": "Your AWS user or role needs the ssm:StartSession permission on the node and on that document.",
+    "help": "DBine runs \"aws ssm start-session\" with your AWS profile and connects the database to a free local port; it stores no AWS credentials. The document depends on the server in the General tab: empty or localhost means the node itself.",
+    "missingAws": "The AWS CLI (\"aws\") was not found: install it from https://aws.amazon.com/cli/",
+    "missingPlugin": "The Session Manager plugin (\"session-manager-plugin\") was not found: install it from https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Connect with kubectl port-forward to a pod, service or deployment",
+    "context": "Context",
+    "contextCurrent": "The current one ({{name}})",
+    "contextDefault": "The kubeconfig's current one",
+    "namespace": "Namespace",
+    "namespaceDefault": "The context's",
+    "kind": "Target",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Name",
+    "namePlaceholder": "Pick or type the name",
+    "noTargets": "kubectl listed none: you can type the name",
+    "port": "Remote port",
+    "listFailed": "Couldn't list with kubectl ({{error}}): you can type the names.",
+    "help": "DBine runs \"kubectl port-forward\" with your kubeconfig on a free local port. The server in the General tab is not used to reach the database, only to verify its TLS certificate.",
+    "missingKubectl": "kubectl was not found: install it from https://kubernetes.io/docs/tasks/tools/"
   }
 }

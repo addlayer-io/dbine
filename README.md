@@ -81,6 +81,11 @@ and queries are organized inside each database.
   into the state file or the logs. Everything opened on a connection shares a
   single tunnel, which reopens by itself if it drops. Details:
   [`docs/ssh-tunnels.md`](docs/ssh-tunnels.md).
+- **AWS SSM and Kubernetes:** reach a server through an AWS Systems Manager
+  managed node (Session Manager port forwarding, also to an RDS endpoint
+  behind it) or through `kubectl port-forward` to a pod, service or
+  deployment, with the user's own AWS profile or kubeconfig. Details:
+  [`docs/networking.md`](docs/networking.md).
 - **Cloud sign-in** for managed PostgreSQL and MySQL: AWS IAM (RDS, Aurora),
   Google Cloud IAM (Cloud SQL, AlloyDB) and Microsoft Entra ID (Azure
   Database). DBine makes a new token before every connection from the

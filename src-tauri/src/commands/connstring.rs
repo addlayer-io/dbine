@@ -101,6 +101,18 @@ fn load(state: &AppState, id: &str, database: &str) -> CommandResult<Loaded> {
             )],
         ));
     }
+    // AWS SSM and Kubernetes forwards: the string points at the server too.
+    if crate::forwards::ssm_enabled(&saved.config) {
+        notes.push(note(
+            "tunnel_ssm",
+            &[("target", saved.config.option("ssm.target").unwrap_or(""))],
+        ));
+    }
+    if crate::forwards::k8s_enabled(&saved.config) {
+        let kind = saved.config.option("k8s.kind").unwrap_or("service");
+        let name = saved.config.option("k8s.name").unwrap_or("");
+        notes.push(note("tunnel_k8s", &[("target", &format!("{kind}/{name}"))]));
+    }
     let vault_db = sources
         .values()
         .any(|s| matches!(s, SecretSource::VaultDb { .. }));

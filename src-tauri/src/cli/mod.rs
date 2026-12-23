@@ -311,17 +311,21 @@ pub(crate) fn run(
             return render_to(name, Err(e), parsed.json, &lang, quiet, out, err);
         }
     };
-    if to_file {
-        // Ctrl+C: the export's temporary file goes with it.
-        let cancelled = translate(&lang, "Exportación cancelada.");
-        rt.spawn(async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
+    // Ctrl+C: an AWS SSM or Kubernetes forward is a process of its own
+    // (another process group, so the terminal's signal doesn't reach it):
+    // it stops here. An export's temporary file goes too.
+    let cancelled = to_file.then(|| translate(&lang, "Exportación cancelada."));
+    let tunnels = state.tunnels.clone();
+    rt.spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            tunnels.close_all();
+            if let Some(cancelled) = cancelled {
                 crate::commands::export::remove_temporary_files();
                 let _ = writeln!(std::io::stderr(), "dbine: {cancelled}");
-                std::process::exit(INTERRUPTED);
             }
-        });
-    }
+            std::process::exit(INTERRUPTED);
+        }
+    });
     let result = rt.block_on(execute(state, parsed.command, data_out));
     let code = render_to(name, result, parsed.json, &lang, quiet, out, err);
     // What the command opened closes with it, on its runtime: the sessions
@@ -335,6 +339,8 @@ pub(crate) fn run(
         for id in ids {
             state.close_connection_sessions(&id);
         }
+        // Forwards whose processes run on their own: stopped before leaving.
+        state.tunnels.close_all();
     });
     // A keychain call still blocked (its prompt): don't wait for it.
     rt.shutdown_timeout(Duration::from_secs(2));

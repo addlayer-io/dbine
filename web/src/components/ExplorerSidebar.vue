@@ -58,6 +58,7 @@ import { openDbDocs } from '../composables/dbDocs';
 import { KIND_ICONS } from '../composables/kindIcons';
 import { tagColor } from '../composables/tags';
 import { dropZone, planDrop, type DragItem, type DropOn, type DropZone } from '../composables/explorerDrop';
+import { networkWay } from '../composables/networkForward';
 import { badgeClass, foreignKeyColumns, indexTag, indexUsageEntry, loadIndexUsage, usageBadge, type UsageBadge } from '../composables/indexUsage';
 import { indexVector, vectorLine, vectorTag } from '../composables/indexVectors';
 import { otherKindFolders, revealSeparator } from '../composables/keyKinds';
@@ -1565,6 +1566,11 @@ function filterNode(q: string, n: TNode) {
   return label.toLowerCase().includes(text) || tags.some((t) => t.includes(text));
 }
 const tagsOf = (connectionId?: string) => (connectionId ? conns.byId(connectionId)?.tags ?? [] : []);
+/** How a connection reaches its server (SSH tunnel, AWS SSM, Kubernetes): its chip. */
+const WAY_LABEL = { ssh: 'SSH', ssm: 'SSM', k8s: 'K8s' } as const;
+function wayOf(id: string | undefined): 'ssh' | 'ssm' | 'k8s' | null {
+  return id ? networkWay(conns.byId(id)?.config.options) : null;
+}
 /** Clicking a tag shows only its connections; clicking it again, all. */
 function filterByTag(tag: string) {
   filter.value = activeTag.value?.toLowerCase() === tag.toLowerCase() ? '' : `tag:${tag}`;
@@ -2171,6 +2177,10 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
               v-if="n.type === 'connection' && conns.byId(n.connectionId!)?.temporary"
               class="ex-tag ex-file" :title="$t('explorer:tree.fileTitle', { path: conns.byId(n.connectionId!)?.config.host })"
             >{{ $t('explorer:tree.file') }}</span>
+            <span
+              v-if="n.type === 'connection' && wayOf(n.connectionId)" class="ex-tag ex-way" :data-way="wayOf(n.connectionId)"
+              :title="$t(`tunnel:chip.${wayOf(n.connectionId)}`)"
+            >{{ WAY_LABEL[wayOf(n.connectionId)!] }}</span>
             <span v-if="n.type === 'connection' && tagsOf(n.connectionId).length" class="ex-tags">
               <span
                 v-for="tag in tagsOf(n.connectionId).slice(0, 2)"
@@ -2299,6 +2309,8 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
 .ex-tag.more { --t: var(--nm-text-dim); cursor: default; }
 .ex-tag.ex-file { --t: var(--ide-focus); cursor: default; flex-shrink: 0; margin-left: 6px; }
 .ex-tag.ex-file:hover { background: color-mix(in srgb, var(--t) 14%, transparent); }
+.ex-tag.ex-way { --t: var(--nm-text-dim); cursor: default; flex-shrink: 0; margin-left: 6px; }
+.ex-tag.ex-way:hover { background: color-mix(in srgb, var(--t) 14%, transparent); }
 .ex-tip {
   position: fixed; z-index: 3000; max-width: min(520px, calc(100vw - 24px)); padding: 5px 9px; border-radius: 4px;
   font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none;

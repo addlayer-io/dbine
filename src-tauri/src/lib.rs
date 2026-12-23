@@ -9,6 +9,7 @@ mod devtools;
 mod dock_macos;
 mod enterprise;
 mod error;
+mod forwards;
 mod identifier;
 #[cfg(windows)]
 mod jumplist_windows;
@@ -82,6 +83,8 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     dbine_ai::embedded::shutdown();
     // Profilers put server settings back (a few seconds at most).
     let state = app.state::<AppState>();
+    // AWS SSM and Kubernetes port forwards run as processes of their own.
+    state.tunnels.close_all();
     // The app's lock goes: a scheduled run stops asking it for approvals.
     mcp::relay::stop();
     // The timeout's timer must be created inside the runtime.
@@ -333,6 +336,9 @@ pub fn run() {
             dbine_driver::runtime::set_components_dir(data_dir.join("components"));
             // The sample databases' files (samples.rs).
             samples::set_dir(data_dir.join("samples"));
+            // AWS SSM and Kubernetes forwards a DBine that crashed left
+            // running into the network: stopped (forwards_registry.rs).
+            forwards::registry::init(data_dir.join("forwards"), true);
             let handle = app.handle().clone();
             dbine_driver::runtime::set_progress_sink(move |p| {
                 use tauri::Emitter;
@@ -389,6 +395,10 @@ pub fn run() {
             commands::ssh_profiles::delete_ssh_profile,
             commands::ssh_profiles::trust_ssh_profile_host,
             commands::ssh_profiles::ssh_config_hosts,
+            commands::forwards::network_tools,
+            commands::forwards::kube_contexts,
+            commands::forwards::kube_namespaces,
+            commands::forwards::kube_targets,
             commands::ssh_profiles::ssh_config_resolve,
             commands::ssh_profiles::approve_ssh_proxy_command,
             secret_sources::test_secret_source,

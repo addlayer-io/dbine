@@ -301,3 +301,9 @@ diagram.json:saved.defaultName
 configCompare.json:source.snapshot
 configCompare.json:col.restart
 importConnections.json:docker.port
+tunnel.json:ssm.title
+tunnel.json:ssm.region
+tunnel.json:k8s.title
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment
