@@ -25,6 +25,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[path = "forwards_registry.rs"]
+pub mod registry;
+
 /// The SSM document that forwards to a port of the managed node itself.
 pub const SSM_LOCAL_DOC: &str = "AWS-StartPortForwardingSession";
 /// The SSM document that forwards, through the node, to another host.
@@ -638,6 +641,7 @@ impl Forward {
                 tool,
                 local,
                 READY_LIMIT,
+                registry::dir(),
             )
             .await;
             match started {
@@ -681,7 +685,9 @@ impl Forward {
         unreachable!("the loop returns")
     }
 
-    /// Run `program args` and wait until it says `local` is open.
+    /// Run `program args` and wait until it says `local` is open; on
+    /// record in `registry` while it runs.
+    #[allow(clippy::too_many_arguments)]
     async fn start(
         program: &Path,
         args: &[String],
@@ -690,6 +696,7 @@ impl Forward {
         tool: Tool,
         local: u16,
         limit: Duration,
+        registry: Option<&Path>,
     ) -> Result<Forward, Failed> {
         use tokio::io::AsyncBufReadExt;
         let mut cmd = tokio::process::Command::new(program);
@@ -708,6 +715,22 @@ impl Forward {
         let pid = child.id().ok_or_else(|| Failed::Spawn("sin PID".into()))?;
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(Failed::Spawn("sin salida".into()));
+        };
+        // On record until it ends: a DBine that crashes leaves it to the next
+        // start to stop (registry.rs).
+        let record = match registry {
+            Some(dir) => {
+                let (dir, program, args) = (
+                    dir.to_path_buf(),
+                    program.to_string_lossy().into_owned(),
+                    args.to_vec(),
+                );
+                tokio::task::spawn_blocking(move || registry::record(&dir, pid, &program, &args))
+                    .await
+                    .ok()
+                    .flatten()
+            }
+            None => None,
         };
         let said = Arc::new(Mutex::new(String::new()));
         let alive = Arc::new(AtomicBool::new(true));
@@ -747,6 +770,9 @@ impl Forward {
                 })
                 .await;
                 alive.store(false, Ordering::SeqCst);
+                if let Some(file) = &record {
+                    registry::remove(file);
+                }
                 if *ready.borrow() {
                     let said = said.lock().unwrap().clone();
                     tracing::warn!(

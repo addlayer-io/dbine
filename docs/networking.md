@@ -99,6 +99,16 @@ the shell's `PATH`.
   when DBine quits: DBine stops the process by its own PID, together with
   what it started (the Session Manager plugin), first politely and then for
   good.
+- **If DBine crashes** and can't stop them, the forwards would keep a local
+  port open into the network. So each running forward is on record in DBine's
+  data folder (`forwards/`, one small file each: its PID and process group,
+  its start time, the exact program and arguments), removed when its process
+  ends. At the next start of DBine or of the `dbine` CLI, the record of a
+  DBine that's no longer running is checked: the process group is stopped
+  only if that PID is still the same process (same start time, and the same
+  program and arguments; on Windows the same program file), so a PID the
+  system gave to another program is never touched. The record goes either
+  way.
 - Nothing secret goes on the command line or into the state file. The
   settings are the connection's options `ssm.*` and `k8s.*`; they sync and
   export with the connection, and versions without this feature ignore them

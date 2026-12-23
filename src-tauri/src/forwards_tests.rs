@@ -413,6 +413,7 @@ mod lifecycle {
             tool,
             local,
             limit,
+            None,
         )
         .await
     }
@@ -868,3 +869,288 @@ if target.endswith("/missing"):
     sys.exit(1)
 serve(int(local), "127.0.0.1", int(remote), "Forwarding from 127.0.0.1:%s -> %s\nForwarding from [::1]:%s -> %s" % (local, remote, local, remote))
 "#;
+
+// ------------------------------------------------- leftovers of a crash
+
+mod leftovers {
+    use super::super::registry::{self, command_matches, same_unix, same_windows, Entry, Proc};
+    use super::*;
+
+    fn entry(program: &str, args: &[&str], started: &str, pgid: i64) -> Entry {
+        Entry {
+            owner_pid: 1,
+            owner_started: "never".into(),
+            pid: 4242,
+            pgid,
+            started: started.into(),
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+        }
+    }
+
+    #[test]
+    fn the_command_line_must_be_the_recorded_one() {
+        let args: Vec<String> = ["ssm", "start-session", "--target", "i-1"]
+            .iter()
+            .map(|a| a.to_string())
+            .collect();
+        let aws = "/usr/local/bin/aws";
+        assert!(command_matches(
+            "/usr/local/bin/aws ssm start-session --target i-1",
+            aws,
+            &args
+        ));
+        assert!(command_matches(
+            "aws ssm start-session --target i-1",
+            aws,
+            &args
+        ));
+        // An interpreter running the tool.
+        assert!(command_matches(
+            "/opt/homebrew/bin/python3 /usr/local/bin/aws ssm start-session --target i-1",
+            aws,
+            &args
+        ));
+        // Another target, another program, something else on that PID.
+        assert!(!command_matches(
+            "/usr/local/bin/aws ssm start-session --target i-2",
+            aws,
+            &args
+        ));
+        assert!(!command_matches(
+            "/usr/bin/vim ssm start-session --target i-1",
+            aws,
+            &args
+        ));
+        assert!(!command_matches("/bin/sleep 300", aws, &args));
+        assert!(!command_matches("", aws, &args));
+        assert!(!command_matches("/usr/local/bin/aws", aws, &[]));
+    }
+
+    #[test]
+    fn start_time_and_group_must_match_too() {
+        let e = entry(
+            "/usr/local/bin/kubectl",
+            &["port-forward", "svc/pg", "1:2"],
+            "Tue Dec 22 10:00:00 2026",
+            4242,
+        );
+        let now = |started: &str, pgid: i64| Proc {
+            started: started.into(),
+            command: "/usr/local/bin/kubectl port-forward svc/pg 1:2".into(),
+            pgid,
+        };
+        assert!(same_unix(&e, &now("Tue Dec 22 10:00:00 2026", 4242)));
+        assert!(!same_unix(&e, &now("Tue Dec 22 10:00:01 2026", 4242)));
+        assert!(!same_unix(&e, &now("Tue Dec 22 10:00:00 2026", 77)));
+        let mut blank = e.clone();
+        blank.started.clear();
+        assert!(!same_unix(&blank, &now("", 4242)));
+        // Windows: the image path (any case) and the creation time.
+        let w = entry(
+            r"C:\Program Files\Amazon\AWSCLIV2\aws.exe",
+            &["ssm"],
+            "2026-12-22T10:00:00.0000000Z",
+            0,
+        );
+        let wnow = |started: &str, image: &str| Proc {
+            started: started.into(),
+            command: image.into(),
+            pgid: 0,
+        };
+        assert!(same_windows(
+            &w,
+            &wnow(
+                "2026-12-22T10:00:00.0000000Z",
+                r"c:\program files\amazon\awscliv2\AWS.EXE"
+            )
+        ));
+        assert!(!same_windows(
+            &w,
+            &wnow("2026-12-22T10:00:00.0000000Z", r"C:\Windows\notepad.exe")
+        ));
+        assert!(!same_windows(
+            &w,
+            &wnow(
+                "2026-12-22T11:00:00.0000000Z",
+                r"C:\Program Files\Amazon\AWSCLIV2\aws.exe"
+            )
+        ));
+    }
+
+    #[cfg(unix)]
+    mod processes {
+        use super::*;
+        use std::process::{Child, Command};
+
+        fn sleep_program() -> &'static str {
+            ["/bin/sleep", "/usr/bin/sleep"]
+                .into_iter()
+                .find(|p| Path::new(p).is_file())
+                .unwrap()
+        }
+
+        /// A stand-in for a forward's tool: its own process group, like
+        /// the real ones.
+        fn spawn(args: &[&str]) -> Child {
+            use std::os::unix::process::CommandExt;
+            Command::new(sleep_program())
+                .args(args)
+                .process_group(0)
+                .spawn()
+                .unwrap()
+        }
+
+        /// A PID that no longer runs.
+        fn dead_pid() -> u32 {
+            let mut c = Command::new("/usr/bin/true").spawn().unwrap();
+            let pid = c.id();
+            c.wait().unwrap();
+            pid
+        }
+
+        fn dir(name: &str) -> PathBuf {
+            let d =
+                std::env::temp_dir().join(format!("dbine-fwd-reg-{name}-{}", std::process::id()));
+            std::fs::create_dir_all(&d).unwrap();
+            d
+        }
+
+        /// The entry a crashed DBine (a PID that's gone) left for `child`.
+        fn leftover(dir: &Path, child: &Child, args: &[&str], started: Option<&str>) -> PathBuf {
+            let now = registry::proc_info(child.id()).unwrap();
+            let e = Entry {
+                owner_pid: dead_pid(),
+                owner_started: "Mon Jan  1 00:00:00 2001".into(),
+                pid: child.id(),
+                pgid: now.pgid,
+                started: started.map(String::from).unwrap_or(now.started),
+                program: sleep_program().into(),
+                args: args.iter().map(|a| a.to_string()).collect(),
+            };
+            let f = dir.join(format!("{}-{}.json", e.owner_pid, e.pid));
+            std::fs::write(&f, serde_json::to_vec(&e).unwrap()).unwrap();
+            f
+        }
+
+        fn ended_within(child: &mut Child, limit: Duration) -> bool {
+            let until = std::time::Instant::now() + limit;
+            while std::time::Instant::now() < until {
+                if child.try_wait().unwrap().is_some() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            false
+        }
+
+        #[test]
+        fn a_live_leftover_is_stopped() {
+            let d = dir("live");
+            let mut child = spawn(&["301"]);
+            let f = leftover(&d, &child, &["301"], None);
+            let stopped = registry::sweep(&d);
+            assert_eq!(stopped, vec![child.id()]);
+            assert!(
+                ended_within(&mut child, Duration::from_secs(5)),
+                "the leftover kept running"
+            );
+            assert!(!f.exists());
+            std::fs::remove_dir_all(&d).unwrap();
+        }
+
+        #[test]
+        fn a_reused_pid_is_left_alone() {
+            let d = dir("reused");
+            let mut child = spawn(&["302"]);
+            // Same PID, another command: the forward ended and the PID went
+            // to something else.
+            let f = leftover(&d, &child, &["999"], None);
+            // Same PID and command, another start time.
+            let d2 = dir("reused-time");
+            let f2 = leftover(&d2, &child, &["302"], Some("Mon Jan  1 00:00:00 2001"));
+            assert!(registry::sweep(&d).is_empty());
+            assert!(registry::sweep(&d2).is_empty());
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "a process that isn't the forward was stopped"
+            );
+            assert!(!f.exists() && !f2.exists(), "the entries stay");
+            child.kill().unwrap();
+            child.wait().unwrap();
+            std::fs::remove_dir_all(&d).unwrap();
+            std::fs::remove_dir_all(&d2).unwrap();
+        }
+
+        #[test]
+        fn stale_entries_are_cleared_and_a_running_dbines_kept() {
+            let d = dir("stale");
+            // Its process is gone.
+            let gone = Entry {
+                owner_pid: dead_pid(),
+                owner_started: "x".into(),
+                pid: dead_pid(),
+                pgid: 0,
+                started: "y".into(),
+                program: "/usr/local/bin/aws".into(),
+                args: vec!["ssm".into()],
+            };
+            let f1 = d.join("1-1.json");
+            std::fs::write(&f1, serde_json::to_vec(&gone).unwrap()).unwrap();
+            let f2 = d.join("2-2.json");
+            std::fs::write(&f2, b"not json").unwrap();
+            let f3 = d.join(".3-3.tmp");
+            std::fs::write(&f3, b"{").unwrap();
+            // One of this (running) DBine: kept, its process untouched.
+            let mut mine = spawn(&["303"]);
+            let f4 = registry::record(&d, mine.id(), sleep_program(), &["303".into()]).unwrap();
+            assert!(registry::sweep(&d).is_empty());
+            assert!(!f1.exists() && !f2.exists() && !f3.exists());
+            assert!(f4.exists());
+            assert!(mine.try_wait().unwrap().is_none());
+            mine.kill().unwrap();
+            mine.wait().unwrap();
+            std::fs::remove_dir_all(&d).unwrap();
+        }
+
+        #[tokio::test]
+        async fn a_forward_is_on_record_while_it_runs() {
+            let d = dir("record");
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let f = Forward::start(
+                Path::new("/bin/sh"),
+                &[
+                    "-c".into(),
+                    "echo 'Forwarding from 127.0.0.1:40206 -> 5432'; sleep 300".into(),
+                ],
+                &[],
+                &path,
+                Tool::Kubectl,
+                40206,
+                Duration::from_secs(10),
+                Some(&d),
+            )
+            .await
+            .unwrap();
+            let files: Vec<_> = std::fs::read_dir(&d)
+                .unwrap()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
+            assert_eq!(files.len(), 1, "{files:?}");
+            let e: Entry = serde_json::from_slice(&std::fs::read(&files[0]).unwrap()).unwrap();
+            assert_eq!((e.pid, e.pgid), (f.pid(), f.pid() as i64));
+            assert_eq!(e.program, "/bin/sh");
+            assert_eq!(e.owner_pid, std::process::id());
+            drop(f);
+            for _ in 0..200 {
+                if !files[0].exists() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+            assert!(!files[0].exists(), "the entry outlived the forward");
+            std::fs::remove_dir_all(&d).unwrap();
+        }
+    }
+}

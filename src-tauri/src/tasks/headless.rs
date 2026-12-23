@@ -83,6 +83,8 @@ pub(crate) fn init_logging(dir: &Path) -> tracing_appender::non_blocking::Worker
 pub(crate) fn open_state(dir: &Path, data_dir: &Path) -> Result<AppState, String> {
     dbine_core::secrets::set_vault_path(dir.join("dbine-secrets.vault"));
     dbine_driver::runtime::set_components_dir(data_dir.join("components"));
+    // AWS SSM and Kubernetes forwards a DBine that crashed left running.
+    crate::forwards::registry::init(data_dir.join("forwards"), false);
     let store = StateStore::open(&dir.join("dbine-state.sqlite")).map_err(|e| e.to_string())?;
     Ok(AppState::new(store))
 }

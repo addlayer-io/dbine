@@ -336,6 +336,9 @@ pub fn run() {
             dbine_driver::runtime::set_components_dir(data_dir.join("components"));
             // The sample databases' files (samples.rs).
             samples::set_dir(data_dir.join("samples"));
+            // AWS SSM and Kubernetes forwards a DBine that crashed left
+            // running into the network: stopped (forwards_registry.rs).
+            forwards::registry::init(data_dir.join("forwards"), true);
             let handle = app.handle().clone();
             dbine_driver::runtime::set_progress_sink(move |p| {
                 use tauri::Emitter;
