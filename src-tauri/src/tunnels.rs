@@ -8,6 +8,10 @@
 //! the key's passphrase are secrets (keychain). Each saved connection keeps
 //! one tunnel for all its sessions, opened on first use and again if the
 //! SSH session dropped.
+//!
+//! The other ways to the server, AWS SSM and Kubernetes (forwards.rs), are
+//! routed here the same way: one forward per connection, reopened when its
+//! process ended. A connection uses one of the three at most.
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::driver_info;
@@ -82,9 +86,84 @@ impl Plan {
     }
 }
 
+/// How a connection reaches its server, as it asks for it.
+#[derive(Clone, PartialEq)]
+enum Way {
+    Ssh(Plan),
+    Forward(crate::forwards::Spec),
+}
+
+impl Way {
+    async fn open(&self) -> CommandResult<Open> {
+        Ok(match self {
+            Way::Ssh(plan) => Open::Ssh(Arc::new(plan.open().await?)),
+            Way::Forward(spec) => {
+                Open::Forward(Arc::new(crate::forwards::Forward::open(spec).await?))
+            }
+        })
+    }
+}
+
+/// An open way to a connection's server: an SSH tunnel or a tool's port
+/// forward. Kept alive while a clone is held.
+#[derive(Clone)]
+pub enum Open {
+    Ssh(Arc<Tunnel>),
+    Forward(Arc<crate::forwards::Forward>),
+}
+
+impl std::fmt::Debug for Open {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} on port {}", self.kind(), self.local_port())
+    }
+}
+
+impl Open {
+    pub fn local_port(&self) -> u16 {
+        match self {
+            Open::Ssh(t) => t.local_port(),
+            Open::Forward(f) => f.local_port(),
+        }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        match self {
+            Open::Ssh(t) => t.is_alive(),
+            Open::Forward(f) => f.is_alive(),
+        }
+    }
+
+    fn same(&self, other: &Open) -> bool {
+        match (self, other) {
+            (Open::Ssh(a), Open::Ssh(b)) => Arc::ptr_eq(a, b),
+            (Open::Forward(a), Open::Forward(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    fn kind(&self) -> &'static str {
+        match self {
+            Open::Ssh(_) => "SSH tunnel",
+            Open::Forward(_) => "port forward",
+        }
+    }
+}
+
+/// How many ways to the server the connection has turned on.
+fn ways_on(cfg: &ConnectionConfig) -> usize {
+    [
+        enabled(cfg),
+        crate::forwards::ssm_enabled(cfg),
+        crate::forwards::k8s_enabled(cfg),
+    ]
+    .iter()
+    .filter(|on| **on)
+    .count()
+}
+
 #[derive(Default)]
 pub struct Tunnels {
-    open: DashMap<String, (Plan, Arc<Tunnel>)>,
+    open: DashMap<String, (Way, Open)>,
     /// One opening at a time per connection: sessions opened together share it.
     opening: DashMap<String, Arc<tokio::sync::Mutex<()>>>,
 }
@@ -99,38 +178,58 @@ impl Tunnels {
         &self,
         connection_id: Option<&str>,
         cfg: &mut ConnectionConfig,
-    ) -> CommandResult<Option<Arc<Tunnel>>> {
-        if !enabled(cfg) {
+    ) -> CommandResult<Option<Open>> {
+        let on = ways_on(cfg);
+        if on == 0 {
             strip(cfg);
             return Ok(None);
         }
-        let (spec, target) = spec(cfg)?;
-        let plan = Plan::of(cfg, spec);
+        if on > 1 {
+            return Err(CommandError::BadRequest(
+                "la conexión tiene más de una forma de llegar al servidor activada (túnel SSH, AWS SSM, Kubernetes): dejá una sola".into(),
+            ));
+        }
+        let (way, target) = if enabled(cfg) {
+            let (spec, target) = spec(cfg)?;
+            (Way::Ssh(Plan::of(cfg, spec)), target)
+        } else {
+            forward_way(cfg)?
+        };
+        let (origin_host, origin_port) = match &way {
+            Way::Ssh(plan) => (plan.spec.target_host.clone(), plan.spec.target_port),
+            Way::Forward(_) => {
+                let info = driver_info(&cfg.driver)?;
+                let (h, p, _) =
+                    server_or_local(cfg, info.default_port).map_err(CommandError::BadRequest)?;
+                (h, p)
+            }
+        };
         strip(cfg);
-        mark_origin(cfg, &plan.spec.target_host, plan.spec.target_port);
-        let tunnel = match connection_id {
-            None => Arc::new(plan.open().await?),
+        mark_origin(cfg, &origin_host, origin_port);
+        let open = match connection_id {
+            None => way.open().await?,
             Some(id) => {
                 let lock = self.opening.entry(id.to_string()).or_default().clone();
                 let _guard = lock.lock().await;
                 match self
                     .open
                     .get(id)
-                    .filter(|e| e.0 == plan && e.1.is_alive())
+                    .filter(|e| e.0 == way && e.1.is_alive())
                     .map(|e| e.1.clone())
                 {
                     Some(t) => t,
                     None => {
-                        let t = Arc::new(plan.open().await?);
-                        tracing::info!(connection = id, port = t.local_port(), "SSH tunnel open");
-                        self.open.insert(id.to_string(), (plan, t.clone()));
+                        let t = way.open().await?;
+                        tracing::info!(connection = id, port = t.local_port(), "{} open", t.kind());
+                        // The one it replaces (ended, or other settings) stops here.
+                        self.open.insert(id.to_string(), (way, t.clone()));
                         t
                     }
                 }
             }
         };
-        target.rewrite(cfg, tunnel.local_port());
-        Ok(Some(tunnel))
+        target.rewrite(cfg, open.local_port());
+        Ok(Some(open))
     }
 
     /// Close a connection's tunnel (disconnect, edit, delete).
@@ -138,26 +237,43 @@ impl Tunnels {
         self.open.remove(connection_id);
     }
 
+    /// The app quits: every forward's process stops now (they run on their
+    /// own, unlike the SSH tunnels, which end with the app).
+    pub fn close_all(&self) {
+        for e in self.open.iter() {
+            if let Open::Forward(f) = &e.1 {
+                f.stop(std::time::Duration::from_secs(1));
+            }
+        }
+        self.open.clear();
+    }
+
     /// A session through the connection's tunnel broke: if the tunnel no
     /// longer reaches the server (a network cut it looks alive after), close
     /// it, so the next session opens a new one instead of failing on it
     /// until the SSH keepalives give up.
     pub async fn recheck(&self, connection_id: &str) {
-        let Some(tunnel) = self.open.get(connection_id).map(|e| e.1.clone()) else {
+        let Some(open) = self.open.get(connection_id).map(|e| e.1.clone()) else {
             return;
         };
-        if tunnel.reaches(std::time::Duration::from_secs(5)).await {
+        let reaches = match &open {
+            Open::Ssh(t) => t.reaches(std::time::Duration::from_secs(5)).await,
+            // A forward's process that ended, or said its target went away.
+            Open::Forward(f) => f.is_alive(),
+        };
+        if reaches {
             return;
         }
-        // Only that tunnel: a new one opened meanwhile stays.
+        // Only that one: a new one opened meanwhile stays.
         if self
             .open
-            .remove_if(connection_id, |_, e| Arc::ptr_eq(&e.1, &tunnel))
+            .remove_if(connection_id, |_, e| e.1.same(&open))
             .is_some()
         {
             tracing::info!(
                 connection = connection_id,
-                "SSH tunnel lost its way to the server: closed"
+                "{} lost its way to the server: closed",
+                open.kind()
             );
         }
     }
@@ -167,8 +283,51 @@ impl Tunnels {
 /// connection may carry: only a tunnel opened here sets them, so a direct
 /// connection never verifies its certificate against another name.
 fn strip(cfg: &mut ConnectionConfig) {
-    cfg.options
-        .retain(|k, _| !k.starts_with("ssh.") && !k.starts_with("tunnel."));
+    cfg.options.retain(|k, _| {
+        !k.starts_with("ssh.")
+            && !k.starts_with("tunnel.")
+            && !k.starts_with("ssm.")
+            && !k.starts_with("k8s.")
+    });
+}
+
+/// The AWS SSM or Kubernetes forward of a connection, and where the driver
+/// goes instead of the server.
+fn forward_way(cfg: &ConnectionConfig) -> CommandResult<(Way, Target)> {
+    let info = driver_info(&cfg.driver)?;
+    let (host, port, target) =
+        server_or_local(cfg, info.default_port).map_err(CommandError::BadRequest)?;
+    let spec = crate::forwards::Spec::of(cfg, &host, port)?
+        .ok_or_else(|| CommandError::Internal("forward_way without a forward".into()))?;
+    Ok((Way::Forward(spec), target))
+}
+
+/// [`server`], or the forward's own end when the connection names no server
+/// (the managed node itself, a Kubernetes target).
+fn server_or_local(
+    cfg: &ConnectionConfig,
+    default_port: u16,
+) -> Result<(String, u16, Target), String> {
+    if !cfg.host.trim().is_empty() {
+        return server(cfg, default_port);
+    }
+    let port = [cfg.port, default_port]
+        .into_iter()
+        .find(|p| *p != 0)
+        .unwrap_or(0);
+    // Kubernetes may say its own remote port (`k8s.port`).
+    if port == 0 && !crate::forwards::k8s_enabled(cfg) {
+        return Err("indicá el puerto del servidor de la base".into());
+    }
+    Ok((
+        "127.0.0.1".into(),
+        port,
+        Target {
+            prefix: String::new(),
+            suffix: String::new(),
+            port_in_host: false,
+        },
+    ))
 }
 
 /// Where the tunnel goes, on every tunnelled connection: the driver dials

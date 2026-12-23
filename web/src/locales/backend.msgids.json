@@ -1577,6 +1577,18 @@
  "AWS CodeCommit": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "AWS SSM: el nodo administrado no es válido (por ejemplo i-0123456789abcdef0)": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "AWS SSM: el perfil o la región no son válidos": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "AWS SSM: el servidor de la base no es válido": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "AWS SSM: falta el nodo administrado (el id de la instancia)": [
+  "src-tauri/src/forwards.rs"
+ ],
  "AWS STS no devolvió la identidad": [
   "src-tauri/src/secret_sources/aws.rs"
  ],
@@ -1621,6 +1633,9 @@
  ],
  "AWS no pudo descifrar el secreto con su clave KMS: {0}": [
   "src-tauri/src/secret_sources/aws.rs"
+ ],
+ "AWS rechazó el documento o sus parámetros: revisá el servidor y el puerto de la base": [
+  "src-tauri/src/forwards.rs"
  ],
  "AWS rechazó las credenciales (¿vencieron? probá «aws sso login»): {0}": [
   "src-tauri/src/secret_sources/aws.rs",
@@ -27290,6 +27305,27 @@
  "KingbaseES no permite detener un job en ejecución": [
   "crates/drivers/postgres/src/jobs.rs"
  ],
+ "Kubernetes: el contexto no es válido": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: el namespace no es válido": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: el nombre del destino no es válido": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: el puerto remoto no es un número": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: el tipo de destino no es válido": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: falta el nombre del destino": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Kubernetes: indicá el puerto remoto": [
+  "src-tauri/src/forwards.rs"
+ ],
  "Kudu": [
   "crates/drivers/odbc/src/design.rs"
  ],
@@ -39641,6 +39677,15 @@
  ],
  "Para conectarse con ese privilegio administrativo (scripts de RMAN o SQL*Plus).": [
   "crates/drivers/oracle/src/scheduler/credential.rs"
+ ],
+ "Para conectarse por AWS SSM hace falta el plugin de Session Manager («session-manager-plugin»): instalalo desde https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html y volvé a conectar.": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Para conectarse por AWS SSM hace falta la CLI de AWS («aws»): instalala desde https://aws.amazon.com/cli/ y volvé a conectar.": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "Para conectarse por Kubernetes hace falta kubectl: instalalo desde https://kubernetes.io/docs/tasks/tools/ y volvé a conectar.": [
+  "src-tauri/src/forwards.rs"
  ],
  "Para crear un scheduler job hace falta el privilegio CREATE ANY en su esquema y EXECUTE sobre el procedimiento; para cambiarlo o borrarlo, ser su dueño o tener ALTER o DROP sobre él. El job corre con los privilegios de quien lo creó.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
@@ -60087,6 +60132,12 @@
  "el destino no es una sesión de MongoDB": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
+ "el destino no existe en ese namespace": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "el destino no expone ese puerto": [
+  "src-tauri/src/forwards.rs"
+ ],
  "el destino no puede ser el mismo backup": [
   "crates/drivers/databricks/src/backup.rs"
  ],
@@ -60624,6 +60675,9 @@
  ],
  "el más preciso en SQL · 19,9 GB": [
   "crates/dbine-ai/src/embedded.rs"
+ ],
+ "el nodo administrado no está conectado a Systems Manager (revisá que el agente de SSM esté corriendo y que la instancia sea la correcta)": [
+  "src-tauri/src/forwards.rs"
  ],
  "el nombre": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -62549,6 +62603,9 @@
  ],
  "ese clonado ya está en curso": [
   "src-tauri/src/commands/clone_table.rs"
+ ],
+ "ese contexto no existe en tu kubeconfig": [
+  "src-tauri/src/forwards.rs"
  ],
  "ese puerto habla HTTP, no Bolt (el puerto Bolt suele ser 7687)": [
   "crates/drivers/neo4j/src/bolt.rs"
@@ -65000,6 +65057,9 @@
  "ksqlDB solo tiene consultas persistentes en su planificador": [
   "crates/drivers/ksqldb/src/scheduler.rs"
  ],
+ "kubectl no respondió en {0} s": [
+  "src-tauri/src/forwards.rs"
+ ],
  "l2 queda l2-squared, el cuadrado de la distancia euclidiana: ordena los vecinos igual": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
  ],
@@ -65771,6 +65831,9 @@
  ],
  "la conexión sigue ocupada leyendo la estructura{0} (por ejemplo, una comparación de esquemas en curso); volvé a intentar en un momento.": [
   "src-tauri/src/state.rs"
+ ],
+ "la conexión tiene más de una forma de llegar al servidor activada (túnel SSH, AWS SSM, Kubernetes): dejá una sola": [
+  "src-tauri/src/tunnels.rs"
  ],
  "la conexión ya no existe": [
   "crates/dbine-core/src/lineage_link.rs",
@@ -66631,6 +66694,9 @@
  "la respuesta de Google no trae access_token": [
   "crates/drivers/bigquery/src/gcp.rs"
  ],
+ "la respuesta de kubectl no se pudo leer": [
+  "src-tauri/src/forwards.rs"
+ ],
  "la respuesta del inicio de sesión vino de otro servidor ({0}) y no del workspace de Databricks de la conexión: se canceló el inicio de sesión": [
   "crates/drivers/databricks/src/u2m.rs"
  ],
@@ -66951,6 +67017,9 @@
  "la versión": [
   "crates/drivers/sqlserver/src/babelfish.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
+ ],
+ "la versión de Flathub de DBine no puede ejecutar «{0}»: el sandbox de Flatpak no tiene acceso a los programas del sistema. Usá la versión de DBine de dbine.com": [
+  "src-tauri/src/forwards.rs"
  ],
  "la versión de Flathub de DBine no puede usar la CLI de AWS ni credential_process: el sandbox de Flatpak no tiene acceso a los programas del sistema. Usá claves en AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY o en ~/.aws/credentials, o la versión de DBine de dbine.com": [
   "crates/drivers/postgres/src/cloud_auth.rs"
@@ -68526,6 +68595,9 @@
  "no hay contraseña para la conexión ({0}): guardala en DBine (la línea de comandos no pide contraseñas)": [
   "src-tauri/src/cli/mod.rs"
  ],
+ "no hay credenciales de AWS válidas para ese perfil (si usás SSO, iniciá sesión con «aws sso login»)": [
+  "src-tauri/src/forwards.rs"
+ ],
  "no hay cómo vaciarla": [
   "crates/dbine-transfer/src/engine.rs"
  ],
@@ -68588,6 +68660,9 @@
  ],
  "no hay un linaje a medio leer para continuar: abrilo de nuevo": [
   "src-tauri/src/commands/lineage_cache.rs"
+ ],
+ "no hay un puerto local libre: {0}": [
+  "src-tauri/src/forwards.rs"
  ],
  "no hay un ticket de Kerberos vigente": [
   "crates/drivers/sqlserver/src/lib.rs"
@@ -69363,6 +69438,9 @@
  "no se pudo ejecutar {0}: {1}": [
   "crates/dbine-ai/src/cli.rs"
  ],
+ "no se pudo ejecutar «{0}»: {1}": [
+  "src-tauri/src/forwards.rs"
+ ],
  "no se pudo ejecutar: {0}": [
   "crates/drivers/powerbi/src/auth/service.rs",
   "crates/drivers/sqlserver/src/entra.rs"
@@ -69775,6 +69853,9 @@
  ],
  "no se pudo llegar al controlador de dominio (KDC)": [
   "crates/drivers/sqlserver/src/lib.rs"
+ ],
+ "no se pudo llegar al servidor de Kubernetes del contexto": [
+  "src-tauri/src/forwards.rs"
  ],
  "no se pudo llegar al servidor: {0}": [
   "crates/drivers/libsql/src/hrana.rs",
@@ -71967,6 +72048,9 @@
  "sin ON UPDATE": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
+ "sin PID": [
+  "src-tauri/src/forwards.rs"
+ ],
  "sin ROW MOVEMENT": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -72082,6 +72166,9 @@
  ],
  "sin rol": [
   "crates/drivers/ahnlich/src/monitor.rs"
+ ],
+ "sin salida": [
+  "src-tauri/src/forwards.rs"
  ],
  "sin servidor": [
   "src-tauri/src/enterprise/events.rs"
@@ -72857,11 +72944,17 @@
  "tu perfil permite sacar hasta {0} filas por consulta: la exportación se detuvo": [
   "src-tauri/src/enterprise/mod.rs"
  ],
+ "tu usuario de Kubernetes no tiene permiso para hacer port-forward a ese destino": [
+  "src-tauri/src/forwards.rs"
+ ],
  "tu usuario no puede ejecutar cron.alter_job: pg_cron solo se lo permite a su dueño, salvo que se le dé EXECUTE": [
   "crates/drivers/postgres/src/jobs/cron.rs"
  ],
  "tu usuario no tiene el privilegio ALTER SYSTEM para cancelar la consulta: {0}": [
   "crates/drivers/oracle/src/processes.rs"
+ ],
+ "tu usuario o rol de AWS no tiene permiso para abrir la sesión: hace falta ssm:StartSession sobre la instancia y el documento": [
+  "src-tauri/src/forwards.rs"
  ],
  "término": [
   "crates/drivers/ahnlich/src/monitor.rs"
@@ -75466,6 +75559,9 @@
  "{0}. Además, no se pudieron deshacer las filas ya confirmadas ({1}): pueden haber quedado filas de la carga; la versión Delta anterior a la carga es la {2} (RESTORE TABLE {3} TO VERSION AS OF {4}).": [
   "crates/drivers/databricks/src/transfer.rs"
  ],
+ "{0}. Lo que dijo {1}: {2}": [
+  "src-tauri/src/forwards.rs"
+ ],
  "{0}. No se pudo confirmar si la última sentencia de la carga terminó: puede confirmarse igual y dejar filas en la tabla. Revisala; la versión Delta anterior a la carga es la {1} (RESTORE TABLE {2} TO VERSION AS OF {3}).": [
   "crates/drivers/databricks/src/transfer.rs"
  ],
@@ -77609,6 +77705,12 @@
  "«{0}» necesita su dimensión: vector(n), de 1 a {1}.": [
   "crates/drivers/pinecone/src/documents.rs"
  ],
+ "«{0}» no abrió el puerto en {1} s": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "«{0}» no abrió el puerto en {1} s: {2}": [
+  "src-tauri/src/forwards.rs"
+ ],
  "«{0}» no acepta nulos": [
   "src-tauri/src/commands/datagen.rs"
  ],
@@ -79500,6 +79602,12 @@
  ],
  "«{0}» tardó demasiado en responder": [
   "src-tauri/src/notebook/remote.rs"
+ ],
+ "«{0}» terminó sin abrir el puerto": [
+  "src-tauri/src/forwards.rs"
+ ],
+ "«{0}» terminó sin abrir el puerto: {1}": [
+  "src-tauri/src/forwards.rs"
  ],
  "«{0}» tiene caracteres (`, \\, ; o de control) que DBine no escribe en un script de OrientDB: hacelo desde la consola del servidor": [
   "crates/drivers/orientdb/src/lib.rs"
