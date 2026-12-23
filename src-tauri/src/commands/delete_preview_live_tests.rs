@@ -484,6 +484,21 @@ async fn delete_preview_live_mysql() {
     .await;
 }
 
+/// Aurora MySQL and Cloud SQL for MySQL are InnoDB: the same keys and
+/// rules as MySQL, run against the MySQL container standing in for them.
+#[tokio::test]
+#[ignore]
+async fn delete_preview_live_managed_mysql() {
+    for id in ["aurora-mysql", "cloudsql-mysql"] {
+        run(mysql_case(
+            id,
+            "DBINE_TEST_MYSQL_URL",
+            "mysql://root:pw@localhost:25011",
+        ))
+        .await;
+    }
+}
+
 #[tokio::test]
 #[ignore]
 async fn delete_preview_live_mariadb() {

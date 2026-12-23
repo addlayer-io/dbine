@@ -44,3 +44,33 @@ fn enforced_foreign_keys_are_reported_foreign_keys() {
         .collect();
     assert!(wrong.is_empty(), "enforced but not reported: {wrong:?}");
 }
+
+/// Managed MySQL and PostgreSQL products run the engine they're named
+/// after, so they enforce its foreign keys: the jump and the delete
+/// preview are offered on them as on the engine itself.
+#[test]
+fn managed_mysql_and_postgres_enforce_foreign_keys() {
+    let ids = [
+        "aurora-mysql",
+        "cloudsql-mysql",
+        "aurora_postgres",
+        "cloudsql_postgres",
+        "alloydb",
+        "edb",
+        "fujitsu",
+        "timescaledb",
+        "yugabytedb",
+    ];
+    let wrong: Vec<&str> = ids
+        .into_iter()
+        .filter(|id| {
+            let d = dbine_drivers::find(id).unwrap_or_else(|| panic!("{id} not built in"));
+            let c = d.capabilities();
+            !(c.foreign_keys && c.enforced_foreign_keys)
+        })
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "managed engines without enforced keys: {wrong:?}"
+    );
+}

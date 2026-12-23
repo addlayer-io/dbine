@@ -1795,7 +1795,8 @@ engine enforces the keys it reports, with their `ON DELETE` rule.
 It is offered on PostgreSQL and its variants that enforce foreign keys
 (CockroachDB, YugabyteDB, TimescaleDB, AlloyDB, Cloud SQL, Aurora
 PostgreSQL, EDB, Fujitsu Enterprise Postgres, Kingbase, openGauss, H2),
-MySQL, MariaDB, TiDB, OceanBase, SQL Server, Azure SQL Database, Babelfish,
+MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL for MySQL (both InnoDB,
+the same keys as MySQL), TiDB, OceanBase, SQL Server, Azure SQL Database, Babelfish,
 Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA, Spanner and the ODBC
 presets Db2 (LUW, for i, z/OS), SAP ASE, SQL Anywhere, Informix, GBase 8s,
 Exasol, Altibase, CUBRID, Dameng, MonetDB, Ingres, Mimer SQL, InterSystems
@@ -1848,7 +1849,13 @@ the preview said (rows deleted, keys set to NULL). Each test drops what it
 created. Run live: SQLite and DuckDB always (DuckDB with its keys that only
 refuse, and SQLite also with `PRAGMA foreign_keys` off); PostgreSQL,
 CockroachDB, MySQL, MariaDB, SQL Server, Oracle, Firebird and Db2 (LUW,
-through ODBC) with `--ignored` against the `dbine-test-*` containers. The
+through ODBC) with `--ignored` against the `dbine-test-*` containers;
+Aurora MySQL and Cloud SQL for MySQL against the MySQL container standing in
+for them. A unit test (`delete_preview_support.rs`) keeps the managed MySQL
+and PostgreSQL products (Aurora, Cloud SQL, AlloyDB, EDB, Fujitsu,
+TimescaleDB, YugabyteDB) offering the preview; RDS and Azure Database for
+MySQL and PostgreSQL connect with the MySQL and PostgreSQL drivers
+themselves. The
 others (the rest of the PostgreSQL and MySQL variants, libSQL, SAP HANA,
 Spanner and the other ODBC presets) share the same code and are covered by
 the unit tests in `delete_preview_tests.rs`, not by a real server.
