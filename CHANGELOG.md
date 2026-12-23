@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **See what a delete takes with it before saving:** when you delete rows in the data grid, the Save dialog now shows what the foreign keys pointing at them will do: the rows of other tables deleted with them (and what those take in turn), the rows left with the key set to NULL or its default, and the rows that would make the delete fail, with their tables and counts, before anything runs. Open a related table filtered to those rows from the same dialog. On every engine that enforces foreign keys.
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

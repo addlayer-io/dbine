@@ -1779,6 +1779,80 @@ the reason):
 | InfluxDB 1 / 2 / 3 | Points are written with line protocol, and no query language of the engine expresses it |
 | Power BI | A model has no row API, so there are no rows to add from DBine |
 
+## Delete preview
+
+When rows marked for deletion in the grid are saved, the dialog shows what
+the foreign keys that point at them will do (`CASCADE`, `SET NULL`, `SET
+DEFAULT`, or the rows that make the delete fail), counted before anything
+runs: [delete-preview.md](delete-preview.md). There is no driver code of its
+own: the keys are those `Session::database_schema` reports (the foreign-key
+jump's copy), each count is a `SELECT COUNT(*)` with nested `EXISTS` on a
+read-only session (`Session::run_read_only` where the engine enforces the
+read), and the deleted rows are matched by the `WHERE` of the driver's own
+`DELETE`. A driver opts in with `Capabilities::enforced_foreign_keys`: the
+engine enforces the keys it reports, with their `ON DELETE` rule.
+
+It is offered on PostgreSQL and its variants that enforce foreign keys
+(CockroachDB, YugabyteDB, TimescaleDB, AlloyDB, Cloud SQL, Aurora
+PostgreSQL, EDB, Fujitsu Enterprise Postgres, Kingbase, openGauss, H2),
+MySQL, MariaDB, TiDB, OceanBase, SQL Server, Azure SQL Database, Babelfish,
+Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA, Spanner and the ODBC
+presets Db2 (LUW, for i, z/OS), SAP ASE, SQL Anywhere, Informix, GBase 8s,
+Exasol, Altibase, CUBRID, Dameng, MonetDB, Ingres, Mimer SQL, InterSystems
+IRIS, Caché, OpenEdge, Actian Zen and MaxDB.
+
+What each engine adds of its own (native reads of the connection's state):
+
+- **SQLite, libSQL**: `PRAGMA foreign_keys`; off, the dialog says the delete
+  takes nothing with it and nothing blocks it.
+- **MySQL family**: `@@foreign_key_checks`, the same.
+
+  Both are read on the preview's own connection: what a new connection gets,
+  not a setting changed in an editor tab.
+- **SQL Server**: keys disabled with `NOCHECK` (`sys.foreign_keys.is_disabled`)
+  act on nothing and are left out.
+- **Oracle**: `DISABLED` constraints (`all_constraints.status`), the same.
+- **Db2 (LUW)**: `NOT ENFORCED` keys (`SYSCAT.TABCONST.ENFORCED`), the same.
+- **Spanner**: `NOT ENFORCED` keys (`INFORMATION_SCHEMA.TABLE_CONSTRAINTS`),
+  the same.
+- **DuckDB, SAP ASE, Exasol**: no `ON DELETE CASCADE`; their keys only
+  refuse the delete, so the preview shows the rows that block it.
+
+### Engines without the preview
+
+- **Informational keys** (declared, never checked: a delete neither
+  cascades nor fails by them): Snowflake, Google BigQuery, Databricks SQL,
+  Azure Databricks, Amazon Redshift, Yellowbrick, Microsoft Fabric Data
+  Warehouse (only `NOT ENFORCED` keys), Vertica, IBM Netezza, NuoDB.
+- **Enforced and unenforced keys look alike through ODBC**: Teradata (soft
+  referential integrity, `WITH NO CHECK OPTION`), OpenLink Virtuoso and
+  Microsoft Access; a generic ODBC source (ODBC (genérico)), whose engine is
+  unknown.
+- **Relations that are not keys with a delete rule**: Power BI (a model's
+  relationships; the engine is read-only), Weaviate (cross-references),
+  HelixDB (edges), OrientDB (links), KDB+ (linked columns): deleting a row
+  doesn't act on what points at it.
+- **Engines without foreign keys**: those listed under
+  [Engines without the jump](#engines-without-the-jump), and the MySQL
+  variants without them (SingleStore, StarRocks, Apache Doris, VeloDB,
+  Databend, Manticore Search, GreptimeDB).
+
+### Tested against real servers
+
+`src-tauri/src/commands/delete_preview_live_tests.rs`: a parent with a
+child (`CASCADE`), a grandchild under it (`CASCADE`) and another (`NO
+ACTION`), a `SET NULL` child and a `NO ACTION` child. The preview gives
+every table's count and rule, the server refuses the delete the preview said
+would fail, and once the blocking rows are gone the real delete does what
+the preview said (rows deleted, keys set to NULL). Each test drops what it
+created. Run live: SQLite and DuckDB always (DuckDB with its keys that only
+refuse, and SQLite also with `PRAGMA foreign_keys` off); PostgreSQL,
+CockroachDB, MySQL, MariaDB, SQL Server, Oracle, Firebird and Db2 (LUW,
+through ODBC) with `--ignored` against the `dbine-test-*` containers. The
+others (the rest of the PostgreSQL and MySQL variants, libSQL, SAP HANA,
+Spanner and the other ODBC presets) share the same code and are covered by
+the unit tests in `delete_preview_tests.rs`, not by a real server.
+
 ## JSON tree view
 
 The "{ }" button in the results bar, next to table and chart, shows the
