@@ -216,6 +216,7 @@ impl Driver for SpannerDriver {
             create_database: true,
             drop_database: true,
             foreign_keys: true,
+            enforced_foreign_keys: true,
             monitor: true,
             processes: true,
             cancel_query: true,

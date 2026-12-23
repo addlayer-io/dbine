@@ -35,6 +35,7 @@ Each driver includes, besides what it already reported:
 | `insert_script` | `{ connection_id, target: ObjectRef, columns: string[], rows: Cell[][] }` | `string` |
 | `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]], binary?: string[] }], inserts?, insert_binary?: string[][], deletes?, types? }` | `string` |
 | `lookup_rows` | `{ connection_id, database, table: ObjectRef, key_columns, label_column?, search?, limit? }` | `LookupRow[] \| null` |
+| `delete_preview` | `{ preview_id, connection_id, database, target: ObjectRef, keys, types?, tables?: TableSchema[] }` | `DeletePreview` |
 
 `DdlParts` is `{ drop, if_exists, create, indexes, foreign_keys }`, all booleans.
 
@@ -68,6 +69,23 @@ values in `key_columns` order and the label column's value as text.
 - `null` where the engine (or its driver host) has no lookup: the editor then
   shows no list.
 - A read on the metadata session, with a 15 s limit.
+
+`delete_preview` says what deleting the grid's marked rows takes with it
+(docs/delete-preview.md), before anything runs. `keys` are the rows as
+`update_script`'s `deletes`; `tables` the database's tables with their keys
+when the UI already has them (otherwise they are read). It returns
+`{ supported, enforced, items: ImpactNode[], blocking, partial }`, where each
+`ImpactNode` is `{ table: ObjectRef, constraint, columns, ref_columns,
+action: "cascade" | "set_null" | "set_default" | "block", rows, error,
+repeated, truncated, children }`.
+
+- `supported: false` where the engine doesn't enforce foreign keys
+  (`Capabilities::enforced_foreign_keys`) or its delete can't be matched.
+- `enforced: false` where the connection has them off (SQLite's `PRAGMA
+  foreign_keys`, MySQL's `foreign_key_checks`).
+- `partial` is the first limit hit: `depth`, `nodes`, `time` or `failed`.
+- Only `SELECT COUNT(*)` reads, on a read-only session of its own,
+  `delete-preview:<preview_id>`: `cancel_query` with that id stops it.
 
 ## Charts over the whole result (`chart_aggregate`)
 

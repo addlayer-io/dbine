@@ -11,5 +11,38 @@
   "doneAffected_one": "Modifiche salvate: 1 riga interessata",
   "doneAffected_many": "Modifiche salvate: {{count}} righe interessate",
   "doneAffected_other": "Modifiche salvate: {{count}} righe interessate",
-  "hintInserts": "Queste istruzioni verranno eseguite sul server ({{list}}). Prima vengono eliminate le righe, poi aggiornate e infine inserite quelle nuove. Controllale prima di salvare."
+  "hintInserts": "Queste istruzioni verranno eseguite sul server ({{list}}). Prima vengono eliminate le righe, poi aggiornate e infine inserite quelle nuove. Controllale prima di salvare.",
+  "impact": {
+    "title": "Cosa si porta dietro l’eliminazione",
+    "loading": "Conteggio delle righe che dipendono da quelle eliminate…",
+    "error": "Impossibile calcolare cosa si porta dietro l’eliminazione: {{error}}",
+    "notEnforced": "Questa connessione ha le chiavi esterne disattivate: l’eliminazione non coinvolge righe di altre tabelle e nessuna chiave la impedisce.",
+    "cascade_one": "viene eliminata anche {{count}} riga",
+    "cascade_many": "vengono eliminate anche {{count}} righe",
+    "cascade_other": "vengono eliminate anche {{count}} righe",
+    "setNull_one": "{{count}} riga resta, con {{columns}} a NULL",
+    "setNull_many": "{{count}} righe restano, con {{columns}} a NULL",
+    "setNull_other": "{{count}} righe restano, con {{columns}} a NULL",
+    "setDefault_one": "{{count}} riga resta, con {{columns}} al valore predefinito",
+    "setDefault_many": "{{count}} righe restano, con {{columns}} al valore predefinito",
+    "setDefault_other": "{{count}} righe restano, con {{columns}} al valore predefinito",
+    "block_one": "{{count}} riga impedisce l’eliminazione",
+    "block_many": "{{count}} righe impediscono l’eliminazione",
+    "block_other": "{{count}} righe impediscono l’eliminazione",
+    "blockNone": "nessuna riga impedisce l’eliminazione",
+    "failed": "impossibile contare: {{error}}",
+    "notCounted": "non contato",
+    "repeated": "(di nuovo la stessa tabella)",
+    "truncated": "e continua più in basso, senza conteggio",
+    "open": "Vedi righe",
+    "blocked_one": "L’eliminazione non riuscirà: {{count}} riga di un’altra tabella la impedisce (RESTRICT / NO ACTION). Eliminala o modificala prima di salvare.",
+    "blocked_many": "L’eliminazione non riuscirà: {{count}} righe di altre tabelle la impediscono (RESTRICT / NO ACTION). Eliminale o modificale prima di salvare.",
+    "blocked_other": "L’eliminazione non riuscirà: {{count}} righe di altre tabelle la impediscono (RESTRICT / NO ACTION). Eliminale o modificale prima di salvare.",
+    "partial": {
+      "depth": "Conteggio parziale: le cascate vanno oltre i livelli seguiti.",
+      "nodes": "Conteggio parziale: è stato raggiunto il numero massimo di tabelle mostrate.",
+      "time": "Conteggio parziale: il tempo per contare è scaduto; le tabelle senza numero non sono state contate.",
+      "failed": "Conteggio parziale: una tabella non è stata contata."
+    }
+  }
 }

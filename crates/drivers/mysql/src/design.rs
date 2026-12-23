@@ -32,6 +32,9 @@ pub(crate) fn capabilities(v: Variant) -> Capabilities {
         create_database: db,
         drop_database: db,
         foreign_keys: v.has_foreign_keys(),
+        // InnoDB (and TiDB, OceanBase) enforce them; a table without them
+        // (MyISAM) reports none.
+        enforced_foreign_keys: v.has_foreign_keys(),
         monitor: true,
         blocking: v.has_lock_waits(),
         kill_session: crate::processes::can_kill(v),

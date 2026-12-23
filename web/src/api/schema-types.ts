@@ -179,4 +179,7 @@ export interface Capabilities {
   /** Each metadata read (a folder, a search, a lookup) is a query the account pays for (BigQuery):
    *  the explorer's filter searches the server on Enter, not as you type. */
   billed_metadata?: boolean;
+  /** The engine enforces its foreign keys' ON DELETE rules: the grid previews what a delete
+   *  takes with it (docs/delete-preview.md). */
+  enforced_foreign_keys?: boolean;
 }

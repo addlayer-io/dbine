@@ -184,6 +184,7 @@ impl Driver for DuckDbDriver {
             create_database: true,
             drop_database: true,
             foreign_keys: true,
+            enforced_foreign_keys: true,
             monitor: true,
             database_properties: true,
             server_settings: true,

@@ -9,5 +9,33 @@
   "hintBoth": "Diese Anweisungen werden auf dem Server ausgeführt ({{list}}). Zuerst werden Zeilen gelöscht, dann die übrigen aktualisiert. Prüfen Sie sie vor dem Speichern.",
   "doneAffected_one": "Änderungen gespeichert: 1 Zeile betroffen",
   "doneAffected_other": "Änderungen gespeichert: {{count}} Zeilen betroffen",
-  "hintInserts": "Diese Anweisungen werden auf dem Server ausgeführt ({{list}}). Zuerst werden Zeilen gelöscht, dann aktualisiert, und die neuen zuletzt eingefügt. Prüfen Sie sie vor dem Speichern."
+  "hintInserts": "Diese Anweisungen werden auf dem Server ausgeführt ({{list}}). Zuerst werden Zeilen gelöscht, dann aktualisiert, und die neuen zuletzt eingefügt. Prüfen Sie sie vor dem Speichern.",
+  "impact": {
+    "title": "Was das Löschen mitnimmt",
+    "loading": "Die Zeilen, die von den zu löschenden abhängen, werden gezählt…",
+    "error": "Es ließ sich nicht ermitteln, was das Löschen mitnimmt: {{error}}",
+    "notEnforced": "Bei dieser Verbindung sind Fremdschlüssel ausgeschaltet: Das Löschen nimmt keine Zeilen anderer Tabellen mit, und kein Schlüssel verhindert es.",
+    "cascade_one": "{{count}} Zeile wird ebenfalls gelöscht",
+    "cascade_other": "{{count}} Zeilen werden ebenfalls gelöscht",
+    "setNull_one": "{{count}} Zeile bleibt, mit {{columns}} auf NULL",
+    "setNull_other": "{{count}} Zeilen bleiben, mit {{columns}} auf NULL",
+    "setDefault_one": "{{count}} Zeile bleibt, mit {{columns}} auf dem Standardwert",
+    "setDefault_other": "{{count}} Zeilen bleiben, mit {{columns}} auf dem Standardwert",
+    "block_one": "{{count}} Zeile verhindert das Löschen",
+    "block_other": "{{count}} Zeilen verhindern das Löschen",
+    "blockNone": "keine Zeile verhindert das Löschen",
+    "failed": "konnte nicht gezählt werden: {{error}}",
+    "notCounted": "nicht gezählt",
+    "repeated": "(wieder dieselbe Tabelle)",
+    "truncated": "und es geht weiter unten weiter, ungezählt",
+    "open": "Zeilen anzeigen",
+    "blocked_one": "Das Löschen wird fehlschlagen: {{count}} Zeile einer anderen Tabelle verhindert es (RESTRICT / NO ACTION). Löschen oder ändern Sie sie vor dem Speichern.",
+    "blocked_other": "Das Löschen wird fehlschlagen: {{count}} Zeilen anderer Tabellen verhindern es (RESTRICT / NO ACTION). Löschen oder ändern Sie sie vor dem Speichern.",
+    "partial": {
+      "depth": "Teilweise gezählt: Die Kaskaden reichen tiefer als die verfolgten Ebenen.",
+      "nodes": "Teilweise gezählt: Die Höchstzahl angezeigter Tabellen wurde erreicht.",
+      "time": "Teilweise gezählt: Die Zeit zum Zählen ist abgelaufen; Tabellen ohne Zahl wurden nicht gezählt.",
+      "failed": "Teilweise gezählt: Eine Tabelle konnte nicht gezählt werden."
+    }
+  }
 }

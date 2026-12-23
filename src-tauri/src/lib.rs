@@ -541,6 +541,7 @@ pub fn run() {
             commands::schema::insert_script,
             commands::schema::update_script,
             commands::schema::lookup_rows,
+            commands::delete_preview::delete_preview,
             commands::library::list_library,
             commands::library::save_library_script,
             commands::library::delete_library_script,

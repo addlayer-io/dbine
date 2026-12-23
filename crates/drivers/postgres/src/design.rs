@@ -297,6 +297,9 @@ fn engine_capabilities(v: Variant) -> Capabilities {
         create_database: true,
         drop_database: true,
         foreign_keys: true,
+        // Redshift and Yellowbrick keep their keys as information only:
+        // a delete neither cascades nor fails by them.
+        enforced_foreign_keys: !matches!(v, Variant::Redshift | Variant::Yellowbrick),
         monitor: true,
         ..Default::default()
     };
@@ -324,6 +327,7 @@ fn engine_capabilities(v: Variant) -> Capabilities {
         // the streaming engines have no foreign keys at all.
         _ if v.mpp() || v.streaming() => Capabilities {
             foreign_keys: false,
+            enforced_foreign_keys: false,
             ..all
         },
         _ => all,

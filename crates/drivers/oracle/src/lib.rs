@@ -748,6 +748,7 @@ impl Driver for OracleDriver {
             create_database: true,
             drop_database: true,
             foreign_keys: true,
+            enforced_foreign_keys: true,
             monitor: true,
             // V$SESSION.BLOCKING_SESSION and ALTER SYSTEM KILL SESSION (also
             // in Autonomous Database, as ADMIN).

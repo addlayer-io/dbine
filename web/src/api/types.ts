@@ -685,6 +685,40 @@ export type Cell = null | boolean | number | string;
 /** A row a foreign key can point to (`lookup_rows`): the key's values in key order and its label. */
 export interface LookupRow { key: Cell[]; label?: string | null }
 
+/** What a foreign key does to the rows that reference a deleted row (`delete_preview`). */
+export type DeleteAction = 'cascade' | 'set_null' | 'set_default' | 'block';
+
+/** One foreign key that points at deleted rows (`delete_preview`). */
+export interface ImpactNode {
+  /** The table that holds the key. */
+  table: ObjectRef;
+  constraint: string | null;
+  /** The key's columns in `table`, and those they reference one level up. */
+  columns: string[];
+  ref_columns: string[];
+  action: DeleteAction;
+  /** The rows it reaches; null when not counted (a limit, or the count failed). */
+  rows: number | null;
+  error: string | null;
+  /** `table` is already above it (a self-reference, a cycle). */
+  repeated: boolean;
+  /** Its cascade goes on below, but a limit stopped the tree here. */
+  truncated: boolean;
+  children: ImpactNode[];
+}
+
+/** What deleting the grid's marked rows takes with it (`delete_preview`, docs/delete-preview.md). */
+export interface DeletePreview {
+  /** False: the engine doesn't enforce foreign keys here; no preview. */
+  supported: boolean;
+  /** False: the connection has them off (SQLite, MySQL): nothing cascades or blocks. */
+  enforced: boolean;
+  items: ImpactNode[];
+  /** Rows that make the delete fail. */
+  blocking: number;
+  partial: 'depth' | 'nodes' | 'time' | 'failed' | null;
+}
+
 /** The type of a vector's numbers (`dbine_driver::VectorElement`). */
 export type VectorElement = 'f32' | 'f64' | 'f16' | 'bf16' | 'i8' | 'u8' | 'i32' | 'bit' | 'other';
 

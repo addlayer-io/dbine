@@ -9,7 +9,7 @@ import { listOf, locale } from '../i18n';
 import { tb } from '../i18n/backend';
 import { save } from '@tauri-apps/plugin-dialog';
 import { api, errorMessage } from '../api/client';
-import type { Cell, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
+import type { Cell, DeletePreview, ImpactNode, Message, MessageLevel, ObjectRef, QueryOutcome, ResultColumn, SortKey, StatementResult } from '../api/types';
 import { sortRows } from '../composables/gridSort';
 import { buildChanges, buildInsertBytes, buildInserts, inferColumnSources, inferTarget, keysFromStatement, resolveEditing, resultStatement, rowKey, skippedKeyColumns, type BytesOf, type EditSetup, type Edits, type ExactKeys, type ScriptValue } from '../composables/gridEdit';
 import { rowKeyOf, takeRowKeys } from '../composables/rowKeys';
@@ -36,7 +36,8 @@ const PivotView = defineAsyncComponent(() => import('./PivotView.vue'));
 import type { PivotSettings } from '../composables/pivotSettings';
 import ExportDialog, { type ExportSource } from './ExportDialog.vue';
 import type { MultiDbExport } from '../composables/multiDbParts';
-import type { ColumnFilter, FilterState } from '../composables/gridFilter';
+import { describe as describeFilter, type ColumnFilter, type FilterState } from '../composables/gridFilter';
+import { actionLabel, childFilters, impactRows, impactText, showsImpact, tableLabel } from '../composables/deletePreview';
 import { EXPORT_FORMATS, defaultOptions, exportApi, fileName, type ExportFormat } from '../composables/export';
 import { inCodeEditor, isMac, isSaveShortcut, modalOpen } from '../composables/shortcuts';
 import { bindingLabel, registerCommand } from '../composables/commands';
@@ -1055,6 +1056,79 @@ async function reviewApply() {
   if (!code.value || applying.value) return;
   applyError.value = null;
   applyOpen.value = true;
+  void loadImpact();
+}
+// -- what a delete takes with it (composables/deletePreview, docs/delete-preview.md) ------
+// With rows marked for deletion on an engine that enforces its foreign keys,
+// the dialog asks `delete_preview` (read-only counts on a session of its
+// own) what the keys pointing at them will do, before anything runs.
+const impact = ref<DeletePreview | null>(null);
+const impactLoading = ref(false);
+const impactError = ref<string | null>(null);
+let impactId: string | null = null;
+const impactShown = computed(() => impactLoading.value || !!impactError.value || showsImpact(impact.value));
+const impactList = computed(() => (impact.value ? impactRows(impact.value.items) : []));
+/** Stops a preview still counting (the dialog closed, or a new one started). */
+function stopImpact() {
+  if (impactId) void invoke('cancel_query', { args: { session_id: `delete-preview:${impactId}` } }).catch(() => {});
+  impactId = null;
+  impactLoading.value = false;
+}
+async function loadImpact() {
+  stopImpact();
+  impact.value = null;
+  impactError.value = null;
+  const src = props.editSource;
+  const r = current.value;
+  const s = setup.value;
+  if (!src || !r || !s || typeof s !== 'object' || !currentDeletes.value.size) return;
+  if (!conns.driverOf(src.connectionId)?.capabilities.enforced_foreign_keys) return;
+  let keys;
+  try {
+    keys = [...currentDeletes.value].sort((a, b) => a - b).map((i) => rowKey(r.columns, r.rows[i], s, props.dialect ?? '', editDriverId.value, exactKeys));
+  } catch {
+    return;
+  }
+  const id = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  impactId = id;
+  impactLoading.value = true;
+  try {
+    // The FK jump's copy of the keys, when it has one (no second catalog read).
+    const tables = await relationsSchema(src.connectionId, src.database).catch(() => null);
+    if (id !== impactId) return;
+    const p = await invoke<DeletePreview>('delete_preview', {
+      args: { preview_id: id, connection_id: src.connectionId, database: src.database, target: s.target, keys, types: r.columns, ...(tables ? { tables } : {}) },
+    });
+    if (id === impactId) impact.value = p;
+  } catch (e) {
+    if (id === impactId) impactError.value = tb(errorMessage(e));
+  } finally {
+    if (id === impactId) {
+      impactId = null;
+      impactLoading.value = false;
+    }
+  }
+}
+watch(applyOpen, (open) => { if (!open) stopImpact(); });
+onBeforeUnmount(stopImpact);
+/** The child rows a first-level key reaches, as the other table's filters. */
+function impactFilters(node: ImpactNode): Record<string, FilterState> | null {
+  const r = current.value;
+  if (!r || !links.value) return null;
+  const rows = [...currentDeletes.value].sort((a, b) => a - b).map((i) => r.rows[i]);
+  const filters = childFilters(node, links.value.children, rows);
+  if (!filters) return null;
+  const out: Record<string, FilterState> = {};
+  for (const f of filters) out[f.column] = { text: describeFilter(f), filters: [f] };
+  return out;
+}
+/** "Ver filas": the child table's data filtered to them (the edits stay pending). */
+function openImpact(node: ImpactNode) {
+  const src = props.editSource;
+  const filters = impactFilters(node);
+  if (!src || !filters) return;
+  applyOpen.value = false;
+  void openFiltered(src.connectionId, src.database, node.table, filters);
 }
 function applyInBackground() {
   applyTask?.background();
@@ -1991,6 +2065,26 @@ defineExpose({ busy, capture });
         :close-on-click-modal="!applying" :close-on-press-escape="!applying" :show-close="!applying"
       >
       <p v-if="!applying" class="rp-apply-hint">{{ applyHint }}</p>
+      <section v-if="!applying && impactShown" class="rp-impact" :aria-label="$t('applyEdits:impact.title')">
+        <div class="rp-impact-title">{{ $t('applyEdits:impact.title') }}</div>
+        <div v-if="impactLoading" class="rp-impact-note"><el-icon class="is-loading"><ei-loading /></el-icon>{{ $t('applyEdits:impact.loading') }}</div>
+        <div v-else-if="impactError" class="rp-impact-note">{{ $t('applyEdits:impact.error', { error: impactError }) }}</div>
+        <template v-else-if="impact">
+          <div v-if="!impact.enforced" class="rp-impact-note">{{ $t('applyEdits:impact.notEnforced') }}</div>
+          <ul v-else class="rp-impact-tree">
+            <li v-for="row in impactList" :key="row.id" class="rp-impact-row" :class="`is-${row.node.action}`" :style="{ paddingLeft: `${row.depth * 18}px` }">
+              <span class="rp-impact-tag">{{ actionLabel(row.node.action) }}</span>
+              <span class="rp-impact-table nm-selectable" :title="row.node.constraint ?? ''">{{ tableLabel(row.node.table) }}</span>
+              <span class="rp-impact-text">{{ $t(impactText(row.node).key, impactText(row.node).values) }}</span>
+              <span v-if="row.node.repeated" class="rp-impact-muted">{{ $t('applyEdits:impact.repeated') }}</span>
+              <span v-if="row.node.truncated" class="rp-impact-muted">{{ $t('applyEdits:impact.truncated') }}</span>
+              <el-button v-if="row.depth === 0 && impactFilters(row.node)" link type="primary" size="small" @click="openImpact(row.node)">{{ $t('applyEdits:impact.open') }}</el-button>
+            </li>
+          </ul>
+          <div v-if="impact.enforced && impact.blocking" class="rp-apply-error" role="alert"><el-icon><ei-circle-close-filled /></el-icon><span>{{ $t('applyEdits:impact.blocked', { count: impact.blocking }) }}</span></div>
+          <div v-if="impact.partial" class="rp-impact-note">{{ $t(`applyEdits:impact.partial.${impact.partial}`) }}</div>
+        </template>
+      </section>
       <pre class="rp-apply-code nm-selectable">{{ applying ? applyingCode : code }}</pre>
       <div v-if="applyError" class="rp-apply-error" role="alert"><el-icon><ei-circle-close-filled /></el-icon><span>{{ applyError }}</span></div>
       <template #footer>
@@ -2082,4 +2176,15 @@ defineExpose({ busy, capture });
 .rp-apply-code { margin: 0; padding: 10px 12px; max-height: 50vh; overflow: auto; border: 1px solid var(--nm-border); border-radius: 4px; background: var(--ide-editor, var(--nm-bg-elev)); font-family: var(--nm-mono); font-size: 12.5px; color: var(--nm-text-strong); white-space: pre-wrap; }
 .rp-apply-error { display: flex; gap: 6px; margin-top: 10px; padding: 8px 10px; border-radius: 3px; color: var(--nm-text); border: 1px solid color-mix(in srgb, var(--nm-danger) 50%, transparent); background: color-mix(in srgb, var(--nm-danger) 10%, transparent); white-space: pre-wrap; word-break: break-word; }
 .rp-apply-error .el-icon { color: var(--nm-danger); margin-top: 2px; flex: none; }
+.rp-impact { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--nm-border); border-radius: 4px; font-size: 12.5px; }
+.rp-impact .rp-apply-error { margin-top: 8px; }
+.rp-impact-title { font-weight: 600; color: var(--nm-text-strong); margin-bottom: 6px; }
+.rp-impact-note { display: flex; align-items: center; gap: 6px; color: var(--nm-text-dim); margin-top: 4px; }
+.rp-impact-tree { list-style: none; margin: 0; padding: 0; max-height: 30vh; overflow: auto; }
+.rp-impact-row { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; color: var(--nm-text); }
+.rp-impact-tag { flex: none; min-width: 84px; font-family: var(--nm-mono); font-size: 11px; color: var(--nm-text-dim); }
+.rp-impact-row.is-cascade .rp-impact-tag { color: var(--nm-warning, var(--nm-text-dim)); }
+.rp-impact-row.is-block .rp-impact-tag { color: var(--nm-danger); }
+.rp-impact-table { font-family: var(--nm-mono); color: var(--nm-text-strong); }
+.rp-impact-muted { color: var(--nm-text-dim); }
 </style>

@@ -363,6 +363,8 @@ impl Driver for SqlServerDriver {
             create_database: db,
             drop_database: db,
             foreign_keys: true,
+            // A Fabric warehouse only has NOT ENFORCED keys.
+            enforced_foreign_keys: db,
             monitor: true,
             // SQL Server's DMVs (not Fabric's warehouse nor Babelfish).
             blocking: matches!(self.variant, Variant::SqlServer | Variant::AzureSql),

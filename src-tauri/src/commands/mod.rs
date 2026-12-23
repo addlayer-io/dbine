@@ -21,6 +21,7 @@ pub mod data_compare_query;
 pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
+pub mod delete_preview;
 #[cfg(test)]
 mod diagram_tests;
 pub mod drivers;
