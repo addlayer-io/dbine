@@ -150,3 +150,8 @@ compare.json:source.git
 search.json:kindUuid
 search.json:kindJson
 configCompare.json:export.fileName
+tunnel.json:ssm.title
+tunnel.json:k8s.title
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment

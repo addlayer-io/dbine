@@ -505,3 +505,12 @@ configCompare.json:version
 configCompare.json:scope.server
 configCompare.json:col.name
 configCompare.json:col.status
+tunnel.json:tabs.network
+tunnel.json:ssm.title
+tunnel.json:ssm.region
+tunnel.json:k8s.title
+tunnel.json:k8s.namespace
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment
+tunnel.json:k8s.name

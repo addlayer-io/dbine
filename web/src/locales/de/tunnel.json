@@ -47,7 +47,8 @@
     "ssh": "SSH-Tunnel",
     "ssl": "SSL/TLS",
     "advanced": "Erweitert",
-    "empty": "Diese Engine hat hier keine Optionen."
+    "empty": "Diese Engine hat hier keine Optionen.",
+    "network": "Tunnel"
   },
   "profiles": {
     "nav": "SSH-Profile",
@@ -81,5 +82,47 @@
     "usedByCount_one": "Von 1 Verbindung verwendet",
     "usedByCount_other": "Von {{count}} Verbindungen verwendet",
     "unused": "Keine Verbindung verwendet es"
+  },
+  "sandboxed": "Die Flathub-Version von DBine kann keine Systemprogramme ausführen (aws, kubectl): Verwende die Version von dbine.com.",
+  "chip": {
+    "ssh": "Verbindet über einen SSH-Tunnel",
+    "ssm": "Verbindet über AWS SSM Session Manager",
+    "k8s": "Verbindet mit kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Einen Port über einen verwalteten Knoten von AWS Systems Manager weiterleiten",
+    "target": "Verwalteter Knoten",
+    "profile": "AWS-Profil",
+    "profilePlaceholder": "(das Standardprofil)",
+    "region": "Region",
+    "regionPlaceholder": "(die des Profils)",
+    "document": "Dokument:",
+    "toNode": "zum Port {{port}} des Knotens selbst",
+    "toHost": "zu {{host}}:{{port}} über den Knoten",
+    "permission": "Dein AWS-Benutzer oder deine Rolle braucht die Berechtigung ssm:StartSession für den Knoten und für dieses Dokument.",
+    "help": "DBine führt „aws ssm start-session“ mit deinem AWS-Profil aus und verbindet die Datenbank mit einem freien lokalen Port; AWS-Anmeldedaten werden nicht gespeichert. Das Dokument hängt vom Server im Tab Allgemein ab: leer oder localhost bedeutet der Knoten selbst.",
+    "missingAws": "Die AWS CLI („aws“) wurde nicht gefunden: Installiere sie von https://aws.amazon.com/cli/",
+    "missingPlugin": "Das Session-Manager-Plugin („session-manager-plugin“) wurde nicht gefunden: Installiere es von https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Mit kubectl port-forward zu einem Pod, Service oder Deployment verbinden",
+    "context": "Kontext",
+    "contextCurrent": "Der aktuelle ({{name}})",
+    "contextDefault": "Der aktuelle der kubeconfig",
+    "namespace": "Namespace",
+    "namespaceDefault": "Der des Kontexts",
+    "kind": "Ziel",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Name",
+    "namePlaceholder": "Namen wählen oder eingeben",
+    "noTargets": "kubectl hat keine aufgelistet: Du kannst den Namen eingeben",
+    "port": "Entfernter Port",
+    "listFailed": "Auflisten mit kubectl nicht möglich ({{error}}): Du kannst die Namen eingeben.",
+    "help": "DBine führt „kubectl port-forward“ mit deiner kubeconfig auf einem freien lokalen Port aus. Der Server im Tab Allgemein dient nicht dazu, die Datenbank zu erreichen, nur zur Prüfung ihres TLS-Zertifikats.",
+    "missingKubectl": "kubectl wurde nicht gefunden: Installiere es von https://kubernetes.io/docs/tasks/tools/"
   }
 }

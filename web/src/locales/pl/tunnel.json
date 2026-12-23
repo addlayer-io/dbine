@@ -49,7 +49,8 @@
     "ssh": "Tunel SSH",
     "ssl": "SSL/TLS",
     "advanced": "Zaawansowane",
-    "empty": "Ten silnik nie ma tutaj opcji."
+    "empty": "Ten silnik nie ma tutaj opcji.",
+    "network": "Tunel"
   },
   "profiles": {
     "nav": "Profile SSH",
@@ -87,5 +88,47 @@
     "usedByCount_many": "Używany przez {{count}} połączeń",
     "usedByCount_other": "Używany przez {{count}} połączenia",
     "unused": "Żadne połączenie go nie używa"
+  },
+  "sandboxed": "Wersja DBine z Flathub nie może uruchamiać programów systemowych (aws, kubectl): użyj wersji z dbine.com.",
+  "chip": {
+    "ssh": "Łączy się przez tunel SSH",
+    "ssm": "Łączy się przez AWS SSM Session Manager",
+    "k8s": "Łączy się przez kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Przekieruj port przez węzeł zarządzany AWS Systems Manager",
+    "target": "Węzeł zarządzany",
+    "profile": "Profil AWS",
+    "profilePlaceholder": "(domyślny)",
+    "region": "Region",
+    "regionPlaceholder": "(z profilu)",
+    "document": "Dokument:",
+    "toNode": "na port {{port}} samego węzła",
+    "toHost": "na {{host}}:{{port}} przez węzeł",
+    "permission": "Twój użytkownik lub rola AWS potrzebuje uprawnienia ssm:StartSession do węzła i do tego dokumentu.",
+    "help": "DBine uruchamia „aws ssm start-session” z Twoim profilem AWS i łączy bazę z wolnym portem lokalnym; nie zapisuje poświadczeń AWS. Dokument zależy od serwera na karcie Ogólne: puste lub localhost oznacza sam węzeł.",
+    "missingAws": "Nie znaleziono AWS CLI („aws”): zainstaluj je ze strony https://aws.amazon.com/cli/",
+    "missingPlugin": "Nie znaleziono wtyczki Session Manager („session-manager-plugin”): zainstaluj ją ze strony https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Połącz się przez kubectl port-forward z podem, serwisem lub deploymentem",
+    "context": "Kontekst",
+    "contextCurrent": "Bieżący ({{name}})",
+    "contextDefault": "Bieżący z kubeconfig",
+    "namespace": "Przestrzeń nazw",
+    "namespaceDefault": "Z kontekstu",
+    "kind": "Cel",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Nazwa",
+    "namePlaceholder": "Wybierz lub wpisz nazwę",
+    "noTargets": "kubectl nic nie wyświetlił: możesz wpisać nazwę",
+    "port": "Port zdalny",
+    "listFailed": "Nie udało się pobrać listy przez kubectl ({{error}}): możesz wpisać nazwy.",
+    "help": "DBine uruchamia „kubectl port-forward” z Twoim kubeconfig na wolnym porcie lokalnym. Serwer z karty Ogólne nie służy do połączenia z bazą, tylko do weryfikacji jej certyfikatu TLS.",
+    "missingKubectl": "Nie znaleziono kubectl: zainstaluj go ze strony https://kubernetes.io/docs/tasks/tools/"
   }
 }

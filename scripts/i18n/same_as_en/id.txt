@@ -557,3 +557,9 @@ configCompare.json:source.snapshot
 configCompare.json:scope.server
 configCompare.json:col.name
 configCompare.json:col.status
+tunnel.json:ssm.title
+tunnel.json:k8s.title
+tunnel.json:k8s.namespace
+tunnel.json:k8s.service
+tunnel.json:k8s.pod
+tunnel.json:k8s.deployment

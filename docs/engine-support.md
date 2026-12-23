@@ -3711,11 +3711,13 @@ read-only on every engine: a query isn't a table, so there is no sync script.
 | Engines whose driver doesn't type results while streaming (PostgreSQL) | Column types in the first rows | The types arrive after the run; the compare reads `t` / `f` as booleans meanwhile. **Explicit pending item** (the driver reporting the types when the row description arrives). |
 | Driver hosts | Flow control for the rows of a query | The host protocol has no acknowledgements: the compare holds the host's reader thread instead (64 MB per side), and can't for DuckDB sides (512 MB). **Explicit pending item**: acknowledgements in the host protocol (a versioned change). |
 
-## SSH tunnel
+## SSH tunnel, AWS SSM and Kubernetes
 
 All engines that connect over the network can use an SSH tunnel
-([`ssh-tunnels.md`](ssh-tunnels.md)): the tunnel is a local port, so it does
-not depend on the driver.
+([`ssh-tunnels.md`](ssh-tunnels.md)), an AWS SSM Session Manager port
+forward or a Kubernetes `kubectl port-forward` ([`networking.md`](networking.md)):
+each is a local port, so it does not depend on the driver. The same engines
+are left out of the three, for the same reasons:
 
 | Engine | Reason |
 |---|---|

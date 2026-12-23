@@ -14,6 +14,10 @@ import { useTabsStore, type ConnectionFormTab } from '../stores/tabs';
 import EngineIcon from '../components/EngineIcon.vue';
 import FolderPicker from '../components/FolderPicker.vue';
 import SshTunnelSection, { type SshValues } from '../components/SshTunnelSection.vue';
+import SsmForwardSection from '../components/SsmForwardSection.vue';
+import K8sForwardSection from '../components/K8sForwardSection.vue';
+import { K8S_EMPTY, SSM_EMPTY, exclusive, readK8s, readSsm, writeK8s, writeSsm, type K8sValues, type SsmValues } from '../composables/networkForward';
+import { forwardsApi, type NetworkTools } from '../api/forwards';
 import SecretSourcePicker from '../components/SecretSourcePicker.vue';
 import { draftFrom, isExternal, missingInputs, readSources, sourceFrom, tokenKey, typedTokens, userFromSource, writeSources, type SourceDraft } from '../composables/secretSources';
 import { askApproveSecretSource } from '../composables/secretSourceApproval';
@@ -104,6 +108,20 @@ const drafts = reactive<Record<string, SourceDraft>>({});
 /** The SSH tunnel (`ssh.*` options; docs/ssh-tunnels.md). */
 const SSH_EMPTY: SshValues = { enabled: false, profile: '', byAlias: false, alias: '', host: '', port: '', user: '', auth: 'password', password: '', key_path: '', passphrase: '', jump: '', trusted: '' };
 const ssh = ref<SshValues>({ ...SSH_EMPTY });
+/** The other ways to the server, AWS SSM and Kubernetes (`ssm.*`, `k8s.*`;
+ *  docs/networking.md): one of the three at most. */
+const ssm = ref<SsmValues>({ ...SSM_EMPTY });
+const k8s = ref<K8sValues>({ ...K8S_EMPTY });
+const ways = { ssh, ssm, k8s };
+for (const w of ['ssh', 'ssm', 'k8s'] as const) {
+  watch(() => ways[w].value.enabled, (on) => { if (on) exclusive(w, { ssh: ssh.value, ssm: ssm.value, k8s: k8s.value }); });
+}
+/** What's installed (aws, the Session Manager plugin, kubectl): asked when a section turns on. */
+const networkTools = ref<NetworkTools | null>(null);
+watch(() => ssm.value.enabled || k8s.value.enabled, async (on) => {
+  if (!on || networkTools.value) return;
+  try { networkTools.value = await forwardsApi.tools(); } catch { /* no backend: no warning */ }
+}, { immediate: true });
 /** Engines reached over the network (a server host, not a file): they can use a tunnel. */
 const networked = computed(() => driver.value?.fields.some((f) => f.key === 'host' && f.kind.type !== 'file') ?? false);
 
@@ -150,7 +168,7 @@ const sections = computed<Section[]>(() => {
 });
 /** A tab with something turned on (the tunnel, TLS…): a dot on its name. */
 function sectionOn(s: Section): boolean {
-  if (s === 'ssh') return ssh.value.enabled;
+  if (s === 'ssh') return ssh.value.enabled || ssm.value.enabled || k8s.value.enabled;
   if (s === 'general') return false;
   return fieldsIn(s).some((f) => (f.kind.type === 'bool' ? values[f.key] === true : String(values[f.key] ?? '') !== '' && String(values[f.key]) !== f.default));
 }
@@ -255,6 +273,8 @@ function pick(d: DriverInfo, existing: SavedConnection | null = null) {
     enabled: o['ssh.enabled'] === 'true', profile: o['ssh.profile'] ?? '', byAlias: !!o['ssh.alias'], alias: o['ssh.alias'] ?? '', host: o['ssh.host'] ?? '', port: o['ssh.port'] ?? '', user: o['ssh.user'] ?? '',
     auth: (o['ssh.auth'] as SshValues['auth']) || 'password', key_path: o['ssh.key_path'] ?? '', jump: o['ssh.jump'] ?? '', trusted: o['ssh.trusted'] ?? '',
   };
+  ssm.value = readSsm(o);
+  k8s.value = readK8s(o);
   if (existing) {
     const cfg = existing.config as unknown as Record<string, unknown>;
     for (const f of d.fields) {
@@ -348,6 +368,10 @@ function buildConfig(): ConnectionConfig {
     }
   }
   if (s.trusted.trim() && !(s.enabled && s.profile)) cfg.options['ssh.trusted'] = s.trusted.trim();
+  if (networked.value) {
+    writeSsm(ssm.value, cfg.options);
+    writeK8s(k8s.value, cfg.options);
+  }
   if (tlsPin.value.trim()) cfg.options.tls_pin = tlsPin.value.trim();
   writeSources(cfg.options, sources);
   return cfg;
@@ -408,6 +432,8 @@ const missing = computed(() => {
     if (s.auth === 'password') inputs('ssh.password', t('tunnel:password'), 'ssh');
     if (s.auth === 'key') inputs('ssh.passphrase', t('tunnel:passphrase'), 'ssh');
   }
+  if (networked.value && ssm.value.enabled && !ssm.value.target.trim()) out.push({ label: t('tunnel:ssm.target'), section: 'ssh' });
+  if (networked.value && k8s.value.enabled && !k8s.value.name.trim()) out.push({ label: t('tunnel:k8s.name'), section: 'ssh' });
   return out;
 });
 
@@ -598,7 +624,7 @@ function selectOptions(f: Field): [string, string][] {
           :aria-selected="section === s"
           @click="section = s"
         >
-          {{ $t(`tunnel:tabs.${s}`) }}<span v-if="sectionOn(s)" class="cd-tab-dot" />
+          {{ s === 'ssh' ? $t('tunnel:tabs.network') : $t(`tunnel:tabs.${s}`) }}<span v-if="sectionOn(s)" class="cd-tab-dot" />
           <span v-if="s === 'ssl' && tlsChip" class="cd-tab-chip" :class="`cd-tab-chip-${tlsChip}`">{{ $t(`connection:tls.${tlsChip}`) }}</span>
         </button>
       </div>
@@ -664,7 +690,11 @@ function selectOptions(f: Field): [string, string][] {
             <div style="font-size: 12px; line-height: 1.5; color: var(--nm-text-dim); margin-top: 4px">{{ $t('format:connection.help') }}</div>
           </el-form-item>
         </template>
-        <SshTunnelSection v-if="section === 'ssh'" v-model="ssh" :editing="!!editing" :drafts="drafts" :connection-id="editing?.id ?? null" :duplicate-of="duplicateOf" :driver="driver?.id ?? ''" />
+        <template v-if="section === 'ssh'">
+          <SshTunnelSection v-model="ssh" :editing="!!editing" :drafts="drafts" :connection-id="editing?.id ?? null" :duplicate-of="duplicateOf" :driver="driver?.id ?? ''" />
+          <SsmForwardSection v-model="ssm" :host="String(values.host ?? '')" :port="String(values.port || driver?.default_port || '')" :tools="networkTools" />
+          <K8sForwardSection v-model="k8s" :port="String(values.port || driver?.default_port || '')" :tools="networkTools" />
+        </template>
         <template v-else>
           <div class="cd-fields">
             <template v-for="f in fieldsIn(section)" :key="f.key">

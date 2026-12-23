@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Connect through AWS SSM or Kubernetes:** besides an SSH tunnel, a connection can now reach its server through an AWS Systems Manager managed node (Session Manager port forwarding, also to an RDS endpoint behind it) or with `kubectl port-forward` to a pod, service or deployment, picked from your kubeconfig. It works with every engine that connects over the network and uses your own AWS profile or kubeconfig; DBine starts and stops the forward with the connection and tells you what to install if the AWS CLI, the Session Manager plugin or kubectl is missing.
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

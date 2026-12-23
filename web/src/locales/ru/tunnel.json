@@ -49,7 +49,8 @@
     "ssh": "SSH-туннель",
     "ssl": "SSL/TLS",
     "advanced": "Дополнительно",
-    "empty": "Для этого движка здесь нет параметров."
+    "empty": "Для этого движка здесь нет параметров.",
+    "network": "Туннель"
   },
   "profiles": {
     "nav": "Профили SSH",
@@ -87,5 +88,47 @@
     "usedByCount_many": "Используется {{count}} подключениями",
     "usedByCount_other": "Используется {{count}} подключения",
     "unused": "Ни одно подключение его не использует"
+  },
+  "sandboxed": "Версия DBine из Flathub не может запускать системные программы (aws, kubectl): используйте версию с dbine.com.",
+  "chip": {
+    "ssh": "Подключается через SSH-туннель",
+    "ssm": "Подключается через AWS SSM Session Manager",
+    "k8s": "Подключается через kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Перенаправить порт через управляемый узел AWS Systems Manager",
+    "target": "Управляемый узел",
+    "profile": "Профиль AWS",
+    "profilePlaceholder": "(по умолчанию)",
+    "region": "Регион",
+    "regionPlaceholder": "(из профиля)",
+    "document": "Документ:",
+    "toNode": "на порт {{port}} самого узла",
+    "toHost": "на {{host}}:{{port}} через узел",
+    "permission": "Вашему пользователю или роли AWS нужно разрешение ssm:StartSession для узла и для этого документа.",
+    "help": "DBine запускает «aws ssm start-session» с вашим профилем AWS и подключает базу к свободному локальному порту; учётные данные AWS не сохраняются. Документ зависит от сервера на вкладке «Общие»: пусто или localhost означает сам узел.",
+    "missingAws": "AWS CLI («aws») не найден: установите его с https://aws.amazon.com/cli/",
+    "missingPlugin": "Плагин Session Manager («session-manager-plugin») не найден: установите его с https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Подключиться через kubectl port-forward к pod, service или deployment",
+    "context": "Контекст",
+    "contextCurrent": "Текущий ({{name}})",
+    "contextDefault": "Текущий из kubeconfig",
+    "namespace": "Пространство имён",
+    "namespaceDefault": "Из контекста",
+    "kind": "Цель",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Имя",
+    "namePlaceholder": "Выберите или введите имя",
+    "noTargets": "kubectl ничего не вывел: можно ввести имя",
+    "port": "Удалённый порт",
+    "listFailed": "Не удалось получить список через kubectl ({{error}}): имена можно ввести вручную.",
+    "help": "DBine запускает «kubectl port-forward» с вашим kubeconfig на свободном локальном порту. Сервер на вкладке «Общие» не используется для подключения к базе, только для проверки её TLS-сертификата.",
+    "missingKubectl": "kubectl не найден: установите его с https://kubernetes.io/docs/tasks/tools/"
   }
 }
