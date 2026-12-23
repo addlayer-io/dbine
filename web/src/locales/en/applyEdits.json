@@ -11,5 +11,33 @@
   "doneAffected_one": "Changes saved: 1 row affected",
   "doneAffected_many": "Changes saved: {{count}} rows affected",
   "doneAffected_other": "Changes saved: {{count}} rows affected",
-  "hintInserts": "These statements will run on the server ({{list}}). Rows are deleted first, then updated, and the new ones are inserted last. Review them before saving."
+  "hintInserts": "These statements will run on the server ({{list}}). Rows are deleted first, then updated, and the new ones are inserted last. Review them before saving.",
+  "impact": {
+    "title": "What the delete takes with it",
+    "loading": "Counting the rows that depend on the ones being deleted…",
+    "error": "Couldn't work out what the delete takes with it: {{error}}",
+    "notEnforced": "This connection has foreign keys turned off: the delete takes no rows from other tables, and no key stops it.",
+    "cascade_one": "{{count}} row is deleted too",
+    "cascade_other": "{{count}} rows are deleted too",
+    "setNull_one": "{{count}} row stays, with {{columns}} set to NULL",
+    "setNull_other": "{{count}} rows stay, with {{columns}} set to NULL",
+    "setDefault_one": "{{count}} row stays, with {{columns}} set to its default",
+    "setDefault_other": "{{count}} rows stay, with {{columns}} set to their default",
+    "block_one": "{{count}} row blocks the delete",
+    "block_other": "{{count}} rows block the delete",
+    "blockNone": "no row blocks the delete",
+    "failed": "couldn't count: {{error}}",
+    "notCounted": "not counted",
+    "repeated": "(the same table again)",
+    "truncated": "and it goes on below, not counted",
+    "open": "View rows",
+    "blocked_one": "The delete will fail: {{count}} row in another table blocks it (RESTRICT / NO ACTION). Delete or change it before saving.",
+    "blocked_other": "The delete will fail: {{count}} rows in other tables block it (RESTRICT / NO ACTION). Delete or change them before saving.",
+    "partial": {
+      "depth": "Partial count: the cascades go deeper than the levels followed.",
+      "nodes": "Partial count: the most tables shown was reached.",
+      "time": "Partial count: the time to count ran out; tables without a number weren't counted.",
+      "failed": "Partial count: a table couldn't be counted."
+    }
+  }
 }

@@ -11,5 +11,38 @@
   "doneAffected_one": "Modifications enregistrées : 1 ligne affectée",
   "doneAffected_many": "Modifications enregistrées : {{count}} lignes affectées",
   "doneAffected_other": "Modifications enregistrées : {{count}} lignes affectées",
-  "hintInserts": "Ces instructions seront exécutées sur le serveur ({{list}}). Les lignes sont d'abord supprimées, puis mises à jour, et les nouvelles sont insérées en dernier. Vérifiez-les avant d'enregistrer."
+  "hintInserts": "Ces instructions seront exécutées sur le serveur ({{list}}). Les lignes sont d'abord supprimées, puis mises à jour, et les nouvelles sont insérées en dernier. Vérifiez-les avant d'enregistrer.",
+  "impact": {
+    "title": "Ce que la suppression entraîne",
+    "loading": "Comptage des lignes qui dépendent de celles supprimées…",
+    "error": "Impossible de déterminer ce que la suppression entraîne : {{error}}",
+    "notEnforced": "Cette connexion a les clés étrangères désactivées : la suppression n’entraîne aucune ligne d’autres tables et aucune clé ne l’empêche.",
+    "cascade_one": "{{count}} ligne est aussi supprimée",
+    "cascade_many": "{{count}} lignes sont aussi supprimées",
+    "cascade_other": "{{count}} lignes sont aussi supprimées",
+    "setNull_one": "{{count}} ligne reste, avec {{columns}} à NULL",
+    "setNull_many": "{{count}} lignes restent, avec {{columns}} à NULL",
+    "setNull_other": "{{count}} lignes restent, avec {{columns}} à NULL",
+    "setDefault_one": "{{count}} ligne reste, avec {{columns}} à sa valeur par défaut",
+    "setDefault_many": "{{count}} lignes restent, avec {{columns}} à leur valeur par défaut",
+    "setDefault_other": "{{count}} lignes restent, avec {{columns}} à leur valeur par défaut",
+    "block_one": "{{count}} ligne empêche la suppression",
+    "block_many": "{{count}} lignes empêchent la suppression",
+    "block_other": "{{count}} lignes empêchent la suppression",
+    "blockNone": "aucune ligne n’empêche la suppression",
+    "failed": "comptage impossible : {{error}}",
+    "notCounted": "non compté",
+    "repeated": "(de nouveau la même table)",
+    "truncated": "et cela continue plus bas, sans comptage",
+    "open": "Voir les lignes",
+    "blocked_one": "La suppression va échouer : {{count}} ligne d’une autre table l’empêche (RESTRICT / NO ACTION). Supprimez-la ou modifiez-la avant d’enregistrer.",
+    "blocked_many": "La suppression va échouer : {{count}} lignes d’autres tables l’empêchent (RESTRICT / NO ACTION). Supprimez-les ou modifiez-les avant d’enregistrer.",
+    "blocked_other": "La suppression va échouer : {{count}} lignes d’autres tables l’empêchent (RESTRICT / NO ACTION). Supprimez-les ou modifiez-les avant d’enregistrer.",
+    "partial": {
+      "depth": "Comptage partiel : les cascades vont au-delà des niveaux parcourus.",
+      "nodes": "Comptage partiel : le nombre maximal de tables affichées a été atteint.",
+      "time": "Comptage partiel : le temps de comptage est écoulé ; les tables sans nombre n’ont pas été comptées.",
+      "failed": "Comptage partiel : une table n’a pas pu être comptée."
+    }
+  }
 }

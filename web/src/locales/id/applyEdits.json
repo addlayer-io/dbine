@@ -7,5 +7,28 @@
   "doneRows_other": "Perubahan disimpan: {{count}} baris diperbarui",
   "hintBoth": "Pernyataan berikut akan dijalankan di server ({{list}}). Baris dihapus lebih dulu, lalu yang lain diperbarui. Tinjau sebelum menyimpan.",
   "doneAffected_other": "Perubahan disimpan: {{count}} baris terpengaruh",
-  "hintInserts": "Pernyataan berikut akan dijalankan di server ({{list}}). Baris dihapus lebih dulu, lalu diperbarui, dan terakhir baris baru disisipkan. Tinjau sebelum menyimpan."
+  "hintInserts": "Pernyataan berikut akan dijalankan di server ({{list}}). Baris dihapus lebih dulu, lalu diperbarui, dan terakhir baris baru disisipkan. Tinjau sebelum menyimpan.",
+  "impact": {
+    "title": "Dampak penghapusan",
+    "loading": "Menghitung baris yang bergantung pada baris yang dihapus…",
+    "error": "Tidak dapat menentukan dampak penghapusan: {{error}}",
+    "notEnforced": "Koneksi ini mematikan foreign key: penghapusan tidak membawa baris dari tabel lain, dan tidak ada kunci yang menghalanginya.",
+    "cascade_other": "{{count}} baris juga dihapus",
+    "setNull_other": "{{count}} baris tetap ada, dengan {{columns}} diatur ke NULL",
+    "setDefault_other": "{{count}} baris tetap ada, dengan {{columns}} diatur ke nilai bawaan",
+    "block_other": "{{count}} baris menghalangi penghapusan",
+    "blockNone": "tidak ada baris yang menghalangi penghapusan",
+    "failed": "tidak dapat dihitung: {{error}}",
+    "notCounted": "tidak dihitung",
+    "repeated": "(tabel yang sama lagi)",
+    "truncated": "dan berlanjut ke bawah, tidak dihitung",
+    "open": "Lihat baris",
+    "blocked_other": "Penghapusan akan gagal: {{count}} baris di tabel lain menghalanginya (RESTRICT / NO ACTION). Hapus atau ubah baris tersebut sebelum menyimpan.",
+    "partial": {
+      "depth": "Hitungan sebagian: kaskade berlanjut melewati level yang diikuti.",
+      "nodes": "Hitungan sebagian: batas jumlah tabel yang ditampilkan tercapai.",
+      "time": "Hitungan sebagian: waktu menghitung habis; tabel tanpa angka tidak dihitung.",
+      "failed": "Hitungan sebagian: ada tabel yang tidak dapat dihitung."
+    }
+  }
 }

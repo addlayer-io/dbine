@@ -11,5 +11,38 @@
   "doneAffected_one": "Cambios guardados: 1 fila afectada",
   "doneAffected_many": "Cambios guardados: {{count}} filas afectadas",
   "doneAffected_other": "Cambios guardados: {{count}} filas afectadas",
-  "hintInserts": "Se van a ejecutar estas sentencias sobre el servidor ({{list}}). Primero se eliminan las filas, después se actualizan y al final se insertan las nuevas. Revisalas antes de guardar."
+  "hintInserts": "Se van a ejecutar estas sentencias sobre el servidor ({{list}}). Primero se eliminan las filas, después se actualizan y al final se insertan las nuevas. Revisalas antes de guardar.",
+  "impact": {
+    "title": "Qué se lleva el borrado",
+    "loading": "Contando las filas que dependen de las que se eliminan…",
+    "error": "No se pudo calcular qué se lleva el borrado: {{error}}",
+    "notEnforced": "Esta conexión tiene las claves foráneas desactivadas: el borrado no se lleva filas de otras tablas y ninguna clave lo impide.",
+    "cascade_one": "{{count}} fila se elimina también",
+    "cascade_many": "{{count}} filas se eliminan también",
+    "cascade_other": "{{count}} filas se eliminan también",
+    "setNull_one": "{{count}} fila queda con {{columns}} en NULL",
+    "setNull_many": "{{count}} filas quedan con {{columns}} en NULL",
+    "setNull_other": "{{count}} filas quedan con {{columns}} en NULL",
+    "setDefault_one": "{{count}} fila queda con {{columns}} en su valor por defecto",
+    "setDefault_many": "{{count}} filas quedan con {{columns}} en su valor por defecto",
+    "setDefault_other": "{{count}} filas quedan con {{columns}} en su valor por defecto",
+    "block_one": "{{count}} fila impide el borrado",
+    "block_many": "{{count}} filas impiden el borrado",
+    "block_other": "{{count}} filas impiden el borrado",
+    "blockNone": "ninguna fila impide el borrado",
+    "failed": "no se pudo contar: {{error}}",
+    "notCounted": "sin contar",
+    "repeated": "(la misma tabla otra vez)",
+    "truncated": "y sigue más abajo, sin contar",
+    "open": "Ver filas",
+    "blocked_one": "El borrado va a fallar: {{count}} fila de otra tabla lo impide (RESTRICT / NO ACTION). Eliminala o cambiala antes de guardar.",
+    "blocked_many": "El borrado va a fallar: {{count}} filas de otras tablas lo impiden (RESTRICT / NO ACTION). Eliminalas o cambialas antes de guardar.",
+    "blocked_other": "El borrado va a fallar: {{count}} filas de otras tablas lo impiden (RESTRICT / NO ACTION). Eliminalas o cambialas antes de guardar.",
+    "partial": {
+      "depth": "Conteo parcial: las cascadas siguen más allá de los niveles que se recorren.",
+      "nodes": "Conteo parcial: se llegó al máximo de tablas que se muestran.",
+      "time": "Conteo parcial: se acabó el tiempo para contar; las tablas sin número no se contaron.",
+      "failed": "Conteo parcial: alguna tabla no se pudo contar."
+    }
+  }
 }
