@@ -129,6 +129,8 @@ function actions(layout: WorkbenchLayout): Action[] {
     // -- General (beyond ⌘N, ⌘W, ⌘, …)
     { id: 'file.newConnection', group: 'general', run: () => ui.newConnection() },
     { id: 'file.newFolder', group: 'general', run: () => ui.newFolder(null) },
+    { id: 'file.importConnections', group: 'general', run: () => ui.openImportConnections() },
+    { id: 'file.detectDocker', group: 'general', run: () => ui.openImportConnections('docker') },
     { id: 'file.newScheduledTask', group: 'general', run: () => tabs.openScheduledTask(null) },
     { id: 'file.newNotebook', group: 'general', run: () => tabs.newNotebook() },
     { id: 'file.closeOtherTabs', group: 'general', run: () => { if (tabs.activeId) tabs.closeOthers(tabs.activeId); }, when: () => tabs.tabs.length > 1 && !!tabs.activeId },

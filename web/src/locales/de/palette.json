@@ -7,7 +7,9 @@
       "newNotebook": "Neues Notebook",
       "closeOtherTabs": "Andere Tabs schließen",
       "closeAllTabs": "Alle Tabs schließen",
-      "togglePinTab": "Tab anheften oder lösen"
+      "togglePinTab": "Tab anheften oder lösen",
+      "importConnections": "Verbindungen importieren…",
+      "detectDocker": "Datenbanken in Docker erkennen…"
     },
     "palette": {
       "open": "Alle Befehle anzeigen"

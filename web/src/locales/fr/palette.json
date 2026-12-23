@@ -7,7 +7,9 @@
       "newNotebook": "Nouveau notebook",
       "closeOtherTabs": "Fermer les autres onglets",
       "closeAllTabs": "Fermer tous les onglets",
-      "togglePinTab": "Épingler ou désépingler l'onglet"
+      "togglePinTab": "Épingler ou désépingler l'onglet",
+      "importConnections": "Importer des connexions…",
+      "detectDocker": "Détecter les bases de données dans Docker…"
     },
     "palette": {
       "open": "Afficher toutes les commandes"

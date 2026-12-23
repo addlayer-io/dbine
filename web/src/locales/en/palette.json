@@ -7,7 +7,9 @@
       "newNotebook": "New notebook",
       "closeOtherTabs": "Close other tabs",
       "closeAllTabs": "Close all tabs",
-      "togglePinTab": "Pin or unpin the tab"
+      "togglePinTab": "Pin or unpin the tab",
+      "importConnections": "Import connections…",
+      "detectDocker": "Detect databases in Docker…"
     },
     "palette": {
       "open": "Show all commands"

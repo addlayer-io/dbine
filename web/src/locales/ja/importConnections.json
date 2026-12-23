@@ -4,7 +4,8 @@
     "ssmsHint": "登録済みサーバー、接続履歴（UserSettings.xml）、またはエクスポートした .regsrvr",
     "pasteUrls": "URL を貼り付け",
     "found": "このマシンで検出",
-    "notFound": "見つかりません: 場所を選択してください"
+    "notFound": "見つかりません: 場所を選択してください",
+    "dockerHint": "実行中のコンテナー内のデータベース"
   },
   "urlsPlaceholder": "1 行に 1 つ: postgres://user:password@host:5432/db、mongodb+srv://…、jdbc:sqlserver://…、Server=host;Database=db;User Id=…、または SQLite ファイルのパス",
   "read": "読み込み",
@@ -40,5 +41,18 @@
     "viewAndImport": "確認してインポート…"
   },
   "importedWithFolders_other": "接続 {{count}} 件と $t(importConnections:folders, {\"count\": {{folders}} })をインポートしました",
-  "folders_other": "{{count}} 個のフォルダー"
+  "folders_other": "{{count}} 個のフォルダー",
+  "docker": {
+    "title": "次のローカルデータベースが検出されました",
+    "found": "これらのデータベースはこのマシンのコンテナーで実行されており、まだ DBine に登録されていません：",
+    "question": "DBine にインポートしますか？",
+    "hint": "「Docker」フォルダーに保存されます。コンテナーの変数にあるパスワードはシステムのキーチェーンに保管されます。",
+    "selectAll": "すべて選択",
+    "container": "コンテナー",
+    "image": "イメージ",
+    "port": "ポート",
+    "dontAsk": "これらについては今後確認しない",
+    "reread": "再読み込み",
+    "none": "公開ポートのある実行中のコンテナーにデータベースはありません。"
+  }
 }

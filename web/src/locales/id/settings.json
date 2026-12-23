@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}} mengarah ke salinan DBine yang lain.",
     "cliForeign": "Sudah ada program lain di {{link}}: DBine tidak menggantikannya.",
     "cliConfirmInstall": "DBine akan membuat {{link}} yang mengarah ke {{app}}. macOS mungkin meminta kata sandi administrator.",
-    "cliConfirmRemove": "DBine akan menghapus {{link}}."
+    "cliConfirmRemove": "DBine akan menghapus {{link}}.",
+    "dockerDetect": "Deteksi database di Docker saat memulai",
+    "dockerDetectHelp": "Saat dibuka, DBine mencari database di kontainer lokal yang berjalan (Docker, Podman…) dan menawarkan untuk mengimpor yang belum disimpan."
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

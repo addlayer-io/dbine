@@ -7,7 +7,9 @@
       "newNotebook": "Notebook baru",
       "closeOtherTabs": "Tutup tab lainnya",
       "closeAllTabs": "Tutup semua tab",
-      "togglePinTab": "Sematkan atau lepas sematan tab"
+      "togglePinTab": "Sematkan atau lepas sematan tab",
+      "importConnections": "Impor koneksi…",
+      "detectDocker": "Deteksi database di Docker…"
     },
     "palette": {
       "open": "Tampilkan semua perintah"

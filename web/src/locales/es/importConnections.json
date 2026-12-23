@@ -4,7 +4,8 @@
     "ssmsHint": "Servidores registrados, el historial de conexiones (UserSettings.xml) o un .regsrvr exportado",
     "pasteUrls": "Pegar URLs",
     "found": "Encontrado en esta máquina",
-    "notFound": "No encontrado: elegí la ubicación"
+    "notFound": "No encontrado: elegí la ubicación",
+    "dockerHint": "Bases de datos en contenedores en ejecución"
   },
   "urlsPlaceholder": "Una por línea: postgres://usuario:clave@host:5432/base, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=base;User Id=…, o la ruta de un archivo SQLite",
   "read": "Leer",
@@ -48,5 +49,18 @@
   "importedWithFolders_other": "{{count}} conexiones importadas y $t(importConnections:folders, {\"count\": {{folders}} })",
   "folders_one": "{{count}} carpeta",
   "folders_many": "{{count}} carpetas",
-  "folders_other": "{{count}} carpetas"
+  "folders_other": "{{count}} carpetas",
+  "docker": {
+    "title": "Se detectaron estas bases locales",
+    "found": "Estas bases de datos corren en contenedores de esta máquina y todavía no están en DBine:",
+    "question": "¿Desea importarlas a DBine?",
+    "hint": "Se guardan en la carpeta «Docker»; las contraseñas de las variables del contenedor quedan en el llavero del sistema.",
+    "selectAll": "Seleccionar todas",
+    "container": "Contenedor",
+    "image": "Imagen",
+    "port": "Puerto",
+    "dontAsk": "No volver a preguntar por estas",
+    "reread": "Volver a leer",
+    "none": "No hay bases de datos en contenedores en ejecución con un puerto publicado."
+  }
 }

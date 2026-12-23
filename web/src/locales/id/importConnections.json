@@ -4,7 +4,8 @@
     "ssmsHint": "Server terdaftar atau berkas .regsrvr yang diekspor",
     "pasteUrls": "Tempel URL",
     "found": "Ditemukan di komputer ini",
-    "notFound": "Tidak ditemukan: pilih lokasinya"
+    "notFound": "Tidak ditemukan: pilih lokasinya",
+    "dockerHint": "Database di kontainer yang berjalan"
   },
   "urlsPlaceholder": "Satu per baris: postgres://pengguna:sandi@host:5432/basisdata, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=basisdata;User Id=…, atau jalur berkas SQLite",
   "read": "Baca",
@@ -40,5 +41,18 @@
     "viewAndImport": "Lihat dan impor…"
   },
   "importedWithFolders_other": "{{count}} koneksi diimpor dan $t(importConnections:folders, {\"count\": {{folders}} })",
-  "folders_other": "{{count}} folder"
+  "folders_other": "{{count}} folder",
+  "docker": {
+    "title": "Database lokal berikut terdeteksi",
+    "found": "Database ini berjalan di kontainer pada mesin ini dan belum ada di DBine:",
+    "question": "Apakah Anda ingin mengimpornya ke DBine?",
+    "hint": "Disimpan di folder “Docker”; kata sandi dari variabel kontainer disimpan di keychain sistem.",
+    "selectAll": "Pilih semua",
+    "container": "Kontainer",
+    "image": "Image",
+    "port": "Port",
+    "dontAsk": "Jangan tanya lagi untuk ini",
+    "reread": "Baca ulang",
+    "none": "Tidak ada database di kontainer yang berjalan dengan port yang dipublikasikan."
+  }
 }

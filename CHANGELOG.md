@@ -5,6 +5,7 @@
 ### New
 
 - **Find and replace in results:** Ctrl+H (⌥⌘F on macOS) adds a replace row to the grid's search, with match case, whole cell and regular expressions ($1, $&…), over all columns, the current column or the selected cells. Replacements become pending changes like typed edits, written only with Save; Replace all counts first, covers every row of the result (a cut one is read again, read-only), and leaves non-text, NULL, binary and would-be-invalid cells as they are, saying how many and why.
+- **Databases in local containers:** when DBine opens it finds the databases running in Docker (also Colima, OrbStack or Podman) that you haven't saved yet and asks whether to import them, with a checkbox for each one. They go into a "Docker" folder with the user and password from the container's settings, and the password is kept in the system keychain. "Don't ask again about these" stops the question for those containers; a new one asks again. You can also import them from Import connections or the command palette, and turn the check off in Settings › General.
 
 ### Improvements
 

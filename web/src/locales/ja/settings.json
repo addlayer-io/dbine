@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}} は別の DBine のコピーを指しています。",
     "cliForeign": "{{link}} には別のプログラムがすでにあります。DBine は置き換えません。",
     "cliConfirmInstall": "DBine は {{app}} を指す {{link}} を作成します。macOS が管理者のパスワードを求める場合があります。",
-    "cliConfirmRemove": "DBine は {{link}} を削除します。"
+    "cliConfirmRemove": "DBine は {{link}} を削除します。",
+    "dockerDetect": "起動時に Docker 内のデータベースを検出",
+    "dockerDetectHelp": "DBine を開くと、実行中のローカルコンテナー（Docker、Podman…）内のデータベースを探し、まだ保存されていないもののインポートを提案します。"
   },
   "sync": {
     "folderDialogTitle": "DBine のバックアップ用フォルダー",

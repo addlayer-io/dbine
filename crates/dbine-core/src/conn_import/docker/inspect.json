@@ -1,0 +1,1586 @@
+[
+ {
+  "Id": "73686f702d646200000000000000000000000000000000000000000000000000",
+  "Name": "/shop-db",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "postgres:16",
+   "Env": [
+    "POSTGRES_USER=shop",
+    "POSTGRES_PASSWORD=pw-postgres",
+    "POSTGRES_DB=orders",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": [
+    "postgres"
+   ],
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ]
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "55432"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "55432"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "70672d64656661756c7400000000000000000000000000000000000000000000",
+  "Name": "/pg-default",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "postgres:17-alpine",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-default",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "5433"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "67656f0000000000000000000000000000000000000000000000000000000000",
+  "Name": "/geo",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "postgis/postgis:16-3.4",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-geo",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5434"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5434"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d65747269637300000000000000000000000000000000000000000000000000",
+  "Name": "/metrics",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "timescale/timescaledb-ha:pg16",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-ts",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5435"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5435"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6269746e616d692d706700000000000000000000000000000000000000000000",
+  "Name": "/bitnami-pg",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "docker.io/bitnami/postgresql:16",
+   "Env": [
+    "POSTGRESQL_USERNAME=app",
+    "POSTGRESQL_PASSWORD=pw-bitnami",
+    "POSTGRESQL_DATABASE=appdb",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5436"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5436"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "726f616368000000000000000000000000000000000000000000000000000000",
+  "Name": "/roach",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "cockroachdb/cockroach:latest-v24.3",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": [
+    "start-single-node",
+    "--insecure"
+   ],
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "26257/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "26257"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "26257"
+     }
+    ],
+    "8080/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8081"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8081"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d7973716c2d726f6f7400000000000000000000000000000000000000000000",
+  "Name": "/mysql-root",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mysql:8.4",
+   "Env": [
+    "MYSQL_ROOT_PASSWORD=pw-mysql-root",
+    "MYSQL_DATABASE=shop",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "3306/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "3306"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "3306"
+     }
+    ],
+    "33060/tcp": null
+   }
+  }
+ },
+ {
+  "Id": "6d7973716c2d6170700000000000000000000000000000000000000000000000",
+  "Name": "/mysql-app",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mysql:8",
+   "Env": [
+    "MYSQL_RANDOM_ROOT_PASSWORD=yes",
+    "MYSQL_USER=app",
+    "MYSQL_PASSWORD=pw-mysql-app",
+    "MYSQL_DATABASE=appdb",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "3306/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "3307"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "3307"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d61726961000000000000000000000000000000000000000000000000000000",
+  "Name": "/maria",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mariadb:11",
+   "Env": [
+    "MARIADB_ROOT_PASSWORD=pw-maria",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "3306/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "3308"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "3308"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d7373716c000000000000000000000000000000000000000000000000000000",
+  "Name": "/mssql",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mcr.microsoft.com/mssql/server:2022-latest",
+   "Env": [
+    "ACCEPT_EULA=Y",
+    "SA_PASSWORD=pw-Mssql1!",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "1433/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "1433"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "1433"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6f72612d66726565000000000000000000000000000000000000000000000000",
+  "Name": "/ora-free",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "gvenzl/oracle-free:23-slim",
+   "Env": [
+    "ORACLE_PASSWORD=pw-oracle",
+    "APP_USER=scott",
+    "APP_USER_PASSWORD=pw-scott",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "1521/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "1521"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "1521"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6f72612d78650000000000000000000000000000000000000000000000000000",
+  "Name": "/ora-xe",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "container-registry.oracle.com/database/express:21.3.0-xe",
+   "Env": [
+    "ORACLE_PWD=pw-ora-xe",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "1521/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "1522"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "1522"
+     }
+    ],
+    "5500/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5500"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5500"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d6f6e676f000000000000000000000000000000000000000000000000000000",
+  "Name": "/mongo",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mongo:7",
+   "Env": [
+    "MONGO_INITDB_ROOT_USERNAME=admin",
+    "MONGO_INITDB_ROOT_PASSWORD=pw-mongo",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "27017/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "27017"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "27017"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d6f6e676f2d6578707265737300000000000000000000000000000000000000",
+  "Name": "/mongo-express",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "mongo-express:latest",
+   "Env": [
+    "ME_CONFIG_MONGODB_ADMINPASSWORD=pw-me",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8081/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8085"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8085"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6269746e616d692d6d6f6e676f00000000000000000000000000000000000000",
+  "Name": "/bitnami-mongo",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "bitnami/mongodb:7.0",
+   "Env": [
+    "MONGODB_ROOT_PASSWORD=pw-bitnami-mongo",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "27017/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "27018"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "27018"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6361636865000000000000000000000000000000000000000000000000000000",
+  "Name": "/cache",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "redis:7",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": [
+    "redis-server",
+    "--requirepass",
+    "pw-redis"
+   ],
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ]
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6379/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6379"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6379"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "737461636b000000000000000000000000000000000000000000000000000000",
+  "Name": "/stack",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "redis/redis-stack-server:latest",
+   "Env": [
+    "REDIS_ARGS=--requirepass pw-stack --appendonly yes",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6379/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6380"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6380"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "76616c6b65790000000000000000000000000000000000000000000000000000",
+  "Name": "/valkey",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "valkey/valkey:8",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": [
+    "valkey-server",
+    "--requirepass=pw-valkey"
+   ],
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6379/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6381"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6381"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "696e736967687400000000000000000000000000000000000000000000000000",
+  "Name": "/insight",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "redis/redisinsight:latest",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5540/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5540"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5540"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6368000000000000000000000000000000000000000000000000000000000000",
+  "Name": "/ch",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "clickhouse/clickhouse-server:24.8",
+   "Env": [
+    "CLICKHOUSE_USER=ana",
+    "CLICKHOUSE_PASSWORD=pw-ch",
+    "CLICKHOUSE_DB=events",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8123/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8123"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8123"
+     }
+    ],
+    "9000/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9000"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9000"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6361737300000000000000000000000000000000000000000000000000000000",
+  "Name": "/cass",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "bitnami/cassandra:5.0",
+   "Env": [
+    "CASSANDRA_PASSWORD=pw-cass",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9042/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9042"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9042"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "7363796c6c610000000000000000000000000000000000000000000000000000",
+  "Name": "/scylla",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "scylladb/scylla:6.2",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9042/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9043"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9043"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6573380000000000000000000000000000000000000000000000000000000000",
+  "Name": "/es8",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "docker.elastic.co/elasticsearch/elasticsearch:8.15.3",
+   "Env": [
+    "discovery.type=single-node",
+    "ELASTIC_PASSWORD=pw-elastic",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9200/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "9200"
+     }
+    ],
+    "9300/tcp": null
+   }
+  }
+ },
+ {
+  "Id": "6573382d6f70656e000000000000000000000000000000000000000000000000",
+  "Name": "/es8-open",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "elasticsearch:8.15.3",
+   "Env": [
+    "discovery.type=single-node",
+    "xpack.security.enabled=false",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9200/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9201"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9201"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6573370000000000000000000000000000000000000000000000000000000000",
+  "Name": "/es7",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "elasticsearch:7.17.25",
+   "Env": [
+    "discovery.type=single-node",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9200/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9202"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9202"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6f73000000000000000000000000000000000000000000000000000000000000",
+  "Name": "/os",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "opensearchproject/opensearch:2.17.1",
+   "Env": [
+    "OPENSEARCH_INITIAL_ADMIN_PASSWORD=pw-Opensearch1!",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9200/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9203"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9203"
+     }
+    ],
+    "9600/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9600"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9600"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6772617068000000000000000000000000000000000000000000000000000000",
+  "Name": "/graph",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "neo4j:5",
+   "Env": [
+    "NEO4J_AUTH=neo4j/pw-neo4j",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "7687/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "7687"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "7687"
+     }
+    ],
+    "7474/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "7474"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "7474"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "67726170682d6f70656e00000000000000000000000000000000000000000000",
+  "Name": "/graph-open",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "neo4j:5-community",
+   "Env": [
+    "NEO4J_AUTH=none",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "7687/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "7688"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "7688"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d67000000000000000000000000000000000000000000000000000000000000",
+  "Name": "/mg",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "memgraph/memgraph-mage:latest",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "7687/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "7689"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "7689"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "636f756368000000000000000000000000000000000000000000000000000000",
+  "Name": "/couch",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "couchdb:3",
+   "Env": [
+    "COUCHDB_USER=admin",
+    "COUCHDB_PASSWORD=pw-couch",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5984/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5984"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5984"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "696e666c75783200000000000000000000000000000000000000000000000000",
+  "Name": "/influx2",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "influxdb:2.7",
+   "Env": [
+    "DOCKER_INFLUXDB_INIT_MODE=setup",
+    "DOCKER_INFLUXDB_INIT_USERNAME=ana",
+    "DOCKER_INFLUXDB_INIT_PASSWORD=pw-influx",
+    "DOCKER_INFLUXDB_INIT_ORG=acme",
+    "DOCKER_INFLUXDB_INIT_BUCKET=sensors",
+    "DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=tok-influx",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8086/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8086"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8086"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "696e666c75783100000000000000000000000000000000000000000000000000",
+  "Name": "/influx1",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "influxdb:1.8",
+   "Env": [
+    "INFLUXDB_DB=telegraf",
+    "INFLUXDB_ADMIN_USER=admin",
+    "INFLUXDB_ADMIN_PASSWORD=pw-influx1",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8086/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8087"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8087"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "696e666c75783300000000000000000000000000000000000000000000000000",
+  "Name": "/influx3",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "influxdb:3-core",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8181/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8181"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8181"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6462320000000000000000000000000000000000000000000000000000000000",
+  "Name": "/db2",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "icr.io/db2_community/db2:12.1.0.0",
+   "Env": [
+    "LICENSE=accept",
+    "DB2INST1_PASSWORD=pw-db2",
+    "DBNAME=testdb",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "50000/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "50000"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "50000"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "766563746f727300000000000000000000000000000000000000000000000000",
+  "Name": "/vectors",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "qdrant/qdrant:v1.12.4",
+   "Env": [
+    "QDRANT__SERVICE__API_KEY=key-qdrant",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6333/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6333"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6333"
+     }
+    ],
+    "6334/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6334"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6334"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "7765617600000000000000000000000000000000000000000000000000000000",
+  "Name": "/weav",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "cr.weaviate.io/semitechnologies/weaviate:1.27.0",
+   "Env": [
+    "AUTHENTICATION_APIKEY_ENABLED=true",
+    "AUTHENTICATION_APIKEY_ALLOWED_KEYS=key-weaviate,key-other",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8080/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8080"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8080"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6368726f6d610000000000000000000000000000000000000000000000000000",
+  "Name": "/chroma",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "chromadb/chroma:0.5.20",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8000/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8000"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8000"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6d696c7675730000000000000000000000000000000000000000000000000000",
+  "Name": "/milvus",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "milvusdb/milvus:v2.4.15",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "19530/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "19530"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "19530"
+     }
+    ],
+    "9091/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9091"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9091"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6662000000000000000000000000000000000000000000000000000000000000",
+  "Name": "/fb",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "firebirdsql/firebird:5",
+   "Env": [
+    "FIREBIRD_ROOT_PASSWORD=pw-firebird",
+    "FIREBIRD_DATABASE=app.fdb",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "3050/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "3050"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "3050"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "6878650000000000000000000000000000000000000000000000000000000000",
+  "Name": "/hxe",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "saplabs/hanaexpress:latest",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": [
+    "--agree-to-sap-license",
+    "--master-password",
+    "pw-Hana1"
+   ],
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "39017/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "39017"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "39017"
+     }
+    ],
+    "39013/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "39013"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "39013"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "64796e616d6f0000000000000000000000000000000000000000000000000000",
+  "Name": "/dynamo",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "amazon/dynamodb-local:latest",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "8000/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "8001"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "8001"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "637573746f6d2d70670000000000000000000000000000000000000000000000",
+  "Name": "/custom-pg",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "registry.acme.local:5000/team/app-db:3",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-custom",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6543"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6543"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "62792d6964000000000000000000000000000000000000000000000000000000",
+  "Name": "/by-id",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "sha256:5f1ab0e4a9c3d2b1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "6379/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "6390"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "6390"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "70672d6578706f72746572000000000000000000000000000000000000000000",
+  "Name": "/pg-exporter",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "prometheuscommunity/postgres-exporter:v0.15.0",
+   "Env": [
+    "DATA_SOURCE_PASS=pw-exporter",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "9187/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "9187"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "9187"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "70672d696e7465726e616c000000000000000000000000000000000000000000",
+  "Name": "/pg-internal",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "postgres:16",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-internal",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": null
+   }
+  }
+ },
+ {
+  "Id": "70672d73746f7070656400000000000000000000000000000000000000000000",
+  "Name": "/pg-stopped",
+  "State": {
+   "Status": "exited",
+   "Running": false
+  },
+  "Config": {
+   "Image": "postgres:15",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-stopped",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "5440"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "5440"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "76362d6f6e6c7900000000000000000000000000000000000000000000000000",
+  "Name": "/v6-only",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "postgres:16",
+   "Env": [
+    "POSTGRES_PASSWORD=pw-v6",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "5432/tcp": [
+     {
+      "HostIp": "::1",
+      "HostPort": "5441"
+     }
+    ]
+   }
+  }
+ },
+ {
+  "Id": "646e730000000000000000000000000000000000000000000000000000000000",
+  "Name": "/dns",
+  "State": {
+   "Status": "running",
+   "Running": true
+  },
+  "Config": {
+   "Image": "coredns/coredns:1.11.1",
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Cmd": null,
+   "Entrypoint": null
+  },
+  "NetworkSettings": {
+   "Ports": {
+    "53/udp": [
+     {
+      "HostIp": "0.0.0.0",
+      "HostPort": "53"
+     },
+     {
+      "HostIp": "::",
+      "HostPort": "53"
+     }
+    ]
+   }
+  }
+ }
+]

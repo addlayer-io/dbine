@@ -505,3 +505,6 @@ configCompare.json:version
 configCompare.json:scope.server
 configCompare.json:col.name
 configCompare.json:col.status
+importConnections.json:docker.container
+importConnections.json:docker.image
+importConnections.json:docker.port

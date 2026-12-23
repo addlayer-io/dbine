@@ -454,3 +454,4 @@ configCompare.json:scope.server
 configCompare.json:scope.database
 backend:Base (archivo)
 backend:Base de datos / {0}
+importConnections.json:docker.container

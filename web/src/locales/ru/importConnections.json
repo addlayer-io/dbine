@@ -4,7 +4,8 @@
     "ssmsHint": "Зарегистрированные серверы, история подключений (UserSettings.xml) или экспортированный файл .regsrvr",
     "pasteUrls": "Вставить URL",
     "found": "Найдено на этом компьютере",
-    "notFound": "Не найдено: выберите расположение"
+    "notFound": "Не найдено: выберите расположение",
+    "dockerHint": "Базы данных в запущенных контейнерах"
   },
   "urlsPlaceholder": "По одному в строке: postgres://user:password@host:5432/db, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=db;User Id=…, или путь к файлу SQLite",
   "read": "Прочитать",
@@ -52,5 +53,18 @@
   "folders_other": "{{count}} папки",
   "imported_few": "Импортировано {{count}} подключения",
   "importedWithFolders_few": "Импортировано {{count}} подключения и $t(importConnections:folders, {\"count\": {{folders}} })",
-  "folders_few": "{{count}} папки"
+  "folders_few": "{{count}} папки",
+  "docker": {
+    "title": "Обнаружены локальные базы данных",
+    "found": "Эти базы данных работают в контейнерах на этом компьютере и ещё не добавлены в DBine:",
+    "question": "Импортировать их в DBine?",
+    "hint": "Они попадут в папку «Docker»; пароли из переменных контейнера сохраняются в системной связке ключей.",
+    "selectAll": "Выбрать все",
+    "container": "Контейнер",
+    "image": "Образ",
+    "port": "Порт",
+    "dontAsk": "Больше не спрашивать о них",
+    "reread": "Прочитать снова",
+    "none": "Нет баз данных в запущенных контейнерах с опубликованным портом."
+  }
 }

@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}} pointe vers une autre copie de DBine.",
     "cliForeign": "Un autre programme se trouve déjà dans {{link}} : DBine ne le remplace pas.",
     "cliConfirmInstall": "DBine va créer {{link}} pointant vers {{app}}. macOS peut demander le mot de passe d'un administrateur.",
-    "cliConfirmRemove": "DBine va supprimer {{link}}."
+    "cliConfirmRemove": "DBine va supprimer {{link}}.",
+    "dockerDetect": "Détecter les bases de données dans Docker au démarrage",
+    "dockerDetectHelp": "À l'ouverture, DBine recherche des bases de données dans les conteneurs locaux en cours d'exécution (Docker, Podman…) et propose d'importer celles qui ne sont pas encore enregistrées."
   },
   "sync": {
     "folderDialogTitle": "Dossier pour la sauvegarde de DBine",

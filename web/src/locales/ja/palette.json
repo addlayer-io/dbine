@@ -7,7 +7,9 @@
       "newNotebook": "新しいノートブック",
       "closeOtherTabs": "ほかのタブを閉じる",
       "closeAllTabs": "すべてのタブを閉じる",
-      "togglePinTab": "タブを固定/固定解除"
+      "togglePinTab": "タブを固定/固定解除",
+      "importConnections": "接続をインポート…",
+      "detectDocker": "Docker 内のデータベースを検出…"
     },
     "palette": {
       "open": "すべてのコマンドを表示"

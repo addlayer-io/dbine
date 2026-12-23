@@ -557,3 +557,5 @@ configCompare.json:source.snapshot
 configCompare.json:scope.server
 configCompare.json:col.name
 configCompare.json:col.status
+importConnections.json:docker.image
+importConnections.json:docker.port

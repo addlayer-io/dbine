@@ -190,8 +190,13 @@ Each column's ⋮ menu offers the same operations according to its type, plus
 | `import_connections_apply` | `{ source, path?, text?, keys, passwords }` | `{ imported, folders, failed: [name, reason][] }` |
 
 `source` is one of `dbeaver`, `dbgate`, `datagrip`, `azure_data_studio`,
-`ssms` or `url`. With `url`, what is read is `text`, with one connection per
-line. The paths below are the macOS ones; on Windows they are under `%APPDATA%`
+`ssms`, `url` or `docker`. With `url`, what is read is `text`, with one connection per
+line. With `docker`, the running containers (`docker`, or `podman`, `ps` and
+`container inspect`): `path` is the CLI and context that answered, each item's
+`key` and `name` are the container's name, `source_kind` its image and
+`folder` is `Docker`; `existing` names a saved connection with the same
+engine, host and port. Without the CLI, or with its daemon stopped, `scan`
+fails with a message that says which ([docker-detection.md](docker-detection.md)). The paths below are the macOS ones; on Windows they are under `%APPDATA%`
 and on Linux under `~/.config`.
 
 | Tool | What is read | Passwords |
@@ -202,6 +207,7 @@ and on Linux under `~/.config`.
 | Azure Data Studio | `azuredatastudio/User/settings.json` (JSON with comments): `datasource.connections` and the groups as folders | No: they stay in its own store and are asked for on connect |
 | SSMS | The registered servers (`Microsoft/SQL Server Management Studio/<version>/RegSrvr.xml`) or an exported `.regsrvr`, with their groups and colors | No: they are protected by the Windows account |
 | URL | `postgres://…`, `mysql://…`, `mongodb+srv://…`, `redis(s)://…`, `sqlserver://…`, `jdbc:…`, `Server=…;Database=…` or the path of a SQLite or DuckDB file | The ones the URL carries |
+| Docker | `docker ps -q`, `docker container inspect` and `docker context inspect` (Podman's CLI when there's no Docker) | Yes: from the variables the image documents (`POSTGRES_PASSWORD`, `MYSQL_ROOT_PASSWORD`…) |
 
 How it imports:
 

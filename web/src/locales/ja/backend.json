@@ -23328,5 +23328,9 @@
   "La conexión ya no existe.": "接続は既に存在しません。",
   "La sentencia ya no devuelve ese resultado.": "このステートメントはもうその結果を返しません。",
   "No se encontró la sentencia de este resultado.": "この結果のステートメントが見つかりませんでした。",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "合計を数えられるのは、読み取りのみを行うクエリだけです。"
+  "Solo se cuenta el total de una consulta que únicamente lee.": "合計を数えられるのは、読み取りのみを行うクエリだけです。",
+  "Docker": "Docker",
+  "Podman": "Podman",
+  "no se encontró Docker ni Podman en esta máquina": "このマシンに Docker も Podman も見つかりません",
+  "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer": "Docker が応答しません。Docker Desktop またはコンテナーランタイムを起動して、もう一度読み込んでください"
 }

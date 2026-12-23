@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}}은(는) 다른 DBine 사본을 가리킵니다.",
     "cliForeign": "{{link}}에 이미 다른 프로그램이 있습니다. DBine은 이를 대체하지 않습니다.",
     "cliConfirmInstall": "DBine이 {{app}}을(를) 가리키는 {{link}}을(를) 만듭니다. macOS에서 관리자 암호를 요청할 수 있습니다.",
-    "cliConfirmRemove": "DBine이 {{link}}을(를) 삭제합니다."
+    "cliConfirmRemove": "DBine이 {{link}}을(를) 삭제합니다.",
+    "dockerDetect": "시작할 때 Docker의 데이터베이스 감지",
+    "dockerDetectHelp": "DBine을 열 때 실행 중인 로컬 컨테이너(Docker, Podman…)의 데이터베이스를 찾아 아직 저장되지 않은 것을 가져오도록 제안합니다."
   },
   "sync": {
     "folderDialogTitle": "DBine 백업 폴더",

@@ -4,7 +4,8 @@
     "ssmsHint": "Registered servers, the connection history (UserSettings.xml) or an exported .regsrvr",
     "pasteUrls": "Paste URLs",
     "found": "Found on this machine",
-    "notFound": "Not found: choose the location"
+    "notFound": "Not found: choose the location",
+    "dockerHint": "Databases in running containers"
   },
   "urlsPlaceholder": "One per line: postgres://user:password@host:5432/db, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=db;User Id=…, or the path of an SQLite file",
   "read": "Read",
@@ -46,5 +47,18 @@
   "importedWithFolders_one": "{{count}} connection imported and $t(importConnections:folders, {\"count\": {{folders}} })",
   "importedWithFolders_other": "{{count}} connections imported and $t(importConnections:folders, {\"count\": {{folders}} })",
   "folders_one": "{{count}} folder",
-  "folders_other": "{{count}} folders"
+  "folders_other": "{{count}} folders",
+  "docker": {
+    "title": "These local databases were detected",
+    "found": "These databases run in containers on this machine and aren't in DBine yet:",
+    "question": "Do you want to import them into DBine?",
+    "hint": "They go into the “Docker” folder; passwords from the container's variables are kept in the system keychain.",
+    "selectAll": "Select all",
+    "container": "Container",
+    "image": "Image",
+    "port": "Port",
+    "dontAsk": "Don't ask again about these",
+    "reread": "Read again",
+    "none": "No databases in running containers with a published port."
+  }
 }
