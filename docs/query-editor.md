@@ -1219,6 +1219,58 @@ notebook cell's result.
 **Esc** in the box, or its ×, closes the search and the grid shows
 everything again.
 
+## Find and replace in results
+
+**Ctrl+H** (**⌥⌘F** on macOS, where ⌘H hides the app) with the focus in a
+result's grid, or the arrow at the left of the search box, opens a
+**Replace with** row under the search. The keys are changed in **Settings ›
+Keyboard shortcuts** (Results › Replace in results). It works the same on
+every engine whose grid can be edited.
+
+- **What it finds.** The search box's text, with its options: **Aa** tells
+  capitals apart, **[ab]** matches only cells whose whole text is the
+  search, and **.\*** takes it as a regular expression. With a regular
+  expression the replacement can use `$1`…`$n` (groups), `$<name>` (named
+  groups), `$&` (the whole match) and `$$` (a `$`); without one the
+  replacement is taken as it is. An invalid expression shows **Invalid
+  regular expression** and nothing is replaced.
+- **Where it replaces.** **All columns**, the **current column** (the
+  active cell's) or the **selected cells** (a block, several blocks with ⌘
+  or Ctrl, or whole rows by their numbers). The scope is taken when you pick
+  it.
+- **Replace** replaces the match you are on and goes to the next one
+  (with none chosen yet, the first click goes to the next match);
+  **Replace all** (Ctrl+Enter / ⌘Enter in the box) first counts the matches
+  in the scope, in the background with its progress, and asks: **12 cells in
+  9 rows will be replaced**. Both can be cancelled while they run.
+- **Only pending changes.** A replacement is a pending change like a value
+  typed in a cell: it is highlighted the same way, **Undo change** on the
+  cell takes it back, **Discard** drops them all, and nothing reaches the
+  database until **Save**, with its usual review of the code. After a
+  **Replace all**, **Undo replace** takes back that whole replace. The
+  search sees the pending values, so the next match is found in the new
+  text.
+- **What it leaves as is.** Only text columns change. Cells that aren't
+  text (numbers, dates, booleans, arrays, vectors…), `NULL` cells, binary
+  data, values the grid doesn't have whole (a long text cut on screen),
+  read-only columns and rows marked for deletion are left untouched, and so
+  is a cell whose new value would be invalid for its column: a `uuid`,
+  `json` or `xml` column that would no longer parse, a value longer than a
+  `varchar(n)` or a value outside an enum. The message says how many were
+  left and why: **3 left as is: 2 are NULL, 1 would be invalid for its
+  column**.
+- **Editable results only.** The replace follows the grid's editing rules:
+  a table's data, or a query over one table with its key. On a read-only
+  result the row stays off and says why.
+- **The whole result.** **Replace all** covers every row of the result, not
+  only those fetched. When the query returned more rows than **Max rows per
+  query**, DBine asks first, then reads the result again on a read-only
+  session of its own (it can't write) and keeps every row in the grid, as if
+  it had been run with **All rows**; pending changes stay on their rows.
+  Where the result can't be read again (a DataFrame SQL cell, a run over
+  several databases), it says so and offers to run with **All rows** or to
+  replace in the selected cells. **Selected cells** never needs the read.
+
 ## Value viewer
 
 **View value…** in a cell's menu, or a double-click, opens the cell in the

@@ -9,18 +9,49 @@
 // NULL is not text: it never matches (the column filters have NULL / NOT
 // NULL). Vector columns are left out by the caller: their cells show a
 // preview, not the stored text.
+//
+// A cell with a pending edit is searched by the value the grid shows (the
+// edit), so a replace's next match is the next one still there.
 
 import type { Cell } from '../api/types';
 
 export interface SearchSpec {
   text: string;
   caseSensitive: boolean;
+  /** The text is a JavaScript regular expression. */
+  regex?: boolean;
+  /** Only a cell whose whole text matches. */
+  wholeCell?: boolean;
 }
 
-/** The test for one cell's text, or null when there's nothing to look for. */
+/** A row's pending edits: column index → the value the grid shows. */
+export type RowEdits = Record<number, Cell>;
+/** Pending edits by row index (the results pane's `edits`). */
+export type EditsByRow = Record<number, RowEdits>;
+
+/** The test for one cell's text and, when the text is a regular expression
+ *  that doesn't compile, why (then `re` is null). */
+export function compileSearch(spec: SearchSpec): { re: RegExp | null; error: string | null } {
+  if (!spec.text) return { re: null, error: null };
+  const body = spec.regex ? spec.text : escapeRegExp(spec.text);
+  const source = spec.wholeCell ? `^(?:${body})$` : body;
+  const flags = spec.caseSensitive ? '' : 'i';
+  try {
+    return { re: new RegExp(source, flags + 'u'), error: null };
+  } catch (e) {
+    // Not valid with the Unicode flag (`\-`, `\_`…): as JavaScript takes it without.
+    try {
+      return { re: new RegExp(source, flags), error: null };
+    } catch {
+      return { re: null, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+}
+
+/** The test for one cell's text, or null when there's nothing to look for
+ *  (or the regular expression doesn't compile). */
 export function matcher(spec: SearchSpec): RegExp | null {
-  if (!spec.text) return null;
-  return new RegExp(escapeRegExp(spec.text), spec.caseSensitive ? 'u' : 'iu');
+  return compileSearch(spec).re;
 }
 
 function escapeRegExp(s: string) {
@@ -31,6 +62,11 @@ function escapeRegExp(s: string) {
 export function cellText(v: Cell | undefined): string | null {
   if (v === null || v === undefined) return null;
   return typeof v === 'string' ? v : String(v);
+}
+
+/** The value the grid shows for column `c` of `row`: its pending edit, if any. */
+export function shownValue(row: Cell[] | undefined, c: number, edit: RowEdits | undefined): Cell | undefined {
+  return edit && c in edit ? edit[c] : row?.[c];
 }
 
 /** What the search found so far. The arrays grow as rows are scanned; only
@@ -71,14 +107,15 @@ function push(h: Hits, row: number, count: number) {
 }
 
 /** Scans rows `from`..`to` (exclusive) of `rows`, looking at columns `cols`. */
-export function scan(rows: Cell[][], cols: number[], re: RegExp, from: number, to: number, h: Hits) {
+export function scan(rows: Cell[][], cols: number[], re: RegExp, from: number, to: number, h: Hits, edits?: EditsByRow | null) {
   for (let r = from; r < to; r++) {
     const row = rows[r];
     if (!row) continue;
+    const edit = edits?.[r];
     let count = 0;
     for (let k = 0; k < cols.length; k++) {
       const c = cols[k];
-      const s = cellText(row[c]);
+      const s = cellText(edit && c in edit ? edit[c] : row[c]);
       if (s !== null && re.test(s)) {
         count++;
         h.perColumn[c]++;
@@ -92,21 +129,22 @@ export function scan(rows: Cell[][], cols: number[], re: RegExp, from: number, t
   h.scanned = Math.max(h.scanned, to);
 }
 
-/** The columns of `row` that match (ascending). */
-export function rowColumns(row: Cell[] | undefined, cols: number[], re: RegExp): number[] {
+/** The columns of `row` that match (ascending); `edit`: the row's pending edits. */
+export function rowColumns(row: Cell[] | undefined, cols: number[], re: RegExp, edit?: RowEdits): number[] {
   if (!row) return [];
   return cols.filter((c) => {
-    const s = cellText(row[c]);
+    const s = cellText(shownValue(row, c, edit));
     return s !== null && re.test(s);
   });
 }
 
 /** The positions (indexes into `h.rows`) of the rows whose column `c` matches. */
-export function rowsWithColumn(rows: Cell[][], h: Hits, c: number, re: RegExp): Uint32Array {
+export function rowsWithColumn(rows: Cell[][], h: Hits, c: number, re: RegExp, edits?: EditsByRow | null): Uint32Array {
   const out = new Uint32Array(h.perColumn[c] ?? 0);
   let n = 0;
   for (let k = 0; k < h.n && n < out.length; k++) {
-    const s = cellText(rows[h.rows[k]]?.[c]);
+    const r = h.rows[k];
+    const s = cellText(shownValue(rows[r], c, edits?.[r]));
     if (s !== null && re.test(s)) out[n++] = k;
   }
   return n === out.length ? out : out.slice(0, n);
@@ -227,7 +265,7 @@ export function lowerBound(a: ArrayLike<number>, x: number): number {
 
 /** Waits for the next turn of the event loop without the 4 ms clamp of
  *  nested timers. */
-function yieldNow(): Promise<void> {
+export function yieldNow(): Promise<void> {
   return new Promise((resolve) => {
     const ch = new MessageChannel();
     ch.port1.onmessage = () => {
@@ -249,7 +287,7 @@ export async function searchRows(
   columns: number,
   cols: number[],
   re: RegExp,
-  opts: { cancelled: () => boolean; onSlice?: (h: Hits) => void; sliceMs?: number },
+  opts: { cancelled: () => boolean; onSlice?: (h: Hits) => void; sliceMs?: number; edits?: EditsByRow | null },
 ): Promise<Hits | null> {
   const h = emptyHits(columns, rows.length);
   const budget = opts.sliceMs ?? 12;
@@ -258,7 +296,7 @@ export async function searchRows(
     const t0 = performance.now();
     while (r < rows.length && performance.now() - t0 < budget) {
       const to = Math.min(rows.length, r + 512);
-      scan(rows, cols, re, r, to, h);
+      scan(rows, cols, re, r, to, h, opts.edits);
       r = to;
     }
     opts.onSlice?.(h);

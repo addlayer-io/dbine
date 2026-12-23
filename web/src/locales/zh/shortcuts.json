@@ -54,7 +54,8 @@
       "checkSyntax": "检查语法"
     },
     "results": {
-      "export": "导出结果…"
+      "export": "导出结果…",
+      "replace": "在结果中替换"
     }
   }
 }

@@ -4,7 +4,7 @@ import { useTranslation } from 'i18next-vue';
 import { locale } from '../i18n';
 import { tb } from '../i18n/backend';
 import { api, errorMessage } from '../api/client';
-import type { ColumnInfo, QueryOutcome, SortKey } from '../api/types';
+import type { Cell, ColumnInfo, QueryOutcome, ResultColumn, SortKey } from '../api/types';
 import CodeEditor from '../components/CodeEditor.vue';
 import ResultsPane from '../components/ResultsPane.vue';
 import ConnectionState from '../components/ConnectionState.vue';
@@ -111,6 +111,18 @@ function clearFilters() {
   loadData();
 }
 
+/** The filters and the sort the engine couldn't apply, applied to `rows`
+ *  here (the loaded ones, or every row when "Reemplazar todo" reads them). */
+function localRows(columns: ResultColumn[], rows: Cell[][]): Cell[][] {
+  let out = rows;
+  if (localReason.value !== null) {
+    const names = columns.map((c) => c.name);
+    out = out.filter((row) => matchesLocal(row, names, filterList.value));
+  }
+  if (localSortReason.value !== null) out = sortRows(out, columns, sort.value);
+  return out;
+}
+
 let pending = false;
 async function loadData() {
   // A filter applied while loading reloads when it ends.
@@ -143,14 +155,8 @@ async function loadData() {
       // Failing without the order too: it wasn't the order. Show that error.
       localSortReason.value = out.error ? null : why;
     }
-    if (localReason.value !== null) {
-      out.results = out.results.map((r) => {
-        const names = r.columns.map((c) => c.name);
-        return { ...r, rows: r.rows.filter((row) => matchesLocal(row, names, filterList.value)) };
-      });
-    }
-    if (localSortReason.value !== null) {
-      out.results = out.results.map((r) => ({ ...r, rows: sortRows(r.rows, r.columns, sort.value) }));
+    if (localReason.value !== null || localSortReason.value !== null) {
+      out.results = out.results.map((r) => ({ ...r, rows: localRows(r.columns, r.rows) }));
     }
     outcome.value = out;
     if (outcome.value.error) output.add('error', outcome.value.error, { where: title.value });
@@ -291,6 +297,7 @@ function openAsQuery() {
         @script="(code: string) => newQuery(tab.connectionId, tab.database, code, $t('query:object.changesIn', { name: tab.object.name }))"
         @applied="loadData"
         :key-columns="keyColumns"
+        :local-rows="localRows"
         filterable
         :filters="filters"
         @filter="onFilter"

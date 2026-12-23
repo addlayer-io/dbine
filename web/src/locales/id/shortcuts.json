@@ -54,7 +54,8 @@
       "checkSyntax": "Periksa sintaks"
     },
     "results": {
-      "export": "Ekspor hasil…"
+      "export": "Ekspor hasil…",
+      "replace": "Ganti di hasil"
     }
   }
 }

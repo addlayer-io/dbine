@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { arrivalOrder } from '../composables/arrivalOrder';
 import type { GridState, PaneState } from '../composables/paneState';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, markRaw, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch, shallowRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
@@ -16,7 +16,13 @@ import { rowKeyOf, takeRowKeys } from '../composables/rowKeys';
 import ResultGrid from './ResultGrid.vue';
 import GridSearchBar from './GridSearchBar.vue';
 import { useGridSearch } from '../composables/useGridSearch';
-import { filteredView, keyedIn, placeIn, rowAt, setIn } from '../composables/gridSearch';
+import { filteredView, keyedIn, placeIn, rowAt, setIn, type Spot } from '../composables/gridSearch';
+import {
+  SKIP_REASONS, applyChanges, areaSize, columnPlan, remapRows, replacer, runReplace, undoChanges,
+  type Area, type Change, type ReplacePass, type ReplaceScope, type ReplaceTally, type SkipReason, type UndoEntry,
+} from '../composables/gridReplace';
+import { cancelWholeRead, readWholeResult } from '../composables/wholeResult';
+import { confirmBox } from '../composables/confirm';
 import AddDocumentDialog from './AddDocumentDialog.vue';
 import JsonTreeView from './JsonTreeView.vue';
 import PlanView from './PlanView.vue';
@@ -77,6 +83,10 @@ const props = defineProps<{
    *  "Exportar todo", editing, the foreign-key jumps and the chart's whole
    *  result read that statement instead of the whole script. */
   resultSql?: (string | null)[] | null;
+  /** The parent's own filter and sort of the rows (a table's data whose
+   *  engine can't apply them): a cut result read whole again for "Reemplazar
+   *  todo" gets them too. */
+  localRows?: ((columns: ResultColumn[], rows: Cell[][]) => Cell[][]) | null;
   /** Column filters under the headers (a table's data). */
   filterable?: boolean;
   filters?: Record<string, FilterState>;
@@ -360,7 +370,9 @@ const gridEdits = computed<Edits>(() => {
 const finder = reactive(useGridSearch(() => {
   void sortTick.value;
   const r = current.value;
-  return r && view.value === 'table' ? { rows: r.rows, columns: r.columns } : null;
+  // The pending edits too: a replaced value is searched as it now reads.
+  const i = active.value;
+  return r && view.value === 'table' ? { rows: r.rows, columns: r.columns, edits: typeof i === 'number' ? edits[i] ?? null : null } : null;
 }));
 /** "Solo filas con coincidencias": the rows the grid shows, as indexes into
  *  `gridRows` (the matching ones, then the new rows); null: all of them. */
@@ -1224,6 +1236,312 @@ const unregisterExport = registerCommand('results.export', () => { exporting.val
 onMounted(() => window.addEventListener('keydown', onKey));
 onBeforeUnmount(() => { window.removeEventListener('keydown', onKey); unregisterExport(); });
 
+// -- replace (the Replace row of the search bar: composables/gridReplace.ts) --------------------
+// Each replacement becomes a pending edit, exactly like a typed one: the
+// grid marks it, "Deshacer cambio" and "Descartar" undo it and only
+// "Guardar" (with its review) writes it. Nothing is written here.
+// "Reemplazar todo" covers the whole result: a result cut at "Filas máx."
+// is read whole again first (read only, composables/wholeResult.ts).
+type Blocks = { from: number; to: number; cols: number[] }[];
+const rep = reactive({
+  open: false,
+  text: '',
+  scope: 'all' as ReplaceScope,
+  /** "La columna actual": the column, taken when the scope is chosen. */
+  column: null as number | null,
+  /** "Las celdas elegidas": the selection, taken when the scope is chosen. */
+  cells: null as { areas: Area[]; size: number; toView: (row: number) => number } | null,
+  status: '',
+  error: false,
+  /** A replace or a read going on: what the bar says, and how to stop it. */
+  busy: null as { label: string; cancel: (() => void) | null } | null,
+  /** The last "Reemplazar todo", to undo it as a whole. */
+  undo: null as { result: number; entries: UndoEntry[] } | null,
+});
+watch(() => props.outcome, () => {
+  rep.undo = null;
+  rep.status = '';
+  rep.cells = null;
+  rep.column = null;
+  if (rep.scope !== 'all') rep.scope = 'all';
+});
+watch(active, () => { rep.undo = null; rep.status = ''; });
+watch(pending, (p) => { if (!p) rep.undo = null; });
+const replaceKey = computed(() => bindingLabel('results.replace'));
+/** Why this result's cells can't be replaced (the same rules as typing in them). */
+const replaceReason = computed<string | null>(() => {
+  if (applying.value) return t('results:replace.saving');
+  if (canEdit.value) return null;
+  return noEditReason.value ?? t('results:replace.readOnly');
+});
+const scopeColumnName = computed(() => (rep.column !== null ? current.value?.columns[rep.column]?.name ?? '' : ''));
+
+function openReplace() {
+  if (!current.value || view.value !== 'table') return;
+  const fresh = !finder.open || !finder.text;
+  finder.show();
+  rep.open = true;
+  // A block of cells selected: the replace starts in it.
+  const blocks = grid.value?.selectedBlocks() ?? null;
+  if (blocks) chooseScope('selection', blocks);
+  nextTick(() => (fresh ? searchBar.value?.focus() : searchBar.value?.focusReplace()));
+}
+function toggleReplace() {
+  if (rep.open) rep.open = false;
+  else openReplace();
+}
+const unregisterReplace = registerCommand('results.replace', openReplace, () => !!current.value && view.value === 'table' && !!root.value?.contains(document.activeElement));
+onBeforeUnmount(() => { unregisterReplace(); rep.busy?.cancel?.(); });
+
+/** The scope, and what it means taken now: the active cell's column, or the
+ *  grid's selection (its rows as the result's, through "Solo filas"). */
+function chooseScope(scope: ReplaceScope, given?: Blocks | null) {
+  rep.scope = scope;
+  rep.status = '';
+  rep.error = false;
+  if (scope === 'column') {
+    const a = grid.value?.activeCell();
+    rep.column = a ? a.c : finder.scope ?? finder.at?.c ?? null;
+  } else if (scope === 'selection') {
+    let blocks = given ?? grid.value?.selectedBlocks() ?? null;
+    const a = grid.value?.activeCell();
+    if (!blocks && a) blocks = [{ from: a.r, to: a.r, cols: [a.c] }];
+    const v = searchView.value;
+    const rowAt = v ? (p: number) => v[p] ?? -1 : undefined;
+    const areas = (blocks ?? []).map((b) => ({ ...b, rowAt }));
+    rep.cells = blocks ? markRaw({ areas, size: areaSize(areas), toView: (row: number) => placeIn(v, row) }) : null;
+  }
+}
+/** The match at result row `row`, column `c` is one the scope covers. */
+function inScope(row: number, c: number): boolean {
+  if (rep.scope === 'column') return c === rep.column;
+  if (rep.scope === 'selection') {
+    const s = rep.cells;
+    if (!s) return false;
+    const p = s.toView(row);
+    return p >= 0 && s.areas.some((a) => p >= a.from && p <= a.to && a.cols.includes(c));
+  }
+  return true;
+}
+/** The scope's cells in a result of `rows` rows. */
+function scopeAreas(rows: number): Area[] | null {
+  const cols = finder.searched;
+  if (rep.scope === 'all') return rows ? [{ from: 0, to: rows - 1, cols }] : [];
+  if (rep.scope === 'column') return rep.column === null ? null : rows && cols.includes(rep.column) ? [{ from: 0, to: rows - 1, cols: [rep.column] }] : [];
+  return rep.cells?.areas ?? null;
+}
+
+function replacePass(areas: Area[]): ReplacePass | null {
+  const r = current.value;
+  const i = active.value;
+  const re = finder.re;
+  if (!r || typeof i !== 'number' || !re) return null;
+  const known = hints.value;
+  const plans = r.columns.map((col, c) => {
+    const h = known?.[c];
+    const values = h?.kind === 'enum' ? h.values : null;
+    return columnPlan(col, { readOnly: !!readOnlyColumns.value[c], values, multi: h?.kind === 'enum' && h.multi });
+  });
+  const raw = toRaw(edits[i] ?? {}) as Edits;
+  return {
+    rows: r.rows, edits: raw, deleted: currentDeletes.value, plans, types: r.columns.map((c) => c.type_name),
+    replacer: replacer(re, rep.text, finder.regex), areas,
+    isBytes: (row, c) => !!raw[row] && !!bytesCells.get(raw[row])?.has(c),
+  };
+}
+/** The replacements as the current result's pending edits; how to undo them. */
+function writeChanges(changes: Change[]): UndoEntry[] {
+  const i = active.value as number;
+  const r = current.value!;
+  const next: Edits = { ...(toRaw(edits[i] ?? {}) as Edits) };
+  const undo = applyChanges(next, r.rows, changes);
+  // A replaced cell holds text now, not the bytes of a file loaded into it.
+  for (const ch of changes) { const row = next[ch.r]; if (row) bytesCells.get(row)?.delete(ch.c); }
+  if (Object.keys(next).length) edits[i] = next;
+  else delete edits[i];
+  return undo;
+}
+
+const reasonText = (why: SkipReason, n = 1) => t(`results:replace.reason.${why}`, { count: n, n: n.toLocaleString(locale()) });
+/** "12 sin cambiar: 10 no son texto y 2 son NULL", or ''. */
+function skippedText(tally: ReplaceTally): string {
+  const parts = SKIP_REASONS.flatMap((why) => (tally.skipped[why] ? [reasonText(why, tally.skipped[why])] : []));
+  if (!parts.length) return '';
+  const n = Object.values(tally.skipped).reduce((a, b) => a + (b ?? 0), 0);
+  return t('results:replace.skipped', { count: n, n: n.toLocaleString(locale()), list: listOf(parts) });
+}
+function say(text: string, error = false) {
+  rep.status = text;
+  rep.error = error;
+}
+
+/** Reveals the next match the scope covers from `first` (going on with
+ *  the search's next ones); null when there's none. */
+function nextInScope(first: Spot | null): Spot | null {
+  let s = first;
+  for (let n = 0; s && n <= finder.total; n++) {
+    if (inScope(finder.rowOf(s), s.c)) {
+      const p = toView(finder.rowOf(s));
+      if (p >= 0) grid.value?.goTo(p, s.c);
+      return s;
+    }
+    s = finder.go(1);
+  }
+  return null;
+}
+
+/** "Reemplazar": the match the search is on, then on to the next one. With
+ *  none (or one outside the scope), it goes to the next one first. */
+async function replaceOne() {
+  if (replaceReason.value || rep.busy || !finder.re) return;
+  if (finder.busy || finder.needle !== finder.text) { finder.afterSearch(() => { void replaceOne(); }); return; }
+  const s = finder.at;
+  if (!s || !inScope(finder.rowOf(s), s.c)) {
+    if (!nextInScope(finder.go(1))) say(finder.total ? t('results:replace.noneInScope') : t('results:tree.noMatches'));
+    return;
+  }
+  const row = finder.rowOf(s);
+  await ensureHints();
+  const pass = replacePass([{ from: row, to: row, cols: [s.c] }]);
+  const res = pass && (await runReplace(pass, { collect: true }));
+  if (!res) return;
+  const why = SKIP_REASONS.find((x) => res.tally.skipped[x]);
+  say(why ? t('results:replace.cellSkipped', { reason: t(`results:replace.why.${why}`) }) : '');
+  if (res.changes.length) writeChanges(res.changes);
+  // On to the next match once the search sees the new value.
+  finder.goAfter(row, s.c, (next) => {
+    if (!nextInScope(next) && !why) say(t('results:replace.noMore'));
+  });
+}
+
+/** Can a cut result be read whole again here (its query, one database)? */
+const canReadWhole = computed(() => !!props.source && !props.source.notebookTab && !props.multiExport && !!exportSource.value);
+/** Reads the current result whole, after asking; false when it didn't. */
+async function loadWhole(): Promise<boolean> {
+  const o = props.outcome;
+  const r = current.value;
+  const i = active.value;
+  const src = props.source;
+  const from = exportSource.value;
+  if (!o || !r || typeof i !== 'number') return false;
+  const shown = r.rows.length.toLocaleString(locale());
+  if (!canReadWhole.value || !src || !from) {
+    say(t('results:replace.cutCantRead', { shown }), true);
+    return false;
+  }
+  try {
+    await confirmBox(t('results:replace.cutConfirm', { shown, total: totalText(r) }), t('results:replace.all'), {
+      confirmButtonText: t('results:replace.readAll'), cancelButtonText: t('common:cancel'), type: 'info',
+    });
+  } catch { return false; }
+  const sqlOf = (k: number) => props.resultSql?.[k] ?? src.sql;
+  const set = o.results.slice(0, i).filter((x, k) => x.statement === r.statement && sqlOf(k) === sqlOf(i)).length;
+  const readId = crypto.randomUUID();
+  let stopped = false;
+  rep.busy = { label: t('results:replace.reading'), cancel: () => { stopped = true; void cancelWholeRead(readId).catch(() => {}); } };
+  try {
+    const whole = await readWholeResult(
+      { readId, connectionId: from.connectionId, database: from.database, sql: from.sql, statement: r.statement ?? null, set, resultIndex: from.resultIndex },
+      (n) => { if (rep.busy) rep.busy.label = t('results:replace.readingRows', { count: n, rows: n.toLocaleString(locale()) }); },
+    );
+    if (!whole || stopped || props.outcome !== o || active.value !== i) return false;
+    adoptWhole(i, r, whole);
+    return true;
+  } catch (e) {
+    say(t('results:replace.readFailed', { error: errorMessage(e) }), true);
+    return false;
+  } finally {
+    rep.busy = null;
+  }
+}
+/** The whole result takes the cut one's place in the grid (as if "Filas
+ *  máx." had been "Todas"): its pending edits and deletions follow their
+ *  rows by key, a local sort is applied again. */
+function adoptWhole(i: number, r: StatementResult, whole: StatementResult) {
+  takeRowKeys(whole);
+  let rows = props.localRows ? props.localRows(r.columns, whole.rows) : whole.rows;
+  const keys = localSort[i];
+  if (keys?.length) {
+    const sorted = sortRows(rows, r.columns, keys);
+    arrived.moved(rows, sorted);
+    rows = sorted;
+  }
+  const s = setup.value as EditSetup;
+  const dialect = props.dialect ?? '';
+  const keyOf = (row: Cell[]) => JSON.stringify(rowKey(r.columns, row, s, dialect, editDriverId.value, exactKeys));
+  const marked = [...new Set([...Object.keys(edits[i] ?? {}).map(Number), ...(deletes[i] ?? [])])];
+  const to = remapRows(r.rows, rows, marked, keyOf);
+  const lost = marked.filter((k) => !to.has(k)).length;
+  if (edits[i]) {
+    const moved = Object.entries(toRaw(edits[i])).flatMap(([k, v]) => (to.has(Number(k)) ? [[to.get(Number(k))!, v] as const] : []));
+    edits[i] = Object.fromEntries(moved);
+  }
+  if (deletes[i]) deletes[i] = new Set([...deletes[i]].flatMap((k) => (to.has(k) ? [to.get(k)!] : [])));
+  r.rows = rows;
+  r.truncated = false;
+  r.total_rows = rows.length;
+  r.total_exact = true;
+  forget(i);
+  rep.undo = null;
+  sortTick.value++;
+  if (lost) ElMessage.warning({ message: t('results:replace.lost', { count: lost }), duration: 5000 });
+}
+
+/** "Reemplazar todo": counts first (and says what it skips and why), then,
+ *  confirmed, every replacement becomes a pending edit. */
+async function replaceAll() {
+  if (replaceReason.value || rep.busy || !finder.re) return;
+  say('');
+  let r = current.value;
+  const i = active.value;
+  if (!r || typeof i !== 'number') return;
+  if (r.truncated && rep.scope !== 'selection') {
+    if (!(await loadWhole())) return;
+    r = current.value;
+    if (!r) return;
+  }
+  await ensureHints();
+  const areas = scopeAreas(r.rows.length);
+  const pass = areas && replacePass(areas);
+  if (!pass) { say(t('results:replace.noScope'), true); return; }
+  let stopped = false;
+  const fmt = (x: number) => x.toLocaleString(locale(), { style: 'percent' });
+  rep.busy = { label: t('results:replace.counting', { percent: fmt(0) }), cancel: () => { stopped = true; } };
+  const res = await runReplace(pass, {
+    collect: true,
+    cancelled: () => stopped || current.value !== r,
+    onProgress: (done, total) => { if (rep.busy) rep.busy.label = t('results:replace.counting', { percent: fmt(total ? done / total : 1) }); },
+  });
+  rep.busy = null;
+  if (!res) return;
+  const { tally, changes } = res;
+  const skipped = skippedText(tally);
+  if (!changes.length) { say([t('results:replace.noChanges'), skipped].filter(Boolean).join(' · ')); return; }
+  const fmtN = (x: number) => x.toLocaleString(locale());
+  try {
+    await confirmBox(
+      [t('results:replace.confirm', { count: tally.changed, n: fmtN(tally.changed), rows: tally.rows, r: fmtN(tally.rows) }), skipped].filter(Boolean).join('\n'),
+      t('results:replace.all'),
+      { confirmButtonText: t('results:replace.all'), cancelButtonText: t('common:cancel') },
+    );
+  } catch { return; }
+  if (current.value !== r || active.value !== i || replaceReason.value) return;
+  const undo = writeChanges(changes);
+  rep.undo = { result: i, entries: undo };
+  say([t('results:replace.done', { count: tally.changed, n: fmtN(tally.changed), rows: tally.rows, r: fmtN(tally.rows) }), skipped].filter(Boolean).join(' · '));
+}
+/** Undoes the last "Reemplazar todo" (cells edited since keep their edit). */
+function undoReplace() {
+  const u = rep.undo;
+  if (!u || active.value !== u.result || applying.value) return;
+  const next: Edits = { ...(toRaw(edits[u.result] ?? {}) as Edits) };
+  undoChanges(next, u.entries);
+  if (Object.keys(next).length) edits[u.result] = next;
+  else delete edits[u.result];
+  rep.undo = null;
+  say(t('results:replace.undone'));
+}
+
 // ⌘S (Ctrl+S on Windows / Linux) is "Guardar": the review dialog, when this
 // pane is the visible one and its grid has pending edits. Inside the SQL
 // editor ⌘S saves the query (CodeEditor), and with a dialog open (the
@@ -1522,8 +1840,19 @@ defineExpose({ busy, capture });
         :s="finder"
         :columns="current.columns.length"
         :loaded="current.truncated ? current.rows.length : null"
+        :r="rep"
+        :replace-reason="replaceReason"
+        :replace-key="replaceKey"
+        :scope-column="scopeColumnName"
         @go="goMatch"
         @close="finder.close()"
+        @toggle-replace="toggleReplace"
+        @replace-text="(v: string) => { rep.text = v; }"
+        @scope="(x: ReplaceScope) => chooseScope(x)"
+        @replace-one="replaceOne"
+        @replace-all="replaceAll"
+        @undo-replace="undoReplace"
+        @stop="rep.busy?.cancel?.()"
       />
       <ChartView
         v-if="view === 'chart'"

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Find and replace in results:** Ctrl+H (⌥⌘F on macOS) adds a replace row to the grid's search, with match case, whole cell and regular expressions ($1, $&…), over all columns, the current column or the selected cells. Replacements become pending changes like typed edits, written only with Save; Replace all counts first, covers every row of the result (a cut one is read again, read-only), and leaves non-text, NULL, binary and would-be-invalid cells as they are, saying how many and why.
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

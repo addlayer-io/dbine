@@ -54,7 +54,8 @@
       "checkSyntax": "구문 검사"
     },
     "results": {
-      "export": "결과 내보내기…"
+      "export": "결과 내보내기…",
+      "replace": "결과에서 바꾸기"
     }
   }
 }
