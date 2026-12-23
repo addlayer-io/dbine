@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}} вказує на іншу копію DBine.",
     "cliForeign": "У {{link}} уже є інша програма: DBine її не замінює.",
     "cliConfirmInstall": "DBine створить {{link}}, що вказує на {{app}}. macOS може запитати пароль адміністратора.",
-    "cliConfirmRemove": "DBine видалить {{link}}."
+    "cliConfirmRemove": "DBine видалить {{link}}.",
+    "dockerDetect": "Виявляти бази даних у Docker під час запуску",
+    "dockerDetectHelp": "Під час відкриття DBine шукає бази даних у запущених локальних контейнерах (Docker, Podman…) і пропонує імпортувати ті, що ще не збережені."
   },
   "sync": {
     "folderDialogTitle": "Тека для резервної копії DBine",

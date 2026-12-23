@@ -300,3 +300,4 @@ search.json:kindJson
 diagram.json:saved.defaultName
 configCompare.json:source.snapshot
 configCompare.json:col.restart
+importConnections.json:docker.port

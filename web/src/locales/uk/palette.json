@@ -7,7 +7,9 @@
       "newNotebook": "Новий блокнот",
       "closeOtherTabs": "Закрити інші вкладки",
       "closeAllTabs": "Закрити всі вкладки",
-      "togglePinTab": "Закріпити або відкріпити вкладку"
+      "togglePinTab": "Закріпити або відкріпити вкладку",
+      "importConnections": "Імпортувати підключення…",
+      "detectDocker": "Знайти бази даних у Docker…"
     },
     "palette": {
       "open": "Показати всі команди"

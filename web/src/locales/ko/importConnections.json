@@ -4,7 +4,8 @@
     "ssmsHint": "등록된 서버, 연결 기록(UserSettings.xml) 또는 내보낸 .regsrvr",
     "pasteUrls": "URL 붙여넣기",
     "found": "이 컴퓨터에서 찾음",
-    "notFound": "찾을 수 없음: 위치를 선택하세요"
+    "notFound": "찾을 수 없음: 위치를 선택하세요",
+    "dockerHint": "실행 중인 컨테이너의 데이터베이스"
   },
   "urlsPlaceholder": "한 줄에 하나씩: postgres://user:password@host:5432/db, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=db;User Id=… 또는 SQLite 파일 경로",
   "read": "읽기",
@@ -40,5 +41,18 @@
     "viewAndImport": "보고 가져오기…"
   },
   "importedWithFolders_other": "연결 {{count}}개와 $t(importConnections:folders, {\"count\": {{folders}} })를 가져왔습니다",
-  "folders_other": "폴더 {{count}}개"
+  "folders_other": "폴더 {{count}}개",
+  "docker": {
+    "title": "다음 로컬 데이터베이스가 감지되었습니다",
+    "found": "이 데이터베이스는 이 컴퓨터의 컨테이너에서 실행 중이며 아직 DBine에 없습니다:",
+    "question": "DBine으로 가져오시겠습니까?",
+    "hint": "“Docker” 폴더에 저장되며, 컨테이너 변수의 비밀번호는 시스템 키체인에 보관됩니다.",
+    "selectAll": "모두 선택",
+    "container": "컨테이너",
+    "image": "이미지",
+    "port": "포트",
+    "dontAsk": "이 항목은 다시 묻지 않기",
+    "reread": "다시 읽기",
+    "none": "포트가 게시된 실행 중인 컨테이너에 데이터베이스가 없습니다."
+  }
 }

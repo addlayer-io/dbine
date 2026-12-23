@@ -4,7 +4,8 @@
     "ssmsHint": "Zarejestrowane serwery, historia połączeń (UserSettings.xml) lub wyeksportowany plik .regsrvr",
     "pasteUrls": "Wklej adresy URL",
     "found": "Znaleziono na tym komputerze",
-    "notFound": "Nie znaleziono: wybierz lokalizację"
+    "notFound": "Nie znaleziono: wybierz lokalizację",
+    "dockerHint": "Bazy danych w działających kontenerach"
   },
   "urlsPlaceholder": "Po jednym w wierszu: postgres://uzytkownik:haslo@host:5432/baza, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=baza;User Id=…, lub ścieżka pliku SQLite",
   "read": "Odczytaj",
@@ -52,5 +53,18 @@
   "folders_one": "{{count}} folder",
   "folders_few": "{{count}} foldery",
   "folders_many": "{{count}} folderów",
-  "folders_other": "{{count}} folderu"
+  "folders_other": "{{count}} folderu",
+  "docker": {
+    "title": "Wykryto te lokalne bazy danych",
+    "found": "Te bazy danych działają w kontenerach na tym komputerze i nie ma ich jeszcze w DBine:",
+    "question": "Czy chcesz je zaimportować do DBine?",
+    "hint": "Trafią do folderu „Docker”; hasła ze zmiennych kontenera są przechowywane w pęku kluczy systemu.",
+    "selectAll": "Zaznacz wszystkie",
+    "container": "Kontener",
+    "image": "Obraz",
+    "port": "Port",
+    "dontAsk": "Nie pytaj ponownie o te bazy",
+    "reread": "Odczytaj ponownie",
+    "none": "Brak baz danych w działających kontenerach z opublikowanym portem."
+  }
 }

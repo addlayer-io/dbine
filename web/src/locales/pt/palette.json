@@ -7,7 +7,9 @@
       "newNotebook": "Novo notebook",
       "closeOtherTabs": "Fechar as outras abas",
       "closeAllTabs": "Fechar todas as abas",
-      "togglePinTab": "Fixar ou desafixar a aba"
+      "togglePinTab": "Fixar ou desafixar a aba",
+      "importConnections": "Importar conexões…",
+      "detectDocker": "Detectar bancos de dados no Docker…"
     },
     "palette": {
       "open": "Mostrar todos os comandos"

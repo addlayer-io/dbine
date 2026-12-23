@@ -2,6 +2,7 @@
 import { ensureConnectedOrTell } from '../composables/connectionGate';
 import ImportConnectionsDialog from './ImportConnectionsDialog.vue';
 import ImportSuggestion from './ImportSuggestion.vue';
+import DockerSuggestion from './DockerSuggestion.vue';
 import SampleDatabases from './SampleDatabases.vue';
 import SupportReminder from './SupportReminder.vue';
 import TelemetryConsent from './TelemetryConsent.vue';
@@ -1978,11 +1979,6 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
   lastClick = { id: n.id, at: now };
   open(n, !dbl);
 }
-
-/** "Importar conexiones" is open. */
-const importing = ref(false);
-/** The tool the first-run suggestion found, to open the dialog on it. */
-const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio' | 'ssms' | null>(null);
 </script>
 
 <template>
@@ -2000,7 +1996,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
         <button :aria-label="$t('explorer:header.newFolder')" class="ide-icon-btn" :title="$t('explorer:header.newFolder')" @click="ui.newFolder(null)">
           <el-icon><ei-folder-add /></el-icon>
         </button>
-        <button :aria-label="$t('explorer:header.importConnections')" class="ide-icon-btn" :title="$t('explorer:header.importConnections')" @click="importing = true">
+        <button :aria-label="$t('explorer:header.importConnections')" class="ide-icon-btn" :title="$t('explorer:header.importConnections')" @click="ui.openImportConnections()">
           <el-icon><ei-download /></el-icon>
         </button>
       </template>
@@ -2233,9 +2229,10 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
     <Teleport to="body">
       <div v-if="tip" class="ex-tip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     </Teleport>
-    <ImportConnectionsDialog v-if="importing" :initial-source="importSource" @close="importing = false; importSource = null" />
+    <ImportConnectionsDialog v-if="ui.importConnections" :initial-source="ui.importConnections.source" @close="ui.closeImportConnections()" />
     <SampleDatabases />
-    <ImportSuggestion @import="(s) => { importSource = s; importing = true; }" />
+    <ImportSuggestion @import="(s) => ui.openImportConnections(s)" />
+    <DockerSuggestion />
     <SupportReminder />
     <TelemetryConsent />
     <UpdateNotice />

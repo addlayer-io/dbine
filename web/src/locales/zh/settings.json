@@ -81,7 +81,9 @@
     "cliOtherCopy": "{{link}} 指向另一个 DBine 副本。",
     "cliForeign": "{{link}} 处已有其他程序：DBine 不会替换它。",
     "cliConfirmInstall": "DBine 将创建指向 {{app}} 的 {{link}}。macOS 可能会要求输入管理员密码。",
-    "cliConfirmRemove": "DBine 将删除 {{link}}。"
+    "cliConfirmRemove": "DBine 将删除 {{link}}。",
+    "dockerDetect": "启动时检测 Docker 中的数据库",
+    "dockerDetectHelp": "打开 DBine 时，会查找正在运行的本地容器（Docker、Podman…）中的数据库，并提议导入尚未保存的数据库。"
   },
   "sync": {
     "folderDialogTitle": "DBine 备份文件夹",

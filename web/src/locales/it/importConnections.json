@@ -4,7 +4,8 @@
     "ssmsHint": "Server registrati, la cronologia delle connessioni (UserSettings.xml) o un .regsrvr esportato",
     "pasteUrls": "Incolla URL",
     "found": "Trovato su questo computer",
-    "notFound": "Non trovato: scegli la posizione"
+    "notFound": "Non trovato: scegli la posizione",
+    "dockerHint": "Database in container in esecuzione"
   },
   "urlsPlaceholder": "Una per riga: postgres://utente:password@host:5432/database, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=database;User Id=…, o il percorso di un file SQLite",
   "read": "Leggi",
@@ -48,5 +49,18 @@
   "importedWithFolders_other": "{{count}} connessioni importate e $t(importConnections:folders, {\"count\": {{folders}} })",
   "folders_one": "{{count}} cartella",
   "folders_many": "{{count}} cartelle",
-  "folders_other": "{{count}} cartelle"
+  "folders_other": "{{count}} cartelle",
+  "docker": {
+    "title": "Sono stati rilevati questi database locali",
+    "found": "Questi database sono in esecuzione in container su questo computer e non sono ancora in DBine:",
+    "question": "Vuoi importarli in DBine?",
+    "hint": "Vengono salvati nella cartella “Docker”; le password delle variabili del container restano nel portachiavi di sistema.",
+    "selectAll": "Seleziona tutti",
+    "container": "Container",
+    "image": "Immagine",
+    "port": "Porta",
+    "dontAsk": "Non chiedere più per questi",
+    "reread": "Rileggi",
+    "none": "Nessun database in container in esecuzione con una porta pubblicata."
+  }
 }

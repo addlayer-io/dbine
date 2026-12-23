@@ -18,6 +18,9 @@ export interface RevealRequest {
 }
 let revealSeq = 0;
 
+/** Where "Importar conexiones" reads from (ImportConnectionsDialog). */
+export type ImportSource = 'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio' | 'ssms' | 'url' | 'docker';
+
 /** The left sidebar's views (the activity bar's buttons). */
 export type SidebarView = 'explorer' | 'projects' | 'library' | 'history' | 'scheduled' | 'search';
 
@@ -43,6 +46,8 @@ export const useUiStore = defineStore('ui', {
     /** Bumped when a cloud restore replaced the local state: views reload. */
     syncSeq: 0,
     dbDialog: null as { kind: 'script' | 'import' | 'run'; connectionId: string; database: string } | null,
+    /** "Importar conexiones" open, on this source (`null`: the first one found). */
+    importConnections: null as { source: ImportSource | null } | null,
   }),
   actions: {
     openSettings(section: 'general' | 'sync' | 'drivers' | 'ai' | 'mcp' | 'devices' | 'mail' | 'lint' | 'format' | 'snippets' | 'shortcuts' | 'maps' | 'notebooks' | 'secrets' | 'sshProfiles' | 'lineageSources' = 'general') { this.settingsSection = section; },
@@ -66,6 +71,8 @@ export const useUiStore = defineStore('ui', {
       this.dbDialog = { kind, connectionId, database };
     },
     closeDbDialog() { this.dbDialog = null; },
+    openImportConnections(source: ImportSource | null = null) { this.importConnections = { source }; },
+    closeImportConnections() { this.importConnections = null; },
   },
 });
 

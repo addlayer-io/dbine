@@ -21,6 +21,7 @@ import { driversApi, type DriverPackage } from '../api/drivers';
 import { syncApi, type LocalBackup, type ProviderKind, type RemoteInfo, type SyncAction } from '../api/sync';
 import { COPY_FORMATS, type CopyFormat } from '../composables/copyFormats';
 import { TELEMETRY_CONSENT, trackAppStarted } from '../composables/telemetry';
+import { DOCKER_AUTO } from '../composables/dockerDetect';
 import { useSettingsStore } from '../stores/settings';
 import { useConnectionsStore } from '../stores/connections';
 import { powerbiAdminApi } from '../api/powerbiAdmin';
@@ -249,6 +250,11 @@ async function clearLineageCache() {
 const groupBySchema = computed({
   get: () => settings.get<boolean>('explorer.groupBySchema', true),
   set: (v) => settings.set('explorer.groupBySchema', v),
+});
+/** Look for databases in local containers at startup (DockerSuggestion). */
+const dockerDetect = computed({
+  get: () => settings.get<boolean>(DOCKER_AUTO, true),
+  set: (v) => settings.set(DOCKER_AUTO, v),
 });
 /** A system notification when a long editor query ends with DBine not in
  *  front (src-tauri/src/query_notice.rs); the phones use the same time. */
@@ -707,6 +713,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div v-for="c in powerBiConnections" :key="c.id" class="st-row">
           <div><strong>{{ $t('settings:general.lineagePbiAdminConnection', { name: c.name }) }}</strong></div>
           <el-button :loading="authorizing === c.id" :disabled="!lineagePbiAdminScan" @click="authorizePbiAdmin(c.id)">{{ $t('settings:general.lineagePbiAdminAuthorize') }}</el-button>
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('settings:general.dockerDetect') }}</strong><span>{{ $t('settings:general.dockerDetectHelp') }}</span></div>
+          <el-switch v-model="dockerDetect" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('telemetry:settings.label') }}</strong><span>{{ $t('telemetry:settings.help') }}</span></div>

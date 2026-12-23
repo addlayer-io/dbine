@@ -4,7 +4,8 @@
     "ssmsHint": "Registrierte Server, der Verbindungsverlauf (UserSettings.xml) oder eine exportierte .regsrvr-Datei",
     "pasteUrls": "URLs einfügen",
     "found": "Auf diesem Rechner gefunden",
-    "notFound": "Nicht gefunden: Speicherort wählen"
+    "notFound": "Nicht gefunden: Speicherort wählen",
+    "dockerHint": "Datenbanken in laufenden Containern"
   },
   "urlsPlaceholder": "Eine pro Zeile: postgres://user:password@host:5432/db, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=db;User Id=…, oder der Pfad einer SQLite-Datei",
   "read": "Lesen",
@@ -44,5 +45,18 @@
   "importedWithFolders_one": "{{count}} Verbindung importiert und $t(importConnections:folders, {\"count\": {{folders}} })",
   "importedWithFolders_other": "{{count}} Verbindungen importiert und $t(importConnections:folders, {\"count\": {{folders}} })",
   "folders_one": "{{count}} Ordner",
-  "folders_other": "{{count}} Ordner"
+  "folders_other": "{{count}} Ordner",
+  "docker": {
+    "title": "Diese lokalen Datenbanken wurden erkannt",
+    "found": "Diese Datenbanken laufen in Containern auf diesem Rechner und sind noch nicht in DBine:",
+    "question": "Möchten Sie sie in DBine importieren?",
+    "hint": "Sie landen im Ordner „Docker“; die Passwörter aus den Variablen des Containers werden im Systemschlüsselbund gespeichert.",
+    "selectAll": "Alle auswählen",
+    "container": "Container",
+    "image": "Image",
+    "port": "Port",
+    "dontAsk": "Für diese nicht mehr fragen",
+    "reread": "Erneut lesen",
+    "none": "Keine Datenbanken in laufenden Containern mit veröffentlichtem Port."
+  }
 }

@@ -618,3 +618,5 @@ configCompare.json:col.kind
 configCompare.json:export.fileName
 configCompare.json:col.extension
 backend: (versión {0})
+importConnections.json:docker.image
+importConnections.json:docker.port
