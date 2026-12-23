@@ -27,9 +27,10 @@ const INGEST_URL: &str = "https://us.aptabase.com/api/v0/events";
 const SESSION_IDLE: Duration = Duration::from_secs(4 * 60 * 60);
 
 /// The workbench modules `module_opened` can name: every tab kind of the UI
-/// (`web/src/stores/tabs.ts`) and the side panels that aren't tabs. A tab
-/// kind missing here is dropped without a trace, so a test checks that each
-/// one in tabs.ts is listed.
+/// (`web/src/stores/tabs.ts`), the side panels that aren't tabs and the
+/// dialogs the UI counts (`DialogModule` in `web/src/composables/
+/// telemetry.ts`). One missing here is dropped without a trace, so tests
+/// check each of them is listed.
 const MODULES: &[&str] = &[
     "query",
     "object",
@@ -66,6 +67,8 @@ const MODULES: &[&str] = &[
     "history",
     "scheduled",
     "findInFiles",
+    // dialogs
+    "dockerDetect",
 ];
 
 /// What `feature_used` can name: an action done, not a screen opened.
@@ -79,6 +82,8 @@ const FEATURES: &[&str] = &[
     // A sample database connected, and the sample tour opened.
     "sample_opened",
     "sample_tour",
+    // Connections imported from local containers (Docker).
+    "docker_import",
 ];
 
 /// The kind of AI provider an `ai_message` used (never the model or the text).
@@ -531,6 +536,33 @@ mod feature_tests {
                 MODULES.contains(&module),
                 "side panel `{view}` isn't in MODULES"
             );
+        }
+    }
+
+    /// The dialogs the UI counts (`DialogModule`, such as the Docker offer)
+    /// and the features it reports (`Feature`), both in telemetry.ts.
+    #[test]
+    fn every_dialog_and_feature_the_ui_names_is_listed() {
+        let ts = include_str!("../../../web/src/composables/telemetry.ts");
+        let union = |name: &str| -> Vec<&str> {
+            let decl = format!("export type {name} =");
+            ts.lines()
+                .find_map(|l| l.trim().strip_prefix(decl.as_str()))
+                .unwrap_or_else(|| panic!("{name} in telemetry.ts"))
+                .split('\'')
+                .skip(1)
+                .step_by(2)
+                .collect()
+        };
+        let dialogs = union("DialogModule");
+        assert!(dialogs.contains(&"dockerDetect"), "{dialogs:?}");
+        for d in dialogs {
+            assert!(MODULES.contains(&d), "dialog `{d}` isn't in MODULES");
+        }
+        let features = union("Feature");
+        assert!(features.contains(&"docker_import"), "{features:?}");
+        for f in features {
+            assert!(FEATURES.contains(&f), "feature `{f}` isn't in FEATURES");
         }
     }
 

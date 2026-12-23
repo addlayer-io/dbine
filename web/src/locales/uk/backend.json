@@ -23328,5 +23328,9 @@
   "La conexión ya no existe.": "З'єднання більше не існує.",
   "La sentencia ya no devuelve ese resultado.": "Інструкція більше не повертає цей результат.",
   "No se encontró la sentencia de este resultado.": "Інструкцію цього результату не знайдено.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Загальна кількість підраховується лише для запиту, який тільки читає."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Загальна кількість підраховується лише для запиту, який тільки читає.",
+  "Docker": "Docker",
+  "Podman": "Podman",
+  "no se encontró Docker ni Podman en esta máquina": "на цьому комп'ютері не знайдено ні Docker, ні Podman",
+  "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer": "Docker не відповідає; запустіть Docker Desktop або ваше середовище виконання контейнерів і прочитайте знову"
 }

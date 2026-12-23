@@ -1,11 +1,16 @@
-//! Import connections from DBeaver and DbGate: find their files, list what's
-//! there (without secrets) and save the chosen ones. Passwords stay in the
-//! backend: they go from the other tool's file straight to the keychain.
+//! Import connections from other tools, pasted URLs and the databases
+//! running in local containers: find them, list what's there (without
+//! secrets) and save the chosen ones. Passwords stay in the backend: they go
+//! from the other tool's file (or the container's variables) straight to the
+//! keychain.
+
+mod docker;
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::{driver_info, extract_secrets, AppState};
 use dbine_core::conn_import::{self, Candidate, Source};
 use dbine_core::{secrets, ConnectionFolder, SavedConnection};
+use dbine_driver::ConnectionConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -83,15 +88,15 @@ fn location(source: Source, path: Option<String>) -> CommandResult<PathBuf> {
 }
 
 /// Candidates whose engine isn't in this build count as unsupported.
-fn read(
+async fn read(
     source: Source,
     path: Option<String>,
     text: Option<String>,
 ) -> CommandResult<conn_import::Found> {
-    let mut found = if source == Source::Url {
-        conn_import::read_text(text.as_deref().unwrap_or(""))
-    } else {
-        conn_import::read(source, &location(source, path)?)?
+    let mut found = match source {
+        Source::Url => conn_import::read_text(text.as_deref().unwrap_or("")),
+        Source::Docker => read_docker().await?,
+        _ => conn_import::read(source, &location(source, path)?)?,
     };
     for c in &mut found.candidates {
         if c.unsupported.is_none() && driver_info(&c.config.driver).is_err() {
@@ -100,8 +105,28 @@ fn read(
                 c.config.driver
             ));
         }
+        // A container's TLS, by the driver's own options.
+        if let (Some(want), Ok(info)) = (c.local_tls, driver_info(&c.config.driver)) {
+            conn_import::docker::set_local_tls(&mut c.config, &info.fields, want);
+        }
     }
     Ok(found)
+}
+
+async fn read_docker() -> CommandResult<conn_import::Found> {
+    match docker::running().await {
+        Ok(r) => Ok(conn_import::docker::found(
+            &r.label,
+            conn_import::docker::candidates(&r.containers, r.remote.as_deref()),
+        )),
+        Err(docker::Unavailable::NotInstalled) => Err(CommandError::BadRequest(
+            "no se encontró Docker ni Podman en esta máquina".into(),
+        )),
+        Err(docker::Unavailable::NotRunning) => Err(CommandError::BadRequest(
+            "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer"
+                .into(),
+        )),
+    }
 }
 
 fn same_place(a: &dbine_driver::ConnectionConfig, b: &dbine_driver::ConnectionConfig) -> bool {
@@ -112,13 +137,53 @@ fn same_place(a: &dbine_driver::ConnectionConfig, b: &dbine_driver::ConnectionCo
         && a.username.as_deref().unwrap_or("") == b.username.as_deref().unwrap_or("")
 }
 
+/// Where a connection points, for telling a container already saved: its
+/// endpoint (`localhost:5432`), with this machine's names as `localhost`
+/// and the driver's default port for none.
+fn local_target(c: &ConnectionConfig) -> String {
+    let default = driver_info(&c.driver).map(|i| i.default_port).unwrap_or(0);
+    let target = match c.option("endpoint_url") {
+        Some(url) => url.to_string(),
+        // A URL (libSQL, Cosmos DB) carries its own port.
+        None if c.host.contains("://") || (c.port == 0 && default == 0) => c.host.clone(),
+        None => format!("{}:{}", c.host.trim(), c.port_or(default)),
+    };
+    let t = target.trim().to_ascii_lowercase();
+    let t = t.split_once("://").map(|(_, r)| r).unwrap_or(&t);
+    let t = t.trim_end_matches('/');
+    for local in ["127.0.0.1", "[::1]", "::1", "0.0.0.0"] {
+        if let Some(rest) = t.strip_prefix(local) {
+            if rest.is_empty() || rest.starts_with(':') {
+                return format!("localhost{rest}");
+            }
+        }
+    }
+    t.to_string()
+}
+
+/// A saved connection to the same engine at the same host and port as the
+/// container (not through an SSH tunnel, whose `localhost` is another
+/// machine's).
+fn same_container(saved: &ConnectionConfig, c: &ConnectionConfig) -> bool {
+    saved.driver == c.driver
+        && !crate::tunnels::enabled(saved)
+        && local_target(saved) == local_target(c)
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn import_connections_scan(
     state: State<'_, AppState>,
     args: ScanArgs,
 ) -> CommandResult<ScanResult> {
-    let found = read(args.source, args.path, args.text)?;
+    let found = read(args.source, args.path, args.text).await?;
     let saved = state.store.list_connections()?;
+    let same = |s: &ConnectionConfig, c: &ConnectionConfig| {
+        if args.source == Source::Docker {
+            same_container(s, c)
+        } else {
+            same_place(s, c)
+        }
+    };
     let items = found
         .candidates
         .iter()
@@ -140,7 +205,7 @@ pub async fn import_connections_scan(
             unsupported: c.unsupported.clone(),
             existing: saved
                 .iter()
-                .find(|s| same_place(&s.config, &c.config))
+                .find(|s| same(&s.config, &c.config))
                 .map(|s| s.name.clone()),
         })
         .collect();
@@ -176,7 +241,7 @@ pub async fn import_connections_apply(
     state: State<'_, AppState>,
     args: ApplyArgs,
 ) -> CommandResult<ApplyResult> {
-    let found = read(args.source, args.path, args.text)?;
+    let found = read(args.source, args.path, args.text).await?;
     // Existing folders by (parent, lowercase name), so imports land in them.
     let mut folders: HashMap<(Option<String>, String), String> = state
         .store
@@ -252,4 +317,125 @@ pub async fn import_connections_apply(
     }
     out.folders = new_folders;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use conn_import::docker::{self as dk, LocalTls};
+    use dbine_driver::TlsLevel;
+
+    fn conn(driver: &str, host: &str, port: u16) -> ConnectionConfig {
+        ConnectionConfig {
+            driver: driver.into(),
+            host: host.into(),
+            port,
+            ..Default::default()
+        }
+    }
+
+    /// Every engine the container detection names is a driver of DBine.
+    #[test]
+    fn every_docker_engine_is_a_driver() {
+        for r in dk::RULES {
+            assert!(driver_info(r.driver).is_ok(), "{}", r.driver);
+        }
+    }
+
+    /// A container already saved (same engine, host and port) is marked, so
+    /// it isn't offered again; another port, engine or a tunnel isn't it.
+    #[test]
+    fn saved_containers_are_recognized() {
+        let c = conn("postgres", "localhost", 5432);
+        assert!(same_container(&conn("postgres", "127.0.0.1", 5432), &c));
+        assert!(same_container(&conn("postgres", "LOCALHOST", 0), &c));
+        assert!(same_container(&conn("postgres", "::1", 5432), &c));
+        assert!(!same_container(&conn("postgres", "localhost", 5433), &c));
+        assert!(!same_container(&conn("mysql", "localhost", 5432), &c));
+        assert!(!same_container(&conn("postgres", "db.acme.com", 5432), &c));
+        let mut tunneled = conn("postgres", "localhost", 5432);
+        tunneled.options.insert("ssh.enabled".into(), "true".into());
+        assert!(!same_container(&tunneled, &c));
+        // Engines whose host is a URL, and DynamoDB's endpoint.
+        let l = conn("libsql", "http://localhost:8080", 0);
+        assert!(same_container(
+            &conn("libsql", "http://127.0.0.1:8080/", 0),
+            &l
+        ));
+        let mut d = conn("dynamodb", "", 0);
+        d.options
+            .insert("endpoint_url".into(), "http://localhost:8000".into());
+        let mut saved = conn("dynamodb", "", 0);
+        saved
+            .options
+            .insert("endpoint_url".into(), "http://127.0.0.1:8000".into());
+        assert!(same_container(&saved, &d));
+        saved
+            .options
+            .insert("endpoint_url".into(), "http://127.0.0.1:8001".into());
+        assert!(!same_container(&saved, &d));
+    }
+
+    /// The TLS each image needs, on the drivers' real fields: what the
+    /// server offers where the engine has such a mode, TLS without checking
+    /// the self-signed certificate where the image serves one, else off.
+    #[test]
+    fn container_tls_on_the_real_drivers() {
+        let level = |driver: &str, want: LocalTls| {
+            let info = driver_info(driver).unwrap();
+            let mut c = conn(driver, "localhost", 1);
+            dk::set_local_tls(&mut c, &info.fields, want);
+            c.tls_level(&info.fields)
+        };
+        for d in ["postgres", "timescaledb", "cockroachdb", "mysql"] {
+            assert_eq!(level(d, LocalTls::Plain), Some(TlsLevel::Optional), "{d}");
+        }
+        for d in ["sqlserver", "elasticsearch", "opensearch"] {
+            assert_eq!(
+                level(d, LocalTls::Unverified),
+                Some(TlsLevel::Unverified),
+                "{d}"
+            );
+        }
+        for d in [
+            "mariadb",
+            "mongodb",
+            "redis",
+            "oracle",
+            "neo4j",
+            "clickhouse",
+            "cassandra",
+            "qdrant",
+            "weaviate",
+            "milvus",
+            "chroma",
+            "influxdb",
+            "couchdb",
+            "elasticsearch",
+        ] {
+            assert_eq!(level(d, LocalTls::Plain), Some(TlsLevel::Off), "{d}");
+        }
+        // No mode at all: the emulator's certificate isn't checked.
+        let info = driver_info("cosmosdb").unwrap();
+        let mut c = conn("cosmosdb", "https://localhost:8081/", 0);
+        dk::set_local_tls(&mut c, &info.fields, LocalTls::Unverified);
+        assert_eq!(c.option("DisableServerCertificateValidation"), Some("true"));
+    }
+
+    /// Every mapped engine gets a TLS setting the driver can connect with to
+    /// a container: never a verified one (there is no certificate for
+    /// `localhost` to verify).
+    #[test]
+    fn no_container_connection_verifies_a_certificate() {
+        for r in dk::RULES {
+            let info = driver_info(r.driver).unwrap();
+            for want in [LocalTls::Plain, LocalTls::Unverified] {
+                let mut c = conn(r.driver, "localhost", 1);
+                dk::set_local_tls(&mut c, &info.fields, want);
+                if let Some(l) = c.tls_level(&info.fields) {
+                    assert!(l <= TlsLevel::Unverified, "{} {want:?}: {l:?}", r.driver);
+                }
+            }
+        }
+    }
 }

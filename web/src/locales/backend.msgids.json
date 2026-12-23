@@ -14774,6 +14774,14 @@
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
  ],
+ "Docker": [
+  "crates/dbine-core/src/conn_import/docker.rs",
+  "crates/dbine-core/src/conn_import/mod.rs",
+  "src-tauri/src/commands/conn_import/docker.rs"
+ ],
+ "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer": [
+  "src-tauri/src/commands/conn_import.rs"
+ ],
  "Documentación guardada en {0} (tablas: {1}, objetos: {2}).": [
   "src-tauri/src/cli/docs.rs"
  ],
@@ -34259,6 +34267,7 @@
   "crates/drivers/powerbi/src/meta/info.rs",
   "crates/drivers/powerbi/src/references/m.rs",
   "crates/drivers/sqlserver/src/plan.rs",
+  "src-tauri/src/commands/conn_import/docker.rs",
   "src-tauri/src/secret_sources/aws.rs",
   "src-tauri/src/secret_sources/ssm.rs"
  ],
@@ -41031,6 +41040,9 @@
  ],
  "Pod (heredado)": [
   "crates/drivers/pinecone/src/ddl.rs"
+ ],
+ "Podman": [
+  "src-tauri/src/commands/conn_import/docker.rs"
  ],
  "Pods": [
   "crates/drivers/pinecone/src/ddl.rs"
@@ -68713,6 +68725,9 @@
  ],
  "no se encontraron credenciales de AWS": [
   "crates/drivers/neo4j/src/neptune.rs"
+ ],
+ "no se encontró Docker ni Podman en esta máquina": [
+  "src-tauri/src/commands/conn_import.rs"
  ],
  "no se encontró el encabezado CREATE de «{0}» en su definición": [
   "crates/drivers/sqlserver/src/rename.rs"

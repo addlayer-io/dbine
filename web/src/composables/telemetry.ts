@@ -80,12 +80,19 @@ export function trackConnectionOpened(engine: string) {
 /** Features used (an action, not a screen): once a day per feature and,
  *  for the assistant, per kind of provider. The backend drops anything not
  *  on its lists (src-tauri/src/commands/telemetry.rs). */
-export type Feature = 'ai_message' | 'schema_sync' | 'data_sync' | 'migration_run' | 'multi_db_run' | 'sample_opened' | 'sample_tour';
+export type Feature = 'ai_message' | 'schema_sync' | 'data_sync' | 'migration_run' | 'multi_db_run' | 'sample_opened' | 'sample_tour' | 'docker_import';
 export function trackFeature(feature: Feature, provider?: string) {
   const key = `${feature}|${provider ?? ''}`;
   if (features.has(key) || !telemetryAllowed()) return;
   features.add(key);
   send('feature_used', { feature, provider });
+}
+
+/** The dialogs counted as modules when they open. Each one must be in the
+ *  backend's MODULES too (a test there reads this line). */
+export type DialogModule = 'dockerDetect';
+export function trackDialogOpened(dialog: DialogModule) {
+  trackModuleOpened(dialog);
 }
 
 /** Which parts of the workbench are used: the tab kind, once a day. */

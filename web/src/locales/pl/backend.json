@@ -23328,5 +23328,9 @@
   "La conexión ya no existe.": "Połączenie już nie istnieje.",
   "La sentencia ya no devuelve ese resultado.": "Instrukcja nie zwraca już tego wyniku.",
   "No se encontró la sentencia de este resultado.": "Nie znaleziono instrukcji tego wyniku.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje.",
+  "Docker": "Docker",
+  "Podman": "Podman",
+  "no se encontró Docker ni Podman en esta máquina": "na tym komputerze nie znaleziono Dockera ani Podmana",
+  "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer": "Docker nie odpowiada; uruchom Docker Desktop lub swoje środowisko kontenerów i odczytaj ponownie"
 }

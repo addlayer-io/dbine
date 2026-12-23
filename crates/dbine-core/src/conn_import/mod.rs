@@ -7,7 +7,8 @@
 //!   project), passwords in the system keychain;
 //! - Azure Data Studio: `settings.json` (`datasource.connections`);
 //! - SSMS: registered servers (`RegSrvr.xml`);
-//! - connection URLs / connection strings pasted by the user.
+//! - connection URLs / connection strings pasted by the user;
+//! - databases running in local containers (`docker inspect`).
 //!
 //! Reading never writes anything; the caller decides what to save. Secrets
 //! come back inside each candidate's config (password, secret options), or
@@ -17,6 +18,7 @@
 mod ads;
 mod dbeaver;
 mod dbgate;
+pub mod docker;
 mod jetbrains;
 mod ssms;
 mod urls;
@@ -35,6 +37,8 @@ pub enum Source {
     Ssms,
     /// Pasted URLs / connection strings, one per line.
     Url,
+    /// Databases running in local containers (see [`docker`]).
+    Docker,
 }
 
 impl Source {
@@ -46,6 +50,7 @@ impl Source {
             Source::AzureDataStudio => "Azure Data Studio",
             Source::Ssms => "SQL Server Management Studio",
             Source::Url => "URL de conexión",
+            Source::Docker => "Docker",
         }
     }
 }
@@ -90,6 +95,9 @@ pub struct Candidate {
     pub notes: Vec<String>,
     /// Why it can't be imported.
     pub unsupported: Option<String>,
+    /// A container's: how its connection encrypts, set by the caller from
+    /// the driver's fields ([`docker::set_local_tls`]).
+    pub local_tls: Option<docker::LocalTls>,
 }
 
 impl Candidate {
@@ -116,6 +124,7 @@ impl Candidate {
             keychain: None,
             notes: Vec::new(),
             unsupported: None,
+            local_tls: None,
         }
     }
 
@@ -170,7 +179,7 @@ pub fn default_location(source: Source) -> Option<PathBuf> {
         Source::Datagrip => jetbrains::default_location(),
         Source::AzureDataStudio => ads::default_location(),
         Source::Ssms => ssms::default_location(),
-        Source::Url => None,
+        Source::Url | Source::Docker => None,
     }
 }
 
@@ -186,6 +195,7 @@ pub fn read(source: Source, path: &Path) -> Result<Found> {
         Source::AzureDataStudio => ads::read(path),
         Source::Ssms => ssms::read(path),
         Source::Url => Err(Error::Query("las URLs se leen con `read_text`".into())),
+        Source::Docker => Err(Error::Query("Docker: conn_import::docker".into())),
     }
 }
 
