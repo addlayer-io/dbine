@@ -87,6 +87,31 @@
     "partial_many": "{{n}} righe sono state importate prima dell'interruzione.",
     "ofRows_one": "su {{total}} riga",
     "ofRows_many": "su {{total}} righe",
-    "ofRows_other": "su {{total}} righe"
+    "ofRows_other": "su {{total}} righe",
+    "counts": "Inserite: {{inserted}} · Aggiornate: {{updated}} · Saltate: {{skipped}}"
+  },
+  "existing": {
+    "label": "Righe già presenti",
+    "modes": {
+      "insert": "Inserire tutte (una chiave duplicata fa fallire l’importazione)",
+      "update": "Aggiornare quelle esistenti; ignorare le nuove",
+      "upsert": "Aggiornare quelle esistenti e inserire le nuove",
+      "insert_new": "Inserire solo le nuove; saltare quelle esistenti"
+    },
+    "matchBy": "Confronta per",
+    "primaryKey": "Chiave primaria ({{columns}})",
+    "uniqueKey": "Chiave univoca {{name}} ({{columns}})",
+    "customKey": "Colonne che scelgo…",
+    "pickColumns": "Colonne della chiave",
+    "noKeyHint": "La tabella non ha chiave primaria né chiavi univoche: si possono solo inserire tutte le righe.",
+    "appendOnlyHint": "Questo motore non modifica le righe esistenti: puoi inserire tutte le righe o solo quelle nuove.",
+    "keyTag": "chiave",
+    "errors": {
+      "noKey": "La tabella non ha una chiave per confrontare le righe",
+      "pickKey": "Scegli le colonne per confrontare le righe",
+      "unmapped": "Associa una colonna del file a ogni colonna della chiave; manca: {{columns}}",
+      "nothingToUpdate": "Per aggiornare, associa almeno una colonna oltre alla chiave",
+      "appendOnly": "Questo motore non modifica le righe esistenti, ne aggiunge solo di nuove: non si può aggiornare"
+    }
   }
 }

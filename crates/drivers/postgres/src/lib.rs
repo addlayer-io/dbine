@@ -713,7 +713,7 @@ impl Driver for PgDriver {
     /// where `COPY FROM STDIN` is.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
         if transfer::bulk_capable(self.variant) {
-            dbine_driver::WriteMode::ALL.to_vec()
+            dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
         } else {
             Vec::new()
         }

@@ -35,7 +35,7 @@ use crate::vectors::{self, FtField, FtIndex, FtVector, Known, Server, Typed, Typ
 use dbine_driver::vector::metric;
 use dbine_driver::{
     kinds, ColumnDef, CreateTemplate, DdlParts, DesignerSpec, Error, Field, FieldKind, IndexDef,
-    ObjectRef, Result, RowChange, TableSchema, VectorIndex, VectorIndexSpec,
+    KeyDef, ObjectRef, Result, RowChange, TableSchema, VectorIndex, VectorIndexSpec,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -424,6 +424,11 @@ fn key_index(t: &TableSchema, ix: &IndexDef, json: bool, server: Server) -> Resu
 /// with its search settings as an index, and where it searches (`on`,
 /// `prefix`, `filter`) in the options. An index over every key has an
 /// empty `prefix` (without one, [`schema_index`] covers `<name>:`).
+///
+/// The document's key comes first, as a describe of the index reports it
+/// (`id`, of type `key`, not a field), and is the primary key: a load or
+/// an import names each document by it (see `transfer::Writer::Index`).
+/// An index with a field `id` has that field as the primary key instead.
 pub fn index_schema(ix: &FtIndex) -> TableSchema {
     let mut options = BTreeMap::new();
     options.insert(
@@ -443,10 +448,16 @@ pub fn index_schema(ix: &FtIndex) -> TableSchema {
     if !ix.options.is_empty() {
         options.insert("index_options".into(), line_of(&ix.options));
     }
-    let columns = ix
-        .fields
-        .iter()
-        .map(|f| {
+    let has_id = ix.fields.iter().any(|f| f.attribute == DOCUMENT_KEY);
+    let key = (!has_id).then(|| ColumnDef {
+        name: DOCUMENT_KEY.into(),
+        data_type: "key".into(),
+        nullable: false,
+        ..Default::default()
+    });
+    let columns = key
+        .into_iter()
+        .chain(ix.fields.iter().map(|f| {
             let mut o = BTreeMap::new();
             let default_id = if ix.on_json {
                 format!("$.{}", f.attribute)
@@ -466,7 +477,7 @@ pub fn index_schema(ix: &FtIndex) -> TableSchema {
                 options: o,
                 ..Default::default()
             }
-        })
+        }))
         .collect();
     // Each vector field is a vector index; one whose settings the server
     // doesn't report too, with no settings (never an ordinary index).
@@ -486,11 +497,18 @@ pub fn index_schema(ix: &FtIndex) -> TableSchema {
         kind: kinds::INDEX.into(),
         name: ix.name.clone(),
         columns,
+        primary_key: Some(KeyDef {
+            name: None,
+            columns: vec![DOCUMENT_KEY.into()],
+        }),
         indexes,
         options,
         ..Default::default()
     }
 }
+
+/// The column that names a search index's document (its Redis key).
+pub(crate) const DOCUMENT_KEY: &str = "id";
 
 /// Whether a column of a search index's definition is the document's key:
 /// the first column a describe of the index reports (`id`, of type `key`),
@@ -2170,13 +2188,29 @@ mod tests {
     }
 
     #[test]
+    fn an_index_with_an_id_field_keys_by_it() {
+        let mut ix = redis_index();
+        ix.fields[0].attribute = "id".into();
+        let t = index_schema(&ix);
+        assert_eq!(t.columns.iter().filter(|c| c.name == "id").count(), 1);
+        assert_ne!(t.columns[0].data_type, "key");
+        assert_eq!(t.primary_key.unwrap().columns, ["id"]);
+    }
+
+    #[test]
     fn a_search_index_as_an_object() {
         let ix = redis_index();
         let t = index_schema(&ix);
         assert_eq!(t.kind, kinds::INDEX);
-        assert_eq!(t.columns[1].name, "embedding");
-        assert_eq!(t.columns[1].data_type, "VECTOR(4, FLOAT16)");
-        assert_eq!(t.columns[1].options["identifier"], "emb");
+        // The document's key first, the primary key, not a field.
+        assert_eq!(
+            (t.columns[0].name.as_str(), t.columns[0].data_type.as_str()),
+            ("id", "key")
+        );
+        assert_eq!(t.primary_key.as_ref().unwrap().columns, ["id"]);
+        assert_eq!(t.columns[2].name, "embedding");
+        assert_eq!(t.columns[2].data_type, "VECTOR(4, FLOAT16)");
+        assert_eq!(t.columns[2].options["identifier"], "emb");
         let v = t.indexes[0].vector.as_ref().unwrap();
         assert_eq!(v.metric.as_deref(), Some("l2"));
         assert_eq!(v.params["m"], "8");
@@ -2210,14 +2244,7 @@ mod tests {
     fn an_index_from_its_columns_covers_its_own_keys() {
         let mut t = index_schema(&redis_index());
         t.options.remove("prefix");
-        t.columns.insert(
-            0,
-            ColumnDef {
-                name: "id".into(),
-                data_type: "key".into(),
-                ..Default::default()
-            },
-        );
+        assert_eq!(t.columns[0].data_type, "key");
         let ix = schema_index(&t, Server::Redis).unwrap();
         assert_eq!(ix.prefixes, ["docs:"]);
         assert_eq!(
@@ -2272,7 +2299,7 @@ mod tests {
         old.options.clear();
         old.fields[1].vector = None;
         let t = index_schema(&old);
-        assert_eq!(t.columns[1].data_type, "VECTOR");
+        assert_eq!(t.columns[2].data_type, "VECTOR");
         assert_eq!(t.indexes.len(), 1);
         assert!(t.indexes[0].vector.is_some());
         let e = schema_index(&t, Server::Redis).unwrap_err().to_string();

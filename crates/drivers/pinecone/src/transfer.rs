@@ -891,6 +891,13 @@ impl PineconeSession {
             };
             let mut records = Vec::new();
             match spec.mode {
+                // The import's "insert only the new rows" isn't one of this
+                // engine's modes: the app looks the keys up itself.
+                WriteMode::InsertNew => {
+                    return Err(Error::Unsupported(
+                        "Pinecone no escribe en modo «insertar solo las filas nuevas»".into(),
+                    ));
+                }
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some(r) = found.first() {
                         return Err(Error::Query(

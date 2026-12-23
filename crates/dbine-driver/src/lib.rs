@@ -112,8 +112,8 @@ pub use params::{BoundPart, BoundStatement, ParamValue};
 pub use permissions::{Access, Permissions};
 pub use profiler::{ProfiledStatement, ProfilerMode, ProfilerOptions, ProfilerStarted};
 pub use schema::{
-    enum_values_of_type, Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts, DesignerSpec,
-    ForeignKeyDef, IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
+    enum_values_of_type, AppendOnly, Capabilities, CheckDef, ColumnDef, CreateTemplate, DdlParts,
+    DesignerSpec, ForeignKeyDef, IndexDef, KeyDef, TableSchema, VectorIndexSpec, VectorParamSpec,
 };
 pub use security::{
     Grant, Principal, PrincipalKind, Privilege, SchemaOwnerKinds, SchemaSpec, SecurityAction,
@@ -1029,6 +1029,13 @@ pub trait Driver: Send + Sync {
     /// through [`Session::bulk_load`].
     fn write_modes(&self) -> Vec<write::WriteMode> {
         Vec::new()
+    }
+
+    /// Which objects only take new rows (see [`AppendOnly`]): an import
+    /// into one doesn't offer "update" or "update and insert", which would
+    /// stop at the first row to update. Every object updates by default.
+    fn append_only(&self) -> AppendOnly {
+        AppendOnly::No
     }
 
     /// Its [`Session::write_rows`] leaves the table as it was when it fails

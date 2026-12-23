@@ -334,6 +334,25 @@ async fn write_rows_in_every_mode() {
     assert_eq!(all.len(), 4);
     assert_eq!(all[0][1], Value::from("[0,0,0,0]"));
     assert!(all[0].contains(&Value::from("u")), "{:?}", all[0]);
+    // Insert new: 100 is there and stays as it was; 555 is added.
+    assert!(d.write_modes().contains(&WriteMode::InsertNew));
+    let r = s
+        .write_rows(
+            &spec(WriteMode::InsertNew),
+            &cols,
+            &mut Feed(batch(vec![
+                (100, "[9,9,9,9]", "changed"),
+                (555, "[5,5,5,5]", "n"),
+            ])),
+            &p,
+        )
+        .await
+        .unwrap();
+    assert_eq!((r.updated, r.inserted), (0, 1));
+    let all = rows(&mut s, "w").await;
+    assert_eq!(all.len(), 5);
+    assert_eq!(all[0][1], Value::from("[0,0,0,0]"));
+    assert!(all[0].contains(&Value::from("u")), "{:?}", all[0]);
     let r = s
         .write_rows(
             &spec(WriteMode::Replace),
@@ -343,7 +362,7 @@ async fn write_rows_in_every_mode() {
         )
         .await
         .unwrap();
-    assert_eq!((r.deleted, r.inserted), (4, 1));
+    assert_eq!((r.deleted, r.inserted), (5, 1));
     assert!(r.atomic);
     assert_eq!(rows(&mut s, "w").await.len(), 1);
 }

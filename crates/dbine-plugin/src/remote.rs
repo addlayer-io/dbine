@@ -1657,7 +1657,14 @@ impl Driver for RemoteDriver {
         self.meta.supports_delta
     }
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        self.meta.write_modes.clone()
+        let mut m = self.meta.write_modes.clone();
+        if self.meta.insert_new && !m.contains(&dbine_driver::WriteMode::InsertNew) {
+            m.push(dbine_driver::WriteMode::InsertNew);
+        }
+        m
+    }
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        self.meta.append_only
     }
     fn atomic_writes(&self) -> bool {
         // A host built before the field: what the app assumed then.

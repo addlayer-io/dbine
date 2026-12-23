@@ -838,7 +838,7 @@ async fn keyed_writes_never_call_another_users_operators() {
         ];
         let mut n = 0;
         for schema in [Some("public"), None] {
-            for mode in WriteMode::ALL {
+            for mode in WriteMode::WITH_INSERT_NEW {
                 n += 1;
                 let spec = WriteSpec {
                     table: object("table", schema, "keyed"),
@@ -853,7 +853,7 @@ async fn keyed_writes_never_call_another_users_operators() {
                 // `a` and `b` are there after the first write; `c` is new.
                 let rows = match mode {
                     WriteMode::Insert | WriteMode::Replace => ["a", "b"],
-                    WriteMode::Update | WriteMode::Upsert => ["a", "c"],
+                    WriteMode::Update | WriteMode::Upsert | WriteMode::InsertNew => ["a", "c"],
                 };
                 let batch = RowBatch {
                     rows: rows
@@ -888,6 +888,15 @@ async fn keyed_writes_never_call_another_users_operators() {
                     WriteMode::Upsert => {
                         assert_eq!((written.updated, written.inserted), (1, 1), "{mode:?}");
                         assert!(rows.contains(&format!("c={n}")), "{rows:?}");
+                    }
+                    // After Replace's `a` and `b`: `a` stays as it was.
+                    WriteMode::InsertNew => {
+                        assert_eq!((written.updated, written.inserted), (0, 1), "{mode:?}");
+                        assert_eq!(
+                            rows,
+                            [format!("a={}", n - 1), format!("b={}", n - 1), format!("c={n}")],
+                            "{mode:?}"
+                        );
                     }
                 }
                 let path = run(&mut s, "SELECT pg_catalog.current_setting('search_path')").await;

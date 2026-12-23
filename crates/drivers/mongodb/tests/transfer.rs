@@ -1700,3 +1700,75 @@ async fn transfer_write_keys_are_literal() {
         let _ = c.drop().await;
     }
 }
+
+/// Insert new (the import's "skip the rows that exist"): a document whose
+/// key is there stays as it was and isn't counted; a new key is inserted
+/// whole. The counts are the server's.
+#[tokio::test]
+#[ignore]
+async fn transfer_write_insert_new_skips_existing_keys() {
+    use dbine_driver::{WriteMode, WriteSpec};
+    for srv in servers() {
+        let db = raw(&srv).await;
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(3), db.run_command(doc! { "ping": 1 })).await,
+            Ok(Ok(_))
+        ) {
+            eprintln!("skipped: {} is not running", srv.url);
+            continue;
+        }
+        let mut s = session(&srv).await;
+        let name = "write_insert_new";
+        let c = db.collection::<Document>(name);
+        let _ = c.drop().await;
+        c.insert_many([
+            doc! { "_id": 1, "code": "a", "role": "user" },
+            doc! { "_id": 2, "code": "b", "role": "user" },
+        ])
+        .await
+        .unwrap();
+        let cols = vec![
+            TransferColumn {
+                name: "code".into(),
+                type_name: "string".into(),
+                nullable: true,
+            },
+            TransferColumn {
+                name: "role".into(),
+                type_name: "string".into(),
+                nullable: true,
+            },
+        ];
+        let spec = WriteSpec {
+            table: coll(name),
+            columns: vec!["code".into(), "role".into()],
+            key: vec!["code".into()],
+            mode: WriteMode::InsertNew,
+        };
+        let rows = vec![RowBatch {
+            rows: vec![
+                vec![Cell::Text("a".into()), Cell::Text("admin".into())],
+                vec![Cell::Text("c".into()), Cell::Text("admin".into())],
+                vec![Cell::Text("d".into()), Cell::Text("guest".into())],
+            ],
+            bytes: 0,
+        }];
+        let r = s
+            .write_rows(&spec, &cols, &mut Batches(rows.into()), &|_| {})
+            .await
+            .unwrap();
+        assert_eq!((r.inserted, r.updated), (2, 0), "ferret: {}", srv.ferret);
+        let docs = all(&db, name).await;
+        assert_eq!(docs.len(), 4);
+        let role = |code: &str| {
+            docs.iter()
+                .find(|d| d.get_str("code").ok() == Some(code))
+                .and_then(|d| d.get_str("role").ok())
+                .map(str::to_string)
+        };
+        assert_eq!(role("a").as_deref(), Some("user"), "left as it was");
+        assert_eq!(role("c").as_deref(), Some("admin"));
+        assert_eq!(role("d").as_deref(), Some("guest"));
+        let _ = c.drop().await;
+    }
+}

@@ -685,6 +685,13 @@ impl MilvusSession {
             };
             let has = |k: &J| found.contains(&pk_literal(pk, k));
             match spec.mode {
+                // The import's "insert only the new rows" isn't one of this
+                // engine's modes: the app looks the keys up itself.
+                WriteMode::InsertNew => {
+                    return Err(Error::Unsupported(
+                        "Milvus no escribe en modo «insertar solo las filas nuevas»".into(),
+                    ));
+                }
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some((k, _)) = rows.iter().find(|(k, _)| has(k)) {
                         return Err(Error::Query(format!(

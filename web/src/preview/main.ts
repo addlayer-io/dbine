@@ -170,7 +170,7 @@ const view = params.get('view') ?? 'plan';
 // &run=1 starts the job (script / run views): the mock keeps it running,
 // except run_script_file, which ends with sample errors.
 const renameDialog = ref<{ name: string } | null>(null);
-const importDialog = ref<{ step: number; targetMode: string } | null>(null);
+const importDialog = ref<{ step: number; targetMode: string; existing: string; keyId: string } | null>(null);
 const jobDialog = ref<{ run: () => void } | null>(null);
 if (params.get('run')) setTimeout(() => jobDialog.value?.run(), 400);
 function dialogView() {
@@ -186,6 +186,10 @@ function dialogView() {
       if (!importDialog.value) return;
       importDialog.value.step = step;
       if (params.get('target') === 'new') importDialog.value.targetMode = 'new';
+      // &existing=upsert|update|insert_new[&key=custom]: the "rows that already exist" choice.
+      const existing = params.get('existing');
+      if (existing) importDialog.value.existing = existing;
+      if (params.get('key') === 'custom') importDialog.value.keyId = 'custom';
     }, 400);
     return h(ImportDialog, {
       ref: importDialog, connectionId: 'x', database: 'ventas', tables: sampleImportTables,

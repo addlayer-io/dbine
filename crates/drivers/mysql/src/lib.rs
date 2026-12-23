@@ -532,9 +532,18 @@ impl Driver for MySqlDriver {
     /// transaction: the engines with both (and a bulk load).
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
         if self.variant.writes_staged() {
-            dbine_driver::WriteMode::ALL.to_vec()
+            dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
         } else {
             Vec::new()
+        }
+    }
+
+    /// GreptimeDB has no UPDATE: a row is replaced by inserting it again.
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        if self.variant == Variant::GreptimeDb {
+            dbine_driver::AppendOnly::All
+        } else {
+            dbine_driver::AppendOnly::No
         }
     }
 

@@ -362,7 +362,8 @@ and queries are organized inside each database.
     InfluxDB 2 and 3. Details:
     [`docs/engine-support.md`](docs/engine-support.md#clone-table).
 - **Import** CSV, TSV, JSON, JSONL, XLSX and XML into a new or existing table,
-  with column mapping.
+  with column mapping; into an existing table it can match rows by a key and
+  update the ones already there, insert only the new ones, or both.
 - **Run a large script file** in parts, for example to restore a dump.
 - **Test data:** fills a table with made-up but plausible rows, respecting
   keys, lengths and foreign keys. Details:

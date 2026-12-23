@@ -9,20 +9,31 @@ import type { Cell, ObjectRef } from '../api/types';
 import type { TableSchema } from '../api/schema-types';
 import { useConnectionsStore } from '../stores/connections';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
+import { CUSTOM_KEY, EXISTING_ROWS, appendOnly, defaultKeyId, hasKey, keyColumns, keyOptions, matchProblem, modeUnavailable, type ExistingRows, type KeyOption } from '../composables/importMatch';
 
 // Import a data file into a table: file + format options, a preview with the
 // inferred types, the target (an existing table or a new one) with the column
 // mapping, and the run with progress. Backend: `preview_import_file` and
 // `import_file` (docs/api-commands.md). The run is a task (stores/tasks.ts):
 // "Seguir en segundo plano" closes the dialog and the import goes on, with
-// its progress in the Tareas panel.
+// its progress in the Tareas panel. Into an existing table the rows can be
+// matched by a key of the table (composables/importMatch.ts): update the ones
+// that exist, insert the rest, or skip them.
 
 type ImportFormat = 'auto' | 'csv' | 'csv_semicolon' | 'tsv' | 'json' | 'json_lines' | 'xlsx' | 'xml';
 type InferredType = 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'text';
-interface ImportTable { schema: string | null; name: string; columns: string[] }
+interface ImportTable {
+  schema: string | null; name: string; columns: string[];
+  /** Its kind (`TableSchema`'s): what a match by key writes into. */
+  kind?: string;
+  /** The table's keys, to match rows by (`TableSchema`'s). */
+  primary_key?: { name: string | null; columns: string[] } | null;
+  indexes?: { name: string; columns: string[]; unique: boolean; filter?: string | null }[];
+}
 interface PreviewColumn { name: string; inferred_type: InferredType }
 interface ImportPreview { format: ImportFormat; columns: PreviewColumn[]; rows: Cell[][]; sheets: string[] }
-interface ImportResult { rows: number; elapsed_ms: number }
+interface ImportResult { rows: number; inserted: number; updated: number; skipped: number; elapsed_ms: number; matched_by?: 'engine' | 'lookup' }
+interface ProgressCounts { inserted: number; updated: number; skipped: number }
 
 const props = withDefaults(defineProps<{
   connectionId: string;
@@ -187,7 +198,31 @@ function autoMap() {
     mapping[c.name] = targetCols.find((t) => t.toLowerCase() === c.name.toLowerCase()) ?? '';
   }
 }
-watch(targetKey, autoMap);
+watch(targetKey, () => { autoMap(); resetExisting(); });
+
+// ---- rows that already exist (an existing table) -------------------------
+const existing = ref<ExistingRows>('insert');
+const keyId = ref('');
+const customKey = ref<string[]>([]);
+const tableKeys = computed(() => keyOptions(targetTable.value));
+const tableHasKey = computed(() => hasKey(targetTable.value));
+const matchKey = computed(() => keyColumns(targetTable.value, keyId.value, customKey.value));
+/** The engine can't change this object's rows in place: no update / upsert. */
+const onlyNewRows = computed(() => appendOnly(conns.driverOf(props.connectionId)?.append_only, targetTable.value?.kind));
+const unavailable = (m: ExistingRows) => modeUnavailable(m, tableHasKey.value, onlyNewRows.value);
+/** The choice that runs: a new table has no rows to match. */
+const existingMode = computed<ExistingRows>(() => (targetMode.value === 'existing' ? existing.value : 'insert'));
+
+function resetExisting() {
+  keyId.value = defaultKeyId(targetTable.value);
+  customKey.value = [];
+  if (unavailable(existing.value)) existing.value = 'insert';
+}
+
+function keyLabel(k: KeyOption): string {
+  const columns = k.columns.join(', ');
+  return k.kind === 'pk' ? t('importData:existing.primaryKey', { columns }) : t('importData:existing.uniqueKey', { name: k.name ?? '', columns });
+}
 
 const mappedCount = computed(() => {
   if (targetMode.value === 'new') return newColumns.value.filter((c) => c.include).length;
@@ -200,6 +235,8 @@ const targetError = computed((): string => {
     if (!mappedCount.value) return t('importData:target.errors.mapOne');
     const used = Object.values(mapping).filter(Boolean);
     if (new Set(used).size !== used.length) return t('importData:target.errors.mappedTwice');
+    const problem = matchProblem(existing.value, matchKey.value, used, tableHasKey.value, onlyNewRows.value);
+    if (problem) return t(problem.key, problem.values ?? {});
     return '';
   }
   if (!newTable.name.trim()) return t('importData:target.errors.newName');
@@ -218,7 +255,10 @@ function targetRef(): ObjectRef {
     return { kind: 'table', schema: newTable.schema.trim() || null, name: newTable.name.trim() };
   }
   const t = targetTable.value!;
-  return { kind: 'table', schema: t.schema, name: t.name };
+  // A match by key writes into the object as it is (a search index, a
+  // stream…); inserting every row keeps the plain table target.
+  const kind = existingMode.value !== 'insert' && t.kind ? t.kind : 'table';
+  return { kind, schema: t.schema, name: t.name };
 }
 
 function createTableSchema(): TableSchema | null {
@@ -250,6 +290,11 @@ const progressTotal = ref<number | null>(null);
 const elapsed = ref(0);
 const result = ref<ImportResult | null>(null);
 const runError = ref('');
+/** Inserted / updated / skipped so far, when the backend tells (matching by key). */
+const progressCounts = ref<ProgressCounts | null>(null);
+const countsText = (c: ProgressCounts) => t('importData:run.counts', {
+  inserted: c.inserted.toLocaleString(locale()), updated: c.updated.toLocaleString(locale()), skipped: c.skipped.toLocaleString(locale()),
+});
 let task: TaskHandle<ImportResult> | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let mounted = true;
@@ -263,6 +308,8 @@ async function runImport() {
   progressTotal.value = null;
   result.value = null;
   runError.value = '';
+  progressCounts.value = null;
+  const mode = existingMode.value;
   const started = Date.now();
   elapsed.value = 0;
   timer = setInterval(() => { elapsed.value = Date.now() - started; }, 250);
@@ -281,8 +328,9 @@ async function runImport() {
   task = markRaw(h);
   try {
     // `total`: the file's row count once known; `phase`: reading | inserting.
-    await h.listen<{ id: string; rows: number; total?: number; phase?: string }>('import-progress', (e) => {
+    await h.listen<{ id: string; rows: number; total?: number; phase?: string; counts?: ProgressCounts }>('import-progress', (e) => {
       if (e.payload.id !== importId) return;
+      if (e.payload.counts) progressCounts.value = e.payload.counts;
       // The count arrives from another thread: never let `done` go back.
       const done = Math.max(progressRows.value, e.payload.rows);
       progressRows.value = done;
@@ -308,11 +356,13 @@ async function runImport() {
         create_table: createTableSchema(),
         mapping: mappingList(),
         batch: batch.value,
+        existing: mode,
+        key: mode === 'insert' ? [] : matchKey.value,
       },
     });
     result.value = r;
     h.setReopen(undefined);
-    h.finish(r, t('tasks:dialogs.rows', { count: r.rows, n: r.rows.toLocaleString(locale()) }));
+    h.finish(r, mode === 'insert' ? t('tasks:dialogs.rows', { count: r.rows, n: r.rows.toLocaleString(locale()) }) : countsText(r));
     // In the background the host is gone: the explorer reload is ours.
     if (mounted) emit('imported', target);
     else conns.refreshDatabase(connectionId, database).catch(() => {});
@@ -387,7 +437,7 @@ onBeforeUnmount(() => {
     task.setReopen(undefined);
   }
 });
-defineExpose({ step, targetMode });
+defineExpose({ step, targetMode, existing, keyId, customKey });
 </script>
 
 <template>
@@ -507,6 +557,32 @@ defineExpose({ step, targetMode });
           <el-input-number v-model="batch" :min="1" :max="100000" :step="500" controls-position="right" class="im-batch" />
         </div>
 
+        <!-- existing table: what to do with the rows whose key it already has -->
+        <div v-if="targetMode === 'existing' && targetTable" class="im-existing">
+          <span class="im-existing-label">{{ $t('importData:existing.label') }}</span>
+          <el-select v-model="existing" class="im-existing-mode">
+            <el-option
+              v-for="m in EXISTING_ROWS" :key="m" :value="m" :label="$t(`importData:existing.modes.${m}`)"
+              :disabled="!!unavailable(m)"
+            />
+          </el-select>
+          <template v-if="existing !== 'insert'">
+            <span class="im-existing-label">{{ $t('importData:existing.matchBy') }}</span>
+            <el-select v-model="keyId" class="im-existing-key">
+              <el-option v-for="k in tableKeys" :key="k.id" :value="k.id" :label="keyLabel(k)" />
+              <el-option :value="CUSTOM_KEY" :label="$t('importData:existing.customKey')" />
+            </el-select>
+            <el-select
+              v-if="keyId === CUSTOM_KEY" v-model="customKey" multiple collapse-tags collapse-tags-tooltip filterable
+              :placeholder="$t('importData:existing.pickColumns')" class="im-existing-cols"
+            >
+              <el-option v-for="c in targetTable.columns" :key="c" :value="c" :label="c" />
+            </el-select>
+          </template>
+          <span v-if="!tableHasKey" class="nm-muted im-existing-hint">{{ $t('importData:existing.noKeyHint') }}</span>
+          <span v-else-if="onlyNewRows" class="nm-muted im-existing-hint">{{ $t('importData:existing.appendOnlyHint') }}</span>
+        </div>
+
         <div class="im-map-wrap">
           <!-- existing table: source → target -->
           <table v-if="targetMode === 'existing'" class="im-map">
@@ -519,10 +595,16 @@ defineExpose({ step, targetMode });
                 <td><span class="im-col-type" :class="`t-${c.inferred_type}`">{{ TYPE_LABELS[c.inferred_type] }}</span></td>
                 <td class="im-arrow"><el-icon><ei-right /></el-icon></td>
                 <td>
-                  <el-select v-model="mapping[c.name]" :disabled="!targetTable" filterable :placeholder="$t('importData:target.ignore')" class="im-map-select">
-                    <el-option :label="$t('importData:target.ignore')" value="" />
-                    <el-option v-for="t in targetTable?.columns ?? []" :key="t" :label="t" :value="t" />
-                  </el-select>
+                  <div class="im-map-cell">
+                    <el-select v-model="mapping[c.name]" :disabled="!targetTable" filterable :placeholder="$t('importData:target.ignore')" class="im-map-select">
+                      <el-option :label="$t('importData:target.ignore')" value="" />
+                      <el-option v-for="t in targetTable?.columns ?? []" :key="t" :label="t" :value="t" />
+                    </el-select>
+                    <span
+                      v-if="existing !== 'insert' && mapping[c.name] && matchKey.some((k) => k.toLowerCase() === mapping[c.name].toLowerCase())"
+                      class="im-key-tag"
+                    >{{ $t('importData:existing.keyTag') }}</span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -575,6 +657,7 @@ defineExpose({ step, targetMode });
             <div><span class="im-stat">{{ rate.toLocaleString(locale()) }}</span><span class="nm-muted">{{ $t('importData:run.rowsPerSecond') }}</span></div>
             <div><span class="im-stat">{{ seconds(elapsed) }}</span><span class="nm-muted">{{ $t('scripts:run.seconds') }}</span></div>
           </div>
+          <div v-if="progressCounts" class="nm-muted im-counts">{{ countsText(progressCounts) }}</div>
         </template>
         <template v-else-if="result">
           <div class="im-done">
@@ -584,12 +667,14 @@ defineExpose({ step, targetMode });
               <div class="nm-muted">
                 <i18next :translation="$t('importData:run.doneDetail', { count: result.rows, n: result.rows.toLocaleString(locale()), seconds: seconds(result.elapsed_ms) })"><template #table><b>{{ targetRef().schema ? `${targetRef().schema}.` : '' }}{{ targetRef().name }}</b></template></i18next>
               </div>
+              <div v-if="result.matched_by" class="im-counts">{{ countsText(result) }}</div>
             </div>
           </div>
         </template>
         <template v-else-if="runError">
           <el-alert :type="cancelling || runError === $t('importData:run.cancelledMessage') ? 'warning' : 'error'" :closable="false" show-icon :title="runError" class="nm-selectable" />
-          <div v-if="progressRows" class="nm-muted im-partial">
+          <div v-if="progressCounts" class="nm-muted im-partial">{{ countsText(progressCounts) }}</div>
+          <div v-else-if="progressRows && existingMode === 'insert'" class="nm-muted im-partial">
             {{ $t('importData:run.partial', { count: progressRows, n: progressRows.toLocaleString(locale()) }) }}
           </div>
         </template>
@@ -676,6 +761,15 @@ defineExpose({ step, targetMode });
 .im-w-check { width: 30px; }
 .im-w-null { width: 56px; text-align: center !important; }
 .im-map-select { width: 100%; }
+.im-map-cell { display: flex; align-items: center; gap: 6px; }
+.im-key-tag { flex: none; font-size: 10.5px; padding: 0 6px; border: 1px solid var(--nm-accent); color: var(--nm-accent); border-radius: var(--nm-radius); text-transform: lowercase; }
+.im-existing { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.im-existing-label { font-size: 12px; color: var(--nm-text-dim); }
+.im-existing-mode { width: 330px; }
+.im-existing-key { width: 250px; }
+.im-existing-cols { width: 220px; }
+.im-existing-hint { font-size: 12px; }
+.im-counts { font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
 /* run */
 .im-run { justify-content: center; align-items: stretch; padding: 0 60px; gap: 16px; }

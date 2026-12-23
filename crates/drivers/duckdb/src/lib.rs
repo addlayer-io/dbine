@@ -478,7 +478,7 @@ impl Driver for DuckDbDriver {
     /// Notebook writes: a staging table next to the target loaded with the appender, then
     /// `UPDATE … FROM` / `INSERT … SELECT` in one transaction.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Only between sessions of one database instance (see [`transfer`]).

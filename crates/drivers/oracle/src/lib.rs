@@ -684,7 +684,7 @@ impl Driver for OracleDriver {
     /// Notebook writes: a global temporary staging table loaded with array
     /// DML, then `MERGE` / `INSERT … SELECT` in one transaction.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Oracle to Oracle (either flavor): the same read and load, keeping

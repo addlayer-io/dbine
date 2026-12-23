@@ -528,7 +528,15 @@ impl AhnlichSession {
                             &out,
                         ));
                     }
-                    (WriteMode::Insert | WriteMode::Replace, None) | (WriteMode::Upsert, None) => {
+                    // Insert new: an entry already there stays as it is.
+                    (WriteMode::InsertNew, Some(_)) => {}
+                    (
+                        WriteMode::Insert
+                        | WriteMode::Replace
+                        | WriteMode::Upsert
+                        | WriteMode::InsertNew,
+                        None,
+                    ) => {
                         out.inserted += 1;
                         writes.push(DbStoreEntry {
                             key: Some(key),

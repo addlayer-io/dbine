@@ -806,6 +806,9 @@ pub fn write_cell_text(w: &WriteCell) -> String {
         dbine_driver::WriteMode::Update => format!("update by {}", w.keys.join(", ")),
         dbine_driver::WriteMode::Upsert => format!("insert or update by {}", w.keys.join(", ")),
         dbine_driver::WriteMode::Replace => "replace the table's rows".to_string(),
+        dbine_driver::WriteMode::InsertNew => {
+            format!("insert the new rows by {}", w.keys.join(", "))
+        }
     };
     format!(
         "-- DBine write cell (edit it in DBine)\n-- DataFrame: {}\n-- Into: {}{}{}\n-- Mode: {mode}{}\n",

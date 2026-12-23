@@ -208,7 +208,7 @@ impl Driver for AhnlichAi {
 
     /// Every mode, by the input (see `transfer`).
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Hash buckets by the input, summed while paging (see `transfer`).

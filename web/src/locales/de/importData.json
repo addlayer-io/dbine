@@ -80,6 +80,31 @@
     "cancelledMessage": "Import abgebrochen.",
     "cancelImport": "Import abbrechen",
     "ofRows_one": "von {{total}} Zeile",
-    "ofRows_other": "von {{total}} Zeilen"
+    "ofRows_other": "von {{total}} Zeilen",
+    "counts": "Eingefügt: {{inserted}} · Aktualisiert: {{updated}} · Übersprungen: {{skipped}}"
+  },
+  "existing": {
+    "label": "Bereits vorhandene Zeilen",
+    "modes": {
+      "insert": "Alle einfügen (ein doppelter Schlüssel lässt den Import fehlschlagen)",
+      "update": "Vorhandene aktualisieren; neue ignorieren",
+      "upsert": "Vorhandene aktualisieren und neue einfügen",
+      "insert_new": "Nur neue einfügen; vorhandene überspringen"
+    },
+    "matchBy": "Abgleichen nach",
+    "primaryKey": "Primärschlüssel ({{columns}})",
+    "uniqueKey": "Eindeutiger Schlüssel {{name}} ({{columns}})",
+    "customKey": "Spalten, die ich wähle…",
+    "pickColumns": "Schlüsselspalten",
+    "noKeyHint": "Die Tabelle hat weder Primärschlüssel noch eindeutige Schlüssel: Zeilen können nur eingefügt werden.",
+    "appendOnlyHint": "Diese Engine ändert keine vorhandenen Zeilen: Sie können alle Zeilen oder nur neue einfügen.",
+    "keyTag": "Schlüssel",
+    "errors": {
+      "noKey": "Die Tabelle hat keinen Schlüssel zum Abgleichen der Zeilen",
+      "pickKey": "Wählen Sie die Spalten zum Abgleichen der Zeilen",
+      "unmapped": "Ordnen Sie jeder Schlüsselspalte eine Dateispalte zu; es fehlt: {{columns}}",
+      "nothingToUpdate": "Zum Aktualisieren ordnen Sie mindestens eine Spalte außer dem Schlüssel zu",
+      "appendOnly": "Diese Engine ändert keine vorhandenen Zeilen, sie fügt nur neue hinzu: Aktualisieren ist nicht möglich"
+    }
   }
 }

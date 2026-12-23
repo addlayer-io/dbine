@@ -296,8 +296,16 @@ export const sampleScriptObjects: { kind: string; schema: string | null; name: s
   { kind: 'function', schema: 'dbo', name: 'fn_total_pedido' },
   { kind: 'trigger', schema: 'dbo', name: 'tr_pedidos_auditoria' },
 ];
-export const sampleImportTables: { schema: string | null; name: string; columns: string[] }[] = [
-  { schema: 'dbo', name: 'clientes', columns: ['id', 'nombre', 'email', 'ciudad', 'alta', 'activo', 'limite_credito'] },
+export const sampleImportTables: {
+  schema: string | null; name: string; columns: string[];
+  primary_key?: { name: string | null; columns: string[] } | null;
+  indexes?: { name: string; columns: string[]; unique: boolean; filter?: string | null }[];
+}[] = [
+  {
+    schema: 'dbo', name: 'clientes', columns: ['id', 'nombre', 'email', 'ciudad', 'alta', 'activo', 'limite_credito'],
+    primary_key: { name: 'PK_clientes', columns: ['id'] },
+    indexes: [{ name: 'UQ_clientes_email', columns: ['email'], unique: true, filter: null }],
+  },
   { schema: 'dbo', name: 'pedidos', columns: ['id', 'cliente_id', 'fecha', 'estado', 'total'] },
 ];
 const importPreview = {

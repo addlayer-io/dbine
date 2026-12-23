@@ -470,9 +470,48 @@ pub struct Capabilities {
     pub enforced_foreign_keys: bool,
 }
 
+/// Which objects of an engine only take new rows: their rows can't be
+/// changed in place (points of a time series, a stream's events), so the
+/// engine has no update for them (`Driver::append_only`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppendOnly {
+    /// Rows can be updated in every object.
+    #[default]
+    No,
+    /// In no object (InfluxDB, GreptimeDB).
+    All,
+    /// Only in tables (`kinds::TABLE`); the other kinds, such as ksqlDB's
+    /// streams, take new rows only.
+    ExceptTables,
+}
+
+impl AppendOnly {
+    /// Rows of an object of `kind` can't be changed in place.
+    pub fn applies_to(self, kind: &str) -> bool {
+        match self {
+            AppendOnly::No => false,
+            AppendOnly::All => true,
+            AppendOnly::ExceptTables => kind != crate::kinds::TABLE,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn append_only_by_kind() {
+        assert!(!AppendOnly::No.applies_to("stream"));
+        assert!(AppendOnly::All.applies_to(crate::kinds::TABLE));
+        assert!(AppendOnly::ExceptTables.applies_to("stream"));
+        assert!(!AppendOnly::ExceptTables.applies_to(crate::kinds::TABLE));
+        assert_eq!(
+            serde_json::to_value(AppendOnly::ExceptTables).unwrap(),
+            "except_tables"
+        );
+    }
 
     fn col(name: &str, data_type: &str, default: Option<&str>) -> ColumnDef {
         ColumnDef {

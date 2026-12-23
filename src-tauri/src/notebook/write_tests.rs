@@ -148,9 +148,15 @@ fn vector_targets_get_no_text_length_warning() {
 
 #[test]
 fn engines_without_modes_only_insert_where_they_bulk_load() {
+    let etcd = dbine_drivers::find("etcd").unwrap();
+    assert!(etcd.write_modes().is_empty());
+    assert_eq!(modes_of(etcd.as_ref()), vec![WriteMode::Insert]);
+    // Redis matches by its key, but never replaces a whole target.
     let redis = dbine_drivers::find("redis").unwrap();
-    assert!(redis.write_modes().is_empty());
-    assert_eq!(modes_of(redis.as_ref()), vec![WriteMode::Insert]);
+    assert_eq!(
+        modes_of(redis.as_ref()),
+        vec![WriteMode::Insert, WriteMode::Update, WriteMode::Upsert]
+    );
     for id in [
         "sqlserver",
         "postgres",

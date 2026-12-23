@@ -331,7 +331,7 @@ impl Driver for LibsqlDriver {
     /// Notebook writes: a `TEMP` staging table loaded with prepared inserts, then `UPDATE … FROM`
     /// / `INSERT … SELECT` in one transaction (Hrana 3: the stream keeps it).
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// SQLite's: columns are added in place; any other change rebuilds the table.

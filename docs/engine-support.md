@@ -7573,6 +7573,7 @@ mode, in the unit tests.
 | Ahnlich AI | all four | no | by the original input: Insert checks with `GETKEY`; Update and Upsert delete the entries by input and set them whole; Replace clears the store and loads. Insert, Update and Upsert need `STOREORIGINAL`: without it only Replace works. What was written before a failure stays |
 | HelixDB | all four | no, each request is its own transaction | by a key: `$id`, or properties (every key property equal). Insert adds; Update sets the other columns of the matching elements (a null removes the property); Upsert does that and adds a row nothing matched; Replace drops every element of the label first. What was written before a failure stays |
 | Weaviate | all four | no | by object id (`id` is the key; a whole number is the UUID that holds it): Insert loads after checking none of the batch's ids exists; Update patches the given properties and vectors of objects that exist (a null property is removed, a null vector is left as it is, with a note); Upsert does both; Replace deletes every object and loads. What was written before a failure stays |
+| Redis, Valkey, Dragonfly | insert, update, upsert | no (each window of 1,000 rows is one `MULTI`/`EXEC`) | by the row's key (a table's first column, a search index's `id`): Insert is the bulk load; Update and Upsert run one `EVAL` per row that checks `EXISTS` and writes the hash (`HSET`) or the JSON document's members. What was written before a failure stays |
 | Every other engine with a bulk load | Insert | no | its bulk load (see "Bulk transfer") |
 
 ### Engines and modes without it
@@ -7584,11 +7585,114 @@ mode, in the unit tests.
 | Power BI | Every mode | A model has no row API (see [Power BI](#power-bi-semantic-models)). |
 | ClickHouse, Timeplus | Update, upsert, replace | No transactions, and `UPDATE` / `DELETE` are asynchronous mutations: an atomic write by key is not possible. Insert works. |
 | Cassandra, ScyllaDB, Keyspaces | Update, upsert, replace | An `INSERT` already replaces the row with the same primary key, and rows can only be addressed by it: an update by another key isn't possible, and there are no multi-row transactions. Insert works (it upserts by the primary key). |
-| Redis, Valkey, Dragonfly, etcd | Update, upsert, replace | Key-value: the bulk load writes each key whole (insert is already "set"); there is no table to replace or column to match. Insert works. |
+| Redis, Valkey, Dragonfly | Replace | A table's rows are keys under a prefix, not one object to empty. Update and upsert work by the row's key (see [Import into an existing table by key](#import-into-an-existing-table-by-key)). |
+| etcd | Update, upsert, replace | Key-value: the bulk load writes each key whole (insert is already "set"); there is no table to replace or column to match. Insert works. |
 | Elasticsearch, OpenSearch, Solr | Update, upsert, replace | Indexing by `_id` replaces the document; there are no transactions. Explicit pending item: upsert by `_id` (`_bulk` `update` with `doc_as_upsert`). Insert works. |
 | DynamoDB | Update, upsert, replace | `PutItem` replaces by the primary key; other keys can't address items. Insert works. |
 | InfluxDB, TDengine, IoTDB, ksqlDB | Update, upsert, replace | Time series and streams: points are appended (or overwrite the same timestamp and tags); there's no update or delete by a key column. Insert works. |
 | Snowflake, BigQuery, Databricks, Trino/Presto/Starburst, Athena, Dremio, Cloud Spanner, Firebird, SAP HANA, ODBC engines (Db2, Sybase, Informix, Teradata, Vertica…), Aurora DSQL, Flight SQL, Phoenix, Couchbase, Cosmos DB, CouchDB, Neo4j/Memgraph, OrientDB | Update, upsert, replace | **Explicit pending item.** Each needs its own staging step in its crate (a temporary or work table its bulk load reaches, and its `MERGE` / `UPSERT` / `UPDATE … FROM`, in a transaction where it has one); most have no container or emulator to test it against. Insert works through their bulk load. |
+
+The notebook keeps these four modes; "insert only the new rows" is the
+import's (next section).
+
+## Import into an existing table by key
+
+Importing a file into an existing table can match the file's rows to the
+table's by a key (the primary key, a unique key or columns the user picks)
+and update the rows that exist, update them and insert the new ones, or
+insert only the new ones
+([api-commands.md](api-commands.md#rows-that-already-exist-matching-by-key)).
+Two paths, chosen per engine and per choice:
+
+- **Engine:** the mode is in `Driver::write_modes`, so the driver writes by
+  key itself (`Session::write_rows`, as a notebook's write cell does, plus
+  `WriteMode::InsertNew`). SQL engines bulk load into a staging table and
+  apply `UPDATE … FROM/JOIN` (or `MERGE … WHEN MATCHED`) and
+  `INSERT … WHERE NOT EXISTS` in one transaction: a failure leaves the table
+  as it was, and the counts are the engine's. Set-based statements are used
+  rather than `ON CONFLICT` / `ON DUPLICATE KEY` / `MERGE … WHEN NOT
+  MATCHED`: they need no unique index on the chosen columns, tell inserted
+  from updated rows apart, and behave the same on every engine.
+- **Lookup:** for every other engine DBine looks each batch's keys up with
+  the driver's own server-side `IN` filter (`Driver::filtered_browse`), then
+  writes the rows that exist with the driver's update script and the new ones
+  with its insert script, one transaction per batch where the engine has
+  transactions. The counts come from the lookup, not from guesses. A failed
+  batch stops the import; the batches before it stay, and the message says
+  how many rows they wrote.
+
+**Tested against real servers** (`dbine-test-*` containers), every choice,
+matching by the primary key and by another unique column, plus a repeated
+key refused with nothing written: SQL Server 2022, PostgreSQL 16, MySQL 8,
+MariaDB, Oracle 23, MongoDB 7, and SQLite and DuckDB files, on both paths
+(the engine's, then every case again through the lookup); CockroachDB,
+Firebird 5, ClickHouse and Elasticsearch 8 through the lookup
+and Redis 8 (a search index's documents, through the engine)
+(`src-tauri/src/commands/import_match_live_tests.rs`). FAISS and MongoDB's
+"insert only the new ones" also in their driver tests; Redis 7 and 8,
+Valkey 8 and its bundle, and Dragonfly in
+`crates/drivers/redis/tests/write_by_key.rs` (table rows as hashes on every
+server; search index documents on hashes and JSON where the server has
+them).
+
+| Engine | Update, upsert | Insert only the new ones |
+|---|---|---|
+| SQL Server, Azure SQL; PostgreSQL and the variants with `COPY`; MySQL, MariaDB, TiDB; Oracle; SQLite; libSQL; DuckDB | engine, one transaction | engine, one transaction |
+| MongoDB, FerretDB, DocumentDB | engine (`update` with `upsert`) | engine (`$setOnInsert` with `upsert`: an existing document is left as it is) |
+| Ahnlich, Ahnlich AI, FAISS | engine | engine (an existing key is skipped) |
+| Qdrant, Chroma, Pinecone, LanceDB, Milvus, HelixDB, Weaviate, kdb+ | engine | lookup |
+| Redis, Valkey, Dragonfly | engine: one `EVAL` per row that checks `EXISTS` and writes, a window of 1,000 rows per `MULTI`/`EXEC`, counted by each script's reply | engine (the same script; an existing key is skipped) |
+| InfluxDB (1, 2 and 3), GreptimeDB; ksqlDB's streams | not offered: the engine only appends rows | lookup |
+| Every other engine an import writes into: CockroachDB, Redshift, CrateDB, H2, Yellowbrick, Materialize, RisingWave, Fabric, Babelfish, Snowflake, BigQuery, Databricks, Trino/Presto/Starburst, Athena, Dremio, Cloud Spanner, Firebird, SAP HANA, the ODBC engines (Db2, Sybase, Informix, Teradata, Vertica…), Aurora DSQL, Phoenix, ClickHouse, Timeplus, Cassandra, ScyllaDB, Keyspaces, Elasticsearch, OpenSearch, Solr, DynamoDB, Couchbase, Cosmos DB, CouchDB, Neo4j/Memgraph, OrientDB, TDengine, IoTDB, ksqlDB's tables | lookup | lookup |
+
+**Redis, Valkey, Dragonfly.** A row is found only by its Redis key, so the
+key to match by is the one that names it: a search index's `id` (the
+document's key, which the index's structure lists first as its primary key)
+or, for a table's rows written as hashes `<table>:<first column>`, the first
+column; matching by a field is refused with that reason. An update writes
+the row's fields into the existing hash (`HSET`) or the existing JSON
+document's top-level members (`JSON.SET` per member: not every server has
+`JSON.MERGE`), so the fields the file doesn't carry stay; an empty cell
+leaves its field as it was (Redis has no NULL). Redis doesn't roll back a
+transaction: a row the server refuses fails the import, and the message
+says how many rows were written before it.
+
+**Engines that only append rows.** InfluxDB, GreptimeDB and ksqlDB's
+streams can't change a row in place (a point or an event is written again,
+never updated): the driver says so in `Capabilities::append_only`, the
+dialog disables "update" and "update and insert" for those targets with
+the reason (without asking the server), and the import refuses them before
+reading the file, so it never stops halfway at the first row to update.
+"Insert all" and "insert only the new ones" stay.
+
+Engine notes for the lookup path:
+
+- **ClickHouse, Timeplus:** no transactions; an update is an asynchronous
+  mutation (`ALTER TABLE … UPDATE`) per row, applied in order by the server
+  shortly after the import ends. **Explicit pending item:** a native path
+  that updates a batch in one mutation (or through a `ReplacingMergeTree`
+  insert), since many mutations are costly on large tables.
+- **Cassandra, ScyllaDB, Keyspaces, DynamoDB:** an update addresses the row
+  by its primary key; matching by another column needs the engine to filter
+  by it (Cassandra: an index or `ALLOW FILTERING`).
+- **Documents (Elasticsearch, OpenSearch, Solr, CouchDB, Couchbase):** a
+  document found by the key is written by its own `_id` (as the grid edits
+  it). No transactions; a written document is searchable after the index's
+  refresh. One lookup reads at most 10,000 documents (the search engines'
+  default result window): a custom key that isn't unique and matches more
+  stops the import.
+- **TDengine, IoTDB:** an update writes the row again with its timestamp
+  (the engine keeps the last write for the same time and tags).
+
+### Engines without it
+
+| Engine | Reason |
+|---|---|
+| etcd | Key-value with no tables: an import doesn't write into an existing table. |
+| Drill, NetSuite, Power BI | Read-only for imports. |
+
+An engine that can't look rows up stops the import with the reason before
+writing anything (the first batch's lookup comes before its writes).
 
 ## Copy connection string
 
