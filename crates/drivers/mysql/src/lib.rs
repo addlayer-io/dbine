@@ -532,7 +532,7 @@ impl Driver for MySqlDriver {
     /// transaction: the engines with both (and a bulk load).
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
         if self.variant.writes_staged() {
-            dbine_driver::WriteMode::ALL.to_vec()
+            dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
         } else {
             Vec::new()
         }

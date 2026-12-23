@@ -433,6 +433,8 @@ impl FaissSession {
                     updates.push(r)
                 }
                 (WriteMode::Update, _) => {}
+                // Insert new: an id already there stays as it is.
+                (WriteMode::InsertNew, Some(id)) if present.contains(&id) => {}
                 _ => inserts.push(r),
             }
         }

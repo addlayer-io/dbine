@@ -56,17 +56,20 @@ pub const WRITE: &str = concat!(
     " (count a; count mw; 0)}"
 );
 
-/// Every mode: kdb+ does all four.
+/// The write cell's four modes. The import's "insert only the new rows"
+/// ([`WriteMode::InsertNew`]) isn't one of them: the app looks the keys up
+/// and writes with the insert script.
 pub fn modes() -> Vec<WriteMode> {
     WriteMode::ALL.to_vec()
 }
 
-fn mode_symbol(m: WriteMode) -> &'static str {
+fn mode_symbol(m: WriteMode) -> Option<&'static str> {
     match m {
-        WriteMode::Insert => "insert",
-        WriteMode::Update => "update",
-        WriteMode::Upsert => "upsert",
-        WriteMode::Replace => "replace",
+        WriteMode::Insert => Some("insert"),
+        WriteMode::Update => Some("update"),
+        WriteMode::Upsert => Some("upsert"),
+        WriteMode::Replace => Some("replace"),
+        WriteMode::InsertNew => None,
     }
 }
 
@@ -79,6 +82,9 @@ pub(crate) async fn write_rows(
 ) -> Result<WriteResult> {
     stage::writes(s)?;
     spec.check()?;
+    let mode = mode_symbol(spec.mode).ok_or_else(|| {
+        Error::Unsupported("kdb+ no escribe en modo «insertar solo las filas nuevas»".into())
+    })?;
     crate::writable(&spec.table)?;
     for c in spec.columns.iter().chain(&spec.key) {
         column_name(c)?;
@@ -111,7 +117,7 @@ pub(crate) async fn write_rows(
                 K::Symbol(st.name()),
                 symbol_list(&key),
                 symbol_list(&spec.columns),
-                K::Symbol(mode_symbol(spec.mode).into()),
+                K::Symbol(mode.into()),
             ],
         );
         s.request(&msg).await
@@ -136,7 +142,8 @@ mod tests {
     fn every_mode_and_its_q() {
         assert_eq!(modes(), WriteMode::ALL.to_vec());
         for m in WriteMode::ALL {
-            assert!(WRITE.contains(&format!("`{}", mode_symbol(m))) || m == WriteMode::Update);
+            let sym = mode_symbol(m).unwrap();
+            assert!(WRITE.contains(&format!("`{sym}")) || m == WriteMode::Update);
         }
         // Insert appends in one insert, after its key checks.
         assert!(WRITE.contains("n insert st; :(ns;0;0)"));
@@ -146,5 +153,7 @@ mod tests {
         assert!(WRITE.contains(" if[count[mw]+count a; n set t];"));
         assert_eq!(WRITE.matches("n set t").count(), 2);
         assert!(WRITE.contains("la tabla tiene clave y las filas repiten"));
+        // Insert new is the import's: looked up by the app.
+        assert!(mode_symbol(WriteMode::InsertNew).is_none());
     }
 }

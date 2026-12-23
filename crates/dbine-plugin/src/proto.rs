@@ -996,9 +996,17 @@ pub struct DriverMeta {
     #[serde(default)]
     pub supports_delta: bool,
     /// The write cell's modes (`Driver::write_modes`; absent in older
-    /// manifests: none).
-    #[serde(default)]
+    /// manifests: none). Only the four an app before `InsertNew` reads
+    /// ([`dbine_driver::WriteMode::ALL`]): that one goes in `insert_new`, so
+    /// an older app still reads the manifest. A mode this app doesn't know
+    /// (a newer host's) is left out rather than failing the manifest.
+    #[serde(default, deserialize_with = "known_modes")]
     pub write_modes: Vec<dbine_driver::WriteMode>,
+    /// `write_modes` has [`dbine_driver::WriteMode::InsertNew`] (absent in
+    /// older manifests: false, the import looks keys up itself). Left out
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub insert_new: bool,
     /// `Driver::atomic_writes` (absent in older manifests: false, read
     /// with `supports_manual_transactions` as before).
     #[serde(default)]
@@ -1079,6 +1087,18 @@ pub struct DriverMeta {
     pub stops_at_cap: bool,
 }
 
+/// The write modes this app knows, a newer one left out: an unknown mode
+/// must not fail the whole manifest.
+fn known_modes<'de, D>(d: D) -> Result<Vec<dbine_driver::WriteMode>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let v = Vec::<Value>::deserialize(d)?;
+    Ok(v.into_iter()
+        .filter_map(|m| serde_json::from_value(m).ok())
+        .collect())
+}
+
 /// The contract's metadata types hold `&'static str` (interned when read),
 /// which serde only reads from `'static` input: read them through an owned
 /// JSON value, whatever the input.
@@ -1122,7 +1142,14 @@ impl DriverMeta {
             native_copy: d.supports_native_copy(d.info().id),
             supports_clone: d.supports_clone(),
             supports_delta: d.supports_delta(),
-            write_modes: d.write_modes(),
+            write_modes: d
+                .write_modes()
+                .into_iter()
+                .filter(|m| dbine_driver::WriteMode::ALL.contains(m))
+                .collect(),
+            insert_new: d
+                .write_modes()
+                .contains(&dbine_driver::WriteMode::InsertNew),
             atomic_writes: d.atomic_writes(),
             schema_spec: d.schema_spec(),
             script_dialect: Some(d.script_dialect()),
@@ -1389,6 +1416,100 @@ mod tests {
         let body = rmp_serde::to_vec_named(&DriverMeta::of("stops", &Stops(info, true))).unwrap();
         let m: DriverMeta = rmp_serde::from_slice(&body).unwrap();
         assert!(m.stops_at_cap);
+    }
+
+    /// `InsertNew` travels in its own field: an app from before it reads
+    /// the four modes it knows, and this one reads the fifth back. A mode
+    /// this app doesn't know is left out, never a failed manifest.
+    #[test]
+    fn insert_new_travels_apart_from_the_four_modes() {
+        use dbine_driver::WriteMode;
+        struct Writes(DriverInfo, Vec<WriteMode>);
+        #[async_trait::async_trait]
+        impl dbine_driver::Driver for Writes {
+            fn info(&self) -> &DriverInfo {
+                &self.0
+            }
+            async fn connect(
+                &self,
+                _: &ConnectionConfig,
+                _: Option<&str>,
+            ) -> dbine_driver::Result<Box<dyn dbine_driver::Session>> {
+                Err(Error::Unsupported("test".into()))
+            }
+            fn write_modes(&self) -> Vec<WriteMode> {
+                self.1.clone()
+            }
+        }
+        let info = DriverInfo {
+            tls: Default::default(),
+            tls_port: None,
+            id: "writes",
+            name: "Writes",
+            family: dbine_driver::Family::Relational,
+            language: dbine_driver::Language::Sql,
+            dialect: "standard",
+            default_port: 0,
+            fields: vec![],
+            databases_label: "",
+            has_schemas: true,
+            object_kinds: vec![],
+        };
+        let all = serde_json::to_value(DriverMeta::of(
+            "writes",
+            &Writes(info.clone(), WriteMode::WITH_INSERT_NEW.to_vec()),
+        ))
+        .unwrap();
+        assert_eq!(
+            all["write_modes"],
+            serde_json::json!(["insert", "update", "upsert", "replace"])
+        );
+        assert_eq!(all["insert_new"], true);
+        // What an app before `InsertNew` reads: the four modes, as before.
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum OldMode {
+            Insert,
+            Update,
+            Upsert,
+            Replace,
+        }
+        #[derive(Deserialize)]
+        struct OldMeta {
+            write_modes: Vec<OldMode>,
+        }
+        let old: OldMeta = serde_json::from_value(all.clone()).unwrap();
+        assert_eq!(old.write_modes.len(), 4);
+        assert!(matches!(
+            old.write_modes[..],
+            [
+                OldMode::Insert,
+                OldMode::Update,
+                OldMode::Upsert,
+                OldMode::Replace
+            ]
+        ));
+        let body = rmp_serde::to_vec_named(&DriverMeta::of(
+            "writes",
+            &Writes(info.clone(), WriteMode::WITH_INSERT_NEW.to_vec()),
+        ))
+        .unwrap();
+        let m: DriverMeta = rmp_serde::from_slice(&body).unwrap();
+        assert!(m.insert_new);
+        assert_eq!(m.write_modes, WriteMode::ALL.to_vec());
+        // Without it the field isn't written.
+        let four = serde_json::to_value(DriverMeta::of(
+            "writes",
+            &Writes(info, WriteMode::ALL.to_vec()),
+        ))
+        .unwrap();
+        assert!(four.get("insert_new").is_none());
+        // A newer host's unknown mode is skipped.
+        let mut newer = four;
+        newer["write_modes"] = serde_json::json!(["insert", "merge_somehow", "upsert"]);
+        let m: DriverMeta = serde_json::from_value(newer).unwrap();
+        assert_eq!(m.write_modes, [WriteMode::Insert, WriteMode::Upsert]);
+        assert!(!m.insert_new);
     }
 
     #[test]

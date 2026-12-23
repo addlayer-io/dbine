@@ -324,7 +324,7 @@ impl Driver for SqliteDriver {
     /// Notebook writes: a `TEMP` staging table loaded with prepared inserts, then `UPDATE … FROM`
     /// (SQLite 3.33+) / `INSERT … SELECT` in one transaction.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Another SQLite file: attached read-only to the target (see [`transfer`]).

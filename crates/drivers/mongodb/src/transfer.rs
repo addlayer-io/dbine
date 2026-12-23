@@ -1725,8 +1725,11 @@ async fn feed_rows(
 /// A notebook's write cell (`Session::write_rows`): `insertMany` for
 /// Insert (the bulk load), one `update` command per batch for Update and
 /// Upsert (each row's key fields as the filter, the other fields in
-/// `$set`; Upsert with `upsert: true`), and Replace as `deleteMany({})`
-/// then the insert. MongoDB has no transaction here (they need a replica
+/// `$set`; Upsert with `upsert: true`; InsertNew with `upsert: true` and
+/// every field in `$setOnInsert`, so a document already there is left as
+/// it is), and Replace as `deleteMany({})` then the insert. The counts are
+/// the server's: `upserted` are the inserted ones, the rest of `n` matched
+/// (updated, or skipped for InsertNew). MongoDB has no transaction here (they need a replica
 /// set and a session the shell doesn't keep): what was written before a
 /// failure stays, and the result says so.
 pub(crate) async fn write_rows(
@@ -1767,8 +1770,9 @@ pub(crate) async fn write_rows(
                     ))
                 })?;
         }
-        WriteMode::Update | WriteMode::Upsert => {
-            let upsert = spec.mode == WriteMode::Upsert;
+        WriteMode::Update | WriteMode::Upsert | WriteMode::InsertNew => {
+            let upsert = spec.mode != WriteMode::Update;
+            let only_new = spec.mode == WriteMode::InsertNew;
             let hints: Vec<Hint> = spec
                 .columns
                 .iter()
@@ -1809,6 +1813,7 @@ pub(crate) async fn write_rows(
                         &is_key,
                         values,
                         upsert,
+                        only_new,
                         row_no,
                     )?);
                 }
@@ -1835,8 +1840,13 @@ pub(crate) async fn write_rows(
                     .max(0) as u64;
                 let up = r.get_array("upserted").map(|a| a.len() as u64).unwrap_or(0);
                 out.inserted += up;
-                out.updated += n.saturating_sub(up);
-                progress(out.inserted + out.updated);
+                if only_new {
+                    // The skipped documents count as done too.
+                    progress(row_no);
+                } else {
+                    out.updated += n.saturating_sub(up);
+                    progress(out.inserted + out.updated);
+                }
             }
         }
     }
@@ -1872,6 +1882,7 @@ fn update_entry(
     is_key: &[bool],
     values: Vec<Bson>,
     upsert: bool,
+    only_new: bool,
     row_no: u64,
 ) -> Result<Document> {
     let (mut q, mut keys, mut set) = (Document::new(), Document::new(), Document::new());
@@ -1888,7 +1899,12 @@ fn update_entry(
             set.insert(name.clone(), v);
         }
     }
-    let u = if set.is_empty() {
+    let u = if only_new {
+        // Inserted whole when the key is missing; nothing changes otherwise.
+        let mut all = keys;
+        all.extend(set);
+        doc! { "$setOnInsert": all }
+    } else if set.is_empty() {
         doc! { "$setOnInsert": keys }
     } else {
         doc! { "$set": set }
@@ -2185,6 +2201,7 @@ mod tests {
             &key,
             vec![Bson::Int32(5), Bson::String("admin".into())],
             true,
+            false,
             1,
         )
         .unwrap();
@@ -2208,24 +2225,41 @@ mod tests {
             &key,
             vec![inj, Bson::String("admin".into())],
             true,
+            false,
             1
         )
         .is_err());
         let nested = Bson::Array(vec![Bson::Document(doc! { "a": { "$ne": 1 } })]);
-        assert!(update_entry(&cols, &key, vec![nested, Bson::Null], false, 1).is_err());
+        assert!(update_entry(&cols, &key, vec![nested, Bson::Null], false, false, 1).is_err());
         // A subdocument key without operators is a literal value.
         let sub = Bson::Document(doc! { "a": 1 });
-        let e = update_entry(&cols, &key, vec![sub, Bson::Null], false, 1).unwrap();
+        let e = update_entry(&cols, &key, vec![sub, Bson::Null], false, false, 1).unwrap();
         assert_eq!(
             e.get_document("q").unwrap(),
             &doc! { "id": { "$eq": { "a": 1 } } }
         );
         // Only keys: the upsert inserts the raw values, not the `$eq`.
-        let e = update_entry(&cols[..1], &key[..1], vec![Bson::Int32(5)], true, 1).unwrap();
+        let e = update_entry(&cols[..1], &key[..1], vec![Bson::Int32(5)], true, false, 1).unwrap();
         assert_eq!(
             e.get_document("u").unwrap(),
             &doc! { "$setOnInsert": { "id": 5 } }
         );
+        // Insert new: the whole document only on insert, never a `$set`.
+        let e = update_entry(
+            &cols,
+            &key,
+            vec![Bson::Int32(5), Bson::String("admin".into())],
+            true,
+            true,
+            1,
+        )
+        .unwrap();
+        assert_eq!(e.get_document("q").unwrap(), &doc! { "id": { "$eq": 5 } });
+        assert_eq!(
+            e.get_document("u").unwrap(),
+            &doc! { "$setOnInsert": { "id": 5, "role": "admin" } }
+        );
+        assert!(e.get_bool("upsert").unwrap());
         // Names that would be operators or paths are refused.
         for bad in ["$where", "a.b", ""] {
             assert!(

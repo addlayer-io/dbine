@@ -310,7 +310,7 @@ impl Driver for Ahnlich {
     /// Every mode, by vector (see [`transfer`]); Ahnlich has no
     /// transactions, so a failed write keeps what it wrote.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Hash buckets by the key's bits, summed and filtered while paging

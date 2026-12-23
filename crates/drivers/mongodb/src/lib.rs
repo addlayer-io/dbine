@@ -553,7 +553,7 @@ impl Driver for MongoDriver {
     /// Notebook writes: `insertMany`, `update` commands by key and
     /// `deleteMany` (no transactions: see `transfer::write_rows`).
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// Between MongoDB, FerretDB and DocumentDB: documents as raw BSON.

@@ -588,7 +588,15 @@ impl AiSession {
                         ));
                     }
                     (WriteMode::Update, None) => {}
-                    (WriteMode::Insert | WriteMode::Replace | WriteMode::Upsert, None) => {
+                    // Insert new: an entry already there stays as it is.
+                    (WriteMode::InsertNew, Some(_)) => {}
+                    (
+                        WriteMode::Insert
+                        | WriteMode::Replace
+                        | WriteMode::Upsert
+                        | WriteMode::InsertNew,
+                        None,
+                    ) => {
                         out.inserted += 1;
                         writes.push(e);
                     }

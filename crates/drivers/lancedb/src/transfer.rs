@@ -217,6 +217,13 @@ impl LanceSession {
     ) -> Result<WriteResult> {
         self.refuse_writes()?;
         spec.check()?;
+        // The import's "insert only the new rows" isn't one of this engine's
+        // modes: the app looks the keys up itself.
+        if spec.mode == WriteMode::InsertNew {
+            return Err(Error::Unsupported(
+                "LanceDB no escribe en modo «insertar solo las filas nuevas»".into(),
+            ));
+        }
         let t = self.open(&spec.table.name).await?;
         let schema = t.schema().await.map_err(lance_err)?;
         let fields = fields_of(&schema, &spec.columns)?;
@@ -270,6 +277,7 @@ impl LanceSession {
                     out.updated = r.num_updated_rows;
                 }
             }
+            WriteMode::InsertNew => unreachable!("refused above"),
             WriteMode::Replace => {
                 let before = t.count_rows(None).await.map_err(lance_err)? as u64;
                 t.delete("true").await.map_err(lance_err)?;
