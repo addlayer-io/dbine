@@ -103,12 +103,14 @@
     "customKey": "Columns I pick…",
     "pickColumns": "Key columns",
     "noKeyHint": "The table has no primary key or unique keys: rows can only be inserted.",
+    "appendOnlyHint": "This engine doesn't change rows that already exist: you can insert every row or only the new ones.",
     "keyTag": "key",
     "errors": {
       "noKey": "The table has no key to match rows by",
       "pickKey": "Pick the columns to match rows by",
       "unmapped": "Map a file column to every key column; missing: {{columns}}",
-      "nothingToUpdate": "To update, map at least one column besides the key"
+      "nothingToUpdate": "To update, map at least one column besides the key",
+      "appendOnly": "This engine doesn't change rows that already exist, it only adds new ones: rows can't be updated"
     }
   }
 }

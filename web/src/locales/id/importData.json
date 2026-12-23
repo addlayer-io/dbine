@@ -90,12 +90,14 @@
     "customKey": "Kolom yang saya pilih…",
     "pickColumns": "Kolom kunci",
     "noKeyHint": "Tabel tidak punya kunci primer maupun kunci unik: baris hanya bisa disisipkan.",
+    "appendOnlyHint": "Mesin ini tidak mengubah baris yang sudah ada: Anda bisa menyisipkan semua baris atau hanya yang baru.",
     "keyTag": "kunci",
     "errors": {
       "noKey": "Tabel tidak punya kunci untuk mencocokkan baris",
       "pickKey": "Pilih kolom untuk mencocokkan baris",
       "unmapped": "Petakan kolom berkas ke setiap kolom kunci; yang kurang: {{columns}}",
-      "nothingToUpdate": "Untuk memperbarui, petakan setidaknya satu kolom selain kunci"
+      "nothingToUpdate": "Untuk memperbarui, petakan setidaknya satu kolom selain kunci",
+      "appendOnly": "Mesin ini tidak mengubah baris yang sudah ada, hanya menambah yang baru: tidak bisa memperbarui"
     }
   }
 }

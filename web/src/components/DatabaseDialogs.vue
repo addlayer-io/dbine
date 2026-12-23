@@ -24,7 +24,7 @@ const driver = computed(() => (d.value ? conns.driverOf(d.value.connectionId) : 
 const objects = computed(() => (d.value ? conns.objects[dbKey(d.value.connectionId, d.value.database)]?.items ?? [] : []));
 const kindLabels = computed(() => Object.fromEntries((driver.value?.object_kinds ?? []).map((k) => [k.id, tb(k.label)])));
 const tables = ref<{
-  schema: string | null; name: string; columns: string[];
+  schema: string | null; name: string; kind: string; columns: string[];
   primary_key: TableSchema['primary_key']; indexes: TableSchema['indexes'];
 }[]>([]);
 const ready = ref(false);
@@ -40,7 +40,7 @@ watch(d, async (v) => {
       const s = await invoke<TableSchema[]>('database_schema', { args: { connection_id: v.connectionId, database: v.database } });
       // The keys go too: the import can match rows by one of them.
       tables.value = s.map((t) => ({
-        schema: t.schema, name: t.name, columns: t.columns.map((c) => c.name), primary_key: t.primary_key, indexes: t.indexes,
+        schema: t.schema, name: t.name, kind: t.kind, columns: t.columns.map((c) => c.name), primary_key: t.primary_key, indexes: t.indexes,
       }));
     } catch { /* the dialog can still create a table */ }
   }

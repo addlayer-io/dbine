@@ -111,12 +111,14 @@
     "customKey": "Wybrane przeze mnie kolumny…",
     "pickColumns": "Kolumny klucza",
     "noKeyHint": "Tabela nie ma klucza głównego ani kluczy unikalnych: wiersze można tylko wstawić.",
+    "appendOnlyHint": "Ten silnik nie zmienia istniejących wierszy: możesz wstawić wszystkie wiersze albo tylko nowe.",
     "keyTag": "klucz",
     "errors": {
       "noKey": "Tabela nie ma klucza do porównania wierszy",
       "pickKey": "Wybierz kolumny do porównania wierszy",
       "unmapped": "Przypisz kolumnę pliku do każdej kolumny klucza; brakuje: {{columns}}",
-      "nothingToUpdate": "Aby zaktualizować, przypisz co najmniej jedną kolumnę oprócz klucza"
+      "nothingToUpdate": "Aby zaktualizować, przypisz co najmniej jedną kolumnę oprócz klucza",
+      "appendOnly": "Ten silnik nie zmienia istniejących wierszy, tylko dodaje nowe: nie można aktualizować"
     }
   }
 }

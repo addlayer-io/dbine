@@ -1,7 +1,7 @@
 // Tests for importMatch.ts. Run: `node --test src/composables/importMatch.test.mjs` from web/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CUSTOM_KEY, defaultKeyId, hasKey, keyColumns, keyOptions, matchProblem, unmappedKeyColumns } from './importMatch.ts';
+import { CUSTOM_KEY, EXISTING_ROWS, appendOnly, defaultKeyId, hasKey, keyColumns, keyOptions, matchProblem, modeUnavailable, unmappedKeyColumns } from './importMatch.ts';
 
 const orders = {
   columns: ['id', 'tenant', 'number', 'email', 'total'],
@@ -59,4 +59,24 @@ test('update needs a column besides the key; insert new and upsert do not', () =
   assert.equal(matchProblem('update', ['id'], ['ID', 'total'], true), null);
   assert.equal(matchProblem('insert_new', ['id'], ['id'], true), null);
   assert.equal(matchProblem('upsert', ['id'], ['id'], true), null);
+});
+
+test('an engine whose rows only take new ones offers neither update nor upsert, from its capability alone', () => {
+  // InfluxDB (`all`): every object; ksqlDB (`except_tables`): its streams, not its tables.
+  assert.equal(appendOnly('all', 'measurement'), true);
+  assert.equal(appendOnly('except_tables', 'stream'), true);
+  assert.equal(appendOnly('except_tables', 'table'), false);
+  assert.equal(appendOnly('except_tables', undefined), false);
+  assert.equal(appendOnly('no', 'table'), false);
+  assert.equal(appendOnly(undefined, 'stream'), false);
+
+  const offered = (only) => EXISTING_ROWS.filter((m) => !modeUnavailable(m, true, only));
+  assert.deepEqual(offered(true), ['insert', 'insert_new']);
+  assert.deepEqual(offered(false), ['insert', 'update', 'upsert', 'insert_new']);
+  assert.equal(modeUnavailable('upsert', true, true), 'importData:existing.errors.appendOnly');
+  // No key comes first: nothing but "insert all" without one.
+  assert.equal(modeUnavailable('insert_new', false, true), 'importData:existing.errors.noKey');
+  // The dialog won't start a picked update there either.
+  assert.deepEqual(matchProblem('update', ['time'], ['time', 'v'], true, true), { key: 'importData:existing.errors.appendOnly' });
+  assert.equal(matchProblem('insert_new', ['time'], ['time', 'v'], true, true), null);
 });

@@ -1011,6 +1011,10 @@ pub struct DriverMeta {
     /// with `supports_manual_transactions` as before).
     #[serde(default)]
     pub atomic_writes: bool,
+    /// `Driver::append_only` (absent in older manifests: every object
+    /// updates, as the app assumed then).
+    #[serde(default)]
+    pub append_only: dbine_driver::AppendOnly,
     /// Creating and dropping schemas (absent in older manifests: `None`,
     /// the explorer doesn't offer them).
     #[serde(default, deserialize_with = "owned")]
@@ -1151,6 +1155,7 @@ impl DriverMeta {
                 .write_modes()
                 .contains(&dbine_driver::WriteMode::InsertNew),
             atomic_writes: d.atomic_writes(),
+            append_only: d.append_only(),
             schema_spec: d.schema_spec(),
             script_dialect: Some(d.script_dialect()),
             script_dialects: Some(d.script_dialects()),
@@ -1510,6 +1515,23 @@ mod tests {
         let m: DriverMeta = serde_json::from_value(newer).unwrap();
         assert_eq!(m.write_modes, [WriteMode::Insert, WriteMode::Upsert]);
         assert!(!m.insert_new);
+        // A host before `append_only`: every object updates, as before.
+        assert_eq!(m.append_only, dbine_driver::AppendOnly::No);
+        newer_append_only(&newer_meta_json(m));
+    }
+
+    fn newer_meta_json(m: DriverMeta) -> serde_json::Value {
+        let mut j = serde_json::to_value(m).unwrap();
+        j["append_only"] = serde_json::json!("except_tables");
+        j
+    }
+
+    /// `append_only` travels in the manifest, both encodings.
+    fn newer_append_only(j: &serde_json::Value) {
+        let m: DriverMeta = serde_json::from_value(j.clone()).unwrap();
+        assert_eq!(m.append_only, dbine_driver::AppendOnly::ExceptTables);
+        let m: DriverMeta = rmp_serde::from_slice(&rmp_serde::to_vec_named(&m).unwrap()).unwrap();
+        assert_eq!(m.append_only, dbine_driver::AppendOnly::ExceptTables);
     }
 
     #[test]

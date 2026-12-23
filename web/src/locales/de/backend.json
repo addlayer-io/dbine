@@ -23348,5 +23348,12 @@
   "para actualizar hace falta al menos una columna además de la clave": "zum Aktualisieren braucht es mindestens eine Spalte außer dem Schlüssel",
   "una tabla nueva no tiene filas: elegí «insertar todas las filas»": "eine neue Tabelle hat keine Zeilen: Wählen Sie „alle Zeilen einfügen“",
   "{0} no escribe en modo «insertar solo las filas nuevas» desde un notebook": "{0} schreibt aus einem Notebook nicht im Modus „nur neue Zeilen einfügen“",
-  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0} kann Zeilen nicht per Schlüssel suchen ({1}): Importieren Sie mit „alle Zeilen einfügen“"
+  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0} kann Zeilen nicht per Schlüssel suchen ({1}): Importieren Sie mit „alle Zeilen einfügen“",
+  "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas{2}. {3}": "{0} von {1} Zeilen eines Stapels sind fehlgeschlagen; die übrigen wurden geschrieben{2}. {3}",
+  "Redis encuentra cada fila solo por su key: la clave tiene que ser «{0}»": "Redis findet jede Zeile nur über ihren Key: Der Schlüssel muss „{0}“ sein",
+  "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis hat den Stapel ab Zeile {0} nicht ausgeführt: {1}. Keine seiner Zeilen wurde geschrieben{2}.",
+  "Redis no reemplaza el contenido de un destino": "Redis ersetzt den Inhalt eines Ziels nicht",
+  "Redis rechazó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis hat den Stapel ab Zeile {0} abgelehnt: {1}. Keine seiner Zeilen wurde geschrieben{2}.",
+  "un vector set se escribe por elemento, no por key: cargalo con «insertar»": "ein Vector Set wird pro Element geschrieben, nicht pro Key: Laden Sie es mit „einfügen“",
+  "{0} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»": "{0} ändert keine vorhandenen Zeilen, sondern fügt nur neue hinzu: Wählen Sie „alle Zeilen einfügen“ oder „nur neue Zeilen einfügen“"
 }

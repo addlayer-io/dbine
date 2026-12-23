@@ -54,6 +54,9 @@ struct Case {
     /// The table's column names are upper case (Oracle, Firebird): the
     /// mapping and the key name them so, as the dialog does.
     upper: bool,
+    /// Rows are found only by their key (Redis): matching by another
+    /// column is refused, with the reason.
+    only_key: bool,
 }
 
 async fn exec(s: &mut dyn Session, text: &str) -> Res<QueryOutcome> {
@@ -70,7 +73,12 @@ async fn exec(s: &mut dyn Session, text: &str) -> Res<QueryOutcome> {
 fn as_i64(v: &Value) -> Option<i64> {
     match v {
         Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
-        Value::String(s) => s.trim().parse::<f64>().ok().map(|f| f as i64),
+        // A document's key (`prefix:1`) counts by what follows its prefix.
+        Value::String(s) => s
+            .rsplit(':')
+            .next()
+            .and_then(|t| t.trim().parse::<f64>().ok())
+            .map(|f| f as i64),
         _ => None,
     }
 }
@@ -253,27 +261,49 @@ async fn cases_on(c: &Case, s: &mut dyn Session, lookup_only: bool) -> Res<()> {
     for st in &c.reset {
         exec(s, st).await?;
     }
-    let r = import(
-        c,
-        state,
-        "code,name\nb,BEE\nzz,nobody\n",
-        WriteMode::Update,
-        &["code"],
-        lookup_only,
-    )
-    .await?;
-    check!(
-        counts(&r) == (0, 1, 1),
-        "{} {path} by code: {:?}",
-        c.label,
-        counts(&r)
-    );
-    check!(
-        rows(c, s).await? == pairs(&[(1, "one"), (2, "BEE")]),
-        "{} {path} by code rows: {:?}",
-        c.label,
-        rows(c, s).await?
-    );
+    if c.only_key {
+        let e = import(
+            c,
+            state,
+            "code,name\nb,BEE\n",
+            WriteMode::Update,
+            &["code"],
+            lookup_only,
+        )
+        .await
+        .err()
+        .ok_or(format!("{} {path}: matched by a field", c.label))?;
+        check!(e.contains("solo por su key"), "{} {path}: {e}", c.label);
+    }
+    let r = if c.only_key {
+        None
+    } else {
+        Some(
+            import(
+                c,
+                state,
+                "code,name\nb,BEE\nzz,nobody\n",
+                WriteMode::Update,
+                &["code"],
+                lookup_only,
+            )
+            .await?,
+        )
+    };
+    if let Some(r) = r {
+        check!(
+            counts(&r) == (0, 1, 1),
+            "{} {path} by code: {:?}",
+            c.label,
+            counts(&r)
+        );
+        check!(
+            rows(c, s).await? == pairs(&[(1, "one"), (2, "BEE")]),
+            "{} {path} by code rows: {:?}",
+            c.label,
+            rows(c, s).await?
+        );
+    }
 
     // A key the file repeats: refused, nothing written.
     for st in &c.reset {
@@ -379,6 +409,7 @@ fn sql_case(
         settle: None,
         both_paths,
         upper: false,
+        only_key: false,
     }
 }
 
@@ -563,6 +594,7 @@ async fn import_match_live_mongodb() {
         settle: None,
         both_paths: true,
         upper: false,
+        only_key: false,
     })
     .await;
 }
@@ -597,6 +629,46 @@ async fn import_match_live_elasticsearch() {
         settle: None,
         both_paths: false,
         upper: false,
+        only_key: false,
+    })
+    .await;
+}
+
+/// Redis 8 with search: a search index's hash documents, written by key
+/// (`EVAL` per row checking `EXISTS`). `DBINE_TEST_REDIS8_URL` (default
+/// `localhost:27203`).
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn import_match_live_redis() {
+    let url = std::env::var("DBINE_TEST_REDIS8_URL").unwrap_or_else(|_| "localhost:27203".into());
+    let port = url
+        .rsplit(':')
+        .next()
+        .and_then(|p| p.trim_end_matches('/').parse().ok())
+        .unwrap_or(27203);
+    let ix = "dbine_e2e_imk";
+    run(Case {
+        label: "Redis",
+        cfg: plain("redis", port, None, None, ""),
+        target: obj("index", None, ix),
+        setup: vec![format!(
+            "FT.CREATE {ix} ON HASH PREFIX 1 {ix}: SCHEMA code TAG name TEXT SORTABLE qty NUMERIC"
+        )],
+        reset: vec![
+            format!("DEL {ix}:1 {ix}:2 {ix}:3 {ix}:5"),
+            format!("HSET {ix}:1 code a name one qty 1"),
+            format!("HSET {ix}:2 code b name two qty 2"),
+        ],
+        read: format!("FT.SEARCH {ix} * RETURN 1 name LIMIT 0 100"),
+        teardown: vec![
+            format!("FT.DROPINDEX {ix}"),
+            format!("DEL {ix}:1 {ix}:2 {ix}:3 {ix}:5"),
+        ],
+        before_read: vec![],
+        settle: None,
+        both_paths: false,
+        upper: false,
+        only_key: true,
     })
     .await;
 }

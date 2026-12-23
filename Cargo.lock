@@ -4022,7 +4022,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-influxdb"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4063,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-ksqldb"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -4304,7 +4304,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-redis"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "dbine-driver",
  "dbine-tls",

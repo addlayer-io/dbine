@@ -1663,6 +1663,9 @@ impl Driver for RemoteDriver {
         }
         m
     }
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        self.meta.append_only
+    }
     fn atomic_writes(&self) -> bool {
         // A host built before the field: what the app assumed then.
         self.meta.atomic_writes || self.meta.supports_manual_transactions

@@ -260,6 +260,16 @@ pub(crate) async fn import_with(
                 "una tabla nueva no tiene filas: elegí «insertar todas las filas»".into(),
             ));
         }
+        // Refused before reading the file: one batch written and the next
+        // one's update refused would leave half an import.
+        if matches!(args.existing, WriteMode::Update | WriteMode::Upsert)
+            && driver.append_only().applies_to(&args.target.kind)
+        {
+            return Err(CommandError::BadRequest(format!(
+                "{} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»",
+                driver.info().name
+            )));
+        }
     }
     let key = format!("import:{}", args.import_id);
     let entry = state

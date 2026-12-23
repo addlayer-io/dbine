@@ -41,7 +41,7 @@ use dbine_driver::transfer::{
     self, BatchBuilder, BatchSinkRef, BatchSource, Cell, LoadSpec, Progress, ReadSpec,
     TransferColumn,
 };
-use dbine_driver::{Error, Result};
+use dbine_driver::{Error, Result, WriteMode, WriteResult, WriteSpec};
 use redis::aio::MultiplexedConnection;
 use redis::{AsyncConnectionConfig, Value};
 use serde_json::Value as J;
@@ -1109,6 +1109,17 @@ pub(crate) enum Attrs {
 }
 
 impl Writer {
+    /// The column whose value names a row's key: a document's `id` (or
+    /// the first column), a table row's first column. A vector set's rows
+    /// are its elements, not keys: `None`.
+    fn key_column(&self) -> Option<usize> {
+        match self {
+            Writer::Hashes { .. } => Some(0),
+            Writer::Index { id, .. } => Some(*id),
+            Writer::VectorSet { .. } => None,
+        }
+    }
+
     /// A row's command and its arguments, or why the row can't be
     /// written (completing "La fila n …"): `Unsupported` when no row like
     /// it can be.
@@ -1407,6 +1418,212 @@ async fn exec(mut conn: MultiplexedConnection, first: u64, rows: u64) -> Result<
         }
         Some(Value::ServerError(e)) => Err(Error::Query(format!("Redis no ejecutó la tanda que empieza en la fila {first}: {e}. No se escribió ninguna de sus filas."))),
         other => Err(Error::Query(format!("respuesta inesperada de EXEC: {other:?}"))),
+    }
+}
+
+/// Lua for a write matched by key: KEYS[1] is the row's key, ARGV[1] the
+/// mode (`u` update the key if it exists, `n` write it only if it
+/// doesn't, `p` both), ARGV[2] the command (`HSET`, `JSON.SET`) and the
+/// rest its arguments after the key. For `JSON.SET` those are `$`, the
+/// whole document, and then each of its top-level members as a path and
+/// a value: an existing document gets only its members set, so the fields
+/// the row doesn't carry stay (`JSON.MERGE` would do it, but not every
+/// server has it). Returns 0 (skipped), 1 (inserted) or 2 (updated):
+/// `EXISTS` and the write run as one step on the server, so the count is
+/// what happened.
+const KEYED_WRITE: &str = "local e = redis.call('EXISTS', KEYS[1]) local m = ARGV[1] \
+if (e == 1 and m == 'n') or (e == 0 and m == 'u') then return 0 end \
+if ARGV[2] == 'JSON.SET' then \
+if e == 1 then for i = 5, #ARGV, 2 do redis.call('JSON.SET', KEYS[1], ARGV[i], ARGV[i + 1]) end \
+else redis.call('JSON.SET', KEYS[1], ARGV[3], ARGV[4]) end \
+else local a = {} for i = 3, #ARGV do a[#a + 1] = ARGV[i] end redis.call(ARGV[2], KEYS[1], unpack(a)) end \
+if e == 1 then return 2 end return 1";
+
+/// A JSON document's top-level members as `JSON.SET` paths and values
+/// (`$["name"]`, its JSON), for [`KEYED_WRITE`].
+fn json_members(doc: &[u8]) -> Vec<Vec<u8>> {
+    let Ok(J::Object(m)) = serde_json::from_slice::<J>(doc) else {
+        return Vec::new();
+    };
+    m.into_iter()
+        .flat_map(|(k, v)| {
+            [
+                format!("$[{}]", J::String(k)).into_bytes(),
+                v.to_string().into_bytes(),
+            ]
+        })
+        .collect()
+}
+
+/// Rows a keyed write sends in one `MULTI` … `EXEC`.
+const KEYED_WINDOW: u64 = 1_000;
+
+/// Writes `source` into `spec.table` by key (`Session::write_rows`).
+/// Insert is the load (each key written whole, as before). Update, upsert
+/// and "insert only the new" run [`KEYED_WRITE`] per row, a window of rows
+/// per `MULTI`/`EXEC` on the load's own connection, and count each row by
+/// the script's reply. The key must be the column the key is named by
+/// (see [`Writer::key_column`]): Redis finds a row only by its key.
+pub async fn write(
+    s: &mut RedisSession,
+    spec: &WriteSpec,
+    columns: &[TransferColumn],
+    source: &mut dyn BatchSource,
+    progress: Progress<'_>,
+) -> Result<WriteResult> {
+    spec.check()?;
+    let load = LoadSpec {
+        table: spec.table.clone(),
+        columns: spec.columns.clone(),
+        table_lock: false,
+        keep_identity: false,
+        commit_rows: WINDOW_ROWS,
+        commit_bytes: WINDOW_BYTES,
+    };
+    let mode = match spec.mode {
+        WriteMode::Insert => {
+            let n = self::load(s, &load, columns, source, progress).await?;
+            return Ok(WriteResult {
+                inserted: n,
+                ..Default::default()
+            });
+        }
+        WriteMode::Update => "u",
+        WriteMode::Upsert => "p",
+        WriteMode::InsertNew => "n",
+        WriteMode::Replace => {
+            return Err(Error::Unsupported(
+                "Redis no reemplaza el contenido de un destino".into(),
+            ))
+        }
+    };
+    if s.read_only {
+        return Err(Error::Query(
+            "Conexión de solo lectura: no se puede cargar datos.".into(),
+        ));
+    }
+    let mut writer = writer(s, &load, columns).await?;
+    let Some(at) = writer.key_column() else {
+        return Err(Error::Unsupported(
+            "un vector set se escribe por elemento, no por key: cargalo con «insertar»".into(),
+        ));
+    };
+    // A document is named by its `id` column only: without one a load
+    // names it by its first column, which a match can't take for the key.
+    let key_col = match &writer {
+        Writer::Index { .. } => crate::ddl::DOCUMENT_KEY,
+        _ => spec.columns.get(at).map_or("", String::as_str),
+    };
+    if spec.key.len() != 1
+        || spec.key[0] != key_col
+        || spec.columns.get(at).map(String::as_str) != Some(key_col)
+    {
+        return Err(Error::Unsupported(format!(
+            "Redis encuentra cada fila solo por su key: la clave tiene que ser «{key_col}»"
+        )));
+    }
+    let mut conn = load_connection(s).await?;
+    let mut rows = Rows {
+        source,
+        pending: Vec::new().into_iter(),
+        read: 0,
+    };
+    let mut out = WriteResult::default();
+    let mut done = 0u64;
+    let written = |out: &WriteResult| {
+        format!(
+            " (ya se habían insertado {} y actualizado {}, que quedan)",
+            out.inserted, out.updated
+        )
+    };
+    loop {
+        let mut pipe = redis::pipe();
+        pipe.cmd("MULTI");
+        let first = rows.read + 1;
+        let mut n = 0u64;
+        while n < KEYED_WINDOW {
+            let Some(row) = rows.next().await else { break };
+            let at_row = rows.read;
+            let (name, args) = writer.command(&spec.columns, &row).map_err(|e| match e {
+                Error::Unsupported(m) => Error::Unsupported(format!("La fila {at_row} {m}.")),
+                other => Error::Query(format!("La fila {at_row} {other}.")),
+            })?;
+            let size: u64 = args.iter().map(|a| a.len() as u64).sum();
+            if size > ROW_MAX {
+                return Err(Error::Query(format!(
+                    "La fila {at_row} ocupa {} MiB: supera el máximo que Redis acepta en un comando ({} MiB).",
+                    size >> 20,
+                    ROW_MAX >> 20
+                )));
+            }
+            let c = pipe.cmd("EVAL").arg(KEYED_WRITE).arg(1);
+            let mut args = args.into_iter();
+            if let Some(key) = args.next() {
+                c.arg(key);
+            }
+            c.arg(mode).arg(name);
+            let args: Vec<Vec<u8>> = args.collect();
+            let members = if name == "JSON.SET" {
+                args.get(1).map(|d| json_members(d)).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            for a in args.iter().chain(&members) {
+                c.arg(a.as_slice());
+            }
+            n += 1;
+        }
+        if n == 0 {
+            return Ok(out);
+        }
+        pipe.cmd("EXEC");
+        pipe.ignore_errors();
+        let replies: Vec<Value> = pipe.query_async(&mut conn).await.map_err(err)?;
+        // Refused while queueing: EXEC discards the window.
+        if let Some(e) = replies[..replies.len() - 1].iter().find_map(|r| match r {
+            Value::ServerError(e) => Some(e),
+            _ => None,
+        }) {
+            return Err(Error::Query(format!(
+                "Redis rechazó la tanda que empieza en la fila {first}: {e}. No se escribió ninguna de sus filas{}.",
+                written(&out)
+            )));
+        }
+        let results = match replies.last() {
+            Some(Value::Array(r)) if r.len() as u64 == n => r,
+            Some(Value::ServerError(e)) => {
+                return Err(Error::Query(format!(
+                    "Redis no ejecutó la tanda que empieza en la fila {first}: {e}. No se escribió ninguna de sus filas{}.",
+                    written(&out)
+                )))
+            }
+            other => {
+                return Err(Error::Query(format!(
+                    "respuesta inesperada de EXEC: {other:?}"
+                )))
+            }
+        };
+        let mut failed = Vec::new();
+        for (i, r) in results.iter().enumerate() {
+            match r {
+                Value::Int(1) => out.inserted += 1,
+                Value::Int(2) => out.updated += 1,
+                Value::Int(_) => {}
+                Value::ServerError(e) => failed.push(format!("fila {}: {e}", first + i as u64)),
+                other => failed.push(format!("fila {}: {other:?}", first + i as u64)),
+            }
+        }
+        if !failed.is_empty() {
+            let shown: Vec<&str> = failed.iter().take(5).map(String::as_str).collect();
+            return Err(Error::Query(format!(
+                "Fallaron {} de {n} filas de una tanda; las demás quedaron escritas{}. {}",
+                failed.len(),
+                written(&out),
+                shown.join("; ")
+            )));
+        }
+        done += n;
+        progress(done);
     }
 }
 

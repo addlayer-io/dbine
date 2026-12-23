@@ -23348,5 +23348,12 @@
   "para actualizar hace falta al menos una columna además de la clave": "для оновлення потрібен принаймні один стовпець, крім ключа",
   "una tabla nueva no tiene filas: elegí «insertar todas las filas»": "у новій таблиці немає рядків: виберіть «вставити всі рядки»",
   "{0} no escribe en modo «insertar solo las filas nuevas» desde un notebook": "{0} не підтримує запис у режимі «вставити лише нові рядки» з блокнота",
-  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0} не вміє шукати рядки за ключем ({1}): імпортуйте в режимі «вставити всі рядки»"
+  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0} не вміє шукати рядки за ключем ({1}): імпортуйте в режимі «вставити всі рядки»",
+  "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas{2}. {3}": "Не вдалося записати {0} з {1} рядків пакета; решту записано{2}. {3}",
+  "Redis encuentra cada fila solo por su key: la clave tiene que ser «{0}»": "Redis знаходить кожен рядок лише за його ключем: ключем має бути «{0}»",
+  "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis не виконав пакет, що починається з рядка {0}: {1}. Жоден із його рядків не записано{2}.",
+  "Redis no reemplaza el contenido de un destino": "Redis не замінює вміст цілі",
+  "Redis rechazó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis відхилив пакет, що починається з рядка {0}: {1}. Жоден із його рядків не записано{2}.",
+  "un vector set se escribe por elemento, no por key: cargalo con «insertar»": "vector set записується за елементами, а не за ключем: завантажте його в режимі «вставити»",
+  "{0} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»": "{0} не змінює наявні рядки, а лише додає нові: виберіть «вставити всі рядки» або «вставити лише нові рядки»"
 }

@@ -9,7 +9,7 @@ import type { Cell, ObjectRef } from '../api/types';
 import type { TableSchema } from '../api/schema-types';
 import { useConnectionsStore } from '../stores/connections';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
-import { CUSTOM_KEY, EXISTING_ROWS, defaultKeyId, hasKey, keyColumns, keyOptions, matchProblem, type ExistingRows, type KeyOption } from '../composables/importMatch';
+import { CUSTOM_KEY, EXISTING_ROWS, appendOnly, defaultKeyId, hasKey, keyColumns, keyOptions, matchProblem, modeUnavailable, type ExistingRows, type KeyOption } from '../composables/importMatch';
 
 // Import a data file into a table: file + format options, a preview with the
 // inferred types, the target (an existing table or a new one) with the column
@@ -24,6 +24,8 @@ type ImportFormat = 'auto' | 'csv' | 'csv_semicolon' | 'tsv' | 'json' | 'json_li
 type InferredType = 'integer' | 'number' | 'boolean' | 'date' | 'datetime' | 'text';
 interface ImportTable {
   schema: string | null; name: string; columns: string[];
+  /** Its kind (`TableSchema`'s): what a match by key writes into. */
+  kind?: string;
   /** The table's keys, to match rows by (`TableSchema`'s). */
   primary_key?: { name: string | null; columns: string[] } | null;
   indexes?: { name: string; columns: string[]; unique: boolean; filter?: string | null }[];
@@ -205,13 +207,16 @@ const customKey = ref<string[]>([]);
 const tableKeys = computed(() => keyOptions(targetTable.value));
 const tableHasKey = computed(() => hasKey(targetTable.value));
 const matchKey = computed(() => keyColumns(targetTable.value, keyId.value, customKey.value));
+/** The engine can't change this object's rows in place: no update / upsert. */
+const onlyNewRows = computed(() => appendOnly(conns.driverOf(props.connectionId)?.append_only, targetTable.value?.kind));
+const unavailable = (m: ExistingRows) => modeUnavailable(m, tableHasKey.value, onlyNewRows.value);
 /** The choice that runs: a new table has no rows to match. */
 const existingMode = computed<ExistingRows>(() => (targetMode.value === 'existing' ? existing.value : 'insert'));
 
 function resetExisting() {
   keyId.value = defaultKeyId(targetTable.value);
   customKey.value = [];
-  if (!tableHasKey.value) existing.value = 'insert';
+  if (unavailable(existing.value)) existing.value = 'insert';
 }
 
 function keyLabel(k: KeyOption): string {
@@ -230,7 +235,7 @@ const targetError = computed((): string => {
     if (!mappedCount.value) return t('importData:target.errors.mapOne');
     const used = Object.values(mapping).filter(Boolean);
     if (new Set(used).size !== used.length) return t('importData:target.errors.mappedTwice');
-    const problem = matchProblem(existing.value, matchKey.value, used, tableHasKey.value);
+    const problem = matchProblem(existing.value, matchKey.value, used, tableHasKey.value, onlyNewRows.value);
     if (problem) return t(problem.key, problem.values ?? {});
     return '';
   }
@@ -250,7 +255,10 @@ function targetRef(): ObjectRef {
     return { kind: 'table', schema: newTable.schema.trim() || null, name: newTable.name.trim() };
   }
   const t = targetTable.value!;
-  return { kind: 'table', schema: t.schema, name: t.name };
+  // A match by key writes into the object as it is (a search index, a
+  // stream…); inserting every row keeps the plain table target.
+  const kind = existingMode.value !== 'insert' && t.kind ? t.kind : 'table';
+  return { kind, schema: t.schema, name: t.name };
 }
 
 function createTableSchema(): TableSchema | null {
@@ -555,7 +563,7 @@ defineExpose({ step, targetMode, existing, keyId, customKey });
           <el-select v-model="existing" class="im-existing-mode">
             <el-option
               v-for="m in EXISTING_ROWS" :key="m" :value="m" :label="$t(`importData:existing.modes.${m}`)"
-              :disabled="m !== 'insert' && !tableHasKey"
+              :disabled="!!unavailable(m)"
             />
           </el-select>
           <template v-if="existing !== 'insert'">
@@ -572,6 +580,7 @@ defineExpose({ step, targetMode, existing, keyId, customKey });
             </el-select>
           </template>
           <span v-if="!tableHasKey" class="nm-muted im-existing-hint">{{ $t('importData:existing.noKeyHint') }}</span>
+          <span v-else-if="onlyNewRows" class="nm-muted im-existing-hint">{{ $t('importData:existing.appendOnlyHint') }}</span>
         </div>
 
         <div class="im-map-wrap">

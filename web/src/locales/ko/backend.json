@@ -23348,5 +23348,12 @@
   "para actualizar hace falta al menos una columna además de la clave": "업데이트하려면 키 외에 열이 하나 이상 필요합니다",
   "una tabla nueva no tiene filas: elegí «insertar todas las filas»": "새 테이블에는 행이 없습니다: '모든 행 삽입'을 선택하세요",
   "{0} no escribe en modo «insertar solo las filas nuevas» desde un notebook": "{0}은(는) 노트북에서 '새 행만 삽입' 모드로 쓰지 않습니다",
-  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0}은(는) 키로 행을 찾을 수 없습니다({1}): '모든 행 삽입'으로 가져오세요"
+  "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": "{0}은(는) 키로 행을 찾을 수 없습니다({1}): '모든 행 삽입'으로 가져오세요",
+  "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas{2}. {3}": "배치의 {1}개 행 중 {0}개가 실패했습니다. 나머지는 기록되었습니다{2}. {3}",
+  "Redis encuentra cada fila solo por su key: la clave tiene que ser «{0}»": "Redis는 각 행을 key로만 찾습니다: 키는 '{0}'이어야 합니다",
+  "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis가 {0}행부터 시작하는 배치를 실행하지 않았습니다: {1}. 그 배치의 행은 하나도 기록되지 않았습니다{2}.",
+  "Redis no reemplaza el contenido de un destino": "Redis는 대상의 내용을 바꾸지 않습니다",
+  "Redis rechazó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": "Redis가 {0}행부터 시작하는 배치를 거부했습니다: {1}. 그 배치의 행은 하나도 기록되지 않았습니다{2}.",
+  "un vector set se escribe por elemento, no por key: cargalo con «insertar»": "vector set은 key가 아니라 요소 단위로 기록됩니다: '삽입'으로 불러오세요",
+  "{0} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»": "{0}은(는) 기존 행을 변경하지 않고 새 행만 추가합니다: '모든 행 삽입' 또는 '새 행만 삽입'을 선택하세요"
 }

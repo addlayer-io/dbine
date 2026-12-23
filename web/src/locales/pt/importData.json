@@ -104,12 +104,14 @@
     "customKey": "Colunas que eu escolho…",
     "pickColumns": "Colunas da chave",
     "noKeyHint": "A tabela não tem chave primária nem chaves únicas: só é possível inserir todas as linhas.",
+    "appendOnlyHint": "Este motor não altera linhas que já existem: dá para inserir todas as linhas ou só as novas.",
     "keyTag": "chave",
     "errors": {
       "noKey": "A tabela não tem uma chave para comparar as linhas",
       "pickKey": "Escolha as colunas para comparar as linhas",
       "unmapped": "Associe uma coluna do arquivo a cada coluna da chave; falta: {{columns}}",
-      "nothingToUpdate": "Para atualizar, associe pelo menos uma coluna além da chave"
+      "nothingToUpdate": "Para atualizar, associe pelo menos uma coluna além da chave",
+      "appendOnly": "Este motor não altera linhas que já existem, só adiciona novas: não é possível atualizar"
     }
   }
 }

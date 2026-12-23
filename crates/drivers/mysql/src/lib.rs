@@ -538,6 +538,15 @@ impl Driver for MySqlDriver {
         }
     }
 
+    /// GreptimeDB has no UPDATE: a row is replaced by inserting it again.
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        if self.variant == Variant::GreptimeDb {
+            dbine_driver::AppendOnly::All
+        } else {
+            dbine_driver::AppendOnly::No
+        }
+    }
+
     fn supports_profiler(&self) -> bool {
         true
     }

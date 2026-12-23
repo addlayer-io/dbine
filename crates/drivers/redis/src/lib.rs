@@ -299,6 +299,18 @@ impl Driver for RedisDriver {
         true
     }
 
+    /// By key, one `EVAL` per row that checks `EXISTS` and writes (see
+    /// [`transfer::write`]). No replace: a target is keys under a prefix.
+    fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
+        use dbine_driver::WriteMode;
+        vec![
+            WriteMode::Insert,
+            WriteMode::Update,
+            WriteMode::Upsert,
+            WriteMode::InsertNew,
+        ]
+    }
+
     /// ACL users (Redis 6+, Valkey, Dragonfly): no roles.
     fn security(&self) -> Option<dbine_driver::SecuritySpec> {
         Some(security::spec())
@@ -1427,6 +1439,16 @@ impl Session for RedisSession {
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<u64> {
         transfer::load(self, spec, columns, source, progress).await
+    }
+
+    async fn write_rows(
+        &mut self,
+        spec: &dbine_driver::WriteSpec,
+        columns: &[dbine_driver::transfer::TransferColumn],
+        source: &mut dyn dbine_driver::transfer::BatchSource,
+        progress: dbine_driver::transfer::Progress<'_>,
+    ) -> Result<dbine_driver::WriteResult> {
+        transfer::write(self, spec, columns, source, progress).await
     }
 
     /// One command per line, as redis-cli reads a script. A line that

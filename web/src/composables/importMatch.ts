@@ -46,6 +46,28 @@ export function keyOptions(table: KeyedTable | null): KeyOption[] {
   return out;
 }
 
+/** A driver's `capabilities.append_only` (schema-types.ts). */
+export type AppendOnlyCap = 'no' | 'all' | 'except_tables' | undefined;
+
+/**
+ * Whether an object of `kind` only takes new rows on this engine (its rows
+ * can't be changed in place): then update and upsert aren't offered, so an
+ * import never stops halfway at the first row to update.
+ */
+export function appendOnly(cap: AppendOnlyCap, kind: string | null | undefined): boolean {
+  if (cap === 'all') return true;
+  if (cap === 'except_tables') return (kind || 'table') !== 'table';
+  return false;
+}
+
+/** Why a choice can't be picked for this table (an i18n key), or `null` when it can. */
+export function modeUnavailable(mode: ExistingRows, tableHasKey: boolean, onlyNewRows: boolean): string | null {
+  if (mode === 'insert') return null;
+  if (!tableHasKey) return 'importData:existing.errors.noKey';
+  if (onlyNewRows && (mode === 'update' || mode === 'upsert')) return 'importData:existing.errors.appendOnly';
+  return null;
+}
+
 /** Whether the table has a key to match by (choices other than `insert` need one). */
 export function hasKey(table: KeyedTable | null): boolean {
   return keyOptions(table).length > 0;
@@ -74,9 +96,11 @@ export function matchProblem(
   key: string[],
   mappedTargets: string[],
   tableHasKey: boolean,
+  onlyNewRows = false,
 ): { key: string; values?: Record<string, string | number> } | null {
   if (mode === 'insert') return null;
-  if (!tableHasKey) return { key: 'importData:existing.errors.noKey' };
+  const unavailable = modeUnavailable(mode, tableHasKey, onlyNewRows);
+  if (unavailable) return { key: unavailable };
   if (!key.length) return { key: 'importData:existing.errors.pickKey' };
   const missing = unmappedKeyColumns(key, mappedTargets);
   if (missing.length) return { key: 'importData:existing.errors.unmapped', values: { columns: missing.join(', ') } };

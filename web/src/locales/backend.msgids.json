@@ -133,6 +133,7 @@
   "crates/drivers/mongodb/src/transfer.rs"
  ],
  " (ya se habían insertado {0} y actualizado {1}, que quedan)": [
+  "crates/drivers/redis/src/transfer.rs",
   "src-tauri/src/commands/imports.rs"
  ],
  " ({0} filas de historial copiadas de «{1}.{2}»)": [
@@ -22309,6 +22310,9 @@
  "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas y se contaron. {2}": [
   "crates/drivers/redis/src/transfer.rs"
  ],
+ "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas{2}. {3}": [
+  "crates/drivers/redis/src/transfer.rs"
+ ],
  "Fallas": [
   "crates/drivers/odbc/src/scheduler/dameng_dbms.rs",
   "crates/drivers/oracle/src/jobs.rs",
@@ -43447,6 +43451,9 @@
  "Redis busca solo con vectores densos": [
   "crates/drivers/redis/src/vector_search.rs"
  ],
+ "Redis encuentra cada fila solo por su key: la clave tiene que ser «{0}»": [
+  "crates/drivers/redis/src/transfer.rs"
+ ],
  "Redis lee claves enteras: no filtra la lectura por lotes": [
   "crates/drivers/redis/src/transfer.rs"
  ],
@@ -43459,8 +43466,14 @@
  "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas.": [
   "crates/drivers/redis/src/transfer.rs"
  ],
+ "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": [
+  "crates/drivers/redis/src/transfer.rs"
+ ],
  "Redis no permite quitar un patrón suelto ({0}): resetkeys / resetchannels borran todos los del usuario. Hacelo desde la consola y volvé a agregar los que quieras conservar.": [
   "crates/drivers/redis/src/security.rs"
+ ],
+ "Redis no reemplaza el contenido de un destino": [
+  "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis no restaura un RDB con un comando: hay que detener el servidor, copiar el archivo a su carpeta `dir` y volver a iniciarlo": [
   "crates/drivers/redis/src/backup.rs"
@@ -43484,6 +43497,9 @@
   "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis rechazó la fila {0}: {1}. No se escribió ninguna fila de esa tanda.": [
+  "crates/drivers/redis/src/transfer.rs"
+ ],
+ "Redis rechazó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": [
   "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis {0}{1}": [
@@ -73190,6 +73206,9 @@
  "un vector set no tiene la columna {0}": [
   "crates/drivers/redis/src/ddl.rs"
  ],
+ "un vector set se escribe por elemento, no por key: cargalo con «insertar»": [
+  "crates/drivers/redis/src/transfer.rs"
+ ],
  "un vector tiene un valor que no es un número": [
   "crates/dbine-vecmap/src/lib.rs"
  ],
@@ -74497,6 +74516,9 @@
  ],
  "{0} no cabe exacto en un {1}; se redondearía": [
   "crates/drivers/cassandra/src/transfer.rs"
+ ],
+ "{0} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»": [
+  "src-tauri/src/commands/imports.rs"
  ],
  "{0} no clona bases": [
   "crates/drivers/postgres/src/clone.rs",

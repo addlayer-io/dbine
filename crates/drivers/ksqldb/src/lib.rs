@@ -144,6 +144,11 @@ impl Driver for KsqlDriver {
         true
     }
 
+    /// A stream only takes new events; a table updates by key.
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        dbine_driver::AppendOnly::ExceptTables
+    }
+
     /// ksqlDB is a single namespace (no databases to create or drop) and
     /// has no foreign keys. Its running queries are listed and terminated
     /// (see [`processes`]); there are no client sessions to end.
