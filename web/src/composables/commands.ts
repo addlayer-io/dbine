@@ -69,6 +69,8 @@ export const COMMANDS: CommandDef[] = reactive([
   { id: 'editor.toggleVim', label: 'shortcuts:cmd.editor.toggleVim', group: 'editor', scope: 'global', key: null },
   // Results
   { id: 'results.export', label: 'shortcuts:cmd.results.export', group: 'results', scope: 'global', key: 'Mod-e' },
+  // ⌘H hides the app on macOS: ⌥⌘F there, as editors do.
+  { id: 'results.replace', label: 'shortcuts:cmd.results.replace', group: 'results', scope: 'global', key: 'Ctrl-h', mac: 'Mod-Alt-f' },
 ]);
 
 /** Add a command (the palette's own, another feature's). Ignored when the id

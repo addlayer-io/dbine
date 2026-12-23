@@ -647,6 +647,7 @@ pub fn run() {
             commands::imports::import_file,
             commands::query::cancel_query,
             commands::row_cap::count_result,
+            commands::whole_result::read_whole_result,
             commands::query::close_session,
             commands::query::set_tab_autocommit,
             commands::query::commit_tab,

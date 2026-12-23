@@ -944,7 +944,29 @@ const selectionStats = computed(() => {
   return { cells: cells.length, count, numbers: n, sum, avg: n ? sum / n : 0, min, max };
 });
 
-defineExpose({ editRow, selectionStats, goTo, viewState });
+/** The selected cells as blocks of shown rows (`from`..`to`, the grid's
+ *  rows) and shown columns, for "Reemplazar" in the selection: the row
+ *  numbers' selection takes every shown column. Null: one cell or none. */
+function selectedBlocks(): { from: number; to: number; cols: number[] }[] | null {
+  const shownIn = (c0: number, c1: number) => {
+    const out: number[] = [];
+    for (let c = c0; c <= c1; c++) if (!isHidden(c)) out.push(c);
+    return out;
+  };
+  if (rowSel.value) {
+    const cols = shownIn(0, props.columns.length - 1);
+    return [...rowExtra.value, rowSel.value].map((x) => ({ from: Math.min(x.from, x.to), to: Math.max(x.from, x.to), cols }));
+  }
+  const s = selection.value;
+  if (!s) return null;
+  const blocks = [...cellExtra.value, ...(block.value ? [block.value] : cellExtra.value.length ? [{ r0: s.r, r1: s.r, c0: s.c, c1: s.c }] : [])];
+  if (!blocks.length) return null;
+  return blocks.map((b) => ({ from: b.r0, to: b.r1, cols: shownIn(b.c0, b.c1) }));
+}
+/** The active cell (the grid's row), or null. */
+const activeCell = () => (selection.value ? { ...selection.value } : null);
+
+defineExpose({ editRow, selectionStats, goTo, viewState, selectedBlocks, activeCell });
 
 // -- deleting rows (marked here; the DELETE code comes with the UPDATEs) -----------------
 function selectedRows(): number[] {

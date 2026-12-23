@@ -54,7 +54,8 @@
       "checkSyntax": "構文を確認"
     },
     "results": {
-      "export": "結果をエクスポート…"
+      "export": "結果をエクスポート…",
+      "replace": "結果内で置換"
     }
   }
 }

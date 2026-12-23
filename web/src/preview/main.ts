@@ -34,6 +34,7 @@
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
 // |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
 //   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
+// |replace[&cut=1][&readonly=1] (find and replace in an editable grid; &cut=1 a cut result read whole: preview/replace-samples.ts)
 // |cellgrid[&nokey=1][&engine=no] (the viewer from an editable grid: cut values read whole by their key, "Cargar desde archivo…")
 // |designer&engine=pgvector|oracle[&new=1][&section=indexes][&alter=1][&vtype=<the vector column's type>] (vector indexes in the
 //   table designer: preview/samples.ts; &alter=1 edits the table in place, &vtype=FLOAT[3]|Array(Float32)|float_vector(3)|… the types
@@ -152,6 +153,7 @@ import AccountConnectWizard from '../components/AccountConnectWizard.vue';
 import { accountWizardSample } from './account-samples';
 import { tb } from '../i18n/backend';
 import { connStringPreview, driveConnStringPreview, installConnStringPreview } from './connstring-samples';
+import { installReplacePreview, replacePreview } from './replace-samples';
 import { setProductionTags } from '../composables/prodTags';
 import { confirmRunPreview } from './confirm-samples';
 import { PROD_RUN_SQL, prodRunInvoke } from './prodrun-samples';
@@ -643,6 +645,7 @@ const app = createApp({
       view === 'pivot' ? pivotPreview(params) :
       view === 'messages' ? messagesPreview(params) :
       view === 'connstring' ? connStringPreview() :
+      view === 'replace' ? replacePreview(params) :
       view === 'confirmrun' ? confirmRunPreview(params) :
       view === 'support' ? h(SupportReminder) :
       view === 'feedback' ? h(FeedbackDialog, { modelValue: true }) :
@@ -714,6 +717,7 @@ app.use(createPinia());
 app.use(I18NextVue, { i18next });
 loadBackendCatalog();
 app.use(ElementPlus, { size: 'small' });
+if (view === 'replace') installReplacePreview();
 if (view === 'connstring') {
   installConnStringPreview(params);
   driveConnStringPreview(params);

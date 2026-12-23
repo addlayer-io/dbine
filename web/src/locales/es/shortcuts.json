@@ -54,7 +54,8 @@
       "toggleVim": "Activar o desactivar el modo Vim"
     },
     "results": {
-      "export": "Exportar los resultados…"
+      "export": "Exportar los resultados…",
+      "replace": "Reemplazar en los resultados"
     }
   }
 }

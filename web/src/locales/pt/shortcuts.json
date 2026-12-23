@@ -54,7 +54,8 @@
       "checkSyntax": "Verificar sintaxe"
     },
     "results": {
-      "export": "Exportar os resultados…"
+      "export": "Exportar os resultados…",
+      "replace": "Substituir nos resultados"
     }
   }
 }
