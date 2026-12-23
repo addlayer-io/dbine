@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Databases in local containers:** when DBine opens it finds the databases running in Docker (also Colima, OrbStack or Podman) that you haven't saved yet and asks whether to import them, with a checkbox for each one. They go into a "Docker" folder with the user and password from the container's settings, and the password is kept in the system keychain. "Don't ask again about these" stops the question for those containers; a new one asks again. You can also import them from Import connections or the command palette, and turn the check off in Settings › General.
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

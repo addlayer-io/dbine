@@ -68,6 +68,11 @@ and queries are organized inside each database.
   files, shows what it found and saves the ones you pick. Passwords go
   straight to the system keychain, without passing through the interface.
   From DBeaver and DbGate the SSH tunnel comes along.
+- **Databases in local containers:** at startup DBine finds the databases
+  running in Docker (or Colima, OrbStack, Podman…) that aren't saved yet and
+  offers to import them, with the user and password their image's variables
+  give, into a `Docker` folder. Also on demand from Import connections and
+  the command palette. Details: [`docs/docker-detection.md`](docs/docker-detection.md).
 - **SSH tunnels:** any connection to a network engine can go through an SSH
   server, even through a chain of bastions, with a password, a private key or
   the SSH agent, or from a `Host` of `~/.ssh/config`, with `ProxyJump` and `ProxyCommand`.

@@ -8336,3 +8336,15 @@ In the table, a cell that says "index's" means the search takes the metric from 
 | Db2 LUW | Vector index; searching INT8 columns with a `FLOAT32` query | Db2 12.1.2 has no vector index. DBine writes an `INT8` query for an `INT8` column when it knows the type; where it doesn't, Db2 refuses the mismatch (`SQL0461N`). |
 | BigQuery | Inner product | The reference doesn't say which way the `DOT_PRODUCT` distance goes, so the score's direction can't be known. |
 | Elasticsearch, OpenSearch | Hybrid search without a license or before the version | Elasticsearch's RRF needs an Enterprise or trial license (a basic one answers 403). OpenSearch's hybrid is 2.10+ (weighted) and 2.19+ (RRF). |
+
+## Databases in local containers
+
+DBine recognizes a database running in a local container by its image and its
+port ([docker-detection.md](docker-detection.md) has the images and the
+variables each one's login comes from). These engines aren't detected:
+
+| Engines | Why |
+|---|---|
+| Athena, BigQuery, Databricks, Snowflake, Spanner, Aurora, AlloyDB, Cloud SQL, Aurora DSQL, Azure SQL, Fabric, Keyspaces, Neptune, Pinecone, Power BI, Redshift, DocumentDB, Oracle Autonomous Database | Cloud services: they don't run in a local container. The Spanner and Pinecone local emulators need a project, instance or index created inside them first, which their image doesn't say. |
+| SQLite, DuckDB, LanceDB, FAISS, Access, dBase | Files, not servers. |
+| kdb+, KX's images, SAP ASE (Sybase), SQL Anywhere, Teradata, Netezza, MaxDB, Db2 for i and z/OS, Ingres, Dameng, GBase 8s, Kingbase, EDB, Denodo, Yellowbrick, Ocient, SQream, NuoDB, Cloudera, Spark, Zen, NetSuite, Cache, VeloDB, TimechoDB, Timeplus, Fujitsu, Cloudberry, Greengage, H2, Arrow Flight SQL, Phoenix / Avatica, HelixDB | No public image with a stable name and port to recognize: they run from licensed or vendor-specific images, or from their own tools. An image of theirs on a port only one engine uses (5432, 3306…) is still recognized by that port, as the engine of that protocol. |
