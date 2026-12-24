@@ -23329,6 +23329,17 @@
   "La sentencia ya no devuelve ese resultado.": "Die Anweisung liefert dieses Ergebnis nicht mehr.",
   "No se encontró la sentencia de este resultado.": "Die Anweisung dieses Ergebnisses wurde nicht gefunden.",
   "Solo se cuenta el total de una consulta que únicamente lee.": "Die Gesamtzahl wird nur für eine Abfrage gezählt, die ausschließlich liest.",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude ist fehlgeschlagen",
+  "claude falló: {0}": "claude ist fehlgeschlagen: {0}",
+  "claude no terminó a tiempo": "claude wurde nicht rechtzeitig fertig",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "in {0} ist „{1}“ keine Tabelle von Servern: DBine ändert die Datei nicht",
+  "ese token no es de ningún cliente de DBine": "dieser Token gehört zu keinem DBine-Client",
   "format tiene que ser «text» o «toon»": "format muss „text“ oder „toon“ sein",
-  "format tiene que ser «text» o «toon», no «{0}»": "format muss „text“ oder „toon“ sein, nicht „{0}“"
+  "format tiene que ser «text» o «toon», no «{0}»": "format muss „text“ oder „toon“ sein, nicht „{0}“",
+  "no se pudo ejecutar claude: {0}": "claude konnte nicht ausgeführt werden: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} ist kein gültiges JSON ({1}): DBine ändert die Datei nicht",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} ist kein gültiges TOML ({1}): DBine ändert die Datei nicht",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} ist kein JSON-Objekt: DBine ändert die Datei nicht"
 }

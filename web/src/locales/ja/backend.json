@@ -23329,6 +23329,17 @@
   "La sentencia ya no devuelve ese resultado.": "このステートメントはもうその結果を返しません。",
   "No se encontró la sentencia de este resultado.": "この結果のステートメントが見つかりませんでした。",
   "Solo se cuenta el total de una consulta que únicamente lee.": "合計を数えられるのは、読み取りのみを行うクエリだけです。",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude が失敗しました",
+  "claude falló: {0}": "claude が失敗しました: {0}",
+  "claude no terminó a tiempo": "claude が時間内に終了しませんでした",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "{0} の「{1}」はサーバーのテーブルではありません。DBine は変更しません",
+  "ese token no es de ningún cliente de DBine": "そのトークンはどの DBine クライアントのものでもありません",
   "format tiene que ser «text» o «toon»": "format は「text」または「toon」である必要があります",
-  "format tiene que ser «text» o «toon», no «{0}»": "format は「text」または「toon」である必要があります(「{0}」ではなく)"
+  "format tiene que ser «text» o «toon», no «{0}»": "format は「text」または「toon」である必要があります(「{0}」ではなく)",
+  "no se pudo ejecutar claude: {0}": "claude を実行できませんでした: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} は有効な JSON ではありません({1})。DBine は変更しません",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} は有効な TOML ではありません({1})。DBine は変更しません",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} は JSON オブジェクトではありません。DBine は変更しません"
 }

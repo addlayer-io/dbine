@@ -14,6 +14,7 @@
 pub mod activity;
 pub mod approvals;
 pub mod commands;
+pub mod install;
 pub mod policy;
 pub(crate) mod reads;
 pub(crate) mod relay;

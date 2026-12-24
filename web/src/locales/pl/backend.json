@@ -23329,6 +23329,17 @@
   "La sentencia ya no devuelve ese resultado.": "Instrukcja nie zwraca już tego wyniku.",
   "No se encontró la sentencia de este resultado.": "Nie znaleziono instrukcji tego wyniku.",
   "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje.",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude zakończył się błędem",
+  "claude falló: {0}": "claude zakończył się błędem: {0}",
+  "claude no terminó a tiempo": "claude nie skończył na czas",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "w {0} „{1}” nie jest tabelą serwerów: DBine go nie zmienia",
+  "ese token no es de ningún cliente de DBine": "ten token nie należy do żadnego klienta DBine",
   "format tiene que ser «text» o «toon»": "format musi mieć wartość „text” lub „toon”",
-  "format tiene que ser «text» o «toon», no «{0}»": "format musi mieć wartość „text” lub „toon”, a nie „{0}”"
+  "format tiene que ser «text» o «toon», no «{0}»": "format musi mieć wartość „text” lub „toon”, a nie „{0}”",
+  "no se pudo ejecutar claude: {0}": "nie udało się uruchomić claude: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} nie jest poprawnym JSON-em ({1}): DBine go nie zmienia",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} nie jest poprawnym TOML-em ({1}): DBine go nie zmienia",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} nie jest obiektem JSON: DBine go nie zmienia"
 }

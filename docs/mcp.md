@@ -11,9 +11,49 @@ or, approving each one, changes. It only works while DBine is open.
 2. Check the **port** (`27517` by default). If another program is using it,
    DBine warns you right there: pick another one and save it. DBine doesn't
    change the port on its own.
-3. Under **Clients**, create one per assistant ("Claude Code", "Codex"…).
-   DBine shows its token **only once**, together with the configuration ready
-   to paste.
+3. Under **How to connect it**, pick the assistant and press **Install**
+   (see [Install in one click](#install-in-one-click)), or create a client
+   per assistant under **Clients** ("Claude Code", "Codex"…) and paste its
+   configuration yourself. DBine shows a client's token **only once**,
+   together with the configuration ready to paste.
+
+## Install in one click
+
+For Claude Code, Claude Desktop, Cursor and Codex, Settings › MCP › How to
+connect it shows whether DBine is set up in that assistant, and offers
+**Install**, **Update** or **Remove**:
+
+| State | What it means |
+|---|---|
+| Not detected | The assistant's folder isn't on this computer. You can still install. |
+| Not installed | Its configuration has no `dbine` entry. |
+| Installed | The entry has DBine's current address and the token of one of its clients (it says which). |
+| Outdated | The entry has another port, a revoked token or another shape: **Update** rewrites it. |
+| Can't be read | The file isn't valid JSON or TOML. DBine doesn't touch it: copy and paste the snippet instead. |
+
+Before writing, DBine shows the file and exactly what goes in it (with the
+token cut). It writes the same entry as the snippets below, in each
+assistant's own file:
+
+| Assistant | Where |
+|---|---|
+| Claude Code | `claude mcp add --scope user …` when the `claude` command is found; otherwise `~/.claude.json` (`mcpServers`). |
+| Claude Desktop | `claude_desktop_config.json` in `~/Library/Application Support/Claude` (macOS), `%APPDATA%\Claude` (Windows) or `~/.config/Claude` (Linux), through `mcp-remote`. |
+| Cursor | `~/.cursor/mcp.json` |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), `[mcp_servers.dbine]` |
+
+- Only the `dbine` entry changes: other servers and settings stay, and so do
+  a TOML file's comments and layout and a JSON file's key order and
+  indentation. The previous file is kept next to it with `.bak` at the end of
+  its name.
+- The file is readable by your user only, since it holds the token.
+- The token: in the dialog of a client just created, that client's. From the
+  page, the one the entry already has while it's still valid (a new port
+  keeps it); otherwise DBine creates a client named after the assistant
+  ("Cursor", "Cursor (2)"…), which then appears under **Clients**.
+- **Remove** takes out the `dbine` entry only. The client and its token stay
+  until you revoke them.
+- Restart the assistant afterwards so it reads the new configuration.
 
 ## Access levels
 

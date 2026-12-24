@@ -4,6 +4,7 @@
 
 use super::activity::{ActivityEntry, Session};
 use super::approvals::{ApprovalKind, ApprovalRequest, Decision};
+use super::install::{self, ClientSetup, Places, SetupPreview, Target, TARGETS};
 use super::{
     check_level, load_clients, load_config, save_config, McpLevel, McpRuntime, ResultFormat,
 };
@@ -265,3 +266,116 @@ pub async fn mcp_clear_approve_all(
     Ok(status(&rt))
 }
 
+// -- installing in the clients (install.rs) ---------------------------------------------
+
+fn places() -> CommandResult<Places> {
+    Places::from_env()
+        .ok_or_else(|| CommandError::BadRequest("no se encontró la carpeta del usuario".into()))
+}
+
+fn setups(rt: &McpRuntime, places: &Places) -> Vec<ClientSetup> {
+    let url = server_url(load_config(&rt.inner.state).port);
+    TARGETS
+        .iter()
+        .map(|t| install::setup_of(&rt.inner, places, *t, &url))
+        .collect()
+}
+
+/// Whether each client is on this computer and has DBine's entry, current or not.
+#[tauri::command]
+pub async fn mcp_client_setups(rt: State<'_, McpRuntime>) -> CommandResult<Vec<ClientSetup>> {
+    Ok(setups(&rt, &places()?))
+}
+
+#[derive(Deserialize)]
+pub struct SetupArgs {
+    pub target: Target,
+    /// The token to write (a client just created); without one, the
+    /// file's own while it's valid, else a new client's.
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+/// What installing would write, and where, for the confirmation.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn mcp_setup_preview(
+    rt: State<'_, McpRuntime>,
+    args: SetupArgs,
+) -> CommandResult<SetupPreview> {
+    let places = places()?;
+    let cli = args.target == Target::Claude && install::find_cli(&places).await.is_some();
+    let url = server_url(load_config(&rt.inner.state).port);
+    install::preview(
+        &rt.inner,
+        &places,
+        args.target,
+        &url,
+        args.token.as_deref(),
+        cli,
+    )
+}
+
+#[derive(Serialize)]
+pub struct InstallDone {
+    pub setups: Vec<ClientSetup>,
+    /// The DBine client created for it, when it needed a new token.
+    pub created: Option<String>,
+    pub status: McpStatus,
+}
+
+/// Write DBine's entry into the client's configuration.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn mcp_install_client(
+    rt: State<'_, McpRuntime>,
+    args: SetupArgs,
+) -> CommandResult<InstallDone> {
+    let places = places()?;
+    let url = server_url(load_config(&rt.inner.state).port);
+    let token = args.token.as_deref();
+    let created = match args.target {
+        Target::Claude => match install::find_cli(&places).await {
+            Some(cli) => install::install_cli(&rt.inner, &places, &cli, &url, token).await?,
+            None => install::install_file(&rt.inner, &places, Target::Claude, &url, token)?,
+        },
+        t => install::install_file(&rt.inner, &places, t, &url, token)?,
+    };
+    Ok(InstallDone {
+        setups: setups(&rt, &places),
+        created,
+        status: status(&rt),
+    })
+}
+
+#[derive(Deserialize)]
+pub struct UninstallArgs {
+    pub target: Target,
+}
+
+/// Take DBine's entry out of the client's configuration (only that entry).
+#[tauri::command(rename_all = "camelCase")]
+pub async fn mcp_uninstall_client(
+    rt: State<'_, McpRuntime>,
+    args: UninstallArgs,
+) -> CommandResult<Vec<ClientSetup>> {
+    let places = places()?;
+    if args.target == Target::Claude {
+        if let Some(cli) = install::find_cli(&places).await {
+            let done = install::remove_cli(&cli).await;
+            let after = setups(&rt, &places);
+            // It fails too when there was nothing to remove.
+            let left = after.iter().any(|s| {
+                s.target == Target::Claude
+                    && matches!(
+                        s.state,
+                        install::SetupState::Installed | install::SetupState::Outdated
+                    )
+            });
+            if left {
+                done?;
+            }
+            return Ok(after);
+        }
+    }
+    install::remove_file(&places, args.target)?;
+    Ok(setups(&rt, &places))
+}

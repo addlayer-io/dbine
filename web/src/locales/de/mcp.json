@@ -131,7 +131,7 @@
   "urlCopied": "URL kopiert",
   "setup": {
     "title": "So verbinden Sie ihn",
-    "help": "Wählen Sie Ihren Assistenten und kopieren Sie das passende Snippet. Ersetzen Sie <token> durch den Token des Clients (wird nur einmal angezeigt, beim Erstellen).",
+    "help": "Wählen Sie Ihren Assistenten: Mit Installieren richtet DBine ihn für Sie ein; andernfalls kopieren Sie das passende Snippet. Ersetzen Sie beim Kopieren <token> durch den Token des Clients (wird nur einmal angezeigt, beim Erstellen).",
     "claude": "Führen Sie es in einem Terminal aus.",
     "claudeDesktop": "Fügen Sie es in claude_desktop_config.json ein (Settings → Developer → Edit Config) und starten Sie Claude Desktop neu. Es braucht Node: mcp-remote dient als Brücke.",
     "cursor": "Fügen Sie es in ~/.cursor/mcp.json ein (oder .cursor/mcp.json innerhalb eines Projekts).",
@@ -170,5 +170,32 @@
     "nbRefused": "DBine hat sie abgelehnt, weil sie schreibt und dieses Werkzeug nur liest: nicht ausgeführt.",
     "nbFailed": "Fehlgeschlagen: {{error}}",
     "nbNotKept": "Eine zu lange Abfrage, um sie vollständig zu speichern: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "{{app}} scheint auf diesem Computer nicht installiert zu sein. Falls doch, können Sie es trotzdem einrichten.",
+      "not_installed": "DBine ist in {{app}} nicht eingerichtet.",
+      "installed": "DBine ist in {{app}} eingerichtet, mit dem Token von „{{client}}“.",
+      "outdated": "DBine ist in {{app}} eingerichtet, aber veraltet: Der Port hat sich geändert oder der Token ist nicht mehr gültig.",
+      "malformed": "Die Konfiguration von {{app}} kann nicht gelesen werden: {{error}}. Kopieren Sie das Snippet unten und fügen Sie es ein."
+    },
+    "install": "Installieren",
+    "update": "Aktualisieren",
+    "remove": "Entfernen",
+    "confirmTitle": "DBine in {{app}} einrichten",
+    "action": {
+      "create": "{{path}} wird mit diesem Inhalt erstellt:",
+      "add": "Dies wird zu {{path}} hinzugefügt. Der Rest der Datei ändert sich nicht, und die vorherige Version bleibt daneben, mit .bak am Ende des Namens.",
+      "update": "Der Eintrag „dbine“ in {{path}} wird hierdurch ersetzt. Der Rest der Datei ändert sich nicht, und die vorherige Version bleibt daneben, mit .bak am Ende des Namens.",
+      "command": "DBine führt diesen Claude-Code-Befehl aus, der es in seiner Benutzerkonfiguration speichert ({{path}}):"
+    },
+    "newClient": "Ein Client „{{name}}“ mit eigenem Token wird erstellt.",
+    "reuse": "Es wird der Token von „{{name}}“ verwendet.",
+    "tokenHidden": "Der Token wird gekürzt angezeigt: In die Datei kommt er vollständig, und nur Ihr Benutzer kann ihn lesen.",
+    "restart": "Starten Sie {{app}} neu, damit es übernommen wird.",
+    "done": "DBine ist in {{app}} eingerichtet. Starten Sie es neu, damit es übernommen wird.",
+    "removed": "DBine wurde aus {{app}} entfernt.",
+    "removeTitle": "Aus {{app}} entfernen",
+    "removeConfirm": "Den Eintrag „dbine“ aus {{path}} entfernen? Der Rest der Datei ändert sich nicht."
   }
 }

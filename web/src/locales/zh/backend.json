@@ -23329,6 +23329,17 @@
   "La sentencia ya no devuelve ese resultado.": "该语句不再返回此结果。",
   "No se encontró la sentencia de este resultado.": "未找到此结果对应的语句。",
   "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude 执行失败",
+  "claude falló: {0}": "claude 执行失败：{0}",
+  "claude no terminó a tiempo": "claude 未能及时完成",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "在 {0} 中，“{1}”不是服务器表：DBine 不会修改它",
+  "ese token no es de ningún cliente de DBine": "该令牌不属于任何 DBine 客户端",
   "format tiene que ser «text» o «toon»": "format 必须是“text”或“toon”",
-  "format tiene que ser «text» o «toon», no «{0}»": "format 必须是“text”或“toon”，而不是“{0}”"
+  "format tiene que ser «text» o «toon», no «{0}»": "format 必须是“text”或“toon”，而不是“{0}”",
+  "no se pudo ejecutar claude: {0}": "无法运行 claude：{0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} 不是有效的 JSON（{1}）：DBine 不会修改它",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} 不是有效的 TOML（{1}）：DBine 不会修改它",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} 不是 JSON 对象：DBine 不会修改它"
 }

@@ -131,7 +131,7 @@
   "urlCopied": "URL copied",
   "setup": {
     "title": "How to connect it",
-    "help": "Pick your assistant and copy the matching snippet. Replace <token> with the client's token (shown only once, when you create it).",
+    "help": "Pick your assistant: with Install, DBine sets it up for you; otherwise, copy the matching snippet. When copying, replace <token> with the client's token (shown only once, when you create it).",
     "claude": "Run it in a terminal.",
     "claudeDesktop": "Paste it into claude_desktop_config.json (Settings → Developer → Edit Config) and restart Claude Desktop. It needs Node: mcp-remote acts as a bridge.",
     "cursor": "Paste it into ~/.cursor/mcp.json (or .cursor/mcp.json inside a project).",
@@ -170,5 +170,32 @@
     "nbRefused": "DBine refused it because it writes, and this tool only reads: it was not run.",
     "nbFailed": "Failed: {{error}}",
     "nbNotKept": "A query too long to keep in full: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "{{app}} doesn't seem to be on this computer. If it is, you can still set it up.",
+      "not_installed": "DBine isn't set up in {{app}}.",
+      "installed": "DBine is set up in {{app}}, with the token of \"{{client}}\".",
+      "outdated": "DBine is set up in {{app}}, but out of date: the port changed or the token is no longer valid.",
+      "malformed": "{{app}}'s configuration can't be read: {{error}}. Copy and paste the snippet below."
+    },
+    "install": "Install",
+    "update": "Update",
+    "remove": "Remove",
+    "confirmTitle": "Set up DBine in {{app}}",
+    "action": {
+      "create": "{{path}} is created with this:",
+      "add": "This is added to {{path}}. The rest of the file doesn't change, and the previous version stays next to it, with .bak at the end of its name.",
+      "update": "The \"dbine\" entry in {{path}} is replaced with this. The rest of the file doesn't change, and the previous version stays next to it, with .bak at the end of its name.",
+      "command": "DBine runs this Claude Code command, which saves it in its user configuration ({{path}}):"
+    },
+    "newClient": "A client named \"{{name}}\" is created, with its own token.",
+    "reuse": "It uses the token of \"{{name}}\".",
+    "tokenHidden": "The token is shown cut: the file gets it whole, and only your user can read it.",
+    "restart": "Restart {{app}} so it picks it up.",
+    "done": "DBine is set up in {{app}}. Restart it so it picks it up.",
+    "removed": "DBine was removed from {{app}}.",
+    "removeTitle": "Remove from {{app}}",
+    "removeConfirm": "Remove the \"dbine\" entry from {{path}}? The rest of the file doesn't change."
   }
 }

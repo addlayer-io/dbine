@@ -23329,6 +23329,17 @@
   "La sentencia ya no devuelve ese resultado.": "해당 문이 더 이상 그 결과를 반환하지 않습니다.",
   "No se encontró la sentencia de este resultado.": "이 결과의 문을 찾을 수 없습니다.",
   "Solo se cuenta el total de una consulta que únicamente lee.": "전체 개수는 읽기만 하는 쿼리에서만 셉니다.",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude가 실패했습니다",
+  "claude falló: {0}": "claude가 실패했습니다: {0}",
+  "claude no terminó a tiempo": "claude가 제시간에 끝나지 않았습니다",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "{0}에서 “{1}”은(는) 서버 테이블이 아닙니다. DBine은 수정하지 않습니다",
+  "ese token no es de ningún cliente de DBine": "그 토큰은 어떤 DBine 클라이언트의 것도 아닙니다",
   "format tiene que ser «text» o «toon»": "format은 “text” 또는 “toon”이어야 합니다",
-  "format tiene que ser «text» o «toon», no «{0}»": "format은 “text” 또는 “toon”이어야 합니다(“{0}” 아님)"
+  "format tiene que ser «text» o «toon», no «{0}»": "format은 “text” 또는 “toon”이어야 합니다(“{0}” 아님)",
+  "no se pudo ejecutar claude: {0}": "claude를 실행할 수 없습니다: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0}은(는) 올바른 JSON이 아닙니다({1}). DBine은 수정하지 않습니다",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0}은(는) 올바른 TOML이 아닙니다({1}). DBine은 수정하지 않습니다",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0}은(는) JSON 객체가 아닙니다. DBine은 수정하지 않습니다"
 }

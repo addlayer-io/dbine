@@ -3645,6 +3645,7 @@
   "crates/drivers/spanner/src/lib.rs",
   "crates/drivers/spanner/src/transfer.rs",
   "crates/drivers/sqlserver/src/entra.rs",
+  "src-tauri/src/mcp/install.rs",
   "src-tauri/src/secret_sources/cyberark.rs",
   "src-tauri/src/secret_sources/zoho.rs"
  ],
@@ -4643,7 +4644,8 @@
  ],
  "Bearer ": [
   "crates/drivers/databricks/src/lib.rs",
-  "crates/drivers/sqlserver/src/variant.rs"
+  "crates/drivers/sqlserver/src/variant.rs",
+  "src-tauri/src/mcp/install.rs"
  ],
  "Bearer {0}": [
   "crates/drivers/bigquery/src/gcp.rs",
@@ -4655,6 +4657,7 @@
   "crates/drivers/weaviate/src/grpc/mod.rs",
   "src-tauri/src/enterprise/events.rs",
   "src-tauri/src/enterprise/gateway.rs",
+  "src-tauri/src/mcp/install.rs",
   "src-tauri/src/notebook/remote.rs"
  ],
  "Belgrano": [
@@ -8155,7 +8158,8 @@
   "crates/drivers/postgres/src/properties.rs"
  ],
  "Claude": [
-  "crates/dbine-ai/src/detect.rs"
+  "crates/dbine-ai/src/detect.rs",
+  "src-tauri/src/mcp/install.rs"
  ],
  "Claude Code no está instalado": [
   "crates/dbine-ai/src/cli.rs"
@@ -8706,7 +8710,8 @@
  ],
  "Codex": [
   "crates/dbine-ai/src/cli.rs",
-  "crates/dbine-ai/src/lib.rs"
+  "crates/dbine-ai/src/lib.rs",
+  "src-tauri/src/mcp/install.rs"
  ],
  "Codex no está instalado": [
   "crates/dbine-ai/src/cli.rs"
@@ -12207,6 +12212,9 @@
  ],
  "Cuotas de recursos (JSON)": [
   "crates/drivers/qdrant/src/properties.rs"
+ ],
+ "Cursor": [
+  "src-tauri/src/mcp/install.rs"
  ],
  "Cuándo": [
   "crates/drivers/databricks/src/scheduler/form.rs",
@@ -30385,7 +30393,8 @@
   "src-tauri/src/commands/datagen.rs"
  ],
  "Library": [
-  "src-tauri/src/identifier.rs"
+  "src-tauri/src/identifier.rs",
+  "src-tauri/src/mcp/install.rs"
  ],
  "Libre (bytes)": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -44569,6 +44578,9 @@
  "Rivadavia": [
   "src-tauri/src/commands/datagen.rs"
  ],
+ "Roaming": [
+  "src-tauri/src/mcp/install.rs"
+ ],
  "Rodríguez": [
   "src-tauri/src/commands/datagen.rs"
  ],
@@ -58430,6 +58442,15 @@
  "clasificación de caracteres": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
+ "claude falló": [
+  "src-tauri/src/mcp/install.rs"
+ ],
+ "claude falló: {0}": [
+  "src-tauri/src/mcp/install.rs"
+ ],
+ "claude no terminó a tiempo": [
+  "src-tauri/src/mcp/install.rs"
+ ],
  "clave ({0} con {1}, vector({2}))": [
   "crates/drivers/ahnlich/src/ai/ops.rs"
  ],
@@ -62196,6 +62217,9 @@
  "en {0} un índice vectorial lleva una sola columna, la del vector": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
+ "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": [
+  "src-tauri/src/mcp/install.rs"
+ ],
  "enabled (si se aplican), max_resident_memory_percent y max_disk_usage_percent (de 1 a 100; null = sin límite) y release_margin_percent (puntos por debajo del límite para volver a aceptar escrituras; null = el de Qdrant). PUT /quotas reemplaza la configuración entera y la reparte a todos los nodos.": [
   "crates/drivers/qdrant/src/properties.rs"
  ],
@@ -62555,6 +62579,9 @@
  ],
  "ese resultado no tiene filas para exportar": [
   "src-tauri/src/commands/export.rs"
+ ],
+ "ese token no es de ningún cliente de DBine": [
+  "src-tauri/src/mcp/install.rs"
  ],
  "ese índice es el de una restricción PRIMARY KEY o UNIQUE: {0} le pone el nombre y no se renombra": [
   "crates/drivers/sqlite/src/rename.rs"
@@ -69349,6 +69376,9 @@
  "no se pudo detener la ejecución (hace falta SESSION ADMIN): {0}": [
   "crates/drivers/hana/src/jobs.rs"
  ],
+ "no se pudo ejecutar claude: {0}": [
+  "src-tauri/src/mcp/install.rs"
+ ],
  "no se pudo ejecutar el ProxyCommand": [
   "src-tauri/src/ssh_config.rs"
  ],
@@ -69401,6 +69431,7 @@
   "src-tauri/src/commands/dbdocs.rs",
   "src-tauri/src/commands/export.rs",
   "src-tauri/src/commands/health.rs",
+  "src-tauri/src/mcp/install.rs",
   "src-tauri/src/tasks/agent.rs",
   "src-tauri/src/tasks/steps.rs"
  ],
@@ -69741,7 +69772,8 @@
   "crates/dbine-core/src/conn_import/dbeaver.rs",
   "crates/dbine-core/src/conn_import/dbgate.rs",
   "crates/dbine-core/src/conn_import/ssms.rs",
-  "src-tauri/src/commands/cells.rs"
+  "src-tauri/src/commands/cells.rs",
+  "src-tauri/src/mcp/install.rs"
  ],
  "no se pudo leer «{0}»: {1}": [
   "src-tauri/src/commands/notebook.rs",
@@ -74510,9 +74542,15 @@
  "{0} no entra exacto en un DOUBLE (quedaría {1}); se perderían dígitos": [
   "crates/drivers/hana/src/transfer.rs"
  ],
+ "{0} no es JSON válido ({1}): DBine no lo modifica": [
+  "src-tauri/src/mcp/install.rs"
+ ],
  "{0} no es JSON válido: {1}": [
   "crates/dbine-core/src/conn_import/ads.rs",
   "crates/dbine-core/src/conn_import/dbeaver.rs"
+ ],
+ "{0} no es TOML válido ({1}): DBine no lo modifica": [
+  "src-tauri/src/mcp/install.rs"
  ],
  "{0} no es XML válido: {1}": [
   "crates/dbine-core/src/conn_import/ssms.rs"
@@ -74538,6 +74576,9 @@
  ],
  "{0} no es un número": [
   "crates/drivers/hana/src/transfer.rs"
+ ],
+ "{0} no es un objeto JSON: DBine no lo modifica": [
+  "src-tauri/src/mcp/install.rs"
  ],
  "{0} no es un parámetro de sesión de Snowflake.": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"

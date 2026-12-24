@@ -130,7 +130,7 @@
   "urlCopied": "URL tersalin",
   "setup": {
     "title": "Cara menghubungkan",
-    "help": "Pilih asisten Anda dan salin yang sesuai. Ganti <token> dengan token klien (hanya ditampilkan satu kali, saat dibuat).",
+    "help": "Pilih asisten Anda: dengan Pasang, DBine mengaturnya untuk Anda; jika tidak, salin cuplikan yang sesuai. Saat menyalin, ganti <token> dengan token klien (hanya ditampilkan sekali, saat dibuat).",
     "claude": "Jalankan di terminal.",
     "claudeDesktop": "Tempel di claude_desktop_config.json (Pengaturan → Pengembang → Edit konfigurasi) dan mulai ulang Claude Desktop. Memerlukan Node: mcp-remote berperan sebagai jembatan.",
     "cursor": "Tempel di ~/.cursor/mcp.json (atau .cursor/mcp.json di dalam proyek).",
@@ -163,5 +163,32 @@
     "nbRefused": "DBine menolaknya karena kueri ini menulis data, sedangkan alat ini hanya membaca: tidak dijalankan.",
     "nbFailed": "Gagal: {{error}}",
     "nbNotKept": "Kueri yang terlalu panjang untuk disimpan utuh: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "{{app}} sepertinya tidak ada di komputer ini. Jika ada, Anda tetap dapat mengaturnya.",
+      "not_installed": "DBine belum diatur di {{app}}.",
+      "installed": "DBine sudah diatur di {{app}}, dengan token milik \"{{client}}\".",
+      "outdated": "DBine sudah diatur di {{app}}, tetapi usang: port berubah atau token tidak berlaku lagi.",
+      "malformed": "Konfigurasi {{app}} tidak dapat dibaca: {{error}}. Salin dan tempel cuplikan di bawah."
+    },
+    "install": "Pasang",
+    "update": "Perbarui",
+    "remove": "Hapus",
+    "confirmTitle": "Atur DBine di {{app}}",
+    "action": {
+      "create": "{{path}} dibuat dengan isi ini:",
+      "add": "Ini ditambahkan ke {{path}}. Bagian lain file tidak berubah, dan versi sebelumnya tetap ada di sebelahnya, dengan .bak di akhir namanya.",
+      "update": "Entri \"dbine\" di {{path}} diganti dengan ini. Bagian lain file tidak berubah, dan versi sebelumnya tetap ada di sebelahnya, dengan .bak di akhir namanya.",
+      "command": "DBine menjalankan perintah Claude Code ini, yang menyimpannya di konfigurasi pengguna ({{path}}):"
+    },
+    "newClient": "Klien \"{{name}}\" dibuat, dengan tokennya sendiri.",
+    "reuse": "Memakai token milik \"{{name}}\".",
+    "tokenHidden": "Token ditampilkan terpotong: di file token ditulis utuh, dan hanya pengguna Anda yang dapat membacanya.",
+    "restart": "Mulai ulang {{app}} agar diterapkan.",
+    "done": "DBine sudah diatur di {{app}}. Mulai ulang agar diterapkan.",
+    "removed": "DBine dihapus dari {{app}}.",
+    "removeTitle": "Hapus dari {{app}}",
+    "removeConfirm": "Hapus entri \"dbine\" dari {{path}}? Bagian lain file tidak berubah."
   }
 }

@@ -5,6 +5,7 @@
 ### New
 
 - **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+- **MCP: install in one click, and compact TOON results:** Settings › MCP › How to connect it now sets DBine up in Claude Code, Claude Desktop, Cursor and Codex itself: it shows whether each one has DBine (installed, outdated after a port or token change, or not yet), what it will write and where, and then adds or updates only DBine's entry, keeping everything else in the file and a `.bak` copy of the old one; **Remove** takes the entry out. A new **Result format** setting sends the rows of `sample_rows`, `run_query` and `execute` as TOON, a compact table that takes fewer of the model's tokens, and each call can still ask for the text table or TOON.
 
 ### Improvements
 
