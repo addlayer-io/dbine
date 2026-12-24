@@ -6,7 +6,7 @@
 [![Downloads of the app (installers and updates, not drivers)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faddlayer-io%2Fdbine%2Fbadges%2Fdownloads.json)](https://github.com/addlayer-io/dbine/releases)
 [![Homebrew: brew install --cask addlayer-io/tap/dbine](https://img.shields.io/badge/homebrew-brew%20install%20--cask%20addlayer--io%2Ftap%2Fdbine-FBB040?logo=homebrew&logoColor=white)](https://github.com/addlayer-io/homebrew-tap)
 [![Security: open findings (OSV-Scanner, Trivy, CodeQL, claude-security)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Faddlayer-io%2Fdbine%2Fsecurity-status%2Fstatus.json)](https://github.com/addlayer-io/dbine/blob/security-status/STATUS.md)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/addlayer-io/dbine/badge)](https://scorecard.dev/viewer/?uri=github.com/addlayer-io/dbine)
+[![OpenSSF Scorecard](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.scorecard.dev%2Fprojects%2Fgithub.com%2Faddlayer-io%2Fdbine%3Fformat%3Djson&query=%24.score&label=OpenSSF%20Scorecard)](https://scorecard.dev/viewer/?uri=github.com/addlayer-io/dbine)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15765/badge)](https://www.bestpractices.dev/projects/15765)
 
 **DBine** is a desktop multi-engine database manager from AddLayer. One app
