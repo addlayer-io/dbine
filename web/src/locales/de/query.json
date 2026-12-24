@@ -164,6 +164,11 @@
       "statement": "Anweisung {{n}} von {{total}}."
     }
   },
+  "slash": {
+    "explainPrompt": "Erkläre mir Schritt für Schritt, was die Abfrage im Editor (oder die Auswahl) macht.",
+    "fixPrompt": "Die letzte Ausführung ist fehlgeschlagen: Erkläre mir die Ursache und schlage mir die korrigierte Abfrage vor.",
+    "noPlan": "Diese Engine hat keinen Ausführungsplan."
+  },
   "prodChip": "PROD",
   "prodChipTip": "Produktionsverbindung: DBine bittet vor dem Ausführen einer Änderung um Bestätigung",
   "checkSyntax": "Syntax prüfen",

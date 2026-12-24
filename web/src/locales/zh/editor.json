@@ -65,6 +65,14 @@
     "acceptAll": "全部接受",
     "rejectAll": "全部拒绝"
   },
+  "slash": {
+    "ai": "用 AI 生成查询：/ai 加上你的需求",
+    "explain": "解释编辑器中的查询",
+    "fix": "修复上一个错误",
+    "optimize": "优化查询",
+    "format": "格式化查询",
+    "plan": "查看执行计划"
+  },
   "star": {
     "expand": "展开列"
   },

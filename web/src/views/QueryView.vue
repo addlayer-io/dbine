@@ -28,7 +28,8 @@ import {
   dialectForExt, extFitsDriver, extOf, isScriptFile, languageForExt, useFileDocument, useQueryDocument, type TabDocument,
 } from '../composables/tabDocument';
 import { useUiStore } from '../stores/ui';
-import { registerEditor } from '../stores/ai';
+import { registerEditor, useAiStore } from '../stores/ai';
+import { slashAvailable, type SlashId } from '../composables/slashCommands';
 import { useLibraryStore } from '../stores/library';
 import { readJson, writeJson } from '../stores/storage';
 import { formatCode, formatUnavailable, keepTrailingNewlines, preloadFormatter, profilesApply } from '../composables/formatCode';
@@ -1472,6 +1473,34 @@ async function runLens(lineFrom: number, plan: boolean) {
   if (unit) await run(doc.slice(unit.start, unit.end), plan ? 'estimated' : 'none', unit.start);
 }
 
+// -- The "/" commands (composables/slashCommands.ts) -----------------------------------------
+const aiChat = useAiStore();
+const slashOn = computed(() => !fileTab && !unbound.value && slashAvailable(driver.value?.id ?? '', driver.value?.dialect ?? ''));
+
+/** A command picked in the editor's "/" menu. `/ai` and the two that ask for
+ *  words (`/explain`, `/fix`) go to the AI assistant, whose answers are
+ *  proposals the user approves; nothing here runs a query by itself. */
+async function onSlash(id: SlashId, arg: string) {
+  switch (id) {
+    case 'ai':
+    case 'explain':
+    case 'fix': {
+      const request = id === 'ai' ? arg : t(id === 'explain' ? 'query:slash.explainPrompt' : 'query:slash.fixPrompt');
+      ui.aiOpen = true;
+      await aiChat.send(request);
+      return;
+    }
+    case 'optimize': await optimize(); return;
+    case 'format': await formatQuery(); return;
+    case 'plan': {
+      const r = editor.value?.runnable();
+      if (!driver.value?.supports_explain) { ElMessage.info({ message: t('query:slash.noPlan'), duration: 3000 }); return; }
+      if (r?.text.trim()) await run(r.text, 'estimated', r.from);
+      return;
+    }
+  }
+}
+
 /** "Optimizar consulta" (OptimizerView): the selection, or the statement at the cursor. */
 async function optimize() {
   if (!editor.value || unbound.value) return;
@@ -2123,6 +2152,8 @@ function runOverflow(i: number) {
           @plan="(t: string, actual: boolean, from: number) => run(t, actual ? 'actual' : 'estimated', from)"
           @save="save"
           @format="formatQuery"
+          :slash-commands="slashOn"
+          @slash="onSlash"
           :syntax-check="syntaxCheckable"
           @check-syntax="(t: string, from: number) => checkSyntax(t, from)"
           @need-columns="loadColumnsFor"

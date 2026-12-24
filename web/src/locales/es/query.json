@@ -184,5 +184,10 @@
       "enginePhase": "Progreso que informa el motor ({{source}}): {{phase}}.",
       "statement": "Sentencia {{n}} de {{total}}."
     }
+  },
+  "slash": {
+    "explainPrompt": "Explicame qué hace la consulta del editor (o la selección), paso a paso.",
+    "fixPrompt": "La última ejecución dio error: explicame la causa y proponeme la consulta corregida.",
+    "noPlan": "Este motor no tiene plan de ejecución."
   }
 }

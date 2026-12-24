@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### New
+
+- **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+
 ### Improvements
 
 - **The AI's models are set up in Settings:** Settings › AI assistant now has the models and providers: your own API key for OpenAI, Anthropic, Azure OpenAI, Google Gemini, xAI Grok or any OpenAI-compatible server, Claude Code, Codex, Ollama, LM Studio and the models built into DBine. They were behind a separate gear in the chat, which is gone: the chat keeps the list to switch models and, when none is ready, a button that opens Settings.

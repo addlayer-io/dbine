@@ -66,6 +66,14 @@
     "acceptAll": "Alle annehmen",
     "rejectAll": "Alle ablehnen"
   },
+  "slash": {
+    "ai": "Abfrage mit KI erzeugen: /ai und was Sie benötigen",
+    "explain": "Abfrage im Editor erklären",
+    "fix": "Letzten Fehler beheben",
+    "optimize": "Abfrage optimieren",
+    "format": "Abfrage formatieren",
+    "plan": "Ausführungsplan anzeigen"
+  },
   "star": {
     "expand": "Spalten erweitern"
   },

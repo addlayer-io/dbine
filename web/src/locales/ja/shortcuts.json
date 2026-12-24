@@ -50,6 +50,7 @@
       "gotoLine": "指定行へ移動…",
       "autocomplete": "オートコンプリートの候補",
       "toggleVim": "Vim モードの切り替え",
+      "slashMenu": "「/」コマンドメニュー（AI、説明、修正…）",
       "pastePlain": "書式なしで貼り付け",
       "checkSyntax": "構文を確認"
     },

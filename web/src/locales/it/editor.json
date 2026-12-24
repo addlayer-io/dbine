@@ -67,6 +67,14 @@
     "acceptAll": "Accetta tutto",
     "rejectAll": "Rifiuta tutto"
   },
+  "slash": {
+    "ai": "Generare una query con l'IA: /ai e ciò che ti serve",
+    "explain": "Spiegare la query dell'editor",
+    "fix": "Correggere l'ultimo errore",
+    "optimize": "Ottimizzare la query",
+    "format": "Formattare la query",
+    "plan": "Vedere il piano di esecuzione"
+  },
   "star": {
     "expand": "Espandi colonne"
   },

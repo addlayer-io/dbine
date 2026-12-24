@@ -76,5 +76,13 @@
     "reject": "Rechazar",
     "acceptAll": "Aceptar todo",
     "rejectAll": "Rechazar todo"
+  },
+  "slash": {
+    "ai": "Generar una consulta con IA: /ai y lo que necesitás",
+    "explain": "Explicar la consulta del editor",
+    "fix": "Corregir el último error",
+    "optimize": "Optimizar la consulta",
+    "format": "Formatear la consulta",
+    "plan": "Ver el plan de ejecución"
   }
 }
