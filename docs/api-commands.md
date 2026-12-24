@@ -612,6 +612,28 @@ See [backups.md](backups.md). `list_drivers` carries `backup` (`BackupSpec` or
 - `local.*` keys belong to the machine and are not accepted.
 - Keys in use: `grid.copyFormat`, `query.maxRows`.
 
+## Logs ([`troubleshooting.md`](troubleshooting.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `logs_list` | — | `[{ name, size, modified, current }]`, the file written last first |
+| `logs_page` | `{ file, before? }` | `{ entries, start, end, size, reset }`: the page that ends at `before` (the file's tail when absent) |
+| `logs_since` | `{ file, after }` | the same, with what was appended after `after` (follow mode) |
+| `logs_export` | `{ file?, path }` | `void`: copies the whole `file`, or zips every log file when `file` is absent, to `path` (from the save dialog) |
+| `logs_open_folder` | — | `void` |
+
+- `file` is a name, never a path: only regular files directly inside the logs
+  folder are read (`..`, separators and links are refused).
+- An entry is `{ offset, ts, level, target, source, message, raw }`: `level`
+  `error`, `warn`, `info`, `debug` or `trace`, `source` `app`, `ui` or
+  `driver:<package>`, `raw` every line of the entry as in the file. A line
+  with no timestamp belongs to the entry above it; at the top of a page it
+  comes as an entry with `level: null`, which the interface joins to the
+  entry before it.
+- A page reads about 256 KiB backwards (`logs_page`) or 1 MiB forwards
+  (`logs_since`), always on whole lines. `reset: true` means the file is
+  shorter than the offset asked for: read the tail again.
+
 ## Downloadable drivers
 
 See [`on-demand-drivers.md`](on-demand-drivers.md).

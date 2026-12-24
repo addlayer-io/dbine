@@ -5,6 +5,7 @@
 ### New
 
 - **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+- **Logs inside the app:** Settings › Logs shows DBine's own logs, newest first, with filters by level, source and text, live follow, copying the selected entries, and exporting the whole file or every log file as a zip, for when you report a problem.
 
 ### Improvements
 
