@@ -792,8 +792,9 @@ export interface QueryOutcome {
 }
 
 /** How `execute_query` runs a script: 'whole' (default, every screen but the
- *  editor), 'auto' (the editor: as the driver says), or forced. */
-export type RunMode = 'whole' | 'auto' | 'per_statement' | 'batches';
+ *  editor), 'auto' (the editor: as the driver says), forced, or 'unit' (a
+ *  step-by-step run's statement: one unit of `split_script`, never cut again). */
+export type RunMode = 'whole' | 'auto' | 'per_statement' | 'batches' | 'unit';
 
 /** A statement the editor asks about before running: one that changes data
  *  or structure on production, or a `destructive` one (DROP, TRUNCATE,

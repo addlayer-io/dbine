@@ -237,6 +237,8 @@ export const api = {
     /** 'auto' from the editor: statement by statement when the driver
      *  allows, progress events, the destructive check, transaction state. */
     mode?: RunMode;
+    /** 'unit': how many times it runs (its `GO N`). */
+    repeat?: number;
     /** Go on after a failed statement; omitted: the engine's default. */
     continueOnError?: boolean | null;
     /** The user confirmed the `needs_confirmation` statements. */
@@ -279,7 +281,7 @@ export const api = {
         record: a.record ?? false, mode: a.mode ?? 'whole', continue_on_error: a.continueOnError ?? null,
         confirmed_unsafe: a.confirmedUnsafe ?? false, confirm_changes: a.confirmChanges ?? false, autocommit: a.autocommit ?? null,
         project_id: file?.projectId ?? null, file_path: file?.path ?? null, params: a.params ?? null,
-        store: a.store ?? null, stop_at_cap: a.stopAtCap ?? false,
+        store: a.store ?? null, stop_at_cap: a.stopAtCap ?? false, repeat: a.repeat ?? null,
       },
     });
     if (o.row_batches) {

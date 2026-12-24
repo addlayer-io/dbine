@@ -188,6 +188,50 @@ statement by statement, its messages and its errors are in
 [Script execution](script-execution.md). Every key above can be changed:
 [Keyboard shortcuts](#keyboard-shortcuts).
 
+## Run step by step
+
+**Run step by step** (Cmd+Option+Enter on macOS, Ctrl+Alt+Enter on Windows
+and Linux, the toolbar button after **Run the statement at the cursor**, the
+editor menu, or **Editor: Run step by step** in the command palette) runs the
+selection or, with nothing selected, the whole script one statement at a
+time, as a debugger steps through code:
+
+- The statement it is at is highlighted in the editor and scrolled into view.
+  A bar above the editor says **Statement k of N** and its line, with
+  **Run this** (runs it and stops at the next one), **Skip** (moves on
+  without running it), **Run the rest** (runs to the end without stopping)
+  and **Stop**. The same keys that started it run the current statement.
+- The statements are the ones **Run** goes through, cut by the engine's own
+  rules ([Statements on other engines](#statements-on-other-engines)): a
+  T-SQL batch runs whole, `GO 5` included, a `DELIMITER` body keeps its `;`,
+  and `DELIMITER` / `SET TERM` lines don't run on their own, as in a whole
+  run.
+- Every statement runs on the tab's session, so an open transaction, temp
+  tables, session variables, a `USE` and the Auto/Manual mode carry over
+  exactly as when the whole script runs. **Stop** leaves what already ran as
+  it is: an open transaction stays open for **Commit** or **Rollback**.
+- Each statement's results, messages and errors go to the results pane as a
+  run's do, in its [named](#named-results) tab when a comment names it, so
+  each one can be read before going on. Between steps the editor can still
+  run anything else on the same session (Cmd+Enter on a selection, for
+  example, to look at a temp table).
+- A statement that fails stops there, with its error in the results pane and
+  the bar offering **Retry**, **Skip** and **Stop**; **Run the rest** stops
+  at it too. **Cancel** stops a statement that is running, as for any run,
+  and leaves it as failed.
+- The checks of a run apply to each statement: a destructive statement, or
+  any change on a production database, asks before it runs (refusing leaves
+  it the current one), a read-only connection refuses writes, and the
+  project environment's confirmation is asked once, at the start. The
+  [parameters](#parameters) are asked once for the whole script, and each
+  statement runs with its values.
+- Editing the text stops the stepping (the statements are no longer where
+  they were; a statement already running ends first and keeps its results),
+  and so does moving the tab to another connection.
+
+The engines whose editor sends a script in one request by nature don't offer
+it: [engine-support.md](engine-support.md#run-step-by-step).
+
 ## Estimated time
 
 Next to the clock in the editor's status bar, DBine shows how long what **Run**
@@ -1344,7 +1388,7 @@ notify, nor do plans, notebooks, tasks and other runs.
 ## Keyboard shortcuts
 
 The keys of every action, the editor's included (**Run the selection or
-everything**, **Run the statement at the cursor**, **Estimated plan**, **Run
+everything**, **Run the statement at the cursor**, **Run step by step**, **Estimated plan**, **Run
 with actual plan**, **Format**, **Paste without formatting**, **Comment or uncomment**, **Find and
 replace**, **Go to line…**, **Autocomplete suggestions**), are changed in
 **Settings › Keyboard shortcuts**:

@@ -56,6 +56,8 @@ export const COMMANDS: CommandDef[] = reactive([
   // Editor
   { id: 'editor.run', label: 'shortcuts:cmd.editor.run', group: 'editor', scope: 'editor', key: 'Mod-Enter' },
   { id: 'editor.runStatement', label: 'shortcuts:cmd.editor.runStatement', group: 'editor', scope: 'editor', key: 'Mod-Shift-Enter' },
+  // ⌘⌥↵ on macOS, Ctrl+Alt+Enter on Windows and Linux; while stepping, the same keys run the next statement.
+  { id: 'editor.runStepByStep', label: 'shortcuts:cmd.editor.runStepByStep', group: 'editor', scope: 'editor', key: 'Mod-Alt-Enter', mac: 'Mod-Alt-Enter' },
   { id: 'editor.planEstimated', label: 'shortcuts:cmd.editor.planEstimated', group: 'editor', scope: 'editor', key: 'Mod-l' },
   { id: 'editor.planActual', label: 'shortcuts:cmd.editor.planActual', group: 'editor', scope: 'editor', key: 'Mod-Shift-l' },
   { id: 'editor.format', label: 'shortcuts:cmd.editor.format', group: 'editor', scope: 'editor', key: 'Alt-Shift-f' },

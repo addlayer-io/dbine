@@ -2156,6 +2156,30 @@ same dialects and profiles; the other languages' files are left alone.
 - DAX (Power BI): there is no reliable formatter for the browser, and the
   online DAX ones would receive the code.
 
+## Run step by step
+
+**Run step by step** ([query-editor.md](query-editor.md#run-step-by-step))
+goes through the units a whole run goes through (`split_script`, the driver's
+own split) and sends each one on the tab's session as a single unit
+(`execute_query` with `mode: unit`, never cut again). It works on every engine
+whose editor runs a script statement by statement or splits it itself: every
+SQL engine (the ODBC presets included; Teradata keeps a macro or a
+`REPLACE PROCEDURE` body as one statement, as its `execute` does), Power BI
+(each `DEFINE` / `EVALUATE` query), InfluxDB 1 and 3, and the consoles and
+shells that cut their own scripts: MongoDB and its compatibles, Redis and its
+compatibles, etcd, Cassandra / ScyllaDB / Keyspaces (CQL and cqlsh commands),
+Neo4j / Memgraph / Neptune (Cypher and `:commands`), KDB+, CouchDB, Cosmos DB,
+DynamoDB, Elasticsearch / OpenSearch / Solr, and the vector engines' consoles
+(Qdrant, Chroma, Pinecone, Weaviate, Milvus, Faiss, Ahnlich, HelixDB).
+
+**Engines without it** (the action is hidden):
+
+| Engine | Reason |
+|---|---|
+| Snowflake | The SQL API gives every request a server session of its own, so a statement per request would lose the temp tables, variables and transaction of the ones before it. A script runs as one request. |
+| BigQuery | A script is one job of BigQuery scripting: its variables and `BEGIN … END` blocks span its statements and don't exist outside that job. |
+| InfluxDB 2 (Flux) | A Flux query is one pipeline with no statements: there is nothing to step through. |
+
 ## Command line (`dbine`)
 
 The `dbine` command line ([`cli.md`](cli.md)) addresses the saved connections

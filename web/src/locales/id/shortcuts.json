@@ -42,6 +42,7 @@
     "editor": {
       "run": "Jalankan pilihan atau semuanya",
       "runStatement": "Jalankan pernyataan di kursor",
+      "runStepByStep": "Jalankan langkah demi langkah",
       "planEstimated": "Rencana perkiraan",
       "planActual": "Jalankan dengan rencana aktual",
       "format": "Format",

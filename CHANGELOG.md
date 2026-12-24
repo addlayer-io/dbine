@@ -5,6 +5,7 @@
 ### New
 
 - **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+- **Run a script step by step:** ⌘⌥↵ / Ctrl+Alt+Enter (or the toolbar, the editor menu or the command palette) runs the selection or the whole script one statement at a time, like a debugger: the current statement is highlighted, its results show before you go on, and a bar offers Run this, Skip, Run the rest and Stop, with Retry when one fails. Everything runs on the tab's session, so transactions, temp tables and variables carry over as in a normal run, with the same confirmations per statement. Available on every engine except the ones that send a script as a single request (Snowflake, BigQuery and InfluxDB 2's Flux).
 
 ### Improvements
 
