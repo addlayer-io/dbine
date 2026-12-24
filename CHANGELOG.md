@@ -5,6 +5,7 @@
 ### New
 
 - **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+- **DuckDB extensions from your own repository:** Settings › General › DuckDB extension repository takes a mirror address or a local folder, and the extensions DBine installs for itself (saved results, data compare, DataFrame SQL files, the Python export) come from there, for networks behind a firewall or without internet access. An extension that fails to install names the repository it tried.
 
 ### Improvements
 

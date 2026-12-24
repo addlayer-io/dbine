@@ -44,8 +44,9 @@ driver goes through (`QueryOutcome::begin_result` / `push_row`).
 - Before anything is written, the session is set up and then checked:
   - no extension installs or loads by itself, and unsigned ones are
     refused;
-  - `httpfs` is loaded (installed from DuckDB's signed extension repository
-    the first time). DuckDB's built-in crypto only reads encrypted files:
+  - `httpfs` is loaded (installed the first time from DuckDB's signed
+    extension repository, or from the one set in Settings, see
+    [Extension repository](#extension-repository)). DuckDB's built-in crypto only reads encrypted files:
     writing them securely takes the OpenSSL one `httpfs` brings. Without
     it, `ATTACH … ENCRYPTION_KEY` is refused unless
     `force_mbedtls_unsafe`, which the store never sets and checks is off;
@@ -75,6 +76,49 @@ driver goes through (`QueryOutcome::begin_result` / `push_row`).
 
 That's why the store always loads `httpfs` and turns temp-file encryption
 on, and checks both.
+
+## Extension repository
+
+**Settings › General › DuckDB extension repository** says where the DuckDB
+instances DBine opens for itself download their extensions from. Behind a
+firewall or on a network without internet access, point it at a mirror of
+DuckDB's repository or at a folder that holds one. Empty (the default) means
+DuckDB's own repository, `http://extensions.duckdb.org`.
+
+- **The value** is an `http://` or `https://` address, or a folder with its
+  full path (`/srv/duckdb-extensions`, `C:\duckdb\extensions`,
+  `\\server\share\ext`). The field refuses anything else before saving,
+  and the backend checks it again before keeping it and before using it. It
+  goes into SQL only as an escaped string literal.
+- **What it covers:** every extension DBine installs on its own: `httpfs`
+  for this store and the [data compare](data-compare.md) scratch database,
+  `spatial` and `excel` for [DataFrame SQL cells](notebooks.md#reading-local-files)
+  and the notebook's spatial functions, and the `INSTALL` lines of a
+  [notebook exported as Python](notebooks.md#export-as-a-python-notebook).
+  It doesn't apply to your DuckDB connections, which are set separately.
+- **How:** before any `LOAD` or `INSTALL`, the instance runs
+  `SET custom_extension_repository = '…'` and
+  `SET autoinstall_extension_repository = '…'`. An extension already on disk
+  is loaded from DuckDB's extensions folder without asking the repository.
+- **When it applies:** to the DuckDB instances opened after the change. Each
+  DataFrame SQL file read and each data compare opens its own, so they use
+  the new value right away; this store keeps the instance it opened (with
+  `httpfs` already loaded) until DBine restarts.
+- **Signed extensions only.** DBine never allows unsigned extensions, so
+  the repository has to serve DuckDB's signed files, as a mirror of DuckDB's
+  repository does. A folder repository follows DuckDB's layout:
+  `<folder>/<DuckDB version>/<platform>/<name>.duckdb_extension`, for
+  example `/srv/duckdb-extensions/v2.0.0/osx_arm64/httpfs.duckdb_extension`.
+- **Errors name the repository:** an extension that can't be installed says
+  which repository it was looked for in (`… (repositorio de extensiones de
+  DuckDB: https://mirror.example.com)`, in the interface's language), so a
+  wrong address shows at once. For this store the message goes to DBine's
+  log, and the store tries again five minutes later.
+
+Verified on DuckDB 2.0.0 (`src-tauri/src/local_duckdb.rs`, live test
+`an_extension_installs_from_a_local_folder_repository_offline`): a signed
+extension copied into a folder laid out as above installs from that folder
+with no network, and an empty folder fails with a message that names it.
 
 ## The key
 

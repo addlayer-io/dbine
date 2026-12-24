@@ -610,7 +610,10 @@ See [backups.md](backups.md). `list_drivers` carries `backup` (`BackupSpec` or
 
 - `value` as `null` deletes the preference and goes back to the default value.
 - `local.*` keys belong to the machine and are not accepted.
-- Keys in use: `grid.copyFormat`, `query.maxRows`.
+- Keys in use: `grid.copyFormat`, `query.maxRows`, `duckdb.extensionRepository`.
+- `duckdb.extensionRepository` must be an `http(s)://` address or a folder
+  with its full path (or empty); anything else is refused with
+  `BadRequest` ([Extension repository](results-store.md#extension-repository)).
 
 ## Downloadable drivers
 
