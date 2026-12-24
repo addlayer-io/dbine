@@ -1,0 +1,40 @@
+{
+  "nav": "Protokolle",
+  "help": "Die Protokolle, die DBine auf diesem Computer schreibt – für den Fall, dass etwas fehlschlägt und Sie es melden möchten. Die neuesten Einträge werden zuerst geladen. Sie verlassen den Computer nur, wenn Sie sie exportieren, und Passwörter und Geheimnisse der Verbindungen werden nie hineingeschrieben.",
+  "file": "Protokolldatei",
+  "current": "in Verwendung",
+  "noFiles": "Noch keine Protokolle vorhanden.",
+  "emptyFile": "Die Datei ist leer.",
+  "noMatch": "Kein geladener Eintrag passt zum Filter. Der Filter gilt für das Geladene: Laden Sie ältere Einträge, um weiter zurück zu suchen.",
+  "level": "Stufe",
+  "levels": {
+    "error": "Nur Fehler",
+    "warn": "Warnungen und Fehler",
+    "info": "Info und schwerwiegender",
+    "debug": "Debug und schwerwiegender",
+    "trace": "Alle Stufen"
+  },
+  "source": "Quelle",
+  "sources": {
+    "all": "Alle Quellen",
+    "app": "DBine-App",
+    "ui": "Oberfläche",
+    "driver": "Alle Treiber"
+  },
+  "search": "Nach Text filtern…",
+  "follow": "Mitverfolgen",
+  "followHint": "Fügt neue Einträge hinzu, sobald DBine sie schreibt, solange dieser Bereich geöffnet ist.",
+  "copySelected": "Auswahl kopieren",
+  "copied": "Die ausgewählten Einträge wurden kopiert.",
+  "selected": "Ausgewählt: {{count}}",
+  "selectHint": "Klick wählt einen Eintrag, Umschalt+Klick einen Bereich und ⌘/Strg+Klick fügt einen hinzu oder entfernt ihn; ⌘/Strg+A wählt alle sichtbaren.",
+  "showMore": "Mehr anzeigen",
+  "loadOlder": "Ältere laden",
+  "atStart": "Anfang der Datei",
+  "export": "Exportieren…",
+  "exportFile": "Diese ganze Datei",
+  "exportAll": "Alle Dateien (.zip)",
+  "exportTitle": "Protokolle exportieren",
+  "exported": "Protokolle exportiert.",
+  "openFolder": "Ordner öffnen"
+}

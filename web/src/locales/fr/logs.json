@@ -1,0 +1,40 @@
+{
+  "nav": "Journaux",
+  "help": "Les journaux que DBine écrit sur cet ordinateur, pour le jour où quelque chose échoue et que vous voulez le signaler. Les entrées les plus récentes se chargent en premier. Ils ne quittent pas l'ordinateur sauf si vous les exportez, et les mots de passe et secrets des connexions n'y sont jamais écrits.",
+  "file": "Fichier journal",
+  "current": "en cours",
+  "noFiles": "Il n'y a pas encore de journaux.",
+  "emptyFile": "Le fichier est vide.",
+  "noMatch": "Aucune entrée chargée ne correspond au filtre. Le filtre porte sur ce qui est chargé : chargez des entrées antérieures pour chercher plus loin.",
+  "level": "Niveau",
+  "levels": {
+    "error": "Erreurs uniquement",
+    "warn": "Avertissements et erreurs",
+    "info": "Informations et plus graves",
+    "debug": "Débogage et plus graves",
+    "trace": "Tous les niveaux"
+  },
+  "source": "Origine",
+  "sources": {
+    "all": "Toutes les origines",
+    "app": "Application DBine",
+    "ui": "Interface utilisateur",
+    "driver": "Tous les pilotes"
+  },
+  "search": "Filtrer par texte…",
+  "follow": "Suivre",
+  "followHint": "Ajoute les nouvelles entrées au fur et à mesure que DBine les écrit, tant que cette section est ouverte.",
+  "copySelected": "Copier la sélection",
+  "copied": "Les entrées sélectionnées ont été copiées.",
+  "selected": "Sélectionnées : {{count}}",
+  "selectHint": "Un clic choisit une entrée, Maj+clic une plage et ⌘/Ctrl+clic en ajoute ou en retire une ; ⌘/Ctrl+A choisit toutes celles qui sont visibles.",
+  "showMore": "Afficher plus",
+  "loadOlder": "Charger les précédentes",
+  "atStart": "Début du fichier",
+  "export": "Exporter…",
+  "exportFile": "Ce fichier en entier",
+  "exportAll": "Tous les fichiers (.zip)",
+  "exportTitle": "Exporter les journaux",
+  "exported": "Journaux exportés.",
+  "openFolder": "Ouvrir le dossier"
+}

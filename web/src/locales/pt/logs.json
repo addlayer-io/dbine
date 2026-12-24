@@ -1,0 +1,40 @@
+{
+  "nav": "Registros",
+  "help": "Os registros que o DBine grava neste computador, para quando algo falha e você quer reportar. As entradas mais recentes carregam primeiro. Eles não saem do computador a menos que você os exporte, e as senhas e segredos das conexões nunca são gravados neles.",
+  "file": "Arquivo de registro",
+  "current": "em uso",
+  "noFiles": "Ainda não há registros.",
+  "emptyFile": "O arquivo está vazio.",
+  "noMatch": "Nenhuma entrada carregada corresponde ao filtro. O filtro se aplica ao que está carregado: carregue entradas anteriores para buscar mais para trás.",
+  "level": "Nível",
+  "levels": {
+    "error": "Somente erros",
+    "warn": "Avisos e erros",
+    "info": "Informação e mais graves",
+    "debug": "Depuração e mais graves",
+    "trace": "Todos os níveis"
+  },
+  "source": "Origem",
+  "sources": {
+    "all": "Todas as origens",
+    "app": "Aplicativo DBine",
+    "ui": "Interface",
+    "driver": "Todos os drivers"
+  },
+  "search": "Filtrar por texto…",
+  "follow": "Acompanhar",
+  "followHint": "Adiciona as entradas novas à medida que o DBine as grava, enquanto esta seção está aberta.",
+  "copySelected": "Copiar seleção",
+  "copied": "As entradas selecionadas foram copiadas.",
+  "selected": "Selecionadas: {{count}}",
+  "selectHint": "Clique escolhe uma entrada, Shift+clique um intervalo e ⌘/Ctrl+clique adiciona ou remove; ⌘/Ctrl+A escolhe todas as visíveis.",
+  "showMore": "Mostrar mais",
+  "loadOlder": "Carregar anteriores",
+  "atStart": "Início do arquivo",
+  "export": "Exportar…",
+  "exportFile": "Este arquivo inteiro",
+  "exportAll": "Todos os arquivos (.zip)",
+  "exportTitle": "Exportar registros",
+  "exported": "Registros exportados.",
+  "openFolder": "Abrir pasta"
+}

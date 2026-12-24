@@ -32,6 +32,7 @@
 // |connection&source=vault-account|bitwarden-account|aws-account|keepass-account|onepassword-account|vault-missing (the account block of each manager)
 // |results&set=vectors[&edit=1] (vector columns: each cell's first numbers and dimensions; &edit=1 the grid editable, with the changes
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
+// |logs (Configuración › Logs over a fake backend that keeps appending: preview/logs-samples.ts)
 // |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
 //   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
 // |cellgrid[&nokey=1][&engine=no] (the viewer from an editable grid: cut values read whole by their key, "Cargar desde archivo…")
@@ -109,6 +110,8 @@ import {
 } from './samples';
 import CellViewer from '../components/CellViewer.vue';
 import { cellGridSample, cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
+import { installLogsPreview } from './logs-samples';
+import LogSettings from '../components/LogSettings.vue';
 import type { CellSource } from '../composables/cellSource';
 import { buildChanges, buildInserts } from '../composables/gridEdit';
 import { rowsForScripts } from '../composables/vector';
@@ -690,6 +693,7 @@ const app = createApp({
           })
         : view === 'vecviewer' ? vecViewerView()
         : view === 'cellviewer' ? cellViewerView()
+        : view === 'logs' ? h('div', { style: 'padding: 14px 22px; max-width: 680px' }, [h(LogSettings)])
         : view === 'cellgrid' ? cellGridView()
         : view === 'results' && params.get('set') === 'vectors' ? vectorsView()
         : view === 'results' && params.get('set') === 'search' ? searchResultsView()
@@ -914,6 +918,7 @@ if (view === 'vecwork') installVectorWorkbench(params);
 if (view === 'explorerfilter') installExplorerFilterPreview();
 const lineageTab = view === 'lineage' ? installLineagePreview(params) : null;
 if (view === 'timeline') installTimelinePreview();
+if (view === 'logs') installLogsPreview();
 // ?vim=1: the editors in Vim mode. ?bind=view.ai=Mod-b,…: the user's own
 // shortcuts. Again after a moment: the settings view loads its mock first.
 function previewPrefs() {

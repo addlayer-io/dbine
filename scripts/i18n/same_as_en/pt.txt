@@ -322,3 +322,4 @@ search.json:kindUuid
 search.json:kindJson
 configCompare.json:source.snapshot
 configCompare.json:col.status
+logs.json:sources.ui
