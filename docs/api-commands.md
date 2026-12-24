@@ -25,6 +25,35 @@ Each driver includes, besides what it already reported:
 - `writes_binary_hex`: `boolean`. `update_script` / `insert_script` write a
   whole `0x…` value into a binary column as those bytes ("Cargar desde
   archivo…" on a binary column).
+- `on_connect`: `[{ id, inputs: [{ key, kind, default }] }] | null`. The "On
+  connect" templates ([`connections.md`](connections.md#on-connect)); `null`:
+  the engine keeps no session, so it has no setup. `kind` is `text`, `name`,
+  `names`, `variable`, `number` or `bool`.
+
+## On connect ([`connections.md`](connections.md#on-connect))
+
+The setup is two connection options: `on_connect` (the text, with
+`${NAME}`) and `on_connect_vars` (JSON, by variable: `{ "from": "keychain" }`,
+`{ "from": "ask" }`, `{ "from": "env", "name": "VAR" }` or
+`{ "from": "source" }`, whose definition is the `secret_sources` entry
+`on_connect.NAME`). `save_connection` and `test_connection` take a value
+typed for a keychain variable as the option `on_connect.NAME`. It's moved
+to the keychain item `on_connect:<id>` and never saved in the config.
+
+- `render_on_connect_template({ driver, id, inputs, read_only })` → `string`:
+  a template's text with the form's inputs, quoted by the driver.
+- `check_on_connect({ driver, text })` → `{ variables, error }`: the
+  variables the text uses, and why it can't run (a placeholder in quotes…).
+- `approve_on_connect({ connection_id, text, vars })`: confirms a setup that
+  came from outside, bound to that exact text and those variables.
+- `set_on_connect_values({ connection_id, values })`: values for the "ask"
+  variables, kept in memory until disconnecting.
+
+Connecting (and any command that opens a session) can fail with
+`on_connect_approval` (`on_connect`: `{ connection_id, connection_name,
+text, vars }`) or `on_connect_values` (`ask`: `{ connection_id,
+connection_name, names }`). The UI answers them and retries. Their messages,
+which MCP and the phone get, never carry the text.
 
 ## Structure and DDL
 
