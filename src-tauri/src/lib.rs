@@ -19,6 +19,7 @@ mod local_duckdb;
 mod mcp;
 mod menu;
 mod notebook;
+mod on_connect;
 mod open_files;
 mod optimizer;
 mod portable;
@@ -393,6 +394,10 @@ pub fn run() {
             commands::ssh_profiles::approve_ssh_proxy_command,
             secret_sources::test_secret_source,
             secret_sources::approve_secret_source,
+            on_connect::commands::approve_on_connect,
+            on_connect::commands::set_on_connect_values,
+            on_connect::commands::render_on_connect_template,
+            on_connect::commands::check_on_connect,
             secret_sources::unlock_secret_source,
             secret_sources::browse::browse_secret_source,
             secret_sources::accounts::list_secret_accounts,

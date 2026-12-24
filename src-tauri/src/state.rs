@@ -147,15 +147,18 @@ pub fn connection_in_use(connection_id: &str) -> Option<bool> {
 
 /// A session on the connection's driver: here, or for the company's
 /// connections, through DBine Enterprise's gateway.
+/// `setup`: the connection's "On connect" statements, run first in the
+/// session (crate::on_connect).
 async fn open_driver_session(
     cfg: &ConnectionConfig,
     database: Option<&str>,
     dedicated: bool,
+    setup: Option<&crate::on_connect::Setup>,
 ) -> CommandResult<Box<dyn Session>> {
     if crate::enterprise::is_managed(cfg) {
         return crate::enterprise::open_session(cfg, database, dedicated).await;
     }
-    Ok(dbine_drivers::open_session(cfg, database).await?)
+    crate::on_connect::open(cfg, database, setup).await
 }
 
 pub fn meta_key(connection_id: &str, database: &str) -> String {
@@ -411,7 +414,20 @@ impl AppState {
     /// What a session opens with: the stored secrets and those of the
     /// fields' sources, resolved now (crate::secret_sources).
     pub async fn connect_config(&self, connection_id: &str) -> CommandResult<ConnectionConfig> {
+        Ok(self.connect_plan(connection_id, false).await?.0)
+    }
+
+    /// [`Self::connect_config`], and with `setup` the connection's "On
+    /// connect" statements ready to run (confirmed here, their variables'
+    /// values read; crate::on_connect). The setup's text is never in the
+    /// config a driver gets.
+    pub async fn connect_plan(
+        &self,
+        connection_id: &str,
+        setup: bool,
+    ) -> CommandResult<(ConnectionConfig, Option<crate::on_connect::Setup>)> {
         let mut s = self.stored_config(connection_id)?;
+        let def = crate::on_connect::take(&mut s.config);
         let origin = crate::secret_sources::Origin::Saved {
             id: connection_id,
             name: &s.name,
@@ -428,7 +444,22 @@ impl AppState {
         }
         // A sample database is made the first time it opens (samples.rs).
         crate::samples::ensure(connection_id, &s.config).await?;
-        Ok(s.config)
+        let plan = match def.filter(|_| setup) {
+            Some(def) => {
+                crate::on_connect::prepare(
+                    self,
+                    connection_id,
+                    &s.name,
+                    &s.config,
+                    def,
+                    &s.sources,
+                    &s.tokens,
+                )
+                .await?
+            }
+            None => None,
+        };
+        Ok((s.config, plan))
     }
 
     /// The secrets of an SSH profile (dbine_core::ssh_profiles): from the
@@ -717,12 +748,12 @@ impl AppState {
                 "{key}: no more sessions (test)"
             )));
         }
-        let mut cfg = self.connect_config(connection_id).await?;
+        let (mut cfg, setup) = self.connect_plan(connection_id, true).await?;
         // The server a pin learned here belongs to (a tunnel reroutes cfg).
         let server = pin_server(&cfg);
         self.tunnels.route(Some(connection_id), &mut cfg).await?;
         let db = (!database.is_empty()).then_some(database);
-        let session = open_driver_session(&cfg, db, false).await?;
+        let session = open_driver_session(&cfg, db, false, setup.as_ref()).await?;
         self.keep_tls_pin(connection_id, &cfg, &server, session.as_ref());
         let entry = Arc::new(SessionEntry {
             connection_id: connection_id.to_string(),
@@ -870,13 +901,13 @@ impl AppState {
         database: &str,
         read_only: bool,
     ) -> CommandResult<Arc<SessionEntry>> {
-        let mut cfg = self.connect_config(connection_id).await?;
+        let (mut cfg, setup) = self.connect_plan(connection_id, true).await?;
         cfg.read_only |= read_only;
         // The server a pin learned here belongs to (a tunnel reroutes cfg).
         let server = pin_server(&cfg);
         self.tunnels.route(Some(connection_id), &mut cfg).await?;
         let db = (!database.is_empty()).then_some(database);
-        let session = open_driver_session(&cfg, db, true).await?;
+        let session = open_driver_session(&cfg, db, true, setup.as_ref()).await?;
         self.keep_tls_pin(connection_id, &cfg, &server, session.as_ref());
         let entry = Arc::new(SessionEntry {
             connection_id: connection_id.to_string(),

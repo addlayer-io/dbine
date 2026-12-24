@@ -162,6 +162,9 @@ fn cached(key: &str) -> Option<Arc<Resolved>> {
 
 /// The field's name for messages: the driver's label, or the tunnel's.
 pub fn field_label(info: Option<&DriverInfo>, field: &str) -> String {
+    if let Some(name) = crate::on_connect::variable_of(field) {
+        return format!("variable ${{{name}}} de la configuración al conectar");
+    }
     match field {
         "ssh.password" => "Contraseña del túnel SSH".into(),
         "ssh.passphrase" => "Frase de paso de la clave SSH".into(),
@@ -761,67 +764,7 @@ pub async fn fill(
         if !applies(info, cfg, field) {
             continue;
         }
-        let label = field_label(info, field);
-        src.validate().map_err(|e| {
-            CommandError::SecretSource(format!("el origen de «{label}» no es válido: {e}"))
-        })?;
-        check_trust(store, origin, info, field, src)?;
-        let digest = defs::digest(origin.id(), field, src);
-        let key = cache_key(origin.id(), &digest);
-        let saved = matches!(origin, Origin::Saved { .. });
-        let resolved = match cached(&key).filter(|_| saved) {
-            // Vault's database credentials: held with their lease while the
-            // connection is open (vault_db.rs), not in the minute's cache.
-            None if matches!(src, SecretSource::VaultDb { .. }) => {
-                // Through an account: the account's Vault and sign-in.
-                let x = accounts::expand(store, src, field_tokens(tokens, field)).map_err(|m| {
-                    CommandError::SecretSource(format!(
-                        "no se pudo obtener «{label}» de {}: {m}",
-                        provider(src)
-                    ))
-                })?;
-                let key = if saved {
-                    key
-                } else {
-                    format!("form:{}\u{0}{digest}", uuid::Uuid::new_v4())
-                };
-                vault_db::acquire(&key, saved, &vault_db_source(&x.src, &x.slots))
-                    .await
-                    .map_err(|m| {
-                        CommandError::SecretSource(format!(
-                            "no se pudo obtener «{label}» de {}: {m}",
-                            provider(src)
-                        ))
-                    })?
-            }
-            Some(r) => r,
-            None => {
-                // A definition naming an account runs with the account's sign-in.
-                let x = accounts::expand(store, src, field_tokens(tokens, field)).map_err(|m| {
-                    CommandError::SecretSource(format!(
-                        "no se pudo obtener «{label}» de {}: {m}",
-                        provider(src)
-                    ))
-                })?;
-                let r = fetch(&x.src, &x.slots).await;
-                accounts::after_run(&x, r.as_ref().map(|_| ()).map_err(String::as_str));
-                let fetched = r.map_err(|m| match asks_again(&x.src, &m) {
-                    Some(wrong) => unlock_error(origin, info, field, src, wrong),
-                    None => CommandError::SecretSource(format!(
-                        "no se pudo obtener «{label}» de {}: {m}",
-                        provider(src)
-                    )),
-                })?;
-                let r = Arc::new(fetched);
-                if saved {
-                    CACHE
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(key, (Instant::now(), r.clone()));
-                }
-                r
-            }
-        };
+        let resolved = resolve_field(store, origin, info, field, src, tokens).await?;
         if field == "password" {
             cfg.password = Some(resolved.value.clone());
             if let Some(u) = &resolved.username {
@@ -832,6 +775,82 @@ pub async fn fill(
         }
     }
     Ok(())
+}
+
+/// Resolve one field's source: checked, confirmed on this computer, from
+/// the minute's cache when the same definition just ran. What [`fill`] does
+/// for each field, and what the on-connect setup's variables use
+/// (crate::on_connect), whose values never go into the config.
+pub(crate) async fn resolve_field(
+    store: &StateStore,
+    origin: Origin<'_>,
+    info: Option<&DriverInfo>,
+    field: &str,
+    src: &SecretSource,
+    tokens: &Secrets,
+) -> CommandResult<Arc<Resolved>> {
+    let label = field_label(info, field);
+    src.validate().map_err(|e| {
+        CommandError::SecretSource(format!("el origen de «{label}» no es válido: {e}"))
+    })?;
+    check_trust(store, origin, info, field, src)?;
+    let digest = defs::digest(origin.id(), field, src);
+    let key = cache_key(origin.id(), &digest);
+    let saved = matches!(origin, Origin::Saved { .. });
+    let resolved = match cached(&key).filter(|_| saved) {
+        // Vault's database credentials: held with their lease while the
+        // connection is open (vault_db.rs), not in the minute's cache.
+        None if matches!(src, SecretSource::VaultDb { .. }) => {
+            // Through an account: the account's Vault and sign-in.
+            let x = accounts::expand(store, src, field_tokens(tokens, field)).map_err(|m| {
+                CommandError::SecretSource(format!(
+                    "no se pudo obtener «{label}» de {}: {m}",
+                    provider(src)
+                ))
+            })?;
+            let key = if saved {
+                key
+            } else {
+                format!("form:{}\u{0}{digest}", uuid::Uuid::new_v4())
+            };
+            vault_db::acquire(&key, saved, &vault_db_source(&x.src, &x.slots))
+                .await
+                .map_err(|m| {
+                    CommandError::SecretSource(format!(
+                        "no se pudo obtener «{label}» de {}: {m}",
+                        provider(src)
+                    ))
+                })?
+        }
+        Some(r) => r,
+        None => {
+            // A definition naming an account runs with the account's sign-in.
+            let x = accounts::expand(store, src, field_tokens(tokens, field)).map_err(|m| {
+                CommandError::SecretSource(format!(
+                    "no se pudo obtener «{label}» de {}: {m}",
+                    provider(src)
+                ))
+            })?;
+            let r = fetch(&x.src, &x.slots).await;
+            accounts::after_run(&x, r.as_ref().map(|_| ()).map_err(String::as_str));
+            let fetched = r.map_err(|m| match asks_again(&x.src, &m) {
+                Some(wrong) => unlock_error(origin, info, field, src, wrong),
+                None => CommandError::SecretSource(format!(
+                    "no se pudo obtener «{label}» de {}: {m}",
+                    provider(src)
+                )),
+            })?;
+            let r = Arc::new(fetched);
+            if saved {
+                CACHE
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key, (Instant::now(), r.clone()));
+            }
+            r
+        }
+    };
+    Ok(resolved)
 }
 
 /// The Vault tokens among a connection's stored secrets.

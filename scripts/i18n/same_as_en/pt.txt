@@ -322,3 +322,9 @@ search.json:kindUuid
 search.json:kindJson
 configCompare.json:source.snapshot
 configCompare.json:col.status
+connection.json:onConnect.placeholder
+connection.json:onConnect.templates.cql_use
+connection.json:onConnect.inputs.host
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace

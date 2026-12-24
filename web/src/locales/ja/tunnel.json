@@ -46,6 +46,7 @@
     "ssh": "SSH トンネル",
     "ssl": "SSL/TLS",
     "advanced": "詳細",
+    "onConnect": "接続時",
     "empty": "このエンジンにはここに設定項目がありません。"
   },
   "profiles": {

@@ -300,3 +300,12 @@ search.json:kindJson
 diagram.json:saved.defaultName
 configCompare.json:source.snapshot
 configCompare.json:col.restart
+connection.json:onConnect.placeholder
+connection.json:onConnect.templates.cql_use
+connection.json:onConnect.inputs.host
+connection.json:onConnect.inputs.port
+connection.json:onConnect.inputs.region
+connection.json:onConnect.inputs.format
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace

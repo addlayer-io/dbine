@@ -46,6 +46,7 @@
     "ssh": "SSH 隧道",
     "ssl": "SSL/TLS",
     "advanced": "高级",
+    "onConnect": "连接时",
     "empty": "此引擎在这里没有选项。"
   },
   "profiles": {

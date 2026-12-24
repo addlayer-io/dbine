@@ -48,6 +48,7 @@
     "ssh": "Tunnel SSH",
     "ssl": "SSL/TLS",
     "advanced": "Avanzate",
+    "onConnect": "Alla connessione",
     "empty": "Questo motore non ha opzioni qui."
   },
   "profiles": {

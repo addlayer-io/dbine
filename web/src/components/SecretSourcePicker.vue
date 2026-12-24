@@ -40,6 +40,8 @@ const props = defineProps<{
   field: string;
   /** Offer "ask every time" (the database password). */
   allowAsk: boolean;
+  /** Offer "environment variable" (the "On connect" variables). */
+  allowEnv?: boolean;
   /** The connection being edited, if it's saved. */
   connectionId: string | null;
   /** The connection a new form was copied from ("Duplicar conexión"). */
@@ -56,7 +58,7 @@ const props = defineProps<{
 const { t, i18next } = useTranslation();
 
 /** Local options first, then the managers by name in the UI's language. */
-const kinds = computed(() => orderedKinds((k) => t(`connection:source.kind.${k}`), i18next.language || 'es', props.allowAsk));
+const kinds = computed(() => orderedKinds((k) => t(`connection:source.kind.${k}`), i18next.language || 'es', props.allowAsk, props.allowEnv));
 const credentials = computed(() => props.mode === 'credentials');
 const testing = ref(false);
 const result = ref<{ ok: boolean; text: string } | null>(null);

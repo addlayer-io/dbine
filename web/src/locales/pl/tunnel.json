@@ -49,6 +49,7 @@
     "ssh": "Tunel SSH",
     "ssl": "SSL/TLS",
     "advanced": "Zaawansowane",
+    "onConnect": "Przy połączeniu",
     "empty": "Ten silnik nie ma tutaj opcji."
   },
   "profiles": {

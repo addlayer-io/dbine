@@ -14,7 +14,7 @@ export const SOURCES_OPTION = 'secret_sources';
 export const TOKEN_PREFIX = 'source_token:';
 
 /** What the picker offers, in order. `ask` only for the password. */
-export const SOURCE_KINDS = ['saved', 'ask', 'command', 'onepassword', 'vault', 'aws', 'azure', 'gcp', 'keepass', 'zoho', 'vault_db', 'conjur', 'ccp', 'delinea', 'bitwarden', 'bitwarden_sm', 'ssm'] as const;
+export const SOURCE_KINDS = ['saved', 'ask', 'env', 'command', 'onepassword', 'vault', 'aws', 'azure', 'gcp', 'keepass', 'zoho', 'vault_db', 'conjur', 'ccp', 'delinea', 'bitwarden', 'bitwarden_sm', 'ssm'] as const;
 export type DraftKind = (typeof SOURCE_KINDS)[number];
 
 /** How DBine signs in to HashiCorp Vault (KV and database credentials). */
@@ -157,6 +157,8 @@ export interface SourceDraft {
   list_index: string;
   /** Azure Key Vault: the Microsoft Entra tenant (empty: the CLI's current one). */
   tenant: string;
+  /** `env` (the "On connect" variables only): the environment variable's name. */
+  env_name: string;
 }
 
 export function emptyDraft(kind: DraftKind = 'saved'): SourceDraft {
@@ -167,7 +169,7 @@ export function emptyDraft(kind: DraftKind = 'saved'): SourceDraft {
     client_secret: '', refresh_token: '', auth: 'token', approle_mount: '', role_id: '', approle_secret_id: '', mount: '', role: '', static_role: false, url: '',
     conjur_account: '', login: '', variable: '', username_variable: '', app_id: '', safe: '', folder: '', object: '', account_user: '', account_address: '',
     client_cert: '', client_key: '', platform_url: '', username: '', domain: '', server: '', item: '', user_field: '', parameter: '', list_index: '',
-    tenant: '',
+    tenant: '', env_name: '',
   };
 }
 
@@ -217,7 +219,7 @@ export function draftFrom(source: SecretSource | undefined, ask = false): Source
 
 /** Whether the field's value comes from a command or a secret manager. */
 export function isExternal(d: SourceDraft | undefined): boolean {
-  return !!d && d.kind !== 'saved' && d.kind !== 'ask';
+  return !!d && d.kind !== 'saved' && d.kind !== 'ask' && d.kind !== 'env';
 }
 
 /** The definition a draft stands for (`null` for saved / ask). Optional
@@ -384,14 +386,15 @@ export function sourceRows(s: SecretSource): [string, string][] {
 // ---- the selector ------------------------------------------------------------
 
 /** The selector's first group, in this order: kept in the keychain, asked
- *  every time (the database password only), a command line. */
-export const LOCAL_KINDS = ['saved', 'ask', 'command'] as const satisfies readonly DraftKind[];
+ *  every time (the database password, the "On connect" variables), an
+ *  environment variable (the "On connect" variables only), a command line. */
+export const LOCAL_KINDS = ['saved', 'ask', 'env', 'command'] as const satisfies readonly DraftKind[];
 
 /** The selector's options: the local ones first (`ask` only when it
  *  applies), then the secret managers sorted by their visible name in the
  *  UI's language. `label` gives that name. */
-export function orderedKinds(label: (k: DraftKind) => string, locale: string, allowAsk: boolean): { local: DraftKind[]; managers: DraftKind[] } {
-  const local = LOCAL_KINDS.filter((k) => k !== 'ask' || allowAsk);
+export function orderedKinds(label: (k: DraftKind) => string, locale: string, allowAsk: boolean, allowEnv = false): { local: DraftKind[]; managers: DraftKind[] } {
+  const local = LOCAL_KINDS.filter((k) => (k !== 'ask' || allowAsk) && (k !== 'env' || allowEnv));
   const managers = SOURCE_KINDS.filter((k) => !(LOCAL_KINDS as readonly string[]).includes(k))
     .map((k) => [k, label(k)] as const)
     .sort((a, b) => a[1].localeCompare(b[1], locale, { sensitivity: 'base' }))

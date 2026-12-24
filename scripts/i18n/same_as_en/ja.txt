@@ -151,3 +151,7 @@ results.json:viewer.dims
 search.json:kindUuid
 search.json:kindJson
 configCompare.json:export.fileName
+connection.json:onConnect.placeholder
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace

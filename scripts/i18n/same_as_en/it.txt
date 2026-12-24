@@ -454,3 +454,15 @@ configCompare.json:scope.server
 configCompare.json:scope.database
 backend:Base (archivo)
 backend:Base de datos / {0}
+connection.json:onConnect.placeholder
+connection.json:onConnect.templates.redis_select
+connection.json:onConnect.templates.mongo_use
+connection.json:onConnect.templates.cql_use
+connection.json:onConnect.templates.cypher_use
+connection.json:onConnect.inputs.host
+connection.json:onConnect.inputs.database
+connection.json:onConnect.inputs.file
+connection.json:onConnect.inputs.schema
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace

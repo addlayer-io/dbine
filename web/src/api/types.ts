@@ -230,6 +230,9 @@ export interface DriverInfo {
   /** The vector search ("Buscar similares", the search panel;
    *  `Driver::vector_search_spec`); absent or null: not offered. */
   vector_search?: VectorSearchSpec | null;
+  /** The "On connect" section's templates; absent or null: the engine keeps
+   *  no session, so it has no setup (docs/connections.md#on-connect). */
+  on_connect?: OnConnectTemplate[] | null;
 }
 
 /** How a hybrid search merges its keyword and vector rankings. */
@@ -428,6 +431,49 @@ export interface SecretSourceUnlock {
   kind: 'keepass' | 'zoho' | 'delinea' | 'bitwarden';
   /** The one typed before didn't open it. */
   wrong: boolean;
+}
+
+/** One input of an "On connect" template's small form. */
+export interface OnConnectInput {
+  key: string;
+  kind: 'text' | 'name' | 'names' | 'variable' | 'number' | 'bool';
+  default: string;
+}
+
+/** An "On connect" template ("Agregar…" menu); its label is the UI key
+ *  `connection:onConnect.templates.<id>`. */
+export interface OnConnectTemplate {
+  id: string;
+  inputs: OnConnectInput[];
+}
+
+/** Where an "On connect" variable's value comes from. `source`: the
+ *  connection's `secret_sources` entry for `on_connect.NAME`. */
+export type OnConnectVar =
+  | { from: 'keychain' }
+  | { from: 'ask' }
+  | { from: 'env'; name: string }
+  | { from: 'source' };
+
+/** An `on_connect_approval` error's `on_connect`: the setup to confirm. */
+export interface OnConnectApproval {
+  connection_id: string | null;
+  connection_name: string;
+  text: string;
+  vars: Record<string, OnConnectVar>;
+}
+
+/** An `on_connect_values` error's `ask`: variables to type for this run. */
+export interface OnConnectAsk {
+  connection_id: string;
+  connection_name: string;
+  names: string[];
+}
+
+/** `check_on_connect`: the variables a setup uses, and why it can't run. */
+export interface OnConnectCheck {
+  variables: string[];
+  error: string | null;
 }
 
 /** A `secret_source_approval` error's `approval`: the definition to confirm. */
