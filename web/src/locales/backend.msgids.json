@@ -62541,6 +62541,9 @@
  "ese acceso no vence": [
   "src-tauri/src/enterprise/mod.rs"
  ],
+ "ese archivo no está en la carpeta de registros": [
+  "src-tauri/src/commands/logs.rs"
+ ],
  "ese archivo no lo generó DBine": [
   "src-tauri/src/commands/dbdocs.rs"
  ],
@@ -65325,6 +65328,9 @@
  ],
  "la carpeta de la copia": [
   "crates/drivers/mysql/src/backup.rs"
+ ],
+ "la carpeta de registros no está disponible": [
+  "src-tauri/src/commands/logs.rs"
  ],
  "la carpeta del backup": [
   "crates/drivers/mysql/src/backup.rs"
@@ -69408,6 +69414,9 @@
  "no se pudo examinar {0}: {1}": [
   "src-tauri/src/secret_sources/browse.rs"
  ],
+ "no se pudo exportar el registro: {0}": [
+  "src-tauri/src/commands/logs.rs"
+ ],
  "no se pudo firmar con la clave": [
   "crates/dbine-tunnel/src/lib.rs"
  ],
@@ -69575,6 +69584,9 @@
  ],
  "no se pudo leer el registro de cambios: {0}": [
   "src-tauri/src/commands/updates.rs"
+ ],
+ "no se pudo leer el registro: {0}": [
+  "src-tauri/src/commands/logs.rs"
  ],
  "no se pudo leer el snapshot: {0}": [
   "crates/dbine-schema/src/snapshot.rs"
