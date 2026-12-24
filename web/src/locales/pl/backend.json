@@ -23338,7 +23338,6 @@
   "el valor es earliest o latest": "wartość to earliest lub latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "połączenie „{0}” wymaga wartości dla konfiguracji przy połączeniu ({1}): połącz je w DBine, aby je wpisać",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "połączenie „{0}” ma konfigurację przy połączeniu, która nie została jeszcze potwierdzona na tym komputerze: otwórz je w DBine, aby ją sprawdzić",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "konfiguracja przy połączeniu nie powiodła się na instrukcji {0} („{1}”): {2}",
   "la configuración al conectar no se pudo leer: {0}": "nie udało się odczytać konfiguracji przy połączeniu: {0}",
   "la configuración al conectar tiene más de {0} KB": "konfiguracja przy połączeniu przekracza {0} KB",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "dla zmiennej ${{0}} nie zdefiniowano, skąd pochodzi jej wartość",
@@ -23357,5 +23356,17 @@
   "«{0}» no es un número entero": "„{0}” nie jest liczbą całkowitą",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "„{0}” nie są nazwami, które można zapisać bez cudzysłowu: zapisz instrukcję ręcznie",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "zmiennej brakuje nawiasu klamrowego zamykającego: zmienne zapisuje się jako $ i nazwę w nawiasach klamrowych",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Połączenie z serwerem zostało przerwane. Sesja miała konfigurację przy łączeniu: otwierana jest nowa, która stosuje ją ponownie. Wykonaj ponownie."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Połączenie z serwerem zostało przerwane. Sesja miała konfigurację przy łączeniu: otwierana jest nowa, która stosuje ją ponownie. Wykonaj ponownie.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "Skąd DuckDB pobiera rozszerzenia (INSTALL, także te z konfiguracji przy łączeniu): adres http:// lub https:// albo folder z pełną ścieżką. Puste: repozytorium DuckDB.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Repozytorium rozszerzeń musi być adresem http:// lub https:// albo folderem z pełną ścieżką.",
+  "El servidor rechazó el token o la contraseña": "Serwer odrzucił token lub hasło",
+  "No responde el servidor": "Serwer nie odpowiada",
+  "No responde el servidor {0}": "Serwer {0} nie odpowiada",
+  "No se encuentra el servidor": "Nie znaleziono serwera",
+  "No se encuentra el servidor {0}": "Nie znaleziono serwera {0}",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Nie udało się pobrać rozszerzenia DuckDB {0}: jeśli ta sieć nie sięga jego repozytorium, wskaż inne w polu Repozytorium rozszerzeń (karta Zaawansowane połączenia)",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Nie udało się pobrać rozszerzenia DuckDB: jeśli ta sieć nie sięga jego repozytorium, wskaż inne w polu Repozytorium rozszerzeń (karta Zaawansowane połączenia)",
+  "Repositorio de extensiones": "Repozytorium rozszerzeń",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (instrukcja {1})\nInstrukcja {2} konfiguracji przy łączeniu («{3}») zwróciła: {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (instrukcja {1}, {2})\nInstrukcja {3} konfiguracji przy łączeniu («{4}») zwróciła: {5}"
 }

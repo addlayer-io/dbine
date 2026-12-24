@@ -45,6 +45,7 @@ pub fn info() -> DriverInfo {
             Field::new(SINGLE, "Sólo este archivo", FieldKind::Bool)
                 .help("Abre únicamente el archivo elegido (también un .xlsx), no toda la carpeta.")
                 .advanced(),
+            crate::extension_repository_field(),
             Field::read_only(),
         ],
         databases_label: "",

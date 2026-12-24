@@ -13520,6 +13520,11 @@
  "De cada (meses)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
+ "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": [
+  "crates/drivers/duckdb/src/lib.rs",
+  "driver duckdb",
+  "driver duckdb_files"
+ ],
  "De inicio del usuario (home)": [
   "crates/drivers/neo4j/src/properties.rs"
  ],
@@ -17704,6 +17709,9 @@
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
  ],
+ "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": [
+  "crates/drivers/duckdb/src/lib.rs"
+ ],
  "El repositorio donde se guarda el snapshot (sys.repositories).": [
   "crates/drivers/postgres/src/backup.rs"
  ],
@@ -18031,6 +18039,9 @@
  ],
  "El servidor rechaza escrituras: pasó el límite de memoria": [
   "crates/drivers/qdrant/src/health.rs"
+ ],
+ "El servidor rechazó el token o la contraseña": [
+  "src-tauri/src/on_connect/text.rs"
  ],
  "El servidor rechazó la nueva definición ({0}) y tampoco se pudo volver a crear «{1}» como estaba ({2}). Su definición era:\n{3}": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -35102,6 +35113,12 @@
  "No reintentar": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
+ "No responde el servidor": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "No responde el servidor {0}": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
  "No se borró la base de datos «{0}». {1}": [
   "crates/drivers/chroma/src/drop_guard.rs"
  ],
@@ -35205,6 +35222,12 @@
  "No se encontró {0} en el catálogo.": [
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/dremio/src/properties.rs"
+ ],
+ "No se encuentra el servidor": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "No se encuentra el servidor {0}": [
+  "src-tauri/src/on_connect/text.rs"
  ],
  "No se entiende cómo se refresca la vista «{0}.{1}»: {2}": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
@@ -35761,6 +35784,12 @@
  ],
  "No se pudo crear un índice o clave foránea: {0}": [
   "src-tauri/src/commands/subset/mod.rs"
+ ],
+ "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
+  "src-tauri/src/on_connect/text.rs"
  ],
  "No se pudo describir la función {0}: {1}": [
   "crates/drivers/ksqldb/src/settings.rs"
@@ -44175,6 +44204,11 @@
  ],
  "Repositorio de backups definido en solr.xml (S3, GCS, HDFS…).": [
   "crates/drivers/solr/src/backup.rs"
+ ],
+ "Repositorio de extensiones": [
+  "crates/drivers/duckdb/src/lib.rs",
+  "driver duckdb",
+  "driver duckdb_files"
  ],
  "Repositorio de snapshots registrado en el cluster (GET /_snapshot los lista).": [
   "crates/drivers/elasticsearch/src/backup.rs"
@@ -65859,9 +65893,6 @@
  "la configuración (SET -v)": [
   "crates/drivers/odbc/src/settings/hadoop.rs"
  ],
- "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": [
-  "src-tauri/src/on_connect/mod.rs"
- ],
  "la configuración al conectar no se pudo leer: {0}": [
   "src-tauri/src/on_connect/mod.rs"
  ],
@@ -73923,6 +73954,12 @@
  ],
  "{0} (repartido: restauralo desde el servidor)": [
   "crates/drivers/sqlserver/src/backup.rs"
+ ],
+ "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": [
+  "src-tauri/src/on_connect/text.rs"
  ],
  "{0} (sin jobs)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"

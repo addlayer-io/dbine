@@ -1244,6 +1244,10 @@
   "Datasets": [
     "bigquery"
   ],
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": [
+    "duckdb",
+    "duckdb_files"
+  ],
   "Descriptor o alias TNS": [
     "oracle"
   ],
@@ -3596,6 +3600,10 @@
   "Replica set": [
     "documentdb",
     "mongodb"
+  ],
+  "Repositorio de extensiones": [
+    "duckdb",
+    "duckdb_files"
   ],
   "Require": [
     "teradata"

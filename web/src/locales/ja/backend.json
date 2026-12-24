@@ -23338,7 +23338,6 @@
   "el valor es earliest o latest": "値は earliest または latest です",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "接続「{0}」は、接続時の設定に値が必要です（{1}）。DBine で接続して入力してください",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "接続「{0}」には、このコンピューターでまだ確認されていない接続時の設定があります。DBine で開いて確認してください",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "接続時の設定が文 {0}（「{1}」）で失敗しました: {2}",
   "la configuración al conectar no se pudo leer: {0}": "接続時の設定を読み取れませんでした: {0}",
   "la configuración al conectar tiene más de {0} KB": "接続時の設定が {0} KB を超えています",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "変数 ${{0}} の値の取得元が定義されていません",
@@ -23357,5 +23356,17 @@
   "«{0}» no es un número entero": "「{0}」は整数ではありません",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "「{0}」は引用符なしでは書けない名前です。文を手動で書いてください",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "変数の閉じ波括弧がありません。変数は $ と波括弧で囲んだ名前で書きます",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "サーバーとの接続が切れました。このセッションには接続時の設定がありました。設定を再適用する新しいセッションを開きます。もう一度実行してください。"
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "サーバーとの接続が切れました。このセッションには接続時の設定がありました。設定を再適用する新しいセッションを開きます。もう一度実行してください。",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "DuckDB が拡張機能をダウンロードする場所（INSTALL、接続時の設定のものも含む）：http:// または https:// のアドレス、またはフルパスのフォルダー。空欄：DuckDB のリポジトリ。",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "拡張機能リポジトリは http:// または https:// のアドレス、またはフルパスのフォルダーである必要があります。",
+  "El servidor rechazó el token o la contraseña": "サーバーがトークンまたはパスワードを拒否しました",
+  "No responde el servidor": "サーバーが応答しません",
+  "No responde el servidor {0}": "サーバー {0} が応答しません",
+  "No se encuentra el servidor": "サーバーが見つかりません",
+  "No se encuentra el servidor {0}": "サーバー {0} が見つかりません",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "DuckDB の拡張機能 {0} をダウンロードできませんでした：このネットワークからリポジトリに届かない場合は、接続の「詳細」タブの「拡張機能リポジトリ」に別のものを指定してください",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "DuckDB の拡張機能をダウンロードできませんでした：このネットワークからリポジトリに届かない場合は、接続の「詳細」タブの「拡張機能リポジトリ」に別のものを指定してください",
+  "Repositorio de extensiones": "拡張機能リポジトリ",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0}（ステートメント {1}）\n接続時の設定のステートメント {2}（«{3}»）が返しました：{4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（ステートメント {1}、{2}）\n接続時の設定のステートメント {3}（«{4}»）が返しました：{5}"
 }

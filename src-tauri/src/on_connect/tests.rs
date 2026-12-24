@@ -429,3 +429,38 @@ async fn landing_statements_run_only_without_a_database() {
     forget_run("oc-land");
     assert_eq!(landed("oc-land"), None);
 }
+
+/// The connection's extension repository is set before the setup runs: the
+/// setup's INSTALL reads from it, and when it can't, the message leads with
+/// the cause and points at the option.
+#[tokio::test]
+async fn the_setup_installs_from_the_connection_repository() {
+    let repo = std::env::temp_dir().join(format!("dbine-oc-repo-{}", std::process::id()));
+    std::fs::create_dir_all(&repo).unwrap();
+    let path = repo.to_string_lossy().to_string();
+    let mut cfg = duck_cfg();
+    cfg.options
+        .insert("extension_repository".into(), path.clone());
+    let setup = Setup::new(
+        "",
+        "SET VARIABLE repo = current_setting('custom_extension_repository');",
+        Values::default(),
+    );
+    let mut s = open(&cfg, None, Some(&setup)).await.unwrap();
+    assert_eq!(scalar(s.as_mut(), "SELECT getvariable('repo')").await, path);
+    drop(s);
+    let setup = Setup::new("", "SET VARIABLE a = 1;\nINSTALL tpcds;", Values::default());
+    let e = open(&cfg, None, Some(&setup))
+        .await
+        .err()
+        .expect("an empty repository")
+        .to_string();
+    let first = e.lines().next().unwrap();
+    assert!(
+        first.starts_with("No se pudo descargar la extensión tpcds de DuckDB")
+            && first.contains("Repositorio de extensiones")
+            && first.ends_with("(sentencia 2, INSTALL)"),
+        "{e}"
+    );
+    std::fs::remove_dir_all(&repo).unwrap();
+}

@@ -197,6 +197,161 @@ pub fn shown(stmt: &str) -> String {
     }
 }
 
+/// The statement's kind for a message: its first word in capitals, with
+/// the second after CREATE / ALTER / FORCE (`CREATE SECRET`, `ALTER
+/// SESSION`, `FORCE INSTALL`); `:use`, `use` and other commands as written.
+pub fn verb(stmt: &str) -> String {
+    let mut words = stmt
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with("--") && !l.starts_with("//"))
+        .flat_map(str::split_whitespace)
+        .map(|w| {
+            w.trim_end_matches(';')
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '.' | '$'))
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty());
+    let Some(first) = words.next() else {
+        return String::new();
+    };
+    let up = |w: &str| {
+        if w.starts_with(':') {
+            w.to_string()
+        } else {
+            w.to_uppercase()
+        }
+    };
+    let first_up = up(&first);
+    if !matches!(first_up.as_str(), "CREATE" | "ALTER" | "FORCE") {
+        return first_up;
+    }
+    let second = words.find(|w| {
+        !matches!(
+            w.to_ascii_uppercase().as_str(),
+            "OR" | "REPLACE" | "TEMP" | "TEMPORARY" | "PERSISTENT"
+        )
+    });
+    match second {
+        Some(w) => format!("{first_up} {}", up(&w)),
+        None => first_up,
+    }
+}
+
+/// Why a setup statement failed, in plain words, from the engine's message
+/// (values already taken out). The causes DBine knows (a server that
+/// doesn't answer or can't be found, credentials refused, an extension
+/// that can't be downloaded) get a sentence of their own; any other is the
+/// engine's first line, without DuckDB's `… Error: ` prefixes, cut short.
+pub fn cause(engine: &str) -> String {
+    let low = engine.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| low.contains(w));
+    if has(&[
+        "failed to download extension",
+        "failed to install local extension",
+    ]) || (low.contains("extension") && has(&["failed to install", "failed to download"]))
+    {
+        return match quoted_after(engine, "extension \"") {
+            Some(name) => format!(
+                "No se pudo descargar la extensión {name} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)"
+            ),
+            None => "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)".to_string(),
+        };
+    }
+    if has(&[
+        "authentication failed",
+        "invalid token",
+        "unauthorized",
+        "access denied for user",
+        "login failed",
+    ]) {
+        return "El servidor rechazó el token o la contraseña".to_string();
+    }
+    let target = target_of(engine);
+    if has(&[
+        "could not resolve",
+        "name or service not known",
+        "nodename nor servname",
+        // Windows: "No such host is known."
+        "such host",
+    ]) {
+        return match target {
+            Some(t) => format!("No se encuentra el servidor {t}"),
+            None => "No se encuentra el servidor".to_string(),
+        };
+    }
+    if has(&[
+        "could not connect",
+        "connection refused",
+        "could not establish connection",
+        "failed to connect",
+        "connection reset",
+        "timed out",
+        "connection timeout",
+    ]) {
+        return match target {
+            Some(t) => format!("No responde el servidor {t}"),
+            None => "No responde el servidor".to_string(),
+        };
+    }
+    let mut line = engine
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("")
+        .to_string();
+    // DuckDB's class prefixes (`IO Error: `, `Invalid Input Error: `…).
+    while let Some((head, rest)) = line.split_once(" Error: ") {
+        if head.is_empty()
+            || head.len() > 30
+            || !head.chars().all(|c| c.is_ascii_alphabetic() || c == ' ')
+        {
+            break;
+        }
+        line = rest.trim().to_string();
+    }
+    if line.chars().count() > 140 {
+        line = format!("{}…", line.chars().take(140).collect::<String>());
+    }
+    line
+}
+
+/// The text between `"` after `prefix` (`extension "tpcds"` → `tpcds`).
+fn quoted_after<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    let at = s.find(prefix)? + prefix.len();
+    let rest = &s[at..];
+    let name = &rest[..rest.find('"')?];
+    (!name.is_empty() && name.len() <= 64).then_some(name)
+}
+
+/// The server a message's URL names (`'http://localhost:9494/quack'` →
+/// `localhost:9494`).
+fn target_of(s: &str) -> Option<&str> {
+    let at = s.find("://")? + 3;
+    let rest = &s[at..];
+    let end = rest.find(['/', '\'', '"', ' ', '?']).unwrap_or(rest.len());
+    let host = &rest[..end];
+    (!host.is_empty()).then_some(host)
+}
+
+/// The message of a failed setup statement: the cause first (the one line
+/// a bar has room for) with the statement's number and kind, then the
+/// statement as written and the engine's whole message.
+pub fn failure(number: usize, shown: &str, engine: &str) -> String {
+    let cause = cause(engine);
+    let verb = verb(shown);
+    if verb.is_empty() {
+        format!(
+            "{cause} (sentencia {number})\nLa sentencia {number} de la configuración al conectar («{shown}») devolvió: {engine}"
+        )
+    } else {
+        format!(
+            "{cause} (sentencia {number}, {verb})\nLa sentencia {number} de la configuración al conectar («{shown}») devolvió: {engine}"
+        )
+    }
+}
+
 /// `unit` with its placeholders (offsets in the whole text, `all`) replaced
 /// by their values, as `driver` writes a literal. `value` gives a
 /// variable's value.

@@ -2183,6 +2183,27 @@ a word that writes in it, refuses the connection and names the statement.
 The session is then wrapped by the read-only guard, as always. Non-SQL
 drivers refuse writes themselves on read-only connections.
 
+**Errors.** A failed statement's message leads with its cause and the
+statement's number and kind (`(sentencia 3, ATTACH)`). Causes read from
+the engine's message: "could not connect", "connection refused", "timed
+out" (the server doesn't answer, by the address in the message), "could not
+resolve" (not found), "authentication failed", "invalid token", "login
+failed" (credentials refused), and DuckDB's "failed to download extension"
+/ "failed to install" (an extension that couldn't be downloaded: set the
+connection's extension repository). Any other is the engine's first line
+without DuckDB's `… Error:` prefixes, cut at 140 characters; the whole
+message follows on the next line.
+
+**DuckDB's extension repository.** The DuckDB and data-file connections
+have an "Extension repository" option (Advanced tab, option
+`extension_repository`): an `http(s)://` address or an absolute folder
+(`/…`, `C:\…`, `\\server\…`), validated and written as an escaped literal.
+Every session runs `SET custom_extension_repository = '…'; SET
+autoinstall_extension_repository = '…'` first, before the On connect
+statements. DBine's own local DuckDB (the encrypted results store's
+`httpfs`, DataFrame SQL's `spatial` and `excel`, the Python notebook's
+`duckdb`) doesn't read it: those installs still go to DuckDB's repository.
+
 **Quack and read-only.** The templates add `READ_ONLY` to the `ATTACH` on a
 read-only connection, and DuckDB reports the remote catalog as read-only
 (`duckdb_databases().readonly`). Tested with DuckDB 2.0.0 and the `quack`

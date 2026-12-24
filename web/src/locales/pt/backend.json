@@ -23338,7 +23338,6 @@
   "el valor es earliest o latest": "o valor é earliest ou latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "a conexão «{0}» pede valores para a sua configuração ao conectar ({1}): conecte-a no DBine para digitá-los",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "a conexão «{0}» tem uma configuração ao conectar que ainda não foi confirmada neste computador: abra-a no DBine para revisá-la",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "a configuração ao conectar falhou na instrução {0} («{1}»): {2}",
   "la configuración al conectar no se pudo leer: {0}": "não foi possível ler a configuração ao conectar: {0}",
   "la configuración al conectar tiene más de {0} KB": "a configuração ao conectar tem mais de {0} KB",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "a variável ${{0}} não tem definido de onde vem o seu valor",
@@ -23357,5 +23356,17 @@
   "«{0}» no es un número entero": "«{0}» não é um número inteiro",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "«{0}» não são nomes que possam ser escritos sem aspas: escreva a instrução manualmente",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "falta a chave de fechamento de uma variável: elas são escritas com $ e o nome entre chaves",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "A conexão com o servidor caiu. A sessão tinha uma configuração ao conectar: é aberta uma nova que a aplica novamente. Execute de novo."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "A conexão com o servidor caiu. A sessão tinha uma configuração ao conectar: é aberta uma nova que a aplica novamente. Execute de novo.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "De onde o DuckDB baixa as extensões (INSTALL, inclusive as da configuração ao conectar): um endereço http:// ou https://, ou uma pasta com o caminho completo. Vazio: o repositório do DuckDB.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "O repositório de extensões deve ser um endereço http:// ou https://, ou uma pasta com o caminho completo.",
+  "El servidor rechazó el token o la contraseña": "O servidor recusou o token ou a senha",
+  "No responde el servidor": "O servidor não responde",
+  "No responde el servidor {0}": "O servidor {0} não responde",
+  "No se encuentra el servidor": "O servidor não foi encontrado",
+  "No se encuentra el servidor {0}": "O servidor {0} não foi encontrado",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Não foi possível baixar a extensão {0} do DuckDB: se esta rede não alcança o repositório dele, indique outro em Repositório de extensões (aba Avançado da conexão)",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Não foi possível baixar uma extensão do DuckDB: se esta rede não alcança o repositório dele, indique outro em Repositório de extensões (aba Avançado da conexão)",
+  "Repositorio de extensiones": "Repositório de extensões",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (instrução {1})\nA instrução {2} da configuração ao conectar («{3}») retornou: {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (instrução {1}, {2})\nA instrução {3} da configuração ao conectar («{4}») retornou: {5}"
 }

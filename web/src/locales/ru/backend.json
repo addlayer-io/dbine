@@ -23338,7 +23338,6 @@
   "el valor es earliest o latest": "значение: earliest или latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "подключение «{0}» запрашивает значения для настройки при подключении ({1}): подключитесь к нему в DBine, чтобы ввести их",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "у подключения «{0}» есть настройка при подключении, которая ещё не подтверждена на этом компьютере: откройте его в DBine, чтобы проверить её",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "настройка при подключении завершилась ошибкой на инструкции {0} («{1}»): {2}",
   "la configuración al conectar no se pudo leer: {0}": "не удалось прочитать настройку при подключении: {0}",
   "la configuración al conectar tiene más de {0} KB": "настройка при подключении превышает {0} КБ",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "для переменной ${{0}} не указано, откуда берётся её значение",
@@ -23357,5 +23356,17 @@
   "«{0}» no es un número entero": "«{0}» не является целым числом",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "«{0}» не являются именами, которые можно записать без кавычек: напишите инструкцию вручную",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "у переменной нет закрывающей фигурной скобки: переменные записываются как $ и имя в фигурных скобках",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Соединение с сервером прервано. У сеанса была настройка при подключении: открывается новый сеанс, который применяет её снова. Выполните ещё раз."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Соединение с сервером прервано. У сеанса была настройка при подключении: открывается новый сеанс, который применяет её снова. Выполните ещё раз.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "Откуда DuckDB скачивает расширения (INSTALL, в том числе из настройки при подключении): адрес http:// или https:// либо папка с полным путём. Пусто: репозиторий DuckDB.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Репозиторий расширений должен быть адресом http:// или https:// либо папкой с полным путём.",
+  "El servidor rechazó el token o la contraseña": "Сервер отклонил токен или пароль",
+  "No responde el servidor": "Сервер не отвечает",
+  "No responde el servidor {0}": "Сервер {0} не отвечает",
+  "No se encuentra el servidor": "Сервер не найден",
+  "No se encuentra el servidor {0}": "Сервер {0} не найден",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Не удалось скачать расширение DuckDB {0}: если эта сеть не достаёт до его репозитория, укажите другой в поле «Репозиторий расширений» (вкладка «Дополнительно» подключения)",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Не удалось скачать расширение DuckDB: если эта сеть не достаёт до его репозитория, укажите другой в поле «Репозиторий расширений» (вкладка «Дополнительно» подключения)",
+  "Repositorio de extensiones": "Репозиторий расширений",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (оператор {1})\nОператор {2} настройки при подключении («{3}») вернул: {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (оператор {1}, {2})\nОператор {3} настройки при подключении («{4}») вернул: {5}"
 }
