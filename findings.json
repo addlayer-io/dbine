@@ -11,9 +11,17 @@
       "found": 10
     },
     {
+      "source": "scorecard",
+      "date": "2026-12-22",
+      "revision": "578f19f5ceee",
+      "kind": "full",
+      "scope": "repository settings and workflows",
+      "score": 7.4
+    },
+    {
       "source": "osv",
       "date": "2026-12-24",
-      "revision": "149aea93d875",
+      "revision": "f002aa2148a6",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
@@ -21,7 +29,7 @@
     {
       "source": "trivy",
       "date": "2026-12-24",
-      "revision": "149aea93d875",
+      "revision": "f002aa2148a6",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -33,14 +41,6 @@
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
       "found": 0
-    },
-    {
-      "source": "scorecard",
-      "date": "2026-12-22",
-      "revision": "578f19f5ceee",
-      "kind": "full",
-      "scope": "repository settings and workflows",
-      "score": 7.4
     }
   ],
   "findings": [
