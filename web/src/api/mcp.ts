@@ -7,6 +7,10 @@ import type { Language } from './types';
 export type McpLevel = 'disabled' | 'schema' | 'read' | 'write';
 export const MCP_LEVELS: McpLevel[] = ['disabled', 'schema', 'read', 'write'];
 
+/** How row results come back when a call doesn't say: a ` | ` table or TOON. */
+export type McpResultFormat = 'text' | 'toon';
+export const MCP_RESULT_FORMATS: McpResultFormat[] = ['text', 'toon'];
+
 export interface McpClient {
   id: string;
   name: string;
@@ -22,6 +26,7 @@ export interface McpStatus {
   enabled: boolean;
   port: number;
   default_level: McpLevel;
+  result_format: McpResultFormat;
   /** Listening now. */
   running: boolean;
   /** Why it isn't running although it's on (the port is busy…). */
@@ -64,8 +69,10 @@ export interface McpSession {
 
 export const mcpApi = {
   status: () => invoke<McpStatus>('mcp_status'),
-  configure: (enabled: boolean, port: number, defaultLevel: McpLevel) =>
-    invoke<McpStatus>('mcp_configure', { args: { enabled, port, default_level: defaultLevel } }),
+  configure: (enabled: boolean, port: number, defaultLevel: McpLevel, resultFormat?: McpResultFormat) =>
+    invoke<McpStatus>('mcp_configure', {
+      args: { enabled, port, default_level: defaultLevel, result_format: resultFormat ?? null },
+    }),
   /** The token comes back only here: it's shown once. */
   createClient: (name: string) => invoke<{ client: McpClient; token: string }>('mcp_create_client', { args: { name } }),
   revokeClient: (id: string) => invoke<void>('mcp_revoke_client', { args: { id } }),
@@ -82,6 +89,7 @@ export const mcpApi = {
   clearApproveAll: (clientId: string, kind?: McpApprovalKind) =>
     invoke<McpStatus>('mcp_clear_approve_all', { args: { client_id: clientId, kind: kind ?? null } }),
 };
+
 
 /** The event with the whole list of writes waiting for approval. */
 export const MCP_APPROVALS_EVENT = 'mcp-approvals';

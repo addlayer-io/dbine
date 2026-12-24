@@ -22,9 +22,9 @@ use super::approvals::{ApprovalKind, ApprovalRequest, Origin, Outcome, APPROVAL_
 use super::reads::{NO_APPROVAL, NO_USER};
 use super::tools::{
     arg, arg_num, ask_task, can_ask, check_task_code, check_task_database, code_of, database_of,
-    failure, find_connection, find_task_connection, results_text, run_on, summary, withholding, Op,
-    Reply, TaskCaller, TaskOutcome, ASSISTANT_CLIENT, ERROR_WITHHELD, NO_USER_MESSAGE,
-    TIMEOUT_DEFAULT, TIMEOUT_MAX, UNSURE_NO_USER,
+    failure, find_connection, find_task_connection, format_property, result_format, results_as,
+    run_on, summary, withholding, Op, Reply, TaskCaller, TaskOutcome, ASSISTANT_CLIENT,
+    ERROR_WITHHELD, NO_USER_MESSAGE, TIMEOUT_DEFAULT, TIMEOUT_MAX, UNSURE_NO_USER,
 };
 use super::{cap_of, effective_level, load_config, Cap, Inner, McpClient, McpLevel};
 use dbine_core::SavedConnection;
@@ -43,14 +43,16 @@ pub fn definition(conn: Value, db: Value) -> Value {
             "Run code that changes data or structure (INSERT, UPDATE, DELETE, DDL, a Mongo write command, Redis SET…) in the \
     engine's own language. Needs the 'write' level. Nothing runs until the user approves this exact code in DBine (unless \
     they turned approvals off in DBine's settings); the call waits up to {} seconds for the answer and is rejected without \
-    one. Returns what was run (rows affected, or the rows it returned), or says it was rejected. For reads use run_query.",
+    one. Returns what was run (rows affected, or the rows it returned, as text or TOON: see format), or says it was \
+    rejected. For reads use run_query.",
             APPROVAL_TIMEOUT.as_secs()
         ),
         "inputSchema": { "type": "object", "properties": {
             "connection": conn, "database": db,
             "code": { "type": "string", "description": "The exact code to run, as the user will see it." },
             "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": TIMEOUT_MAX, "default": TIMEOUT_DEFAULT,
-                "description": "Limit for running it once approved (the wait for the approval doesn't count)." }
+                "description": "Limit for running it once approved (the wait for the approval doesn't count)." },
+            "format": format_property()
         }, "required": ["connection", "database", "code"] },
         "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
     })
@@ -214,6 +216,14 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> Executed {
     let log = |tool: &str, connection: &str, ok: bool, rows: Option<u64>, error: Option<String>| {
         record(inner, &client, tool, connection, args, ok, rows, error)
     };
+    // A bad format is refused before anything is asked or run.
+    let fmt = match result_format(inner, args, matches!(who, Writer::Mcp(_))) {
+        Ok(f) => f,
+        Err(e) => {
+            log(TOOL, &connection, false, None, Some(e.clone()));
+            return Executed::new(e, true, false);
+        }
+    };
     let (prepared, withheld) =
         withholding(who.details(), prepare(inner, who, args, &mut connection)).await;
     let prepared = match prepared {
@@ -350,7 +360,7 @@ async fn execute(inner: &Inner, who: Writer<'_>, args: &Value) -> Executed {
                     ..Executed::new(format!("{head} {RAN_WITHHELD}"), false, false)
                 };
             }
-            let body = results_text(&out, SHOW_MAX).text;
+            let body = results_as(&out, SHOW_MAX, fmt).text;
             Executed::new(format!("{head}\n\n{body}"), false, false)
         }
         Err(e) => {

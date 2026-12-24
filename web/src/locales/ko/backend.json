@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "연결이 더 이상 존재하지 않습니다.",
   "La sentencia ya no devuelve ese resultado.": "해당 문이 더 이상 그 결과를 반환하지 않습니다.",
   "No se encontró la sentencia de este resultado.": "이 결과의 문을 찾을 수 없습니다.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "전체 개수는 읽기만 하는 쿼리에서만 셉니다."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "전체 개수는 읽기만 하는 쿼리에서만 셉니다.",
+  "format tiene que ser «text» o «toon»": "format은 “text” 또는 “toon”이어야 합니다",
+  "format tiene que ser «text» o «toon», no «{0}»": "format은 “text” 또는 “toon”이어야 합니다(“{0}” 아님)"
 }

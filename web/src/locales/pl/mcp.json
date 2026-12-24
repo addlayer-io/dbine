@@ -23,6 +23,16 @@
     "read": "Także przykładowe wiersze, zapytania tylko do odczytu i plany wykonania.",
     "write": "Także zmiany danych i struktury: DBine pokazuje każdą z nich i nie wykonuje jej, dopóki jej nie zatwierdzisz."
   },
+  "resultFormat": "Format wyników",
+  "resultFormatHelp": "Jak klienci, którzy nie proszą o format, dostają wiersze z sample_rows, run_query i execute. Każde wywołanie może poprosić o inny.",
+  "format": {
+    "text": "Tekst (tabela)",
+    "toon": "TOON (zwarty)"
+  },
+  "formatHelp": {
+    "text": "Wiersz z nazwami kolumn i po jednym na każdy wiersz danych, komórki rozdzielone « | ».",
+    "toon": "Token-Oriented Object Notation: kolumny tylko raz, a każdy wiersz z wartościami rozdzielonymi przecinkami. Zużywa mniej tokenów modelu."
+  },
   "clients": "Klienci",
   "clientsHelp": "Każdy klient ma własny token. DBine zapisuje tylko jego skrót (SHA-256): token jest wyświetlany tylko jeden raz.",
   "clientName": "Nazwa klienta (Claude Code, Codex…)",

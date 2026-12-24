@@ -64285,6 +64285,12 @@
  "foreman": [
   "crates/drivers/drill/src/lib.rs"
  ],
+ "format tiene que ser «text» o «toon»": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
+ "format tiene que ser «text» o «toon», no «{0}»": [
+  "src-tauri/src/mcp/tools.rs"
+ ],
  "formato": [
   "crates/drivers/neo4j/src/monitor.rs"
  ],
@@ -68742,7 +68748,8 @@
   "src-tauri/src/commands/rename.rs"
  ],
  "no se encontró la carpeta del usuario": [
-  "src-tauri/src/cli/mod.rs"
+  "src-tauri/src/cli/mod.rs",
+  "src-tauri/src/mcp/commands.rs"
  ],
  "no se encontró la carpeta personal para «{0}»": [
   "src-tauri/src/notebook/files.rs"

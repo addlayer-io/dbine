@@ -23,6 +23,16 @@
     "read": "샘플 행, 읽기 전용 쿼리, 실행 계획도 포함합니다.",
     "write": "데이터와 구조 변경도 포함합니다. DBine이 각 변경을 보여 주며 승인하기 전에는 실행되지 않습니다."
   },
+  "resultFormat": "결과 형식",
+  "resultFormatHelp": "형식을 지정하지 않은 클라이언트가 sample_rows, run_query, execute의 행을 받는 방식입니다. 호출마다 다른 형식을 요청할 수 있습니다.",
+  "format": {
+    "text": "텍스트(표)",
+    "toon": "TOON(간결)"
+  },
+  "formatHelp": {
+    "text": "열 이름 한 줄과 데이터 행마다 한 줄, 셀은 « | »로 구분합니다.",
+    "toon": "Token-Oriented Object Notation: 열 이름은 한 번만, 각 행은 값을 쉼표로 구분합니다. 모델의 토큰을 덜 사용합니다."
+  },
   "clients": "클라이언트",
   "clientsHelp": "각 클라이언트에는 고유한 토큰이 있습니다. DBine은 토큰의 지문(SHA-256)만 저장하며 토큰은 한 번만 표시됩니다.",
   "clientName": "클라이언트 이름(Claude Code, Codex…)",

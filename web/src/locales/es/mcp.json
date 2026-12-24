@@ -23,6 +23,16 @@
     "read": "También filas de muestra, consultas de solo lectura y planes de ejecución.",
     "write": "También cambios en datos y estructura: DBine te muestra cada uno y no se ejecuta hasta que lo apruebes."
   },
+  "resultFormat": "Formato de los resultados",
+  "resultFormatHelp": "Cómo reciben las filas de sample_rows, run_query y execute los clientes que no piden un formato. Cada llamada puede pedir otro.",
+  "format": {
+    "text": "Texto (tabla)",
+    "toon": "TOON (compacto)"
+  },
+  "formatHelp": {
+    "text": "Una línea con los nombres de las columnas y otra por fila, con las celdas separadas por « | ».",
+    "toon": "Token-Oriented Object Notation: las columnas una sola vez y cada fila con sus valores separados por comas. Le ocupa menos tokens al modelo."
+  },
   "clients": "Clientes",
   "clientsHelp": "Cada cliente tiene su propio token. DBine guarda solo su huella (SHA-256): el token se muestra una única vez.",
   "clientName": "Nombre del cliente (Claude Code, Codex…)",

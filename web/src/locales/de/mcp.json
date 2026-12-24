@@ -23,6 +23,16 @@
     "read": "Zusätzlich Beispielzeilen, schreibgeschützte Abfragen und Ausführungspläne.",
     "write": "Zusätzlich Änderungen an Daten und Struktur: DBine zeigt Ihnen jede einzelne, und nichts läuft, bis Sie genehmigen."
   },
+  "resultFormat": "Ergebnisformat",
+  "resultFormatHelp": "Wie Clients, die kein Format anfordern, die Zeilen von sample_rows, run_query und execute erhalten. Jeder Aufruf kann ein anderes anfordern.",
+  "format": {
+    "text": "Text (Tabelle)",
+    "toon": "TOON (kompakt)"
+  },
+  "formatHelp": {
+    "text": "Eine Zeile mit den Spaltennamen und eine pro Datenzeile, die Zellen durch „ | “ getrennt.",
+    "toon": "Token-Oriented Object Notation: die Spalten nur einmal und jede Zeile mit ihren Werten durch Kommas getrennt. Verbraucht weniger Tokens des Modells."
+  },
   "clients": "Clients",
   "clientsHelp": "Jeder Client hat seinen eigenen Token. DBine speichert nur seinen Fingerabdruck (SHA-256): Der Token wird nur einmal angezeigt.",
   "clientName": "Clientname (Claude Code, Codex…)",

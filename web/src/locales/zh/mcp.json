@@ -23,6 +23,16 @@
     "read": "还包括示例行、只读查询和执行计划。",
     "write": "还包括对数据和结构的更改：DBine 会逐条显示，在你批准之前不会运行任何内容。"
   },
+  "resultFormat": "结果格式",
+  "resultFormatHelp": "未指定格式的客户端如何接收 sample_rows、run_query 和 execute 返回的行。每次调用都可以指定其他格式。",
+  "format": {
+    "text": "文本（表格）",
+    "toon": "TOON（紧凑）"
+  },
+  "formatHelp": {
+    "text": "一行列名，然后每行数据一行，单元格之间用“ | ”分隔。",
+    "toon": "Token-Oriented Object Notation：列名只出现一次，每行的值用逗号分隔。占用更少的模型 token。"
+  },
   "clients": "客户端",
   "clientsHelp": "每个客户端都有自己的令牌。DBine 只保存其指纹（SHA-256）：令牌只显示一次。",
   "clientName": "客户端名称（Claude Code、Codex…）",

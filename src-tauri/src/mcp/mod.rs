@@ -22,6 +22,7 @@ mod server;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tools;
+pub(crate) mod toon;
 pub(crate) mod write;
 
 use crate::error::{CommandError, CommandResult};
@@ -109,6 +110,29 @@ pub struct McpConfig {
     pub port: u16,
     #[serde(default)]
     pub default_level: McpLevel,
+    /// How row results come back when a call doesn't say (`format`).
+    #[serde(default)]
+    pub result_format: ResultFormat,
+}
+
+/// How tools that return rows write them: `text`, a table with ` | `
+/// between cells, or `toon` (Token-Oriented Object Notation, `toon.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ResultFormat {
+    #[default]
+    Text,
+    Toon,
+}
+
+impl ResultFormat {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "text" => Some(Self::Text),
+            "toon" => Some(Self::Toon),
+            _ => None,
+        }
+    }
 }
 
 fn default_port() -> u16 {
@@ -121,6 +145,7 @@ impl Default for McpConfig {
             enabled: false,
             port: DEFAULT_PORT,
             default_level: McpLevel::Schema,
+            result_format: ResultFormat::Text,
         }
     }
 }

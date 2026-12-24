@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "Połączenie już nie istnieje.",
   "La sentencia ya no devuelve ese resultado.": "Instrukcja nie zwraca już tego wyniku.",
   "No se encontró la sentencia de este resultado.": "Nie znaleziono instrukcji tego wyniku.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Łączna liczba jest liczona tylko dla zapytania, które wyłącznie odczytuje.",
+  "format tiene que ser «text» o «toon»": "format musi mieć wartość „text” lub „toon”",
+  "format tiene que ser «text» o «toon», no «{0}»": "format musi mieć wartość „text” lub „toon”, a nie „{0}”"
 }

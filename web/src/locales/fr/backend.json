@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "La connexion n'existe plus.",
   "La sentencia ya no devuelve ese resultado.": "L'instruction ne renvoie plus ce résultat.",
   "No se encontró la sentencia de este resultado.": "L'instruction de ce résultat est introuvable.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Le total n'est compté que pour une requête qui ne fait que lire."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Le total n'est compté que pour une requête qui ne fait que lire.",
+  "format tiene que ser «text» o «toon»": "format doit être « text » ou « toon »",
+  "format tiene que ser «text» o «toon», no «{0}»": "format doit être « text » ou « toon », pas « {0} »"
 }

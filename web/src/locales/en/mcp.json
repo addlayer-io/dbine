@@ -23,6 +23,16 @@
     "read": "Also sample rows, read-only queries and execution plans.",
     "write": "Also changes to data and structure: DBine shows you each one and nothing runs until you approve it."
   },
+  "resultFormat": "Result format",
+  "resultFormatHelp": "How clients that don't ask for a format get the rows of sample_rows, run_query and execute. Each call can ask for another.",
+  "format": {
+    "text": "Text (table)",
+    "toon": "TOON (compact)"
+  },
+  "formatHelp": {
+    "text": "A line with the column names and one per row, with the cells separated by \" | \".",
+    "toon": "Token-Oriented Object Notation: the columns once and each row with its values separated by commas. It takes fewer of the model's tokens."
+  },
   "clients": "Clients",
   "clientsHelp": "Each client has its own token. DBine stores only its fingerprint (SHA-256): the token is shown just once.",
   "clientName": "Client name (Claude Code, Codex…)",

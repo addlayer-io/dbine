@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "连接已不存在。",
   "La sentencia ya no devuelve ese resultado.": "该语句不再返回此结果。",
   "No se encontró la sentencia de este resultado.": "未找到此结果对应的语句。",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。"
+  "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。",
+  "format tiene que ser «text» o «toon»": "format 必须是“text”或“toon”",
+  "format tiene que ser «text» o «toon», no «{0}»": "format 必须是“text”或“toon”，而不是“{0}”"
 }

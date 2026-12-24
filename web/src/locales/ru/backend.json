@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "Подключение больше не существует.",
   "La sentencia ya no devuelve ese resultado.": "Инструкция больше не возвращает этот результат.",
   "No se encontró la sentencia de este resultado.": "Инструкция этого результата не найдена.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Общее количество подсчитывается только для запроса, который лишь читает."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Общее количество подсчитывается только для запроса, который лишь читает.",
+  "format tiene que ser «text» o «toon»": "format должен быть «text» или «toon»",
+  "format tiene que ser «text» o «toon», no «{0}»": "format должен быть «text» или «toon», а не «{0}»"
 }

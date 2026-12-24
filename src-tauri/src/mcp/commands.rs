@@ -4,7 +4,9 @@
 
 use super::activity::{ActivityEntry, Session};
 use super::approvals::{ApprovalKind, ApprovalRequest, Decision};
-use super::{check_level, load_clients, load_config, save_config, McpLevel, McpRuntime};
+use super::{
+    check_level, load_clients, load_config, save_config, McpLevel, McpRuntime, ResultFormat,
+};
 use crate::error::{CommandError, CommandResult};
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -28,6 +30,7 @@ pub struct McpStatus {
     pub enabled: bool,
     pub port: u16,
     pub default_level: McpLevel,
+    pub result_format: ResultFormat,
     /// Listening now.
     pub running: bool,
     /// Why it isn't running although it's on (the port is busy…).
@@ -35,6 +38,11 @@ pub struct McpStatus {
     /// The endpoint clients use.
     pub url: String,
     pub clients: Vec<ClientView>,
+}
+
+/// The endpoint clients use.
+fn server_url(port: u16) -> String {
+    format!("http://127.0.0.1:{port}/mcp")
 }
 
 fn status(rt: &McpRuntime) -> McpStatus {
@@ -45,9 +53,10 @@ fn status(rt: &McpRuntime) -> McpStatus {
         enabled: cfg.enabled,
         port: cfg.port,
         default_level: cfg.default_level,
+        result_format: cfg.result_format,
         running: rt.running_port().is_some(),
         error: rt.last_error(),
-        url: format!("http://127.0.0.1:{}/mcp", cfg.port),
+        url: server_url(cfg.port),
         clients: load_clients(state)
             .into_iter()
             .map(|c| ClientView {
@@ -72,6 +81,9 @@ pub struct ConfigureArgs {
     pub enabled: bool,
     pub port: u16,
     pub default_level: McpLevel,
+    /// Kept as it is when absent.
+    #[serde(default)]
+    pub result_format: Option<ResultFormat>,
 }
 
 /// Save the settings and start, stop or move the server to match. A busy
@@ -91,6 +103,9 @@ pub async fn mcp_configure(
         enabled: args.enabled,
         port: args.port,
         default_level: args.default_level,
+        result_format: args
+            .result_format
+            .unwrap_or(load_config(&rt.inner.state).result_format),
     };
     save_config(&rt.inner.state, &cfg)?;
     rt.apply();
@@ -249,3 +264,4 @@ pub async fn mcp_clear_approve_all(
         .clear_approve_all(&args.client_id, args.kind);
     Ok(status(&rt))
 }
+

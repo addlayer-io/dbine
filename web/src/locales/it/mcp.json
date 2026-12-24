@@ -23,6 +23,16 @@
     "read": "Anche righe di esempio, query in sola lettura e piani di esecuzione.",
     "write": "Anche modifiche a dati e struttura: DBine ti mostra ciascuna e non viene eseguito nulla finché non la approvi."
   },
+  "resultFormat": "Formato dei risultati",
+  "resultFormatHelp": "Come ricevono le righe di sample_rows, run_query ed execute i client che non chiedono un formato. Ogni chiamata può chiederne un altro.",
+  "format": {
+    "text": "Testo (tabella)",
+    "toon": "TOON (compatto)"
+  },
+  "formatHelp": {
+    "text": "Una riga con i nomi delle colonne e una per ogni riga di dati, con le celle separate da « | ».",
+    "toon": "Token-Oriented Object Notation: le colonne una sola volta e ogni riga con i suoi valori separati da virgole. Occupa meno token del modello."
+  },
   "clients": "Client",
   "clientsHelp": "Ogni client ha il proprio token. DBine conserva solo la sua impronta (SHA-256): il token viene mostrato una sola volta.",
   "clientName": "Nome del client (Claude Code, Codex…)",

@@ -23,6 +23,16 @@
     "read": "Juga baris contoh, kueri baca-saja, dan rencana eksekusi.",
     "write": "Juga perubahan data dan struktur: DBine menampilkan setiap perubahan dan tidak menjalankannya sampai Anda menyetujui."
   },
+  "resultFormat": "Format hasil",
+  "resultFormatHelp": "Cara klien yang tidak meminta format menerima baris dari sample_rows, run_query, dan execute. Setiap panggilan dapat meminta format lain.",
+  "format": {
+    "text": "Teks (tabel)",
+    "toon": "TOON (ringkas)"
+  },
+  "formatHelp": {
+    "text": "Satu baris berisi nama kolom dan satu baris per baris data, dengan sel dipisahkan « | ».",
+    "toon": "Token-Oriented Object Notation: kolom hanya sekali dan setiap baris berisi nilai yang dipisahkan koma. Memakai lebih sedikit token model."
+  },
   "clients": "Klien",
   "clientsHelp": "Setiap klien memiliki token sendiri. DBine hanya menyimpan sidik jarinya (SHA-256): token hanya ditampilkan satu kali.",
   "clientName": "Nama klien (Claude Code, Codex…)",

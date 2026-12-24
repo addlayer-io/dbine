@@ -23,6 +23,16 @@
     "read": "サンプル行、読み取り専用のクエリ、実行計画も可能です。",
     "write": "データと構造の変更も可能です。DBine が変更を 1 件ずつ表示し、承認するまで実行されません。"
   },
+  "resultFormat": "結果の形式",
+  "resultFormatHelp": "形式を指定しないクライアントが sample_rows、run_query、execute の行を受け取る形式です。呼び出しごとに別の形式を指定できます。",
+  "format": {
+    "text": "テキスト(表)",
+    "toon": "TOON(コンパクト)"
+  },
+  "formatHelp": {
+    "text": "列名の行と、データ 1 行ごとに 1 行。セルは「 | 」で区切ります。",
+    "toon": "Token-Oriented Object Notation: 列名は 1 度だけ、各行は値をカンマで区切ります。モデルのトークン消費が少なくなります。"
+  },
   "clients": "クライアント",
   "clientsHelp": "各クライアントは独自のトークンを持ちます。DBine は指紋(SHA-256)のみを保存し、トークンは 1 度だけ表示されます。",
   "clientName": "クライアント名(Claude Code、Codex…)",

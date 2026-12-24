@@ -51,6 +51,39 @@ setting says):
 | `explain` | Read | A query's estimated plan, in the engines that have plans. Same rule as `run_query`. |
 | `execute` | Write | Code that changes data or structure, in the engine's language. Waits for the user's approval. |
 
+### Result format
+
+`sample_rows`, `run_query` and `execute` return their rows in one of two
+formats. **Settings › MCP › Result format** picks the one clients get when
+they don't ask; each call can ask for the other with its `format` argument
+(`"text"` or `"toon"`).
+
+- **Text (table)**, the default: a line of column names and one line per row,
+  with the cells separated by ` | ` and `NULL` for nulls.
+- **TOON (compact)**: [Token-Oriented Object Notation](https://github.com/toon-format/spec)
+  (spec 4.4), which takes fewer of the model's tokens. Each result is a
+  tabular array: the columns once in the header, then one row per line with
+  the values separated by commas. A string is quoted when it could be read
+  as something else (a comma, colon, quote, bracket or brace inside it,
+  spaces at either end, empty, or looking like a number, `true`, `false` or
+  `null`), with `\\`, `\"`, `\n`, `\r` and `\t` escapes; nulls are `null`. A
+  result with nested values (documents, arrays) uses TOON's list form
+  instead, a repeated column name gets `_2`, `_3`…, and a result without
+  rows gives its `columns` and `rows: []`.
+
+```
+rows[2]{id,name,note}:
+  1,Ana,null
+  2,"Beto, Jr.","x: y"
+(2 rows)
+```
+
+Both formats have the same limits: the same row caps, cells cut at 300
+characters, the answer cut at 200,000 characters, and the same row-count
+line at the end (`(2 rows)`, or `(100 of 2300 rows shown; limit 100)`).
+DBine's own assistant and scheduled tasks get the text table unless a call
+asks for TOON.
+
 ## Reads
 
 DBine's own check of the query text (below) is defense in depth, not the
