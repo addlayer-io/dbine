@@ -70,6 +70,9 @@ pub struct DriverDescriptor {
     /// The vector search ("Buscar similares" and the search panel); absent:
     /// not offered (`Driver::vector_search_spec`).
     vector_search: Option<dbine_driver::VectorSearchSpec>,
+    /// Which objects only take new rows (`Driver::append_only`): the
+    /// import doesn't offer update / upsert there.
+    append_only: dbine_driver::AppendOnly,
 }
 
 #[tauri::command]
@@ -107,6 +110,7 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
             vector_is_key: dbine_schema::dialect::for_driver(d.info().id)
                 .is_some_and(|x| x.vector_is_key()),
             vector_search: d.vector_search_spec(),
+            append_only: d.append_only(),
         })
         .collect())
 }
@@ -794,6 +798,34 @@ mod tests {
         }
         let json = serde_json::to_value(&drivers[0]).unwrap();
         assert!(json.get("vector_is_key").is_some(), "{json}");
+    }
+
+    /// The import dialog reads, without asking the server, which engines
+    /// only append rows (no update / upsert offered there).
+    #[tokio::test]
+    async fn the_drivers_say_which_objects_only_take_new_rows() {
+        let drivers = list_drivers().await.unwrap();
+        let of = |id: &str| {
+            let d = drivers
+                .iter()
+                .find(|d| d.info.id == id)
+                .unwrap_or_else(|| panic!("no driver {id}"));
+            serde_json::to_value(d).unwrap()["append_only"].clone()
+        };
+        for id in ["influxdb", "influxdb1", "influxdb3", "greptimedb"] {
+            assert_eq!(of(id), "all", "{id}");
+        }
+        assert_eq!(of("ksqldb"), "except_tables");
+        for id in [
+            "postgres",
+            "mysql",
+            "clickhouse",
+            "redis",
+            "mongodb",
+            "tdengine",
+        ] {
+            assert_eq!(of(id), "no", "{id}");
+        }
     }
 
     #[test]

@@ -1,13 +1,19 @@
 //! Importing data files into a table / collection (docs/api-commands.md).
 //! The rows become the driver's own insert script (SQL INSERTs,
 //! `insertMany`, `_bulk`…) run in batches, so every engine imports the same way.
+//! Into an existing table the rows can also be matched by key (update the
+//! ones that exist, insert the rest, or skip them): see [`import_match`].
 
+use crate::commands::import_match::{self, Counts, KeyCols};
 use crate::commands::schema::driver_of;
 use crate::commands::{typed_scripts, vectors};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use dbine_core::import::{self, ImportFormat, ImportOptions, Preview};
-use dbine_driver::{DdlParts, ObjectRef, QueryOutcome, TableSchema};
+use dbine_driver::transfer::{BatchSource, Cell, RowBatch, TransferColumn};
+use dbine_driver::{
+    DdlParts, ObjectRef, QueryOutcome, TableSchema, WriteMode, WriteResult, WriteSpec,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read;
@@ -56,6 +62,18 @@ pub struct ImportArgs {
     pub mapping: Vec<Mapping>,
     #[serde(default = "default_batch")]
     pub batch: usize,
+    /// What to do with the rows whose key the table already has (an
+    /// existing table only): `insert` (the default: every row is inserted,
+    /// an existing key fails), `update`, `upsert` or `insert_new`.
+    #[serde(default)]
+    pub existing: WriteMode,
+    /// The target columns rows are matched by (every mode but `insert`).
+    #[serde(default)]
+    pub key: Vec<String>,
+    /// Match by DBine's own lookup even where the engine writes by mode:
+    /// the live tests check that path on engines that have both.
+    #[serde(skip)]
+    pub lookup_only: bool,
 }
 
 fn default_batch() -> usize {
@@ -64,14 +82,26 @@ fn default_batch() -> usize {
 
 #[derive(Serialize)]
 pub struct ImportResult {
+    /// Rows read from the file.
     pub rows: u64,
+    pub inserted: u64,
+    pub updated: u64,
+    /// Rows left out: their key exists (`insert_new`) or doesn't (`update`).
+    pub skipped: u64,
     pub elapsed_ms: u64,
+    /// How the rows were matched: `engine` (the engine's own write by
+    /// mode) or `lookup` (DBine looked the keys up); absent for a plain
+    /// insert.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matched_by: Option<&'static str>,
 }
 
 /// `import-progress`: rows inserted so far, and the file's row count once
 /// it is known (in-memory formats: right after parsing; CSV/TSV: when a
 /// background pass has counted the records). `phase` is a key the UI
-/// translates: `reading` while the file is parsed, `inserting` after.
+/// translates: `reading` while the file is parsed, `inserting` after;
+/// matching by key, `checking` while the keys are checked and `writing`
+/// after, with the counts so far when they're known (a lookup's batches).
 #[derive(Clone, Serialize)]
 pub(crate) struct ImportProgress {
     id: String,
@@ -79,6 +109,25 @@ pub(crate) struct ImportProgress {
     #[serde(skip_serializing_if = "Option::is_none")]
     total: Option<u64>,
     phase: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    counts: Option<ProgressCounts>,
+}
+
+#[derive(Clone, Copy, Serialize)]
+pub(crate) struct ProgressCounts {
+    inserted: u64,
+    updated: u64,
+    skipped: u64,
+}
+
+impl From<Counts> for ProgressCounts {
+    fn from(c: Counts) -> Self {
+        ProgressCounts {
+            inserted: c.inserted,
+            updated: c.updated,
+            skipped: c.skipped,
+        }
+    }
 }
 
 /// Minimum time between two progress events of one import.
@@ -199,18 +248,42 @@ pub(crate) async fn import_with(
 ) -> CommandResult<ImportResult> {
     let started = std::time::Instant::now();
     let driver = driver_of(state, &args.connection_id)?;
+    let matching = args.existing != WriteMode::Insert;
+    if matching {
+        if args.existing == WriteMode::Replace {
+            return Err(CommandError::BadRequest(
+                "la importación no reemplaza el contenido de la tabla".into(),
+            ));
+        }
+        if args.create_table.is_some() {
+            return Err(CommandError::BadRequest(
+                "una tabla nueva no tiene filas: elegí «insertar todas las filas»".into(),
+            ));
+        }
+        // Refused before reading the file: one batch written and the next
+        // one's update refused would leave half an import.
+        if matches!(args.existing, WriteMode::Update | WriteMode::Upsert)
+            && driver.append_only().applies_to(&args.target.kind)
+        {
+            return Err(CommandError::BadRequest(format!(
+                "{} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»",
+                driver.info().name
+            )));
+        }
+    }
     let key = format!("import:{}", args.import_id);
     let entry = state
         .dedicated_session(&key, &args.connection_id, &args.database, false)
         .await?;
 
     let path = PathBuf::from(&args.path);
-    let emit = |rows: u64, total: Option<u64>, phase: &'static str| {
+    let emit = |rows: u64, total: Option<u64>, phase: &'static str, counts: Option<Counts>| {
         progress(ImportProgress {
             id: args.import_id.clone(),
             rows,
             total,
             phase,
+            counts: counts.map(Into::into),
         });
     };
     // CSV/TSV are read as a stream: a background pass counts their records
@@ -219,7 +292,7 @@ pub(crate) async fn import_with(
     let done = Arc::new(AtomicU64::new(0));
     let stop_count = Arc::new(AtomicBool::new(false));
     let run = async {
-        emit(0, None, "reading");
+        emit(0, None, "reading", None);
         let reader =
             tokio::task::block_in_place(|| import::open(&path, args.format, &args.options))
                 .map_err(|e| {
@@ -244,6 +317,52 @@ pub(crate) async fn import_with(
             ));
         }
         let columns: Vec<String> = picks.iter().map(|(_, t)| t.clone()).collect();
+        let pick = |row: Vec<Value>| -> Vec<Value> {
+            picks
+                .iter()
+                .map(|(i, _)| row.get(*i).cloned().unwrap_or(Value::Null))
+                .collect()
+        };
+
+        // The target's column types: as it describes them, or as the
+        // import creates them.
+        let types: Vec<(String, String)> = match &args.create_table {
+            Some(t) => t
+                .columns
+                .iter()
+                .map(|c| (c.name.clone(), c.data_type.clone()))
+                .collect(),
+            None => {
+                let mut s = entry.session.lock().await;
+                s.columns(&args.target)
+                    .await
+                    .map(|cols| cols.into_iter().map(|c| (c.name, c.data_type)).collect())
+                    .unwrap_or_default()
+            }
+        };
+
+        // Matching by key: the key and every row's value of it are checked
+        // before anything is written (a second read of the file).
+        let matched = if matching {
+            let keys =
+                KeyCols::new(&args.key, &columns, &types).map_err(CommandError::BadRequest)?;
+            if args.existing == WriteMode::Update && keys.at.len() == columns.len() {
+                return Err(CommandError::BadRequest(
+                    "para actualizar hace falta al menos una columna además de la clave".into(),
+                ));
+            }
+            emit(0, None, "checking", None);
+            let n = tokio::task::block_in_place(|| {
+                let again = import::open(&path, args.format, &args.options).map_err(|e| {
+                    CommandError::BadRequest(format!("no se pudo leer el archivo: {e}"))
+                })?;
+                import_match::check_keys(&keys, again.map(|r| r.map(pick)))
+            })?;
+            total.store(n, Ordering::Relaxed);
+            Some(keys)
+        } else {
+            None
+        };
 
         // Formats parsed whole into memory already hold every row: take them
         // out of the reader to know how many there are.
@@ -260,6 +379,7 @@ pub(crate) async fn import_with(
                 total.store(all.len() as u64, Ordering::Relaxed);
                 Box::new(all.into_iter().map(Ok))
             }
+            _ if matched.is_some() => Box::new(reader),
             format => {
                 let (total, stop) = (total.clone(), stop_count.clone());
                 let delim = csv_delimiter(&path, format, &args.options);
@@ -282,6 +402,7 @@ pub(crate) async fn import_with(
                             rows,
                             total: Some(n),
                             phase: "inserting",
+                            counts: None,
                         });
                     }
                 });
@@ -289,7 +410,6 @@ pub(crate) async fn import_with(
             }
         };
         let known = || Some(total.load(Ordering::Relaxed)).filter(|t| *t != u64::MAX);
-        emit(0, known(), "inserting");
 
         let exec = |sql: String| {
             let entry = entry.clone();
@@ -319,25 +439,46 @@ pub(crate) async fn import_with(
 
         // The target's vector columns take the file's vectors (JSON-array
         // text, or arrays) as arrays.
-        let types: Vec<(String, String)> = match &args.create_table {
-            Some(t) => t
-                .columns
-                .iter()
-                .map(|c| (c.name.clone(), c.data_type.clone()))
-                .collect(),
-            None => {
-                let mut s = entry.session.lock().await;
-                s.columns(&args.target)
-                    .await
-                    .map(|cols| cols.into_iter().map(|c| (c.name, c.data_type)).collect())
-                    .unwrap_or_default()
-            }
-        };
         let target = Target::new(driver.info().id, &columns, &types);
+        let batch = args.batch.clamp(1, 10_000);
 
+        if let Some(keys) = matched {
+            let ctx = Matching {
+                entry: &entry,
+                driver: driver.as_ref(),
+                target_ref: &args.target,
+                target: &target,
+                columns: &columns,
+                types: &types,
+                keys: &keys,
+                mode: args.existing,
+                batch,
+            };
+            let emit_rows = |rows: u64, counts: Option<Counts>| {
+                done.store(rows, Ordering::Relaxed);
+                emit(rows, known(), "writing", counts);
+            };
+            emit(0, known(), "writing", None);
+            let (counts, by) = if !args.lookup_only && driver.write_modes().contains(&args.existing)
+            {
+                (
+                    ctx.by_engine(&mut source, &pick, &emit_rows).await?,
+                    "engine",
+                )
+            } else {
+                (
+                    ctx.by_lookup(&mut source, &pick, &emit_rows).await?,
+                    "lookup",
+                )
+            };
+            let rows = counts.inserted + counts.updated + counts.skipped;
+            emit(rows, known(), "writing", Some(counts));
+            return Ok((rows, counts, Some(by)));
+        }
+
+        emit(0, known(), "inserting", None);
         let mut rows = 0u64;
         let mut last_emit = Instant::now();
-        let batch = args.batch.clamp(1, 10_000);
         loop {
             if entry.cancelled.load(Ordering::SeqCst) {
                 return Err(CommandError::Cancelled);
@@ -346,14 +487,7 @@ pub(crate) async fn import_with(
                 source
                     .by_ref()
                     .take(batch)
-                    .map(|r| {
-                        r.map(|row| {
-                            picks
-                                .iter()
-                                .map(|(i, _)| row.get(*i).cloned().unwrap_or(Value::Null))
-                                .collect()
-                        })
-                    })
+                    .map(|r| r.map(pick))
                     .collect::<std::io::Result<_>>()
             })
             .map_err(|e| {
@@ -374,19 +508,337 @@ pub(crate) async fn import_with(
             done.store(rows, Ordering::Relaxed);
             if last_emit.elapsed() >= PROGRESS_EVERY {
                 last_emit = Instant::now();
-                emit(rows, known(), "inserting");
+                emit(rows, known(), "inserting", None);
             }
         }
-        emit(rows, known(), "inserting");
-        Ok(rows)
+        emit(rows, known(), "inserting", None);
+        Ok((
+            rows,
+            Counts {
+                inserted: rows,
+                ..Default::default()
+            },
+            None,
+        ))
     };
     let res = run.await;
     stop_count.store(true, Ordering::Relaxed);
     state.sessions.remove(&key);
+    let (rows, counts, matched_by) = res?;
     Ok(ImportResult {
-        rows: res?,
+        rows,
+        inserted: counts.inserted,
+        updated: counts.updated,
+        skipped: counts.skipped,
         elapsed_ms: started.elapsed().as_millis() as u64,
+        matched_by,
     })
+}
+
+type FileRows = Box<dyn Iterator<Item = std::io::Result<Vec<Value>>> + Send>;
+
+/// An import matching rows by key, and what it writes with.
+struct Matching<'a> {
+    entry: &'a Arc<crate::state::SessionEntry>,
+    driver: &'a dyn dbine_driver::Driver,
+    target_ref: &'a ObjectRef,
+    target: &'a Target,
+    columns: &'a [String],
+    types: &'a [(String, String)],
+    keys: &'a KeyCols,
+    mode: WriteMode,
+    batch: usize,
+}
+
+impl Matching<'_> {
+    /// The engine's own write by mode (`Session::write_rows`): the rows go
+    /// as cells, typed by the target's columns; the counts are the
+    /// engine's.
+    async fn by_engine(
+        &self,
+        source: &mut FileRows,
+        pick: &(dyn Fn(Vec<Value>) -> Vec<Value> + Sync),
+        emit: &(dyn Fn(u64, Option<Counts>) + Sync),
+    ) -> CommandResult<Counts> {
+        let spec = WriteSpec {
+            table: self.target_ref.clone(),
+            columns: self.columns.to_vec(),
+            key: self.keys.names.clone(),
+            mode: self.mode,
+        };
+        spec.check()
+            .map_err(|e| CommandError::BadRequest(e.to_string()))?;
+        let cells: Vec<TransferColumn> = self
+            .columns
+            .iter()
+            .map(|c| TransferColumn {
+                name: c.clone(),
+                type_name: type_of(self.types, c),
+                nullable: true,
+            })
+            .collect();
+        let failed: Arc<(tokio::sync::Notify, std::sync::Mutex<Option<String>>)> =
+            Arc::new((tokio::sync::Notify::new(), std::sync::Mutex::new(None)));
+        let read = AtomicU64::new(0);
+        let mut src = FileBatches {
+            rows: source,
+            pick,
+            keys: self.keys,
+            batch: self.batch.clamp(100, 10_000),
+            read: &read,
+            failed: failed.clone(),
+        };
+        let last = std::sync::Mutex::new(Instant::now());
+        let on_progress = |n: u64| {
+            if let Ok(mut l) = last.lock() {
+                if l.elapsed() >= PROGRESS_EVERY {
+                    *l = Instant::now();
+                    emit(n, None);
+                }
+            }
+        };
+        let mut s = self.entry.session.lock().await;
+        let r: Option<dbine_driver::Result<WriteResult>> = tokio::select! {
+            r = s.write_rows(&spec, &cells, &mut src, &on_progress) => Some(r),
+            _ = failed.0.notified() => None,
+            _ = self.entry.cancel.notified() => Some(Err(dbine_driver::Error::Cancelled)),
+        };
+        drop(s);
+        let total = read.load(Ordering::Relaxed);
+        let lost = |what: String| {
+            if self.driver.atomic_writes() {
+                format!("No se escribió nada: la tabla quedó como estaba. {what}")
+            } else {
+                what
+            }
+        };
+        match r {
+            Some(Ok(w)) => Ok(Counts {
+                inserted: w.inserted,
+                updated: w.updated,
+                skipped: total.saturating_sub(w.inserted + w.updated),
+            }),
+            Some(Err(dbine_driver::Error::Cancelled)) => Err(CommandError::Cancelled),
+            Some(Err(e)) => Err(CommandError::Sql(lost(e.to_string()))),
+            None => {
+                let e = failed
+                    .1
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.clone())
+                    .unwrap_or_default();
+                Err(CommandError::BadRequest(lost(e)))
+            }
+        }
+    }
+
+    /// Keys looked up by DBine, batch by batch: the existing rows go to the
+    /// driver's update script, the new ones to its insert script, in one
+    /// transaction per batch where the engine has them. The counts come
+    /// from the lookup.
+    async fn by_lookup(
+        &self,
+        source: &mut FileRows,
+        pick: &(dyn Fn(Vec<Value>) -> Vec<Value> + Sync),
+        emit: &(dyn Fn(u64, Option<Counts>) + Sync),
+    ) -> CommandResult<Counts> {
+        let typed = typed_scripts::of_describe(
+            self.driver.info().id,
+            self.types.iter().map(|(n, t)| (n.as_str(), t.as_str())),
+        );
+        let transactional = self.driver.supports_manual_transactions();
+        let mut counts = Counts::default();
+        let mut rows = 0u64;
+        let mut last_emit = Instant::now();
+        loop {
+            if self.entry.cancelled.load(Ordering::SeqCst) {
+                return Err(CommandError::Cancelled);
+            }
+            let chunk: Vec<Vec<Value>> = tokio::task::block_in_place(|| {
+                source
+                    .by_ref()
+                    .take(self.batch)
+                    .map(|r| r.map(|row| self.keys.coerce_row(pick(row))))
+                    .collect::<std::io::Result<_>>()
+            })
+            .map_err(|e| {
+                CommandError::BadRequest(format!(
+                    "error leyendo el archivo (fila {}): {e}",
+                    rows + 1
+                ))
+            })?;
+            if chunk.is_empty() {
+                break;
+            }
+            let n = chunk.len() as u64;
+            let mut s = self.entry.session.lock().await;
+            if transactional {
+                s.set_autocommit(false).await?;
+            }
+            let res = self.lookup_batch(&mut s, &typed, chunk).await;
+            if transactional {
+                let end = match &res {
+                    Ok(_) => s.commit().await,
+                    Err(_) => s.rollback().await,
+                };
+                let back = s.set_autocommit(true).await;
+                if res.is_ok() {
+                    end?;
+                    back?;
+                }
+            }
+            drop(s);
+            match res {
+                Ok(c) => {
+                    counts.inserted += c.inserted;
+                    counts.updated += c.updated;
+                    counts.skipped += c.skipped;
+                }
+                Err(CommandError::Cancelled) => return Err(CommandError::Cancelled),
+                Err(e) => {
+                    let mut msg = format!("filas {}–{}: {e}", rows + 1, rows + n);
+                    if counts.inserted + counts.updated > 0 {
+                        msg.push_str(&format!(
+                            " (ya se habían insertado {} y actualizado {}, que quedan)",
+                            counts.inserted, counts.updated
+                        ));
+                    }
+                    return Err(CommandError::Sql(msg));
+                }
+            }
+            rows += n;
+            if last_emit.elapsed() >= PROGRESS_EVERY {
+                last_emit = Instant::now();
+                emit(rows, Some(counts));
+            }
+        }
+        Ok(counts)
+    }
+
+    /// One batch: its keys looked up, then the updates and the inserts.
+    async fn lookup_batch(
+        &self,
+        s: &mut Box<dyn dbine_driver::Session>,
+        typed: &[dbine_driver::ResultColumn],
+        chunk: Vec<Vec<Value>>,
+    ) -> CommandResult<Counts> {
+        let tuples: Vec<Vec<Value>> = chunk.iter().map(|r| self.keys.values(r)).collect();
+        let found = import_match::lookup(
+            s,
+            self.entry,
+            self.driver,
+            self.target_ref,
+            self.keys,
+            &tuples,
+        )
+        .await?;
+        let chunk = vectors::script_rows(&self.target.vector_at, chunk);
+        let split = import_match::split(self.mode, chunk, found);
+        let counts = Counts {
+            inserted: split.insert.len() as u64,
+            updated: split.update.len() as u64,
+            skipped: split.skipped,
+        };
+        if !split.update.is_empty() {
+            let changes: Vec<dbine_driver::RowChange> = split
+                .update
+                .into_iter()
+                .map(|(row, old)| import_match::row_change(self.columns, self.keys, &row, old))
+                .collect();
+            let script = typed_scripts::update(self.driver, self.target_ref, &changes, typed)?;
+            run_script(s, self.entry, &script).await?;
+        }
+        if !split.insert.is_empty() {
+            let script =
+                self.target
+                    .script(self.driver, self.target_ref, self.columns, split.insert)?;
+            run_script(s, self.entry, &script).await?;
+        }
+        Ok(counts)
+    }
+}
+
+/// A script on the import's session, stopping on `cancel_query`; an error
+/// the outcome records is an error too.
+async fn run_script(
+    s: &mut Box<dyn dbine_driver::Session>,
+    entry: &crate::state::SessionEntry,
+    sql: &str,
+) -> CommandResult<()> {
+    let mut out = QueryOutcome::default();
+    tokio::select! {
+        r = s.execute(sql, 1, &mut out) => r.map_err(CommandError::from)?,
+        _ = entry.cancel.notified() => return Err(CommandError::Cancelled),
+    }
+    match out
+        .error
+        .take()
+        .or_else(|| out.errors.first().map(|e| e.message.clone()))
+    {
+        Some(e) => Err(CommandError::Sql(e)),
+        None => Ok(()),
+    }
+}
+
+/// A target column's native type (`""` when the target doesn't say).
+fn type_of(types: &[(String, String)], column: &str) -> String {
+    types
+        .iter()
+        .find(|(n, _)| n == column)
+        .or_else(|| types.iter().find(|(n, _)| n.eq_ignore_ascii_case(column)))
+        .map(|(_, t)| t.clone())
+        .unwrap_or_default()
+}
+
+/// The file's rows as the batches `Session::write_rows` reads: picked into
+/// the target's columns, the key's values as its columns take them. A read
+/// that fails never ends the source (that would let the write commit what
+/// it has): it raises `failed` and waits, and the write is dropped.
+struct FileBatches<'a> {
+    rows: &'a mut FileRows,
+    pick: &'a (dyn Fn(Vec<Value>) -> Vec<Value> + Sync),
+    keys: &'a KeyCols,
+    batch: usize,
+    read: &'a AtomicU64,
+    failed: Arc<(tokio::sync::Notify, std::sync::Mutex<Option<String>>)>,
+}
+
+#[dbine_driver::async_trait]
+impl BatchSource for FileBatches<'_> {
+    async fn next(&mut self) -> Option<RowBatch> {
+        let (rows, pick, keys, batch) = (&mut *self.rows, self.pick, self.keys, self.batch);
+        let got: std::io::Result<Vec<Vec<Value>>> = tokio::task::block_in_place(|| {
+            rows.by_ref()
+                .take(batch)
+                .map(|r| r.map(|row| keys.coerce_row(pick(row))))
+                .collect()
+        });
+        match got {
+            Ok(rows) if rows.is_empty() => None,
+            Ok(rows) => {
+                self.read.fetch_add(rows.len() as u64, Ordering::Relaxed);
+                let mut b = RowBatch {
+                    rows: Vec::with_capacity(rows.len()),
+                    bytes: 0,
+                };
+                for row in rows {
+                    let cells: Vec<Cell> = row.iter().map(Cell::from_json).collect();
+                    b.bytes += cells.iter().map(Cell::size).sum::<usize>();
+                    b.rows.push(cells);
+                }
+                Some(b)
+            }
+            Err(e) => {
+                let at = self.read.load(Ordering::Relaxed) + 1;
+                if let Ok(mut g) = self.failed.1.lock() {
+                    *g = Some(format!("error leyendo el archivo (fila {at}): {e}"));
+                }
+                self.failed.0.notify_one();
+                std::future::pending::<()>().await;
+                None
+            }
+        }
+    }
 }
 
 /// The import's target columns as its insert scripts write them.

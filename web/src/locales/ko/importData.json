@@ -73,6 +73,31 @@
     "partial_other": "중지되기 전에 행 {{n}}개를 가져왔습니다.",
     "cancelledMessage": "가져오기가 취소되었습니다.",
     "cancelImport": "가져오기 취소",
-    "ofRows_other": "/ {{total}}행"
+    "ofRows_other": "/ {{total}}행",
+    "counts": "삽입: {{inserted}} · 업데이트: {{updated}} · 건너뜀: {{skipped}}"
+  },
+  "existing": {
+    "label": "이미 있는 행",
+    "modes": {
+      "insert": "모두 삽입(키가 중복되면 가져오기가 실패합니다)",
+      "update": "기존 행은 업데이트하고 새 행은 무시",
+      "upsert": "기존 행은 업데이트하고 새 행은 삽입",
+      "insert_new": "새 행만 삽입하고 기존 행은 건너뛰기"
+    },
+    "matchBy": "비교 기준",
+    "primaryKey": "기본 키({{columns}})",
+    "uniqueKey": "고유 키 {{name}}({{columns}})",
+    "customKey": "직접 고른 열…",
+    "pickColumns": "키 열",
+    "noKeyHint": "이 테이블에는 기본 키도 고유 키도 없습니다: 모든 행을 삽입하는 것만 가능합니다.",
+    "appendOnlyHint": "이 엔진은 기존 행을 변경하지 않습니다: 모든 행을 삽입하거나 새 행만 삽입할 수 있습니다.",
+    "keyTag": "키",
+    "errors": {
+      "noKey": "이 테이블에는 행을 비교할 키가 없습니다",
+      "pickKey": "행을 비교할 열을 고르세요",
+      "unmapped": "키의 각 열에 파일 열을 지정하세요. 빠진 열: {{columns}}",
+      "nothingToUpdate": "업데이트하려면 키 말고 열을 하나 이상 지정하세요",
+      "appendOnly": "이 엔진은 기존 행을 변경하지 않고 새 행만 추가합니다: 업데이트할 수 없습니다"
+    }
   }
 }

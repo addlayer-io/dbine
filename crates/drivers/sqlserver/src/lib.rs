@@ -264,7 +264,7 @@ impl Driver for SqlServerDriver {
     /// only where the bulk load is.
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
         if self.variant.bulk_load() {
-            dbine_driver::WriteMode::ALL.to_vec()
+            dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
         } else {
             Vec::new()
         }

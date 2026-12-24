@@ -258,7 +258,7 @@ impl Driver for Faiss {
     }
 
     fn write_modes(&self) -> Vec<dbine_driver::WriteMode> {
-        dbine_driver::WriteMode::ALL.to_vec()
+        dbine_driver::WriteMode::WITH_INSERT_NEW.to_vec()
     }
 
     /// The index file is written whole once the rows are in: a failure

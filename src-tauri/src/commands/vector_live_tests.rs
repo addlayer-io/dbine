@@ -1134,8 +1134,8 @@ pub(crate) fn mariadb(db: &str) -> ConnectionConfig {
 
 /// A state of its own (its folder goes when it's dropped) with the
 /// connection `c` saved for `cfg`.
-struct TestState {
-    state: crate::state::AppState,
+pub(crate) struct TestState {
+    pub(crate) state: crate::state::AppState,
     dir: std::path::PathBuf,
 }
 
@@ -1145,7 +1145,7 @@ impl Drop for TestState {
     }
 }
 
-fn test_state(tag: &str, cfg: &ConnectionConfig) -> Res<TestState> {
+pub(crate) fn test_state(tag: &str, cfg: &ConnectionConfig) -> Res<TestState> {
     let dir = std::env::temp_dir().join(format!(
         "dbine-vecapp-{tag}-{}-{}",
         std::process::id(),
@@ -1330,6 +1330,9 @@ async fn app_paths(e: Engine) {
                     create_table: None,
                     mapping: vec![map("id"), map("v")],
                     batch: 2,
+                    existing: Default::default(),
+                    key: Vec::new(),
+                    lookup_only: false,
                 },
                 Arc::new(|_| {}),
             )

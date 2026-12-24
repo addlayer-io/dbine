@@ -137,6 +137,11 @@ impl Driver for InfluxDriver {
         properties::script(self.api, database, changes)
     }
 
+    /// Points are rewritten with line protocol, never updated in place.
+    fn append_only(&self) -> dbine_driver::AppendOnly {
+        dbine_driver::AppendOnly::All
+    }
+
     /// Buckets / databases are created and dropped through the HTTP API
     /// (v2, v3) or InfluxQL (v1). No foreign keys in InfluxDB. Running
     /// queries are listed on v1 and v3, and only v1 can stop one (see

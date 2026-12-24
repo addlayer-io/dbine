@@ -427,8 +427,13 @@ fn type_warnings(c: &PlannedColumn, max_len: Option<u64>) -> Vec<String> {
 
 /// The modes the target engine writes: its own, else a plain insert
 /// where it bulk loads.
+/// `InsertNew` is the data import's; the write cell offers the other four.
 pub fn modes_of(driver: &dyn Driver) -> Vec<WriteMode> {
-    let m = driver.write_modes();
+    let m: Vec<WriteMode> = driver
+        .write_modes()
+        .into_iter()
+        .filter(|m| WriteMode::ALL.contains(m))
+        .collect();
     if m.is_empty() && driver.supports_bulk_load() {
         vec![WriteMode::Insert]
     } else {
@@ -449,6 +454,11 @@ fn mode_refused(engine: &str, m: WriteMode) -> String {
         }
         WriteMode::Replace => {
             format!("{engine} no escribe en modo «reemplazar el contenido» desde un notebook")
+        }
+        WriteMode::InsertNew => {
+            format!(
+                "{engine} no escribe en modo «insertar solo las filas nuevas» desde un notebook"
+            )
         }
     }
 }

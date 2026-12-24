@@ -682,6 +682,13 @@ impl QdrantSession {
                 _ => self.existing(collection, &ids).await?,
             };
             match spec.mode {
+                // The import's "insert only the new rows" isn't one of this
+                // engine's modes: the app looks the keys up itself.
+                WriteMode::InsertNew => {
+                    return Err(Error::Unsupported(
+                        "Qdrant no escribe en modo «insertar solo las filas nuevas»".into(),
+                    ));
+                }
                 WriteMode::Insert | WriteMode::Replace => {
                     if let Some(id) = found.first() {
                         return Err(Error::Query(format!(

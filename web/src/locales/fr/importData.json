@@ -87,6 +87,31 @@
     "partial_many": "{{n}} lignes ont été importées avant l'arrêt.",
     "ofRows_one": "sur {{total}} ligne",
     "ofRows_many": "sur {{total}} lignes",
-    "ofRows_other": "sur {{total}} lignes"
+    "ofRows_other": "sur {{total}} lignes",
+    "counts": "Insérées : {{inserted}} · Mises à jour : {{updated}} · Ignorées : {{skipped}}"
+  },
+  "existing": {
+    "label": "Lignes déjà présentes",
+    "modes": {
+      "insert": "Tout insérer (une clé en double fait échouer l’import)",
+      "update": "Mettre à jour les existantes ; ignorer les nouvelles",
+      "upsert": "Mettre à jour les existantes et insérer les nouvelles",
+      "insert_new": "Insérer seulement les nouvelles ; ignorer les existantes"
+    },
+    "matchBy": "Comparer par",
+    "primaryKey": "Clé primaire ({{columns}})",
+    "uniqueKey": "Clé unique {{name}} ({{columns}})",
+    "customKey": "Colonnes que je choisis…",
+    "pickColumns": "Colonnes de la clé",
+    "noKeyHint": "La table n’a ni clé primaire ni clé unique : les lignes peuvent seulement être insérées.",
+    "appendOnlyHint": "Ce moteur ne modifie pas les lignes existantes : vous pouvez insérer toutes les lignes ou seulement les nouvelles.",
+    "keyTag": "clé",
+    "errors": {
+      "noKey": "La table n’a pas de clé pour comparer les lignes",
+      "pickKey": "Choisissez les colonnes pour comparer les lignes",
+      "unmapped": "Associez une colonne du fichier à chaque colonne de la clé ; manquante : {{columns}}",
+      "nothingToUpdate": "Pour mettre à jour, associez au moins une colonne en plus de la clé",
+      "appendOnly": "Ce moteur ne modifie pas les lignes existantes, il n’en ajoute que de nouvelles : impossible de mettre à jour"
+    }
   }
 }

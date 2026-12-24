@@ -230,6 +230,11 @@ export interface DriverInfo {
   /** The vector search ("Buscar similares", the search panel;
    *  `Driver::vector_search_spec`); absent or null: not offered. */
   vector_search?: VectorSearchSpec | null;
+  /** Which objects only take new rows (`Driver::append_only`): `all`, every
+   *  object; `except_tables`, all but tables (ksqlDB's streams). Absent or
+   *  `no`: every object updates. The import doesn't offer update / upsert
+   *  there (importMatch.ts `appendOnly`). */
+  append_only?: 'no' | 'all' | 'except_tables';
 }
 
 /** How a hybrid search merges its keyword and vector rankings. */

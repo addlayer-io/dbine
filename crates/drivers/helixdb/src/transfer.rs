@@ -670,6 +670,13 @@ impl HelixSession {
                 reviewed += 1;
                 let i = pending.len() + 1;
                 match spec.mode {
+                    // The import's "insert only the new rows" isn't one of this
+                    // engine's modes: the app looks the keys up itself.
+                    WriteMode::InsertNew => {
+                        return Err(Error::Unsupported(
+                            "HelixDB no escribe en modo «insertar solo las filas nuevas»".into(),
+                        ));
+                    }
                     WriteMode::Insert | WriteMode::Replace => {
                         pending.push((
                             format!("a{i}"),

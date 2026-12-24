@@ -5280,7 +5280,9 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
                 let (if_exists, note) = match w.mode {
                     dbine_driver::WriteMode::Insert => ("append", None),
                     dbine_driver::WriteMode::Replace => ("append", Some("DBine's «replace» deletes the table's rows first (pandas' if_exists=\"replace\" would drop the table): run a DELETE before it.")),
-                    dbine_driver::WriteMode::Update | dbine_driver::WriteMode::Upsert => {
+                    dbine_driver::WriteMode::Update
+                    | dbine_driver::WriteMode::Upsert
+                    | dbine_driver::WriteMode::InsertNew => {
                         ("append", Some("DBine updates by key here; pandas' to_sql only appends: write to a staging table and merge it with SQL."))
                     }
                 };

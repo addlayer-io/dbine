@@ -21,6 +21,9 @@
 //!   `MERGE` / `ON CONFLICT`: it needs no unique index on the key, gives
 //!   the updated and inserted counts apart, and is the same on every
 //!   engine.
+//! - **Insert new**: only that `INSERT … WHERE NOT EXISTS`: the rows whose
+//!   key the target already has are skipped (the data import's "insert new
+//!   rows, skip the ones that exist").
 //! - **Replace**: `DELETE FROM t` (never `TRUNCATE`: it isn't
 //!   transactional everywhere, and foreign keys refuse it), then the insert.
 //!
@@ -46,9 +49,15 @@ pub enum WriteMode {
     Upsert,
     /// Delete every row of the table, then insert these.
     Replace,
+    /// Insert the rows whose key the table doesn't have; the others are
+    /// skipped, the table's rows left as they are. A driver lists it apart
+    /// from [`WriteMode::ALL`] (the notebook's four): see
+    /// [`WriteMode::WITH_INSERT_NEW`].
+    InsertNew,
 }
 
 impl WriteMode {
+    /// The notebook write cell's four modes.
     pub const ALL: [WriteMode; 4] = [
         WriteMode::Insert,
         WriteMode::Update,
@@ -56,9 +65,22 @@ impl WriteMode {
         WriteMode::Replace,
     ];
 
+    /// [`WriteMode::ALL`] and [`WriteMode::InsertNew`]: what [`staged_write`]
+    /// does, and what a driver whose `write_rows` skips existing keys lists.
+    pub const WITH_INSERT_NEW: [WriteMode; 5] = [
+        WriteMode::Insert,
+        WriteMode::Update,
+        WriteMode::Upsert,
+        WriteMode::Replace,
+        WriteMode::InsertNew,
+    ];
+
     /// The mode matches rows by key columns.
     pub fn needs_key(self) -> bool {
-        matches!(self, WriteMode::Update | WriteMode::Upsert)
+        matches!(
+            self,
+            WriteMode::Update | WriteMode::Upsert | WriteMode::InsertNew
+        )
     }
 }
 
@@ -240,7 +262,18 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
                 .map(|c| id(c))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let s = id(stage);
+            // MySQL puts a temporary table in a database: the target's, so
+            // a session with no default database (`USE`) can stage too.
+            let r = ObjectRef {
+                kind: "table".into(),
+                schema: if flavor == StageFlavor::MySql {
+                    spec.table.schema.clone()
+                } else {
+                    None
+                },
+                name: stage.to_string(),
+            };
+            let s = qualified_name(q, r.schema(), &r.name);
             let temp = if flavor == StageFlavor::Sqlite {
                 "TEMP"
             } else {
@@ -252,11 +285,7 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
                 format!("DROP TABLE {s}")
             };
             (
-                ObjectRef {
-                    kind: "table".into(),
-                    schema: None,
-                    name: stage.to_string(),
-                },
+                r,
                 format!("CREATE {temp} TABLE {s} AS SELECT {cols} FROM {target} LIMIT 0"),
                 vec![drop],
             )
@@ -364,6 +393,7 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
         ],
         WriteMode::Update => update.into_iter().collect(),
         WriteMode::Upsert => update.into_iter().chain([insert_missing]).collect(),
+        WriteMode::InsertNew => vec![insert_missing],
     };
     if let StageFlavor::SqlServer {
         identity_insert: true,
@@ -590,6 +620,14 @@ mod tests {
         // Upsert with only the key: inserts the missing keys.
         only_key.mode = WriteMode::Upsert;
         assert!(only_key.check().is_ok());
+        // Insert new with only the key: fine (nothing to update).
+        only_key.mode = WriteMode::InsertNew;
+        assert!(only_key.check().is_ok());
+        assert!(spec(WriteMode::InsertNew, &[])
+            .check()
+            .unwrap_err()
+            .to_string()
+            .contains("clave"));
         let mut dup = spec(WriteMode::Insert, &[]);
         dup.columns.push("ID".into());
         assert!(dup.check().unwrap_err().to_string().contains("repetida"));
@@ -648,13 +686,13 @@ mod tests {
                 .clone()
         };
         assert_eq!(up(StageFlavor::Postgres), "UPDATE \"dbo\".\"ventas\" AS t SET \"region\" = s.\"region\", \"total\" = s.\"total\" FROM \"w\" AS s WHERE t.\"id\" = s.\"id\"");
-        assert_eq!(up(StageFlavor::MySql), "UPDATE `dbo`.`ventas` AS t INNER JOIN `w` AS s ON t.`id` = s.`id` SET t.`region` = s.`region`, t.`total` = s.`total`");
+        assert_eq!(up(StageFlavor::MySql), "UPDATE `dbo`.`ventas` AS t INNER JOIN `dbo`.`w` AS s ON t.`id` = s.`id` SET t.`region` = s.`region`, t.`total` = s.`total`");
         assert_eq!(up(StageFlavor::Oracle), "MERGE INTO \"dbo\".\"ventas\" t USING \"W\" s ON (t.\"id\" = s.\"id\") WHEN MATCHED THEN UPDATE SET t.\"region\" = s.\"region\", t.\"total\" = s.\"total\"");
         assert_eq!(up(StageFlavor::DuckDb), "UPDATE \"dbo\".\"ventas\" AS t SET \"region\" = s.\"region\", \"total\" = s.\"total\" FROM \"dbo\".\"w\" AS s WHERE t.\"id\" = s.\"id\"");
         let p = staged_plan(StageFlavor::Postgres, &spec(WriteMode::Insert, &[]), "w").unwrap();
         assert_eq!(p.create, "CREATE TEMPORARY TABLE \"w\" AS SELECT \"id\", \"region\", \"total\" FROM \"dbo\".\"ventas\" LIMIT 0");
         let p = staged_plan(StageFlavor::MySql, &spec(WriteMode::Insert, &[]), "w").unwrap();
-        assert_eq!(p.drop, ["DROP TEMPORARY TABLE `w`"]);
+        assert_eq!(p.drop, ["DROP TEMPORARY TABLE `dbo`.`w`"]);
         let p = staged_plan(
             StageFlavor::Oracle,
             &spec(WriteMode::Insert, &[]),
@@ -711,6 +749,47 @@ mod tests {
         let p = staged_plan(StageFlavor::Postgres, &k, "w").unwrap();
         assert_eq!(p.apply.len(), 1);
         assert_eq!(p.apply[0].counts, Counts::Inserted);
+    }
+
+    #[test]
+    fn insert_new_only_inserts_the_missing_keys_and_counts_them() {
+        let p = staged_plan(
+            StageFlavor::Postgres,
+            &spec(WriteMode::InsertNew, &["id"]),
+            "w",
+        )
+        .unwrap();
+        assert_eq!(
+            sqls(&p),
+            ["INSERT INTO \"dbo\".\"ventas\" (\"id\", \"region\", \"total\") SELECT s.\"id\", s.\"region\", s.\"total\" FROM \"w\" s WHERE NOT EXISTS (SELECT 1 FROM \"dbo\".\"ventas\" t WHERE t.\"id\" = s.\"id\")"]
+        );
+        assert_eq!(p.apply[0].counts, Counts::Inserted);
+        assert_eq!(
+            p.apply[0].count.as_deref(),
+            Some("SELECT count(*) FROM \"w\" s WHERE NOT EXISTS (SELECT 1 FROM \"dbo\".\"ventas\" t WHERE t.\"id\" = s.\"id\")")
+        );
+        // SQL Server: the insert between IDENTITY_INSERT ON and OFF.
+        let p = staged_plan(
+            StageFlavor::SqlServer {
+                identity_insert: true,
+            },
+            &spec(WriteMode::InsertNew, &["id"]),
+            "w",
+        )
+        .unwrap();
+        assert_eq!(p.apply.len(), 3);
+        assert!(p.apply[1].sql.contains("WHERE NOT EXISTS"));
+    }
+
+    #[test]
+    fn modes_serialize_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&WriteMode::InsertNew).unwrap(),
+            "\"insert_new\""
+        );
+        assert!(WriteMode::WITH_INSERT_NEW.contains(&WriteMode::InsertNew));
+        assert!(!WriteMode::ALL.contains(&WriteMode::InsertNew));
+        assert!(WriteMode::InsertNew.needs_key());
     }
 
     #[test]

@@ -208,7 +208,9 @@
   "importExport": {
     "phase": {
       "reading": "Reading the file",
-      "inserting": "Inserting rows"
+      "inserting": "Inserting rows",
+      "checking": "Checking the keys",
+      "writing": "Writing rows"
     },
     "estimated": "of ~{{total}} estimated"
   },
