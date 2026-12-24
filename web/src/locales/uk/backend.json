@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "«{0}» не є іменем, яке можна записати без лапок: напишіть інструкцію вручну",
   "«{0}» no es un número entero": "«{0}» не є цілим числом",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "«{0}» не є іменами, які можна записати без лапок: напишіть інструкцію вручну",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "у змінної немає закривальної фігурної дужки: змінні записуються як $ та ім’я у фігурних дужках"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "у змінної немає закривальної фігурної дужки: змінні записуються як $ та ім’я у фігурних дужках",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "З'єднання з сервером перервано. Сеанс мав налаштування під час підключення: відкривається новий, який застосовує його знову. Виконайте ще раз."
 }

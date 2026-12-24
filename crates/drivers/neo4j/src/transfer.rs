@@ -41,7 +41,6 @@
 use crate::packstream::{tag, Value as Bolt};
 use crate::{
     cypher, infer_columns, value, Conn, Flavor, GraphSession, Transport, LABEL, RELATIONSHIP,
-    USER_AGENT,
 };
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use dbine_driver::transfer::{
@@ -109,12 +108,7 @@ impl GraphSession {
         on_row: &mut (dyn FnMut(&[String], Vec<Bolt>) + Send),
     ) -> Result<()> {
         let extra = self.run_extra(None);
-        if self.dirty {
-            if let (Transport::Bolt(_), Some(t)) = (&self.transport, &self.target) {
-                self.transport = Transport::Bolt(Conn::open(t, USER_AGENT).await?);
-            }
-            self.dirty = false;
-        }
+        self.replace_dirty().await?;
         let Transport::Bolt(c) = &mut self.transport else {
             return Err(Error::State("no es una conexión Bolt".into()));
         };
@@ -419,12 +413,7 @@ impl GraphSession {
     /// statement), and stays marked dirty, so that statement opens another.
     async fn load_window(&mut self, q: &str, rows: Vec<Bolt>) -> Result<()> {
         let extra = self.run_extra(None);
-        if self.dirty {
-            if let (Transport::Bolt(_), Some(t)) = (&self.transport, &self.target) {
-                self.transport = Transport::Bolt(Conn::open(t, USER_AGENT).await?);
-            }
-            self.dirty = false;
-        }
+        self.replace_dirty().await?;
         let Transport::Bolt(c) = &mut self.transport else {
             return Err(Error::State("no es una conexión Bolt".into()));
         };

@@ -119,7 +119,19 @@ pub struct SqlServerSession {
     /// off and checks, or replaces the connection first
     /// ([`SqlServerSession::settle`]).
     mode_pending: Option<&'static str>,
+    /// The app ran statements of its own when it opened the session (its
+    /// "on connect" setup: USE, SET…). A new connection wouldn't have them,
+    /// so a broken one fails the session instead of being replaced here:
+    /// the app opens the next one and runs the setup there.
+    setup: bool,
 }
+
+/// The connection option the app sets on a session it runs an "on connect"
+/// setup in ([`SqlServerSession::setup`]).
+const SESSION_SETUP: &str = "session_setup";
+
+/// What a broken connection of a session with an "on connect" setup returns.
+const SETUP_LOST: &str = "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.";
 
 /// How to stop what runs on the session's current connection.
 struct CancelTarget {
@@ -738,6 +750,7 @@ impl SqlServerDriver {
             vector_catalog: None,
             browse_f16: Vec::new(),
             mode_pending: None,
+            setup: cfg.option(SESSION_SETUP) == Some("true"),
         };
         let rows = s.rows("SELECT CAST(@@SPID AS int)", &[]).await?;
         s.spid = rows.first().and_then(|r| r.get::<i32, _>(0)).unwrap_or(0);
@@ -1405,8 +1418,13 @@ impl SqlServerSession {
         self.client.query(sql, &p).await?.into_first_result().await
     }
 
-    /// A new connection with the config the session logged in with.
+    /// A new connection with the config the session logged in with. Not for
+    /// a session with an "on connect" setup: that one fails with a
+    /// connection error, so the app replaces it and runs the setup again.
     async fn reconnect(&mut self) -> Result<()> {
+        if self.setup {
+            return Err(Error::Connect(SETUP_LOST.into()));
+        }
         let pin = self.config.get_legacy_tls_pin().cloned();
         self.client = connect_once(self.config.clone())
             .await

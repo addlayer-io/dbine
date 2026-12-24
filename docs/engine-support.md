@@ -2193,10 +2193,17 @@ those statements before they reach DuckDB, so the protection on a
 read-only DBine connection is DBine's guard, not the server. A server that
 must not be written should be served by a login that can't write.
 
-**Sessions a driver reopens by itself.** A driver that reconnects on its
-own after a dropped connection (SQL Server restores only the database and
-autocommit) doesn't run the setup again on that new connection. A new
-DBine session (a new tab, a reconnect from the explorer) does.
+**A dropped connection.** Some drivers put a new connection in place of a
+broken one by themselves: SQL Server (the server ended the session, a
+severity 20 error, a connection out of step), MySQL (a protected read that
+couldn't be undone), Oracle (a session the interrupter killed) and
+Memgraph (a statement abandoned mid-stream; its `USE DATABASE` lives on the
+server). On a session with a setup they don't: the call fails as a lost
+connection, DBine drops the session, and the next run, explorer read or
+MCP call opens a new one that runs the setup again. Nothing runs on a bare
+connection without it. Neo4j keeps its `:use` and `:param` on DBine's
+side, so its reconnect keeps them. Tested on SQL Server by killing the
+session (`KILL <spid>`) from another connection.
 
 ### Engines without it
 

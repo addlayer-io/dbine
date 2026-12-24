@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "\"{0}\" bukan nama yang dapat ditulis tanpa tanda kutip: tulis pernyataan secara manual",
   "«{0}» no es un número entero": "\"{0}\" bukan bilangan bulat",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "\"{0}\" bukan nama-nama yang dapat ditulis tanpa tanda kutip: tulis pernyataan secara manual",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "sebuah variabel tidak memiliki kurung kurawal penutup: variabel ditulis dengan $ lalu nama di dalam kurung kurawal"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "sebuah variabel tidak memiliki kurung kurawal penutup: variabel ditulis dengan $ lalu nama di dalam kurung kurawal",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Koneksi ke server terputus. Sesi ini memiliki pengaturan saat terhubung: sesi baru dibuka yang menerapkannya kembali. Jalankan lagi."
 }

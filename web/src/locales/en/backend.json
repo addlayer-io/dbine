@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "\"{0}\" isn't a name that can be written without quotes: write the statement by hand",
   "«{0}» no es un número entero": "\"{0}\" isn't an integer",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "\"{0}\" aren't names that can be written without quotes: write the statement by hand",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "a variable is missing its closing brace: variables are written as $, then the name in braces"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "a variable is missing its closing brace: variables are written as $, then the name in braces",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "The connection to the server was lost. The session had an on-connect setup: a new one is opened that applies it again. Run again."
 }

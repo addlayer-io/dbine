@@ -254,6 +254,66 @@ async fn on_connect_live_sqlserver() {
     .await;
 }
 
+/// The server ends the session (KILL from another connection): the driver
+/// doesn't put a bare connection in its place, where the next query would
+/// run without the setup (LOCK_TIMEOUT back to -1). It reports the
+/// connection lost, the app drops the session, and the one it opens next
+/// runs the setup again.
+#[tokio::test]
+#[ignore]
+async fn on_connect_live_sqlserver_killed_session() {
+    let mut cfg = server_cfg(
+        "sqlserver",
+        &url(
+            "DBINE_TEST_SQLSERVER_URL",
+            "mssql://sa:Pw_12345!@localhost:25013",
+        ),
+    );
+    cfg.trust_server_certificate = true;
+    if !reachable("sqlserver killed", &cfg).await {
+        return;
+    }
+    const STATE: &str = "SELECT DB_NAME() + N' ' + CAST(@@LOCK_TIMEOUT AS nvarchar(20))";
+    let setup = Setup::new("", "USE msdb;\nSET LOCK_TIMEOUT 2345;", Values::default());
+    let mut s = open(&cfg, None, Some(&setup)).await.expect("open");
+    assert_eq!(scalar(s.as_mut(), STATE).await, "msdb 2345");
+    let spid = scalar(s.as_mut(), "SELECT CAST(@@SPID AS int)").await;
+
+    let mut admin = dbine_drivers::open_session(&cfg, None)
+        .await
+        .expect("admin");
+    let mut out = QueryOutcome::default();
+    admin
+        .execute(&format!("KILL {spid}"), 10, &mut out)
+        .await
+        .expect("KILL");
+    assert!(
+        out.error.is_none() && out.errors.is_empty(),
+        "KILL: {out:?}"
+    );
+    drop(admin);
+
+    // The next query fails as a lost connection (what makes the app drop
+    // the session), and runs nowhere.
+    let mut out = QueryOutcome::default();
+    let r = s.execute(STATE, 10, &mut out).await;
+    assert!(
+        matches!(&r, Err(e) if e.is_connect()),
+        "after KILL: {r:?} {:?}",
+        out.results
+    );
+    // Still broken, never silently replaced.
+    let mut out = QueryOutcome::default();
+    let r = s.execute(STATE, 10, &mut out).await;
+    assert!(matches!(&r, Err(e) if e.is_connect()), "again: {r:?}");
+    drop(s);
+
+    // The session the app opens in its place has the setup.
+    let mut s = open(&cfg, None, Some(&setup)).await.expect("reopen");
+    assert_eq!(scalar(s.as_mut(), STATE).await, "msdb 2345");
+    eprintln!("sqlserver killed session: ok");
+}
+
 #[tokio::test]
 #[ignore]
 async fn on_connect_live_oracle() {

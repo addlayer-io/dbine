@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "„{0}“ ist kein Name, der ohne Anführungszeichen geschrieben werden kann: Schreiben Sie die Anweisung von Hand",
   "«{0}» no es un número entero": "„{0}“ ist keine ganze Zahl",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "„{0}“ sind keine Namen, die ohne Anführungszeichen geschrieben werden können: Schreiben Sie die Anweisung von Hand",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "einer Variablen fehlt die schließende geschweifte Klammer: Variablen werden mit $ und dem Namen in geschweiften Klammern geschrieben"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "einer Variablen fehlt die schließende geschweifte Klammer: Variablen werden mit $ und dem Namen in geschweiften Klammern geschrieben",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Die Verbindung zum Server wurde unterbrochen. Die Sitzung hatte eine Einrichtung beim Verbinden: Es wird eine neue geöffnet, die sie erneut anwendet. Erneut ausführen."
 }

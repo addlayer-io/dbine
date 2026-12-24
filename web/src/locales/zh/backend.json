@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "“{0}”不是可以不加引号书写的名称：请手动编写该语句",
   "«{0}» no es un número entero": "“{0}”不是整数",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "“{0}”不是可以不加引号书写的名称：请手动编写该语句",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "变量缺少右花括号：变量写作 $ 加花括号括起的名称"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "变量缺少右花括号：变量写作 $ 加花括号括起的名称",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "与服务器的连接已断开。该会话有连接时设置：将打开一个新会话并重新应用它。请重新执行。"
 }

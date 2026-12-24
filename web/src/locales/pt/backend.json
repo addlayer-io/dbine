@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "«{0}» não é um nome que possa ser escrito sem aspas: escreva a instrução manualmente",
   "«{0}» no es un número entero": "«{0}» não é um número inteiro",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "«{0}» não são nomes que possam ser escritos sem aspas: escreva a instrução manualmente",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "falta a chave de fechamento de uma variável: elas são escritas com $ e o nome entre chaves"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "falta a chave de fechamento de uma variável: elas são escritas com $ e o nome entre chaves",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "A conexão com o servidor caiu. A sessão tinha uma configuração ao conectar: é aberta uma nova que a aplica novamente. Execute de novo."
 }

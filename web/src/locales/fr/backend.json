@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "« {0} » n'est pas un nom qui peut être écrit sans guillemets : écrivez l'instruction à la main",
   "«{0}» no es un número entero": "« {0} » n'est pas un nombre entier",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "« {0} » ne sont pas des noms qui peuvent être écrits sans guillemets : écrivez l'instruction à la main",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "il manque l’accolade fermante d’une variable : elles s’écrivent avec $ puis le nom entre accolades"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "il manque l’accolade fermante d’une variable : elles s’écrivent avec $ puis le nom entre accolades",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "La connexion au serveur a été coupée. La session avait une configuration à la connexion : une nouvelle session est ouverte qui l'applique à nouveau. Exécutez de nouveau."
 }

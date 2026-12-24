@@ -23356,5 +23356,6 @@
   "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": "「{0}」は引用符なしでは書けない名前です。文を手動で書いてください",
   "«{0}» no es un número entero": "「{0}」は整数ではありません",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "「{0}」は引用符なしでは書けない名前です。文を手動で書いてください",
-  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "変数の閉じ波括弧がありません。変数は $ と波括弧で囲んだ名前で書きます"
+  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "変数の閉じ波括弧がありません。変数は $ と波括弧で囲んだ名前で書きます",
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "サーバーとの接続が切れました。このセッションには接続時の設定がありました。設定を再適用する新しいセッションを開きます。もう一度実行してください。"
 }

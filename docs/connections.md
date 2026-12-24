@@ -96,11 +96,15 @@ failing statement by its number and as written, with `${NAME}`, and gives
 the server's message with any value taken back out. Values asked for the
 run are asked again on the next try.
 
+### When the connection drops
+
+A session with a setup is never put on a new connection without it. When
+the server ends it (a restart, a killed session, a network cut), the
+statement that finds it broken fails as a lost connection and DBine opens
+a new session, with the setup, for the next run. Run the statement again.
+
 ### Limitations
 
-- A driver that reconnects by itself after a dropped connection (SQL Server
-  restores the database and autocommit) doesn't run the setup again on
-  that connection. A new DBine session does.
 - Scheduled tasks and the command line run the setup too. A variable set to
   "Ask every time" can't be asked there, so the run fails and says which
   variable it needs.

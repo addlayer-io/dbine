@@ -184,6 +184,10 @@ pub fn take_typed(cfg: &mut ConnectionConfig) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The connection option that tells a driver its session runs a setup:
+/// no reconnecting by itself, since a new connection wouldn't have it.
+pub const SESSION_SETUP: &str = "session_setup";
+
 /// Whether the engine keeps a session between statements, so a setup has
 /// something to set. The others (each request on its own, or no session
 /// statements at all) are listed with their reason in
@@ -609,6 +613,14 @@ pub async fn open(
     };
     let driver = driver_of(&cfg.driver)?;
     let database = database.filter(|d| !d.is_empty());
+    // A driver that would replace a broken connection by itself (SQL
+    // Server, MySQL, Oracle, Memgraph) fails the session instead: the app
+    // opens the next one through here, with the setup.
+    let mut with_setup = cfg.clone();
+    with_setup
+        .options
+        .insert(SESSION_SETUP.into(), "true".into());
+    let cfg = &with_setup;
     let session = match driver.connect(cfg, database).await {
         Ok(mut s) => {
             let at = run(

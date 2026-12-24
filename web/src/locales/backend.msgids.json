@@ -45893,6 +45893,12 @@
  "Se conserva": [
   "crates/drivers/mysql/src/jobs/events.rs"
  ],
+ "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": [
+  "crates/drivers/mysql/src/session.rs",
+  "crates/drivers/neo4j/src/lib.rs",
+  "crates/drivers/oracle/src/lib.rs",
+  "crates/drivers/sqlserver/src/lib.rs"
+ ],
  "Se crea el índice primario, para poder consultar la colección sin otros índices.": [
   "crates/dbine-schema/src/dialect/couchbase.rs"
  ],
