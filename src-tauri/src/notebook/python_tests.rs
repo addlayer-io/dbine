@@ -916,6 +916,57 @@ fn dataframe_names_that_clash_are_registered() {
     );
 }
 
+/// DBine's DuckDB extension repository (Settings › General) goes into the
+/// export before the DataFrame SQL cells' INSTALL, as an escaped literal.
+#[test]
+fn dataframe_sql_installs_from_the_extension_repository() {
+    let mut nb = empty_nb();
+    nb.cells = vec![
+        cell("a", CellKind::Sql, "SELECT 1 AS x", on("Lite"), Some("pd")),
+        cell(
+            "b",
+            CellKind::Sql,
+            "SELECT * FROM pd JOIN st_read('mapa.geojson') g ON true",
+            dataframes(),
+            Some("geo"),
+        ),
+    ];
+    let conns = HashMap::from([(
+        "a".to_string(),
+        conn("Lite", cfg("sqlite", "/tmp/a.db", 0, "", "", &[])),
+    )]);
+    let opts = PyExport {
+        extension_repository: Some("/srv/it's \"ext\"".into()),
+        ..Default::default()
+    };
+    let v: Value = serde_json::from_str(&python(&nb, &conns, &opts)).unwrap();
+    let s = sources(&v);
+    let set = "duckdb.sql(\"SET custom_extension_repository = '/srv/it''s \\\"ext\\\"'; \
+               SET autoinstall_extension_repository = '/srv/it''s \\\"ext\\\"'\")";
+    let at_set = s[1].find(set).unwrap_or_else(|| panic!("{}", s[1]));
+    let at_install = s[1]
+        .find("duckdb.sql(\"INSTALL spatial; LOAD spatial\")")
+        .unwrap_or_else(|| panic!("{}", s[1]));
+    assert!(at_set < at_install, "{}", s[1]);
+    assert!(
+        s[0].contains("DuckDB installs its extensions from `/srv/it's \"ext\"`"),
+        "{}",
+        s[0]
+    );
+
+    // Without one, DuckDB's own: no SET.
+    let plain = python(&nb, &conns, &PyExport::default());
+    assert!(!plain.contains("custom_extension_repository"), "{plain}");
+
+    // With no DataFrame SQL cell there's no DuckDB of the notebook's own to set.
+    nb.cells.truncate(1);
+    let only_sql = python(&nb, &conns, &opts);
+    assert!(
+        !only_sql.contains("custom_extension_repository"),
+        "{only_sql}"
+    );
+}
+
 #[test]
 fn plain_charts_become_pandas_plots() {
     let mut nb = empty_nb();

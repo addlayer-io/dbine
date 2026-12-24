@@ -27,6 +27,7 @@ pub async fn set_setting(state: State<'_, AppState>, args: SetSettingArgs) -> Co
             "clave de configuración inválida".into(),
         ));
     }
+    check_value(&args.key, args.value.as_ref())?;
     if args.key == "telemetry.consent" {
         super::telemetry::OPTED_OUT.store(
             args.value == Some(Value::Bool(false)),
@@ -36,6 +37,17 @@ pub async fn set_setting(state: State<'_, AppState>, args: SetSettingArgs) -> Co
     Ok(state
         .store
         .set_setting(&args.key, args.value.as_ref().filter(|v| !v.is_null()))?)
+}
+
+/// A setting whose value the backend uses as is is checked before it's
+/// kept: the DuckDB extension repository goes into SQL (as a literal) and
+/// must be an http(s) address or a full folder path.
+fn check_value(key: &str, value: Option<&Value>) -> CommandResult<()> {
+    if key == crate::local_duckdb::EXTENSION_REPOSITORY_SETTING {
+        crate::local_duckdb::extension_repository_of(value)
+            .map_err(|e| CommandError::BadRequest(e.into()))?;
+    }
+    Ok(())
 }
 
 /// Where "Apoyar el proyecto" goes (Buy Me a Coffee, while GitHub Sponsors
@@ -50,4 +62,42 @@ pub async fn open_support_page(app: tauri::AppHandle) -> CommandResult<()> {
     app.opener()
         .open_url(SUPPORT_URL, None::<&str>)
         .map_err(|e| CommandError::Internal(format!("no se pudo abrir el navegador: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_duckdb_extension_repository_is_checked_before_it_is_kept() {
+        let key = crate::local_duckdb::EXTENSION_REPOSITORY_SETTING;
+        for ok in [
+            None,
+            Some(json!(null)),
+            Some(json!("")),
+            Some(json!("https://mirror.example.com/duckdb")),
+            Some(json!("/srv/duckdb-extensions")),
+            Some(json!("C:\\duckdb\\extensions")),
+        ] {
+            assert!(check_value(key, ok.as_ref()).is_ok(), "{ok:?}");
+        }
+        for bad in [
+            json!("extensions.example.com"),
+            json!("ftp://x/y"),
+            json!("relative/dir"),
+            json!("https://x/'; DROP TABLE t; --\n"),
+            json!(42),
+        ] {
+            assert!(
+                matches!(
+                    check_value(key, Some(&bad)),
+                    Err(CommandError::BadRequest(_))
+                ),
+                "{bad:?}"
+            );
+        }
+        // Any other setting is kept as it comes.
+        assert!(check_value("query.maxRows", Some(&json!("relative/dir"))).is_ok());
+    }
 }

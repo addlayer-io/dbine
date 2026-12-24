@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "La connessione non esiste più.",
   "La sentencia ya no devuelve ese resultado.": "L'istruzione non restituisce più questo risultato.",
   "No se encontró la sentencia de este resultado.": "Istruzione di questo risultato non trovata.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Il totale viene contato solo per una query che si limita a leggere."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Il totale viene contato solo per una query che si limita a leggere.",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Il repository delle estensioni di DuckDB deve essere un indirizzo http:// o https://, oppure una cartella con il percorso completo.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (repository delle estensioni di DuckDB: {1})"
 }

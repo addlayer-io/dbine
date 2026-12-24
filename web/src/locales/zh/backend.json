@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "连接已不存在。",
   "La sentencia ya no devuelve ese resultado.": "该语句不再返回此结果。",
   "No se encontró la sentencia de este resultado.": "未找到此结果对应的语句。",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。"
+  "Solo se cuenta el total de una consulta que únicamente lee.": "仅对只读查询统计总数。",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "DuckDB 扩展仓库必须是 http:// 或 https:// 地址，或带完整路径的文件夹。",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0}（DuckDB 扩展仓库：{1}）"
 }

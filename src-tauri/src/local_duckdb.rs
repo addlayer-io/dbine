@@ -6,7 +6,9 @@
 //! The setup, in this order and checked before anything is written:
 //! 1. [`configure`]: no extension loads or installs by itself
 //!    ([`NO_EXTENSIONS`]); `httpfs` loaded (DuckDB writes encrypted files
-//!    securely only with its OpenSSL); temp files in the caller's folder and
+//!    securely only with its OpenSSL), installed the first time from the
+//!    repository set in Settings ([`EXTENSION_REPOSITORY_SETTING`], which
+//!    every extension DBine installs itself comes from); temp files in the caller's folder and
 //!    encrypted (`temp_file_encryption`: verified to leak plaintext without
 //!    it); a memory limit.
 //! 2. [`attach`]: the file, with `ENCRYPTION_KEY`, under the caller's alias.
@@ -38,6 +40,143 @@ pub(crate) fn redact(e: impl ToString, key: &str) -> String {
 /// A SQL string literal.
 pub(crate) fn lit(s: &str) -> String {
     format!("'{}'", s.replace('\'', "''"))
+}
+
+// ---------------------------------------------------------------------------
+// Where DBine's own DuckDB instances download extensions from
+
+/// The app-wide setting (Settings › General): the repository every
+/// extension DBine installs itself comes from (`httpfs` here, `spatial` and
+/// `excel` for DataFrame SQL, the Python export's `INSTALL`s). Empty or
+/// absent: DuckDB's own. A DuckDB connection has its own option for the
+/// sessions it opens.
+pub(crate) const EXTENSION_REPOSITORY_SETTING: &str = "duckdb.extensionRepository";
+
+/// DuckDB's own repository: what an empty setting means, named in errors.
+pub(crate) const DEFAULT_EXTENSION_REPOSITORY: &str = "http://extensions.duckdb.org";
+
+/// What [`EXTENSION_REPOSITORY_SETTING`] must be.
+pub(crate) const BAD_EXTENSION_REPOSITORY: &str = "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.";
+
+/// Whether `v` is an http(s) address with a host, or an absolute local path
+/// (`/…`, `C:\…`, `\\server\…`), with no control characters. The same rule
+/// as the DuckDB connection's "Repositorio de extensiones" option.
+pub(crate) fn valid_extension_repository(v: &str) -> bool {
+    if v.chars().any(char::is_control) {
+        return false;
+    }
+    let lower = v.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        return !host.is_empty() && !rest.contains(char::is_whitespace);
+    }
+    if v.contains("://") {
+        return false;
+    }
+    let b = v.as_bytes();
+    v.starts_with('/')
+        || v.starts_with("\\\\")
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
+}
+
+/// The setting's value as stored: `None` when empty, a valid value trimmed,
+/// [`BAD_EXTENSION_REPOSITORY`] for anything else (a value that came from
+/// elsewhere, as a synced backup, is checked again where it's used).
+pub(crate) fn extension_repository_of(v: Option<&Value>) -> Result<Option<String>, &'static str> {
+    let Some(v) = v.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let Some(s) = v.as_str().map(str::trim) else {
+        return Err(BAD_EXTENSION_REPOSITORY);
+    };
+    if s.is_empty() {
+        Ok(None)
+    } else if valid_extension_repository(s) {
+        Ok(Some(s.to_string()))
+    } else {
+        Err(BAD_EXTENSION_REPOSITORY)
+    }
+}
+
+/// The statements that point `INSTALL` and DuckDB's automatic installs at
+/// `repo` (checked first), the value as an escaped literal: the two
+/// settings the DuckDB connection's option sets too.
+pub(crate) fn extension_repository_sql(repo: &str) -> Result<String, &'static str> {
+    if !valid_extension_repository(repo) {
+        return Err(BAD_EXTENSION_REPOSITORY);
+    }
+    let lit = lit(repo);
+    Ok(format!(
+        "SET custom_extension_repository = {lit}; SET autoinstall_extension_repository = {lit}"
+    ))
+}
+
+/// The app's state, where [`extension_repository`] reads the setting from
+/// (registered by `AppState::new`; weak, so it never keeps it alive).
+static STORE: std::sync::RwLock<std::sync::Weak<dbine_core::StateStore>> =
+    std::sync::RwLock::new(std::sync::Weak::new());
+
+/// Read [`EXTENSION_REPOSITORY_SETTING`] from `store` from now on.
+pub(crate) fn register_store(store: &std::sync::Arc<dbine_core::StateStore>) {
+    if let Ok(mut s) = STORE.write() {
+        *s = std::sync::Arc::downgrade(store);
+    }
+}
+
+/// The repository set in Settings, read when a DuckDB instance is set up
+/// (so a change applies to the instances opened after it). `Ok(None)`:
+/// DuckDB's own (also with no app state, as in tests).
+pub(crate) fn extension_repository() -> Result<Option<String>, &'static str> {
+    let store = STORE.read().ok().and_then(|s| s.upgrade());
+    let Some(store) = store else {
+        return Ok(None);
+    };
+    extension_repository_of(
+        store
+            .get_setting(EXTENSION_REPOSITORY_SETTING)
+            .ok()
+            .flatten()
+            .as_ref(),
+    )
+}
+
+/// `e` (an extension that couldn't be installed or loaded) with the
+/// repository it was looked for in, so a wrong mirror is obvious.
+pub(crate) fn extension_error(e: &str, repo: Option<&str>) -> String {
+    format!(
+        "{e} (repositorio de extensiones de DuckDB: {})",
+        repo.unwrap_or(DEFAULT_EXTENSION_REPOSITORY)
+    )
+}
+
+/// `LOAD name`, installing it first when it isn't on disk yet, with
+/// `repo` (or DuckDB's own) set as the repository before either. `name` is
+/// one of the callers' constants (`httpfs`, `spatial`, `excel`), never
+/// user text. The error names the repository ([`extension_error`]).
+pub(crate) async fn load_extension_from(
+    s: &mut dyn Session,
+    name: &str,
+    repo: Option<&str>,
+) -> Result<(), String> {
+    if let Some(repo) = repo {
+        let sql = extension_repository_sql(repo).map_err(String::from)?;
+        exec(s, &sql)
+            .await
+            .map_err(|e| extension_error(&e.to_string(), Some(repo)))?;
+    }
+    if exec(s, &format!("LOAD {name}")).await.is_ok() {
+        return Ok(());
+    }
+    exec(s, &format!("INSTALL {name}; LOAD {name}"))
+        .await
+        .map(|_| ())
+        .map_err(|e| extension_error(&e.to_string(), repo))
 }
 
 /// No extension loads or installs by itself (only `httpfs`, explicitly).
@@ -152,13 +291,24 @@ pub(crate) async fn configure_with(
     key: &str,
     memory_limit: &str,
 ) -> Result<(), SetupError> {
+    let repo = extension_repository().map_err(|e| SetupError::Crypto(e.into()))?;
+    configure_from(s, dir, key, memory_limit, repo.as_deref()).await
+}
+
+/// [`configure_with`], `httpfs` installed from `repo` (DuckDB's own when
+/// `None`) when it isn't on disk yet.
+pub(crate) async fn configure_from(
+    s: &mut dyn Session,
+    dir: &Path,
+    key: &str,
+    memory_limit: &str,
+    repo: Option<&str>,
+) -> Result<(), SetupError> {
     let other = |e: CommandError| SetupError::Other(redact(e, key));
     exec(s, NO_EXTENSIONS).await.map_err(other)?;
-    if exec(s, "LOAD httpfs").await.is_err() {
-        exec(s, "INSTALL httpfs; LOAD httpfs")
-            .await
-            .map_err(|e| SetupError::Crypto(redact(e, key)))?;
-    }
+    load_extension_from(s, "httpfs", repo)
+        .await
+        .map_err(|e| SetupError::Crypto(redact(e, key)))?;
     for sql in settings_sql_with(dir, memory_limit) {
         exec(s, &sql).await.map_err(other)?;
     }
@@ -385,5 +535,387 @@ mod tests {
         );
         let e = SetupError::Other("x".into());
         assert_eq!(e.reason(), "x");
+    }
+
+    // -----------------------------------------------------------------------
+    // The extension repository
+
+    use async_trait::async_trait;
+    use dbine_driver::{ColumnInfo, DbObject, ObjectRef};
+
+    /// A session that records what it runs. `LOAD` fails unless the
+    /// extension is `on_disk`; `INSTALL` fails with `install_error`.
+    #[derive(Default)]
+    struct Recorder {
+        ran: Vec<String>,
+        on_disk: bool,
+        install_error: Option<String>,
+    }
+
+    #[async_trait]
+    impl Session for Recorder {
+        async fn server_version(&mut self) -> dbine_driver::Result<String> {
+            unimplemented!()
+        }
+        async fn list_databases(&mut self) -> dbine_driver::Result<Vec<String>> {
+            unimplemented!()
+        }
+        async fn list_objects(&mut self) -> dbine_driver::Result<Vec<DbObject>> {
+            unimplemented!()
+        }
+        async fn columns(&mut self, _: &ObjectRef) -> dbine_driver::Result<Vec<ColumnInfo>> {
+            unimplemented!()
+        }
+        async fn definition(&mut self, _: &ObjectRef) -> dbine_driver::Result<Option<String>> {
+            unimplemented!()
+        }
+        fn browse_query(&self, _: &ObjectRef, _: u32) -> String {
+            unimplemented!()
+        }
+        async fn execute(
+            &mut self,
+            text: &str,
+            _: usize,
+            out: &mut QueryOutcome,
+        ) -> dbine_driver::Result<()> {
+            self.ran.push(text.to_string());
+            if text.starts_with("LOAD ") && !self.on_disk {
+                out.error = Some("Extension not found".into());
+            } else if text.starts_with("INSTALL ") {
+                if let Some(e) = &self.install_error {
+                    out.error = Some(e.clone());
+                } else {
+                    self.on_disk = true;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl Recorder {
+        fn at(&self, starts: &str) -> usize {
+            self.ran
+                .iter()
+                .position(|s| s.starts_with(starts))
+                .unwrap_or_else(|| panic!("no {starts:?} in {:?}", self.ran))
+        }
+    }
+
+    #[test]
+    fn repositories_are_http_addresses_or_full_paths() {
+        for ok in [
+            "https://mirror.example.com/duckdb",
+            "http://10.0.0.5:8080/ext",
+            "HTTPS://Mirror.Example.com",
+            "/srv/duckdb-extensions",
+            "C:\\duckdb\\extensions",
+            "d:/ext",
+            "\\\\server\\share\\ext",
+            "/srv/it's ext",
+        ] {
+            assert!(valid_extension_repository(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "mirror.example.com",
+            "https://",
+            "https:///path",
+            "https://host/a b",
+            "ftp://host/ext",
+            "s3://bucket/ext",
+            "relative/dir",
+            "./ext",
+            "C:relative",
+            "/srv/ext\nSET x = 1",
+            "/srv/ext\u{0}",
+        ] {
+            assert!(!valid_extension_repository(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_setting_is_read_trimmed_and_checked() {
+        use serde_json::json;
+        assert_eq!(extension_repository_of(None), Ok(None));
+        assert_eq!(extension_repository_of(Some(&json!(null))), Ok(None));
+        assert_eq!(extension_repository_of(Some(&json!("  "))), Ok(None));
+        assert_eq!(
+            extension_repository_of(Some(&json!(" https://m.example.com/x "))),
+            Ok(Some("https://m.example.com/x".into()))
+        );
+        for bad in [json!("relative"), json!(7), json!({"x": 1})] {
+            assert_eq!(
+                extension_repository_of(Some(&bad)),
+                Err(BAD_EXTENSION_REPOSITORY),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_repository_is_quoted_as_a_literal() {
+        assert_eq!(
+            extension_repository_sql("https://ext.example.com/duckdb").unwrap(),
+            "SET custom_extension_repository = 'https://ext.example.com/duckdb'; \
+             SET autoinstall_extension_repository = 'https://ext.example.com/duckdb'"
+        );
+        let sql = extension_repository_sql("/srv/it's'; INSTALL evil; --").unwrap();
+        assert_eq!(
+            sql,
+            "SET custom_extension_repository = '/srv/it''s''; INSTALL evil; --'; \
+             SET autoinstall_extension_repository = '/srv/it''s''; INSTALL evil; --'"
+        );
+        // Anything that isn't a repository never reaches SQL.
+        assert_eq!(
+            extension_repository_sql("x'; DROP TABLE t; --"),
+            Err(BAD_EXTENSION_REPOSITORY)
+        );
+        assert_eq!(
+            extension_repository_sql("/srv/x\n'; DROP TABLE t"),
+            Err(BAD_EXTENSION_REPOSITORY)
+        );
+    }
+
+    #[tokio::test]
+    async fn the_results_store_sets_the_repository_before_installing_httpfs() {
+        let mut s = Recorder::default();
+        let dir = Path::new("/tmp/dbine-store");
+        assert!(
+            configure_from(&mut s, dir, "k", MEMORY_LIMIT, Some("/srv/mirror"))
+                .await
+                .is_ok()
+        );
+        let set = s.at("SET custom_extension_repository = '/srv/mirror'");
+        assert!(s.ran[set].contains("SET autoinstall_extension_repository = '/srv/mirror'"));
+        assert!(set < s.at("LOAD httpfs"), "{:?}", s.ran);
+        assert!(s.at("LOAD httpfs") < s.at("INSTALL httpfs"), "{:?}", s.ran);
+        // No extension installs by itself before it either.
+        assert!(s.at("SET autoinstall_known_extensions = false") < set);
+
+        // Without one, DuckDB's own: nothing is set.
+        let mut s = Recorder::default();
+        assert!(configure_from(&mut s, dir, "k", MEMORY_LIMIT, None)
+            .await
+            .is_ok());
+        assert!(
+            !s.ran.iter().any(|q| q.contains("extension_repository")),
+            "{:?}",
+            s.ran
+        );
+        assert!(s.at("INSTALL httpfs") > 0);
+    }
+
+    #[tokio::test]
+    async fn an_install_error_names_the_repository() {
+        let mut s = Recorder {
+            install_error: Some("HTTP 404 Not Found".into()),
+            ..Default::default()
+        };
+        let Err(e) = configure_from(
+            &mut s,
+            Path::new("/tmp/x"),
+            "secretkey",
+            MEMORY_LIMIT,
+            Some("https://mirror.example.com/duckdb"),
+        )
+        .await
+        else {
+            panic!("the install fails");
+        };
+        assert!(matches!(e, SetupError::Crypto(_)));
+        assert_eq!(
+            e.reason(),
+            "HTTP 404 Not Found (repositorio de extensiones de DuckDB: https://mirror.example.com/duckdb)"
+        );
+
+        // DuckDB's own, by its address.
+        let mut s = Recorder {
+            install_error: Some("Could not establish connection".into()),
+            ..Default::default()
+        };
+        let e = load_extension_from(&mut s, "excel", None)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            e,
+            format!(
+                "Could not establish connection (repositorio de extensiones de DuckDB: {DEFAULT_EXTENSION_REPOSITORY})"
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_extension_on_disk_is_loaded_without_installing() {
+        let mut s = Recorder {
+            on_disk: true,
+            ..Default::default()
+        };
+        load_extension_from(&mut s, "spatial", Some("/srv/mirror"))
+            .await
+            .unwrap();
+        assert!(s.at("SET custom_extension_repository") < s.at("LOAD spatial"));
+        assert!(
+            !s.ran.iter().any(|q| q.starts_with("INSTALL")),
+            "{:?}",
+            s.ran
+        );
+    }
+
+    #[tokio::test]
+    async fn dataframe_sql_sets_the_repository_before_installing_its_extension() {
+        use crate::notebook::files::{load_extension_from as files_load, ExtensionUse};
+        for (name, what) in [
+            ("spatial", ExtensionUse::CellSpatial),
+            ("excel", ExtensionUse::ReadWorkbook),
+            ("spatial", ExtensionUse::ReadGeoFiles),
+        ] {
+            let mut s = Recorder::default();
+            files_load(&mut s, name, what, Some("https://m.example.com"))
+                .await
+                .unwrap();
+            let set = s.at("SET custom_extension_repository = 'https://m.example.com'");
+            assert!(set < s.at(&format!("INSTALL {name}")), "{:?}", s.ran);
+
+            let mut s = Recorder {
+                install_error: Some("404".into()),
+                ..Default::default()
+            };
+            let e = files_load(&mut s, name, what, Some("/srv/wrong"))
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                e.contains(&format!("no se pudo cargar la extensión {name} de DuckDB"))
+                    && e.ends_with("404 (repositorio de extensiones de DuckDB: /srv/wrong)"),
+                "{e}"
+            );
+        }
+    }
+
+    // Live, on a real DuckDB: an extension is installed from a local folder
+    // repository, with no network. The folder serves the signed file DuckDB
+    // already keeps on this machine (DuckDB refuses unsigned ones, and
+    // DBine never allows them).
+
+    /// A folder of its own under the system's temp folder.
+    fn temp_dir(what: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let d = std::env::temp_dir().join(format!(
+            "dbine-ext-repo-{what}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn text(v: &Value) -> String {
+        v.as_str().map(String::from).unwrap_or_default()
+    }
+
+    #[tokio::test]
+    async fn an_extension_installs_from_a_local_folder_repository_offline() {
+        let Ok(mut probe) = open_session().await else {
+            eprintln!("skipped: DuckDB isn't available on this machine");
+            return;
+        };
+        // An extension DuckDB keeps on disk already (signed, as downloaded),
+        // its version folder and its platform.
+        let out = exec(
+            probe.as_mut(),
+            "SELECT e.extension_name, e.install_path, v.library_version, p.platform \
+             FROM duckdb_extensions() e, pragma_version() v, pragma_platform() p \
+             WHERE e.installed AND e.install_mode = 'REPOSITORY' \
+             AND e.extension_name IN ('excel', 'httpfs', 'spatial') \
+             ORDER BY e.extension_name LIMIT 1",
+        )
+        .await
+        .expect("the catalog reads");
+        drop(probe);
+        let row = first_row(&out);
+        if row.is_empty() {
+            eprintln!(
+                "skipped: no excel, httpfs or spatial installed from DuckDB's repository on this \
+                 machine, so there's no signed file to serve from a folder offline"
+            );
+            return;
+        }
+        let (name, file, version, platform) =
+            (text(&row[0]), text(&row[1]), text(&row[2]), text(&row[3]));
+        let repo = temp_dir("repo");
+        let ext_dir = temp_dir("installed");
+        let served = repo.join(&version).join(&platform);
+        std::fs::create_dir_all(&served).unwrap();
+        std::fs::copy(&file, served.join(format!("{name}.duckdb_extension"))).unwrap();
+        let repo_text = repo.to_string_lossy().to_string();
+
+        let result = async {
+            let mut s = open_session().await.map_err(|e| e.to_string())?;
+            // An empty extensions folder: the extension isn't there yet.
+            exec(
+                s.as_mut(),
+                &format!(
+                    "SET extension_directory = {}",
+                    lit(&ext_dir.to_string_lossy())
+                ),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            exec(s.as_mut(), NO_EXTENSIONS)
+                .await
+                .map_err(|e| e.to_string())?;
+            load_extension_from(s.as_mut(), &name, Some(&repo_text)).await?;
+            let out = exec(
+                s.as_mut(),
+                &format!(
+                    "SELECT installed_from, loaded FROM duckdb_extensions() WHERE extension_name = {}",
+                    lit(&name)
+                ),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(first_row(&out))
+        }
+        .await;
+
+        // An empty repository: the error names it.
+        let empty = temp_dir("empty");
+        let empty_text = empty.to_string_lossy().to_string();
+        let missing = async {
+            let mut s = open_session().await.map_err(|e| e.to_string())?;
+            exec(
+                s.as_mut(),
+                &format!(
+                    "SET extension_directory = {}",
+                    lit(&temp_dir_in(&empty, "installed").to_string_lossy())
+                ),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            Ok::<_, String>(load_extension_from(s.as_mut(), &name, Some(&empty_text)).await)
+        }
+        .await;
+
+        for d in [&repo, &ext_dir, &empty] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+        let row = result.expect("installs from the folder");
+        assert_eq!(text(&row[0]), repo_text, "{row:?}");
+        assert_eq!(row[1], Value::Bool(true), "{row:?}");
+        let e = missing.expect("a session").expect_err("nothing to install");
+        assert!(
+            e.ends_with(&format!(
+                "(repositorio de extensiones de DuckDB: {empty_text})"
+            )),
+            "{e}"
+        );
+    }
+
+    fn temp_dir_in(parent: &Path, what: &str) -> PathBuf {
+        let d = parent.join(what);
+        std::fs::create_dir_all(&d).unwrap();
+        d
     }
 }

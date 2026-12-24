@@ -23328,5 +23328,7 @@
   "La conexión ya no existe.": "Koneksi sudah tidak ada.",
   "La sentencia ya no devuelve ese resultado.": "Pernyataan tidak lagi menghasilkan hasil tersebut.",
   "No se encontró la sentencia de este resultado.": "Pernyataan untuk hasil ini tidak ditemukan.",
-  "Solo se cuenta el total de una consulta que únicamente lee.": "Total hanya dihitung untuk kueri yang hanya membaca."
+  "Solo se cuenta el total de una consulta que únicamente lee.": "Total hanya dihitung untuk kueri yang hanya membaca.",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Repositori ekstensi DuckDB harus berupa alamat http:// atau https://, atau folder dengan jalur lengkapnya.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (repositori ekstensi DuckDB: {1})"
 }

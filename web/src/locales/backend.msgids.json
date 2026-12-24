@@ -17704,6 +17704,9 @@
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
  ],
+ "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": [
+  "src-tauri/src/local_duckdb.rs"
+ ],
  "El repositorio donde se guarda el snapshot (sys.repositories).": [
   "crates/drivers/postgres/src/backup.rs"
  ],
@@ -73855,6 +73858,9 @@
  ],
  "{0} (repartido: restauralo desde el servidor)": [
   "crates/drivers/sqlserver/src/backup.rs"
+ ],
+ "{0} (repositorio de extensiones de DuckDB: {1})": [
+  "src-tauri/src/local_duckdb.rs"
  ],
  "{0} (sin jobs)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
