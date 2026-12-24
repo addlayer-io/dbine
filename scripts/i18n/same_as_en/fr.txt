@@ -627,3 +627,13 @@ tunnel.json:k8s.namespace
 tunnel.json:k8s.service
 tunnel.json:k8s.pod
 tunnel.json:k8s.deployment
+connection.json:onConnect.placeholder
+connection.json:onConnect.variables
+connection.json:onConnect.templates.cql_use
+connection.json:onConnect.inputs.port
+connection.json:onConnect.inputs.extension
+connection.json:onConnect.inputs.mode
+connection.json:onConnect.inputs.format
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace

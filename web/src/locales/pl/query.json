@@ -184,6 +184,11 @@
       "statement": "Instrukcja {{n}} z {{total}}."
     }
   },
+  "slash": {
+    "explainPrompt": "Wyjaśnij krok po kroku, co robi zapytanie z edytora (lub zaznaczenie).",
+    "fixPrompt": "Ostatnie wykonanie zakończyło się błędem: wyjaśnij przyczynę i zaproponuj poprawione zapytanie.",
+    "noPlan": "Ten silnik nie ma planu wykonania."
+  },
   "prodChip": "PROD",
   "prodChipTip": "Połączenie produkcyjne: DBine prosi o potwierdzenie przed wykonaniem zmiany",
   "checkSyntax": "Sprawdź składnię",

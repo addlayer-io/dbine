@@ -154,6 +154,11 @@
       "statement": "{{total}}개 중 {{n}}번째 문입니다."
     }
   },
+  "slash": {
+    "explainPrompt": "편집기의 쿼리(또는 선택 영역)가 하는 일을 단계별로 설명해 주세요.",
+    "fixPrompt": "마지막 실행에서 오류가 발생했습니다. 원인을 설명하고 수정된 쿼리를 제안해 주세요.",
+    "noPlan": "이 엔진에는 실행 계획이 없습니다."
+  },
   "prodChip": "PROD",
   "prodChipTip": "프로덕션 연결: 변경을 실행하기 전에 DBine이 확인을 요청합니다",
   "checkSyntax": "구문 검사",

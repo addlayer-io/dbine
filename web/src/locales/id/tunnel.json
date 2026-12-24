@@ -47,7 +47,8 @@
     "ssl": "SSL/TLS",
     "advanced": "Lanjutan",
     "empty": "Mesin ini tidak memiliki opsi di sini.",
-    "network": "Terowongan"
+    "network": "Terowongan",
+    "onConnect": "Saat terhubung"
   },
   "profiles": {
     "nav": "Profil SSH",

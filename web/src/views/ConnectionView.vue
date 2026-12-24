@@ -19,6 +19,9 @@ import K8sForwardSection from '../components/K8sForwardSection.vue';
 import { K8S_EMPTY, SSM_EMPTY, exclusive, readK8s, readSsm, writeK8s, writeSsm, type K8sValues, type SsmValues } from '../composables/networkForward';
 import { forwardsApi, type NetworkTools } from '../api/forwards';
 import SecretSourcePicker from '../components/SecretSourcePicker.vue';
+import OnConnectSection from '../components/OnConnectSection.vue';
+import { draftForVar, fieldOf, missingForVar, readOnConnect, variablesOf, writeOnConnect, type OnConnectState } from '../composables/onConnect';
+import { askApproveOnConnect, askOnConnectValues } from '../composables/onConnectDialogs';
 import { draftFrom, isExternal, missingInputs, readSources, sourceFrom, tokenKey, typedTokens, userFromSource, writeSources, type SourceDraft } from '../composables/secretSources';
 import { askApproveSecretSource } from '../composables/secretSourceApproval';
 import { askMasterPassword, unlockOf } from '../composables/secretSourceUnlock';
@@ -125,8 +128,12 @@ watch(() => ssm.value.enabled || k8s.value.enabled, async (on) => {
 /** Engines reached over the network (a server host, not a file): they can use a tunnel. */
 const networked = computed(() => driver.value?.fields.some((f) => f.key === 'host' && f.kind.type !== 'file') ?? false);
 
-// -- tabs: General, SSH, SSL, Advanced (the driver says where each field goes) --
-type Section = 'general' | 'ssh' | 'ssl' | 'advanced';
+/** The "On connect" tab: statements every new session runs first, and where
+ *  each `${NAME}` takes its value (docs/connections.md#on-connect). */
+const onConnect = ref<OnConnectState>({ text: '', drafts: {}, typed: {} });
+
+// -- tabs: General, SSH, SSL, Advanced, On connect (the driver says where each field goes) --
+type Section = 'general' | 'ssh' | 'ssl' | 'advanced' | 'onConnect';
 const section = ref<Section>('general');
 const sectionOf = (f: Field): Section => f.section ?? 'general';
 /** A field applies given the others' values (its `when`). */
@@ -164,12 +171,15 @@ const sections = computed<Section[]>(() => {
   if (networked.value) out.push('ssh');
   if (driver.value?.fields.some((f) => sectionOf(f) === 'ssl')) out.push('ssl');
   if (driver.value?.fields.some((f) => sectionOf(f) === 'advanced')) out.push('advanced');
+  // Engines that keep a session between statements.
+  if (driver.value?.on_connect) out.push('onConnect');
   return out;
 });
 /** A tab with something turned on (the tunnel, TLS…): a dot on its name. */
 function sectionOn(s: Section): boolean {
   if (s === 'ssh') return ssh.value.enabled || ssm.value.enabled || k8s.value.enabled;
   if (s === 'general') return false;
+  if (s === 'onConnect') return !!onConnect.value.text.trim();
   return fieldsIn(s).some((f) => (f.kind.type === 'bool' ? values[f.key] === true : String(values[f.key] ?? '') !== '' && String(values[f.key]) !== f.default));
 }
 /** The connection this new form is a copy of ("Duplicar conexión"): the
@@ -268,6 +278,13 @@ function pick(d: DriverInfo, existing: SavedConnection | null = null) {
   for (const k of Object.keys(drafts)) delete drafts[k];
   for (const f of d.fields.filter((f) => f.secret)) drafts[f.key] = draftFrom(sources[f.key], f.key === 'password' && !!existing && !existing.save_password);
   for (const k of ['ssh.password', 'ssh.passphrase']) drafts[k] = draftFrom(sources[k]);
+  // A copy keeps the text and how each variable is read, not the values.
+  const oc = readOnConnect(existing?.config.options);
+  onConnect.value = {
+    text: oc.text,
+    drafts: Object.fromEntries(variablesOf(oc.text).map((n) => [n, draftForVar(oc.vars[n], sources[fieldOf(n)])])),
+    typed: {},
+  };
   ssh.value = {
     ...SSH_EMPTY,
     enabled: o['ssh.enabled'] === 'true', profile: o['ssh.profile'] ?? '', byAlias: !!o['ssh.alias'], alias: o['ssh.alias'] ?? '', host: o['ssh.host'] ?? '', port: o['ssh.port'] ?? '', user: o['ssh.user'] ?? '',
@@ -373,6 +390,7 @@ function buildConfig(): ConnectionConfig {
     writeK8s(k8s.value, cfg.options);
   }
   if (tlsPin.value.trim()) cfg.options.tls_pin = tlsPin.value.trim();
+  if (d.on_connect) writeOnConnect(cfg.options, sources, onConnect.value.text, onConnect.value.drafts, onConnect.value.typed);
   writeSources(cfg.options, sources);
   return cfg;
 }
@@ -434,6 +452,15 @@ const missing = computed(() => {
   }
   if (networked.value && ssm.value.enabled && !ssm.value.target.trim()) out.push({ label: t('tunnel:ssm.target'), section: 'ssh' });
   if (networked.value && k8s.value.enabled && !k8s.value.name.trim()) out.push({ label: t('tunnel:k8s.name'), section: 'ssh' });
+  // The "On connect" variables' sources.
+  if (driver.value?.on_connect) {
+    for (const n of variablesOf(onConnect.value.text)) {
+      for (const k of missingForVar(onConnect.value.drafts[n])) {
+        const what = k === 'env_name' ? t('connection:onConnect.envName') : t(`connection:source.input.${k}`);
+        out.push({ label: `\${${n}} · ${what}`, section: 'onConnect' });
+      }
+    }
+  }
   return out;
 });
 
@@ -455,6 +482,11 @@ async function test() {
     // A field's source came from outside and isn't confirmed: show it, and
     // test again if the user confirms it.
     if (await askApproveSecretSource(e)) {
+      testing.value = false;
+      return test();
+    }
+    // The "On connect" setup came from outside, or asks values: confirm or type them, and test again.
+    if (await askApproveOnConnect(e) || await askOnConnectValues(e)) {
       testing.value = false;
       return test();
     }
@@ -690,7 +722,16 @@ function selectOptions(f: Field): [string, string][] {
             <div style="font-size: 12px; line-height: 1.5; color: var(--nm-text-dim); margin-top: 4px">{{ $t('format:connection.help') }}</div>
           </el-form-item>
         </template>
-        <template v-if="section === 'ssh'">
+        <OnConnectSection
+          v-if="section === 'onConnect' && driver"
+          v-model="onConnect"
+          :driver="driver"
+          :connection-id="editing?.id ?? null"
+          :duplicate-of="duplicateOf"
+          :editing="!!editing"
+          :read-only="values.read_only === true"
+        />
+        <template v-else-if="section === 'ssh'">
           <SshTunnelSection v-model="ssh" :editing="!!editing" :drafts="drafts" :connection-id="editing?.id ?? null" :duplicate-of="duplicateOf" :driver="driver?.id ?? ''" />
           <SsmForwardSection v-model="ssm" :host="String(values.host ?? '')" :port="String(values.port || driver?.default_port || '')" :tools="networkTools" />
           <K8sForwardSection v-model="k8s" :port="String(values.port || driver?.default_port || '')" :tools="networkTools" />

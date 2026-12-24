@@ -6,6 +6,7 @@ import { api, errorDetail, errorKind, errorMessage } from '../api/client';
 import { askRunProxyCommand, askTrustSshHost } from '../composables/sshTrust';
 import { askAllowLegacyTls } from '../composables/legacyTls';
 import { askApproveSecretSource } from '../composables/secretSourceApproval';
+import { askApproveOnConnect, askOnConnectValues } from '../composables/onConnectDialogs';
 import { askMasterPassword, unlockOf } from '../composables/secretSourceUnlock';
 import type { ColumnInfo, ConnectDetail, ConnectionFolder, DbObject, DriverInfo, KeyEntry, ObjectQuery, Permissions, SavedConnection, SavedQuery, SchemaInfo } from '../api/types';
 import { hasOtherKinds, LatestRead, readOtherKinds, type OtherKinds } from '../composables/keyKinds';
@@ -459,6 +460,10 @@ export const useConnectionsStore = defineStore('connections', {
         // import, a restored backup): the user sees exactly what would run
         // and, if they confirm it, it connects again.
         if (await askApproveSecretSource(e)) return this.openConnection(id, password);
+        // Its "On connect" setup came from outside this computer, or uses
+        // variables asked every time: confirm it, or type them, and again.
+        if (await askApproveOnConnect(e)) return this.openConnection(id, password);
+        if (await askOnConnectValues(e)) return this.openConnection(id, password);
         // A KeePass / Zoho Vault master password set to "ask": the backend
         // keeps what's typed in memory for this run, and it connects again.
         const unlock = unlockOf(e);

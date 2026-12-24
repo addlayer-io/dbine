@@ -65,6 +65,14 @@
     "acceptAll": "Terima semua",
     "rejectAll": "Tolak semua"
   },
+  "slash": {
+    "ai": "Buat kueri dengan AI: /ai dan apa yang Anda butuhkan",
+    "explain": "Jelaskan kueri di editor",
+    "fix": "Perbaiki kesalahan terakhir",
+    "optimize": "Optimalkan kueri",
+    "format": "Format kueri",
+    "plan": "Lihat rencana eksekusi"
+  },
   "star": {
     "expand": "Perluas kolom"
   },

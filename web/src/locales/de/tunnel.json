@@ -48,7 +48,8 @@
     "ssl": "SSL/TLS",
     "advanced": "Erweitert",
     "empty": "Diese Engine hat hier keine Optionen.",
-    "network": "Tunnel"
+    "network": "Tunnel",
+    "onConnect": "Beim Verbinden"
   },
   "profiles": {
     "nav": "SSH-Profile",

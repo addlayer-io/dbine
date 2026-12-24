@@ -47,7 +47,8 @@
     "ssl": "SSL/TLS",
     "advanced": "고급",
     "empty": "이 엔진에는 여기에 옵션이 없습니다.",
-    "network": "터널"
+    "network": "터널",
+    "onConnect": "연결 시"
   },
   "profiles": {
     "nav": "SSH 프로필",

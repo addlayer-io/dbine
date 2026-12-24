@@ -50,6 +50,7 @@
       "gotoLine": "줄로 이동…",
       "autocomplete": "자동 완성 제안",
       "toggleVim": "Vim 모드 켜기 또는 끄기",
+      "slashMenu": "“/” 명령 메뉴(AI, 설명, 수정…)",
       "pastePlain": "서식 없이 붙여넣기",
       "checkSyntax": "구문 검사"
     },

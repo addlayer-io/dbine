@@ -404,6 +404,24 @@ step names.
 `DBINE_AI_LIVE_MODEL=<an Ollama model> cargo test -p dbine ai_task_live --
 --ignored --nocapture` tries the prompts against a real local model.
 
+## Slash commands in the editor
+
+In a query tab, typing `/` and a letter at the start of an empty line opens a menu of commands; **⌘K** (Ctrl+K) opens the same menu on any engine without typing a symbol.
+
+| Command | What it does |
+|---|---|
+| `/ai <request>` | Opens the AI panel and sends the request with the editor's context (as if typed in the chat). Enter on the line sends it |
+| `/explain` | Asks the AI to explain the editor's query (or the selection) |
+| `/fix` | Asks the AI to explain the last run's error and propose the corrected query |
+| `/optimize` | Opens the query optimizer on the selection or the statement at the cursor |
+| `/format` | Formats the query (⇧⌥F) |
+| `/plan` | Runs the estimated plan (⌘L) |
+
+- **The AI's answers are proposals:** `/ai`, `/explain` and `/fix` use the chat, with its approval rules (see "Main rule" above); nothing runs by itself. They use the model chosen in Settings › AI assistant, and send what the chat sends.
+- **The command's line is removed** from the text when it runs.
+- **It never fires inside code:** the menu opens only for `/` plus a letter alone on the line, so division, comments and a lone `/` are left alone. The engines whose consoles start lines with a slash (Elasticsearch, OpenSearch, Solr, Qdrant, Chroma, Pinecone, CouchDB, Milvus, Faiss) and Oracle (where a lone `/` runs the buffer) don't have the typed menu; ⌘K is not available there either, use the AI panel (⌘I).
+- Query tabs only: not in opened files or other editors.
+
 ## Fixing a failed query
 
 When a query fails, the **Messages** tab of its results shows **Analizar con

@@ -49,7 +49,8 @@
     "ssl": "SSL/TLS",
     "advanced": "Avanzate",
     "empty": "Questo motore non ha opzioni qui.",
-    "network": "Tunnel"
+    "network": "Tunnel",
+    "onConnect": "Alla connessione"
   },
   "profiles": {
     "nav": "Profili SSH",

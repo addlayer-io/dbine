@@ -45989,6 +45989,12 @@
  "Se conserva": [
   "crates/drivers/mysql/src/jobs/events.rs"
  ],
+ "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": [
+  "crates/drivers/mysql/src/session.rs",
+  "crates/drivers/neo4j/src/lib.rs",
+  "crates/drivers/oracle/src/lib.rs",
+  "crates/drivers/sqlserver/src/lib.rs"
+ ],
  "Se crea el índice primario, para poder consultar la colección sin otros índices.": [
   "crates/dbine-schema/src/dialect/couchbase.rs"
  ],
@@ -58718,6 +58724,9 @@
  "completados": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
+ "completá al menos un campo": [
+  "src-tauri/src/on_connect/templates.rs"
+ ],
  "completá el nombre y el email": [
   "src-tauri/src/commands/projects.rs"
  ],
@@ -58832,6 +58841,9 @@
  ],
  "conexión de DBine": [
   "crates/drivers/sqlite/src/settings.rs"
+ ],
+ "conexión de solo lectura: la configuración al conectar solo puede tener sentencias de sesión (SET, USE, ALTER SESSION, ATTACH … READ_ONLY…); se bloqueó la sentencia {0} («{1}»)": [
+  "src-tauri/src/on_connect/mod.rs"
  ],
  "conexión inexistente": [
   "src-tauri/src/commands/compare.rs",
@@ -60461,6 +60473,9 @@
  "el filtro tiene un texto, un nombre entre comillas o un comentario sin cerrar": [
   "crates/drivers/bigquery/src/transfer.rs"
  ],
+ "el formato de fecha es mdy, dmy, ymd, ydm, myd o dym": [
+  "src-tauri/src/on_connect/templates.rs"
+ ],
  "el gráfico agrupa en el servidor una consulta con un solo EVALUATE": [
   "crates/drivers/powerbi/src/dax/aggregate.rs"
  ],
@@ -61660,6 +61675,15 @@
  "el valor binario no es texto UTF-8": [
   "crates/drivers/ksqldb/src/transfer.rs"
  ],
+ "el valor de ${raw:{0}} solo puede tener letras, números, _ y . (un valor con otros caracteres va como ${{1}}, entre comillas)": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "el valor de ${{0}} no se pudo escribir: {1}": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "el valor de ${{0}} tiene un carácter nulo, que no se puede escribir en una sentencia": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
  "el valor de 1Password es demasiado largo": [
   "src-tauri/src/secret_sources/onepassword.rs"
  ],
@@ -61683,6 +61707,9 @@
  ],
  "el valor editado no es un nodo o relación en JSON": [
   "crates/drivers/neo4j/src/ddl.rs"
+ ],
+ "el valor es earliest o latest": [
+  "src-tauri/src/on_connect/templates.rs"
  ],
  "el valor está vacío": [
   "src-tauri/src/secret_sources/mod.rs"
@@ -65940,6 +65967,9 @@
  "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": [
   "src-tauri/src/mcp/tools.rs"
  ],
+ "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": [
+  "src-tauri/src/error.rs"
+ ],
  "la conexión «{0}» tiene el nivel «{1}» por MCP y {2} necesita «{3}». El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.": [
   "src-tauri/src/mcp/tools.rs"
  ],
@@ -65948,6 +65978,9 @@
  ],
  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": [
   "src-tauri/src/mcp/write.rs"
+ ],
+ "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": [
+  "src-tauri/src/error.rs"
  ],
  "la conexión «{0}» toma un secreto ({1}) de un origen que todavía no se confirmó en esta computadora: abrila en DBine para revisarlo": [
   "src-tauri/src/error.rs"
@@ -65958,6 +65991,15 @@
  ],
  "la configuración (SET -v)": [
   "crates/drivers/odbc/src/settings/hadoop.rs"
+ ],
+ "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": [
+  "src-tauri/src/on_connect/mod.rs"
+ ],
+ "la configuración al conectar no se pudo leer: {0}": [
+  "src-tauri/src/on_connect/mod.rs"
+ ],
+ "la configuración al conectar tiene más de {0} KB": [
+  "src-tauri/src/on_connect/commands.rs"
  ],
  "la configuración de HeavyDB (heavy.conf o las opciones de heavydb) no se lee por SQL": [
   "crates/drivers/odbc/src/settings/mod.rs"
@@ -67088,6 +67130,18 @@
  "la validación {0} no tiene función": [
   "crates/drivers/couchdb/src/ddl.rs"
  ],
+ "la variable ${{0}} no tiene definido de dónde sale su valor": [
+  "src-tauri/src/on_connect/mod.rs"
+ ],
+ "la variable ${{0}} no tiene un valor guardado: escribilo en «Al conectar» de la conexión": [
+  "src-tauri/src/on_connect/mod.rs"
+ ],
+ "la variable ${{0}} no tiene valor": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
+ "la variable ${{0}} toma su valor de la variable de entorno {1}, que no está definida": [
+  "src-tauri/src/on_connect/mod.rs"
+ ],
  "la variable «{0}» de Conjur no es texto": [
   "src-tauri/src/secret_sources/cyberark.rs"
  ],
@@ -67384,6 +67438,9 @@
  ],
  "las transacciones (MON$TRANSACTIONS)": [
   "crates/drivers/firebird/src/monitor.rs"
+ ],
+ "las variables de la configuración al conectar no se pudieron leer: {0}": [
+  "src-tauri/src/on_connect/mod.rs"
  ],
  "las variables del servidor": [
   "crates/drivers/mysql/src/settings/mysql.rs",
@@ -68689,10 +68746,12 @@
  ],
  "no hay driver '{0}'": [
   "crates/dbine-drivers/src/lib.rs",
+  "src-tauri/src/commands/connections.rs",
   "src-tauri/src/commands/data_compare.rs",
   "src-tauri/src/commands/row_cap.rs",
   "src-tauri/src/commands/security.rs",
-  "src-tauri/src/commands/whole_result.rs"
+  "src-tauri/src/commands/whole_result.rs",
+  "src-tauri/src/on_connect/mod.rs"
  ],
  "no hay jobs en el workspace que este usuario pueda ver": [
   "crates/drivers/databricks/src/jobs.rs"
@@ -68773,6 +68832,9 @@
  ],
  "no hay una entrada «{0}» en la base de KeePass (parecidas: {1})": [
   "src-tauri/src/secret_sources/keepass.rs"
+ ],
+ "no hay una plantilla «{0}» para {1}": [
+  "src-tauri/src/on_connect/templates.rs"
  ],
  "no instalado": [
   "crates/dbine-ai/src/detect.rs"
@@ -73504,6 +73566,9 @@
  "una unión no tiene columnas: arrastrá una columna sobre otra para unirlas": [
   "src-tauri/src/commands/query_builder.rs"
  ],
+ "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
  "una vista materializada depende de su consulta: se copiaría su resultado, no la vista": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
@@ -73715,6 +73780,9 @@
  ],
  "varchar({0}) supera los 4000 bytes de VARCHAR2: se usa CLOB.": [
   "crates/dbine-schema/src/dialect/oracle.rs"
+ ],
+ "variable ${{0}} de la configuración al conectar": [
+  "src-tauri/src/secret_sources/mod.rs"
  ],
  "variables de entorno": [
   "crates/drivers/powerbi/src/auth/service.rs",
@@ -74463,6 +74531,9 @@
  "{0} está activo": [
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
+ "{0} está entre comillas: escribilo fuera de ellas, el valor se escribe como texto entre comillas": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
  "{0} está fuera del rango de Date": [
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
@@ -74754,6 +74825,9 @@
  "{0} no es una tabla": [
   "crates/drivers/postgres/src/clone.rs"
  ],
+ "{0} no es una variable válida: el nombre lleva letras, números y _, y empieza con una letra": [
+  "src-tauri/src/on_connect/text.rs"
+ ],
  "{0} no escribe datos desde un notebook": [
   "src-tauri/src/notebook/write.rs"
  ],
@@ -74869,6 +74943,9 @@
  ],
  "{0} no lleva el parámetro «{1}»{2}": [
   "crates/drivers/lancedb/src/index.rs"
+ ],
+ "{0} no mantiene una sesión entre sentencias: no tiene configuración al conectar": [
+  "src-tauri/src/on_connect/commands.rs"
  ],
  "{0} no modifica las propiedades de una base": [
   "crates/drivers/odbc/src/properties.rs"
@@ -78526,6 +78603,12 @@
  "«{0}» no es un nombre de usuario válido para la autenticación básica": [
   "crates/drivers/solr/src/security.rs"
  ],
+ "«{0}» no es un nombre de variable válido": [
+  "src-tauri/src/on_connect/commands.rs"
+ ],
+ "«{0}» no es un nombre de variable válido: letras, números y _, empezando con una letra": [
+  "src-tauri/src/on_connect/templates.rs"
+ ],
  "«{0}» no es un nombre de variable: quedó afuera.": [
   "crates/drivers/mysql/src/settings/mysql.rs",
   "crates/drivers/mysql/src/settings/olap.rs",
@@ -78537,6 +78620,9 @@
  ],
  "«{0}» no es un nombre de índice": [
   "crates/drivers/elasticsearch/src/ddl.rs"
+ ],
+ "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": [
+  "src-tauri/src/on_connect/templates.rs"
  ],
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
@@ -78588,6 +78674,9 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
   "crates/drivers/lancedb/src/arrow_cells.rs"
+ ],
+ "«{0}» no es un número entero": [
+  "src-tauri/src/on_connect/templates.rs"
  ],
  "«{0}» no es un número válido para un parámetro del índice vectorial": [
   "crates/drivers/mysql/src/vectors.rs"
@@ -79486,6 +79575,9 @@
  ],
  "«{0}» no sirve como nombre nuevo del namespace: no puede estar vacío, ser __default__ ni el mismo.": [
   "crates/drivers/pinecone/src/rename.rs"
+ ],
+ "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": [
+  "src-tauri/src/on_connect/templates.rs"
  ],
  "«{0}» no son índices de algoritmo de Ahnlich: kdtree, hnsw o hnsw {distance: cosine, …}.": [
   "crates/drivers/ahnlich/src/ai/edit.rs"

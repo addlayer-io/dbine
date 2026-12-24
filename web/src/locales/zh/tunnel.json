@@ -47,7 +47,8 @@
     "ssl": "SSL/TLS",
     "advanced": "高级",
     "empty": "此引擎在这里没有选项。",
-    "network": "隧道"
+    "network": "隧道",
+    "onConnect": "连接时"
   },
   "profiles": {
     "nav": "SSH 配置文件",

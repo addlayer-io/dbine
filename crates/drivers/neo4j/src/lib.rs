@@ -578,6 +578,7 @@ impl GraphDriver {
             manual: false,
             interrupted: Arc::default(),
             line_base: 0,
+            setup: cfg.option(SESSION_SETUP) == Some("true"),
         };
         if self.flavor == Flavor::Memgraph && !s.db.is_empty() && s.db != MEMGRAPH_DEFAULT_DB {
             let q = format!("USE DATABASE {}", cypher::ident(&s.db));
@@ -628,7 +629,17 @@ pub struct GraphSession {
     /// itself (`Whole`), so its notifications carry their script line;
     /// 0 otherwise (the app moves them).
     line_base: u32,
+    /// The app ran statements of its own when it opened the session (its
+    /// "on connect" setup). Memgraph keeps `USE DATABASE` on the server
+    /// connection, so there a connection out of step fails the session
+    /// instead of being replaced ([`GraphSession::replace_dirty`]): the app
+    /// opens the next one and runs the setup there.
+    setup: bool,
 }
+
+/// The connection option the app sets on a session it runs an "on connect"
+/// setup in ([`GraphSession::setup`]).
+const SESSION_SETUP: &str = "session_setup";
 
 /// What a statement returned, besides its rows.
 #[derive(Default)]
@@ -1133,13 +1144,30 @@ impl GraphSession {
         if !self.dirty {
             return Ok(());
         }
+        self.replace_dirty().await?;
+        if std::mem::take(&mut self.tx) {
+            return Err(Error::Query("La transacción abierta se perdió al reiniciar la conexión: sus cambios no se guardaron.".into()));
+        }
+        Ok(())
+    }
+
+    /// A new Bolt connection in place of one left out of step (`dirty`).
+    /// What the session chose stays on this side (`db`, `:param`), except
+    /// Memgraph's database: with an "on connect" setup there, a connection
+    /// error instead, so the app replaces the session and runs it again.
+    pub(crate) async fn replace_dirty(&mut self) -> Result<()> {
+        if !self.dirty {
+            return Ok(());
+        }
+        if self.setup && self.flavor == Flavor::Memgraph {
+            return Err(Error::Connect(
+                "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.".into(),
+            ));
+        }
         if let (Transport::Bolt(_), Some(t)) = (&self.transport, &self.target) {
             self.transport = Transport::Bolt(Conn::open(t, USER_AGENT).await?);
         }
         self.dirty = false;
-        if std::mem::take(&mut self.tx) {
-            return Err(Error::Query("La transacción abierta se perdió al reiniciar la conexión: sus cambios no se guardaron.".into()));
-        }
         Ok(())
     }
 

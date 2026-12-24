@@ -50,7 +50,8 @@
     "ssl": "SSL/TLS",
     "advanced": "Zaawansowane",
     "empty": "Ten silnik nie ma tutaj opcji.",
-    "network": "Tunel"
+    "network": "Tunel",
+    "onConnect": "Przy połączeniu"
   },
   "profiles": {
     "nav": "Profile SSH",

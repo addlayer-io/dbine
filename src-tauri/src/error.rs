@@ -96,6 +96,20 @@ pub enum CommandError {
     /// `unlock_secret_source` and retries. MCP and the phone get the message.
     #[error("la conexión «{}» necesita la contraseña maestra del origen de «{}»: conectala en DBine para escribirla", .0.connection_name, .0.field_label)]
     SecretSourceUnlock(Box<crate::secret_sources::Unlock>),
+
+    /// The connection's "On connect" setup came from outside this computer
+    /// (sync, import) or changed there, and wasn't confirmed: the UI shows
+    /// `on_connect` (the exact text and how each variable is read), and if the
+    /// user confirms it (`approve_on_connect`) it retries. The message (all
+    /// MCP and the phone get) never has the text.
+    #[error("la conexión «{}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla", .0.connection_name)]
+    OnConnectApproval(Box<crate::on_connect::Approval>),
+
+    /// The setup uses variables asked when connecting that have no value
+    /// yet this run: the UI asks (`ask`), answers with
+    /// `set_on_connect_values` and retries. MCP and the phone get the message.
+    #[error("la conexión «{}» pide valores para su configuración al conectar ({}): conectala en DBine para escribirlos", .0.connection_name, .0.names.join(", "))]
+    OnConnectValues(Box<crate::on_connect::Ask>),
 }
 
 impl CommandError {
@@ -121,6 +135,8 @@ impl CommandError {
             Self::SecretSource(_) => "secret_source",
             Self::SecretSourceApproval(_) => "secret_source_approval",
             Self::SecretSourceUnlock(_) => "secret_source_unlock",
+            Self::OnConnectApproval(_) => "on_connect_approval",
+            Self::OnConnectValues(_) => "on_connect_values",
         }
     }
 }
@@ -137,6 +153,8 @@ impl Serialize for CommandError {
         match self {
             Self::SecretSourceApproval(a) => s.serialize_field("approval", a)?,
             Self::SecretSourceUnlock(u) => s.serialize_field("unlock", u)?,
+            Self::OnConnectApproval(a) => s.serialize_field("on_connect", a)?,
+            Self::OnConnectValues(a) => s.serialize_field("ask", a)?,
             Self::SshProxyCommand { alias, command } => s.serialize_field(
                 "proxy",
                 &serde_json::json!({ "alias": alias, "command": command }),

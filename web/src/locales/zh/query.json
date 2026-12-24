@@ -154,6 +154,11 @@
       "statement": "第 {{n}} 条语句，共 {{total}} 条。"
     }
   },
+  "slash": {
+    "explainPrompt": "请逐步解释编辑器中的查询（或所选内容）的作用。",
+    "fixPrompt": "上次执行出错了：请解释原因，并给出修正后的查询。",
+    "noPlan": "此引擎没有执行计划。"
+  },
   "prodChip": "PROD",
   "prodChipTip": "生产连接：DBine 会在执行更改前请求确认",
   "checkSyntax": "检查语法",

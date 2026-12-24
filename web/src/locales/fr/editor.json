@@ -67,6 +67,14 @@
     "acceptAll": "Tout accepter",
     "rejectAll": "Tout rejeter"
   },
+  "slash": {
+    "ai": "Générer une requête avec l'IA : /ai et ce dont vous avez besoin",
+    "explain": "Expliquer la requête de l'éditeur",
+    "fix": "Corriger la dernière erreur",
+    "optimize": "Optimiser la requête",
+    "format": "Formater la requête",
+    "plan": "Voir le plan d'exécution"
+  },
   "star": {
     "expand": "Développer les colonnes"
   },

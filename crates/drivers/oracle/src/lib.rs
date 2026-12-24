@@ -982,6 +982,7 @@ impl Driver for OracleDriver {
             metadata_ready: false,
             last_os: None,
             profiler: None,
+            setup: cfg.option(SESSION_SETUP) == Some("true"),
         }))
     }
 }
@@ -1052,7 +1053,16 @@ struct OracleSession {
     last_os: Option<(f64, f64)>,
     /// The running profiler, if any.
     profiler: Option<profiler::State>,
+    /// The app ran statements of its own when it opened the session (its
+    /// "on connect" setup: ALTER SESSION…). A new connection wouldn't have
+    /// them, so a killed one fails the session instead of being replaced
+    /// here: the app opens the next one and runs the setup there.
+    setup: bool,
 }
+
+/// The connection option the app sets on a session it runs an "on connect"
+/// setup in ([`OracleSession::setup`]).
+const SESSION_SETUP: &str = "session_setup";
 
 impl OracleSession {
     /// Run `f` with the connection on a blocking thread, first replacing a
@@ -1062,6 +1072,11 @@ impl OracleSession {
         T: Send + 'static,
         F: FnOnce(&Connection) -> Result<T> + Send + 'static,
     {
+        if self.setup && self.shared.killed.load(Ordering::SeqCst) {
+            return Err(Error::Connect(
+                "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.".into(),
+            ));
+        }
         let shared = self.shared.clone();
         let config = self.config.clone();
         let schema = self.schema.clone();

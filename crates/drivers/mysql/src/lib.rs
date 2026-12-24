@@ -945,6 +945,7 @@ impl Driver for MySqlDriver {
             }
         }
         let mut session = MySqlSession::new(conn, opts, self.product, db);
+        session.setup = cfg.option(session::SESSION_SETUP) == Some("true");
         // Before any statement of the user's: read later, it would reset
         // their FOUND_ROWS(), ROW_COUNT() and warnings.
         session.read_string_modes().await;

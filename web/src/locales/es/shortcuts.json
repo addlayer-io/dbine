@@ -51,7 +51,8 @@
       "find": "Buscar y reemplazar",
       "gotoLine": "Ir a la línea…",
       "autocomplete": "Sugerencias de autocompletado",
-      "toggleVim": "Activar o desactivar el modo Vim"
+      "toggleVim": "Activar o desactivar el modo Vim",
+      "slashMenu": "Menú de comandos “/” (IA, explicar, corregir…)"
     },
     "results": {
       "export": "Exportar los resultados…",

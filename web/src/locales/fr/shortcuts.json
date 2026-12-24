@@ -50,6 +50,7 @@
       "gotoLine": "Aller à la ligne…",
       "autocomplete": "Suggestions d'autocomplétion",
       "toggleVim": "Activer ou désactiver le mode Vim",
+      "slashMenu": "Menu de commandes « / » (IA, expliquer, corriger…)",
       "pastePlain": "Coller sans mise en forme",
       "checkSyntax": "Vérifier la syntaxe"
     },

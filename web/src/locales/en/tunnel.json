@@ -49,7 +49,8 @@
     "ssl": "SSL/TLS",
     "advanced": "Advanced",
     "empty": "This engine has no options here.",
-    "network": "Tunnel"
+    "network": "Tunnel",
+    "onConnect": "On connect"
   },
   "profiles": {
     "nav": "SSH profiles",

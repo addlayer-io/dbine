@@ -65,6 +65,14 @@
     "acceptAll": "모두 수락",
     "rejectAll": "모두 거부"
   },
+  "slash": {
+    "ai": "AI로 쿼리 생성: /ai와 필요한 내용",
+    "explain": "편집기 쿼리 설명",
+    "fix": "마지막 오류 수정",
+    "optimize": "쿼리 최적화",
+    "format": "쿼리 서식 지정",
+    "plan": "실행 계획 보기"
+  },
   "star": {
     "expand": "열 확장"
   },

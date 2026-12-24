@@ -156,3 +156,7 @@ tunnel.json:k8s.title
 tunnel.json:k8s.service
 tunnel.json:k8s.pod
 tunnel.json:k8s.deployment
+connection.json:onConnect.placeholder
+connection.json:onConnect.inputs.warehouse
+connection.json:onConnect.inputs.dataset
+connection.json:onConnect.inputs.keyspace
