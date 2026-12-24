@@ -165,6 +165,11 @@
       "statement": "Statement {{n}} of {{total}}."
     }
   },
+  "slash": {
+    "explainPrompt": "Explain what the editor query (or the selection) does, step by step.",
+    "fixPrompt": "The last run failed: explain the cause and suggest the corrected query.",
+    "noPlan": "This engine has no execution plan."
+  },
   "prodChip": "PROD",
   "prodChipTip": "Production connection: DBine asks for confirmation before running a change",
   "checkSyntax": "Check syntax",

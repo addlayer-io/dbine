@@ -50,6 +50,7 @@
       "gotoLine": "Przejdź do wiersza…",
       "autocomplete": "Podpowiedzi autouzupełniania",
       "toggleVim": "Włącz lub wyłącz tryb Vim",
+      "slashMenu": "Menu poleceń „/” (AI, wyjaśnij, napraw…)",
       "pastePlain": "Wklej bez formatowania",
       "checkSyntax": "Sprawdź składnię"
     },

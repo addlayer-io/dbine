@@ -50,6 +50,7 @@
       "gotoLine": "转到行…",
       "autocomplete": "自动补全建议",
       "toggleVim": "开启或关闭 Vim 模式",
+      "slashMenu": "“/”命令菜单（AI、解释、修复…）",
       "pastePlain": "无格式粘贴",
       "checkSyntax": "检查语法"
     },

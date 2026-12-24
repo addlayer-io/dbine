@@ -67,6 +67,14 @@
     "acceptAll": "Aceitar tudo",
     "rejectAll": "Rejeitar tudo"
   },
+  "slash": {
+    "ai": "Gerar uma consulta com IA: /ai e o que você precisa",
+    "explain": "Explicar a consulta do editor",
+    "fix": "Corrigir o último erro",
+    "optimize": "Otimizar a consulta",
+    "format": "Formatar a consulta",
+    "plan": "Ver o plano de execução"
+  },
   "star": {
     "expand": "Expandir colunas"
   },

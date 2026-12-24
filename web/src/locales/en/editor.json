@@ -66,6 +66,14 @@
     "acceptAll": "Accept all",
     "rejectAll": "Reject all"
   },
+  "slash": {
+    "ai": "Generate a query with AI: /ai and what you need",
+    "explain": "Explain the editor query",
+    "fix": "Fix the last error",
+    "optimize": "Optimize the query",
+    "format": "Format the query",
+    "plan": "View the execution plan"
+  },
   "star": {
     "expand": "Expand columns"
   },

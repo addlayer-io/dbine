@@ -174,6 +174,11 @@
       "statement": "Istruzione {{n}} di {{total}}."
     }
   },
+  "slash": {
+    "explainPrompt": "Spiegami cosa fa la query dell'editor (o la selezione), passo per passo.",
+    "fixPrompt": "L'ultima esecuzione è andata in errore: spiegami la causa e proponimi la query corretta.",
+    "noPlan": "Questo motore non ha un piano di esecuzione."
+  },
   "prodChip": "PROD",
   "prodChipTip": "Connessione di produzione: DBine chiede conferma prima di eseguire una modifica",
   "checkSyntax": "Verifica sintassi",

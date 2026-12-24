@@ -50,6 +50,7 @@
       "gotoLine": "Ke baris…",
       "autocomplete": "Saran pelengkapan otomatis",
       "toggleVim": "Aktifkan atau nonaktifkan mode Vim",
+      "slashMenu": "Menu perintah “/” (AI, jelaskan, perbaiki…)",
       "pastePlain": "Tempel tanpa format",
       "checkSyntax": "Periksa sintaks"
     },

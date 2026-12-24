@@ -68,6 +68,14 @@
     "acceptAll": "Zaakceptuj wszystko",
     "rejectAll": "Odrzuć wszystko"
   },
+  "slash": {
+    "ai": "Wygeneruj zapytanie za pomocą AI: /ai i to, czego potrzebujesz",
+    "explain": "Wyjaśnij zapytanie z edytora",
+    "fix": "Napraw ostatni błąd",
+    "optimize": "Zoptymalizuj zapytanie",
+    "format": "Sformatuj zapytanie",
+    "plan": "Pokaż plan wykonania"
+  },
   "star": {
     "expand": "Rozwiń kolumny"
   },

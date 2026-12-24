@@ -12,7 +12,7 @@ let lastClaim: (() => void) | null = null;
 
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { EditorState, Compartment, StateEffect, StateField, countColumn, type Extension, type Range } from '@codemirror/state';
+import { EditorState, Compartment, Prec, StateEffect, StateField, countColumn, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration, EditorView, WidgetType, hoverTooltip, keymap, placeholder as cmPlaceholder, repositionTooltips, showTooltip, tooltips,
   type DecorationSet, type Tooltip, type TooltipView,
@@ -37,6 +37,7 @@ import { editorFontSize, resolvedTheme } from '../composables/appearance';
 import { forEachDiagnostic, forceLinting, linter, lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import type { FunctionInfo, FunctionKind, Language, RoutineSignature } from '../api/types';
 import { useTranslation } from 'i18next-vue';
+import { SLASH_COMMANDS, slashRun, slashTyping, type SlashId } from '../composables/slashCommands';
 import ContextMenu, { type MenuItem } from './ContextMenu.vue';
 import { wrapSelection, type Snippet } from '../composables/snippets';
 import { inStringOrComment, pasteRange, shouldFormatPaste } from '../composables/pasteFormat';
@@ -156,10 +157,14 @@ const props = withDefaults(defineProps<{
   /** "Verificar sintaxis": ⌘⇧K and the menu item ask the parent
    *  (`checkSyntax`). Without it, ⌘⇧K stays CodeMirror's "delete line". */
   syntaxCheck?: boolean;
+  /** The "/" commands (composables/slashCommands.ts): `/` and a letter at the
+   *  start of an empty line opens their menu, ⌘K anywhere. The parent
+   *  handles `slash`. Off in the consoles where a line may start with `/`. */
+  slashCommands?: boolean;
 }>(), {
   language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], fieldNames: () => ({}), database: '', objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
-  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false,
+  lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false, slashCommands: false,
 });
 
 const emit = defineEmits<{
@@ -173,6 +178,9 @@ const emit = defineEmits<{
   /** ⌘L: estimated plan. ⌘⇧L: run with the actual plan. */
   plan: [text: string, actual: boolean, from: number];
   save: [];
+  /** A "/" command was picked (or typed and sent with Enter); its line is gone
+   *  from the text. `arg`: the request after `/ai`. */
+  slash: [id: SlashId, arg: string];
   /** ⇧⌥F: format the code. */
   format: [];
   /** ⌘⇧K (with `syntaxCheck`): the selection (or everything) for the
@@ -764,6 +772,65 @@ function wrapWith(v: EditorView, s: Snippet): void {
   v.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length }, userEvent: 'input.complete', scrollIntoView: true });
 }
 
+/** The "/" commands' menu: only for `/` plus a letter alone on a line (⌘K
+ *  also for a lone `/`); picking one removes its line and tells the parent. */
+const slashSource = (ctx: CompletionContext): CompletionResult | null => {
+  if (!props.slashCommands || props.readOnly) return null;
+  const line = ctx.state.doc.lineAt(ctx.pos);
+  const typing = slashTyping(ctx.state.sliceDoc(line.from, ctx.pos), ctx.explicit);
+  if (!typing) return null;
+  return {
+    from: line.from + typing.from,
+    options: SLASH_COMMANDS.map((c, i) => ({
+      label: `/${c.id}`,
+      detail: t(`editor:slash.${c.id}`),
+      type: 'keyword',
+      boost: 100 - i,
+      apply: (v: EditorView, _c: Completion, from: number, to: number) => {
+        if (c.arg) {
+          // The request follows: `/ai ` and the cursor after it.
+          v.dispatch({ changes: { from, to, insert: `/${c.id} ` }, selection: { anchor: from + c.id.length + 2 }, userEvent: 'input.complete' });
+          return;
+        }
+        runSlash(v, c.id, '');
+      },
+    })),
+    validFor: /^\/[a-z]*$/,
+  };
+};
+
+/** Take the command's line out of the text and hand the command over. */
+function runSlash(v: EditorView, id: SlashId, arg: string) {
+  const line = v.state.doc.lineAt(v.state.selection.main.head);
+  v.dispatch({ changes: { from: line.from, to: line.to, insert: '' }, selection: { anchor: line.from }, userEvent: 'delete' });
+  emit('slash', id, arg);
+}
+
+/** Enter at the end of `/ai <request>` (or another command's line, when the
+ *  menu isn't open): runs it. Anything else is a normal Enter. */
+function enterSlash(v: EditorView): boolean {
+  if (!props.slashCommands || props.readOnly) return false;
+  const sel = v.state.selection.main;
+  const line = v.state.doc.lineAt(sel.head);
+  if (!sel.empty || sel.head !== line.to) return false;
+  const cmd = slashRun(line.text);
+  if (!cmd) return false;
+  runSlash(v, cmd.id, cmd.arg);
+  return true;
+}
+
+/** ⌘K: open the menu on an empty line (a new one under a line with text). */
+function openSlashMenu(v: EditorView) {
+  if (!props.slashCommands || props.readOnly) return;
+  const line = v.state.doc.lineAt(v.state.selection.main.head);
+  if (line.text.trim()) {
+    v.dispatch({ changes: { from: line.to, insert: '\n/' }, selection: { anchor: line.to + 2 }, userEvent: 'input' });
+  } else {
+    v.dispatch({ changes: { from: line.from, to: line.to, insert: '/' }, selection: { anchor: line.from + 1 }, userEvent: 'input' });
+  }
+  startCompletion(v);
+}
+
 /** The snippets as completion entries too (any language: not tied to one). */
 const snippetSource = (ctx: CompletionContext): CompletionResult | null => {
   if (!props.snippets.length || props.readOnly) return null;
@@ -1142,6 +1209,8 @@ onMounted(() => {
       extensions: [
         // Before the keymaps: Vim sees the keys first (its own `Esc`, `j`…).
         vimC.of(vimExt()),
+        // Enter runs a typed `/ai …` line; the open menu's Enter (picking) wins over it.
+        Prec.high(keymap.of([{ key: 'Enter', run: enterSlash }])),
         keymap.of([
           { key: 'Tab', run: expandSnippet },
           { key: 'Tab', run: (v) => smart.expandStarKey(v) },
@@ -1169,7 +1238,7 @@ onMounted(() => {
           }
         }),
         openTableList,
-        EditorState.languageData.of(() => [{ autocomplete: snippetSource }, { autocomplete: paramSource }, { autocomplete: functionsAt }]),
+        EditorState.languageData.of(() => [{ autocomplete: slashSource }, { autocomplete: snippetSource }, { autocomplete: paramSource }, { autocomplete: functionsAt }]),
         EditorView.domEventHandlers({ paste: onPasteEvent }),
         links,
         insertHints,
@@ -1198,7 +1267,7 @@ onBeforeUnmount(() => {
 /** ⌘⇧K is CodeMirror's "delete line": "Verificar sintaxis" takes it only in
  *  editors that have the check, and gives it back when moved to other keys. */
 const CHECK_SYNTAX = 'editor.checkSyntax';
-const runsHere = (id: string) => id !== CHECK_SYNTAX || props.syntaxCheck;
+const runsHere = (id: string) => (id !== CHECK_SYNTAX || props.syntaxCheck) && (id !== 'editor.slashMenu' || props.slashCommands);
 const checkSyntaxDefault = (e: KeyboardEvent) => keyOfEvent(e) === defaultBinding(commandDef(CHECK_SYNTAX)!);
 
 /** What each `editor` command does in this editor. */
@@ -1214,6 +1283,7 @@ const editorCommands: Record<string, (v: EditorView) => void> = {
   'editor.find': (v) => { openSearchPanel(v); },
   'editor.gotoLine': (v) => { gotoLine(v); },
   'editor.autocomplete': (v) => { startCompletion(v); },
+  'editor.slashMenu': (v) => openSlashMenu(v),
   'editor.pastePlain': (v) => { void pastePlain(v); },
 };
 

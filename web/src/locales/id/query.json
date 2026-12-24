@@ -154,6 +154,11 @@
       "statement": "Pernyataan {{n}} dari {{total}}."
     }
   },
+  "slash": {
+    "explainPrompt": "Jelaskan langkah demi langkah apa yang dilakukan kueri di editor (atau seleksi).",
+    "fixPrompt": "Eksekusi terakhir menghasilkan kesalahan: jelaskan penyebabnya dan usulkan kueri yang sudah diperbaiki.",
+    "noPlan": "Mesin ini tidak memiliki rencana eksekusi."
+  },
   "prodChip": "PROD",
   "prodChipTip": "Koneksi produksi: DBine meminta konfirmasi sebelum menjalankan perubahan",
   "checkSyntax": "Periksa sintaks",

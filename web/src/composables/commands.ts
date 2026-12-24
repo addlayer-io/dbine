@@ -66,6 +66,8 @@ export const COMMANDS: CommandDef[] = reactive([
   { id: 'editor.find', label: 'shortcuts:cmd.editor.find', group: 'editor', scope: 'editor', key: 'Mod-f' },
   { id: 'editor.gotoLine', label: 'shortcuts:cmd.editor.gotoLine', group: 'editor', scope: 'editor', key: 'Mod-Alt-g' },
   { id: 'editor.autocomplete', label: 'shortcuts:cmd.editor.autocomplete', group: 'editor', scope: 'editor', key: 'Ctrl-Space' },
+  // Only editors with the "/" commands take ⌘K (CodeEditor `slashCommands`).
+  { id: 'editor.slashMenu', label: 'shortcuts:cmd.editor.slashMenu', group: 'editor', scope: 'editor', key: 'Mod-k' },
   { id: 'editor.toggleVim', label: 'shortcuts:cmd.editor.toggleVim', group: 'editor', scope: 'global', key: null },
   // Results
   { id: 'results.export', label: 'shortcuts:cmd.results.export', group: 'results', scope: 'global', key: 'Mod-e' },
