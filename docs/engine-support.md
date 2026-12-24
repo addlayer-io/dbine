@@ -2127,6 +2127,100 @@ back to the contract's literal for the driver's dialect.
 SQL Server, MySQL, Oracle, SQLite, MongoDB and Redis, each with a value made
 to break out of its literal (`'; DROP TABLE …; --`), which stays data.
 
+## On connect
+
+A connection's "On connect" statements ([connections.md](connections.md#on-connect))
+run in every new session of the connection, before anything else. Every
+engine that keeps a session between statements has them; the "Add…" menu
+offers that engine's templates. Values of `${NAME}` variables are written as
+the engine's string literals (`Driver::param_literal`, the same quoting as
+[notebook parameters](#notebook-parameters)).
+
+| Engine | Templates in "Add…" | Lands the session (runs only in sessions opened without a database) |
+|---|---|---|
+| DuckDB, DuckDB files | Remote DuckDB server (Quack: `INSTALL`/`LOAD quack`, `ATTACH 'quack:host:port' AS alias (TOKEN ${VAR})`, `USE alias`), attach PostgreSQL / MySQL (a temporary `SECRET` with the password's variable), attach SQLite, load an extension, S3 credentials (`CREATE OR REPLACE SECRET`) | `USE alias` |
+| PostgreSQL and its family (CockroachDB, YugabyteDB, Aurora, Redshift, Aurora DSQL…) | `search_path`, `statement_timeout`, `SET ROLE`, time zone | — (`\c` isn't a statement) |
+| MySQL, MariaDB and their family (TiDB, SingleStore, OceanBase, StarRocks…) | `sql_mode`, `time_zone`, `USE` | `USE db` |
+| SQL Server, Azure SQL, Fabric, Babelfish, Sybase ASE | `USE`; on SQL Server also `LOCK_TIMEOUT`, `DATEFORMAT`, `LANGUAGE` | `USE db` |
+| Oracle, Dameng | `CURRENT_SCHEMA`, `NLS_DATE_FORMAT`, `TIME_ZONE` (`ALTER SESSION`) | — |
+| SQLite, libSQL | `PRAGMA foreign_keys = ON`; SQLite also `ATTACH DATABASE` | — |
+| Snowflake | `USE ROLE` / `WAREHOUSE` / `DATABASE` / `SCHEMA`, `QUERY_TAG`, `TIMEZONE` | `USE DATABASE` (`USE ROLE`, `WAREHOUSE`, `SCHEMA` don't land it) |
+| ClickHouse | `USE`, `max_execution_time` | `USE db` |
+| Trino, Presto, Starburst | `USE catalog.schema`, `SET SESSION` | `USE` |
+| Databricks | `USE CATALOG`, `USE SCHEMA` | — |
+| BigQuery | `@@dataset_id`, `@@query_label` | — |
+| Hive, Impala, Cloudera, Spark SQL, Kyuubi (ODBC presets) | `USE`, `SET name=value` | `USE db` |
+| Db2, SAP HANA | `SET SCHEMA` | — |
+| Vertica | `SET SEARCH_PATH` | — |
+| Exasol | `OPEN SCHEMA` | — |
+| Teradata | `DATABASE` | — |
+| Informix, GBase 8s | `SET LOCK MODE TO WAIT` | — |
+| Apache Drill | `USE` | `USE` |
+| ksqlDB | `SET 'auto.offset.reset'` | — |
+| Redis, Valkey, Dragonfly | `SELECT n`, `CLIENT SETNAME` | `SELECT n` |
+| MongoDB, FerretDB, DocumentDB | `use db` | `use db` |
+| Cassandra, ScyllaDB, Keyspaces | `USE keyspace` | `USE keyspace` |
+| Neo4j, Memgraph | `:use db`, `:param name => ${VAR}` | `:use db` |
+| Neptune | `:param` | — |
+| Every other engine with sessions (Firebird, H2, Phoenix, the other ODBC presets…) | None: the statements are typed | `USE` where the engine has it |
+
+A statement that lands the session (`USE db`, Redis `SELECT n`, Mongo
+`use db`, Cypher `:use db`) runs only in sessions opened without a
+database. The explorer expands where the connect session landed, and a
+session DBine opens for one database stays there. On DuckDB a database that
+only exists once the setup attaches it (the Quack remote) opens in a new
+instance by running the whole setup first.
+
+**Read-only connections.** On SQL engines only session statements run:
+`SET`/`RESET` of the session (not `GLOBAL`/`PERSIST`, not the transaction or
+read-only mode, not `session_replication_role`), `USE`, `ALTER SESSION`,
+DuckDB's `ATTACH … (READ_ONLY)`, `INSTALL`/`LOAD` of an extension and its
+temporary `CREATE SECRET`, SQLite's connection `PRAGMA`s
+(`foreign_keys`, `busy_timeout`, `cache_size`… not `journal_mode` or
+`user_version`) and `ATTACH` (opened read-only like the main file), Exasol's
+`OPEN SCHEMA` and Teradata's `DATABASE`. Anything else, or any of those with
+a word that writes in it, refuses the connection and names the statement.
+The session is then wrapped by the read-only guard, as always. Non-SQL
+drivers refuse writes themselves on read-only connections.
+
+**Quack and read-only.** The templates add `READ_ONLY` to the `ATTACH` on a
+read-only connection, and DuckDB reports the remote catalog as read-only
+(`duckdb_databases().readonly`). Tested with DuckDB 2.0.0 and the `quack`
+extension: the Quack server does **not** enforce the client's `READ_ONLY`.
+An `INSERT` or `CREATE TABLE` sent on that attachment by a plain DuckDB
+client changed the server's data. In DBine the read-only guard refuses
+those statements before they reach DuckDB, so the protection on a
+read-only DBine connection is DBine's guard, not the server. A server that
+must not be written should be served by a login that can't write.
+
+**Sessions a driver reopens by itself.** A driver that reconnects on its
+own after a dropped connection (SQL Server restores only the database and
+autocommit) doesn't run the setup again on that new connection. A new
+DBine session (a new tab, a reconnect from the explorer) does.
+
+### Engines without it
+
+| Engine | Why |
+|---|---|
+| Athena, Dremio, DynamoDB, Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open Distro, Solr, InfluxDB (1, 2 and 3), IoTDB, TimechoDB, TDengine, HelixDB, OrientDB, Power BI | Each request stands alone over HTTP: there's no session for a statement to set |
+| Chroma, Milvus, Pinecone, Qdrant, Weaviate, Faiss, LanceDB, Ahnlich, Ahnlich AI | Vector engines without session statements: each request carries everything it needs |
+| etcd | Key-value API without a session state to set |
+| Spanner | Sessions are pooled by the client library; there are no session statements |
+| Arrow Flight SQL | The server keeps no session state the protocol can set |
+| kdb+ | A q process's state is shared by every client: a statement would change it for all of them, not for one session |
+
+A managed (DBine Enterprise) connection doesn't run a local setup: the
+company's console defines its sessions.
+
+**Tested against real servers** (`on_connect/live_tests.rs`): PostgreSQL,
+MySQL, SQL Server and Oracle (a value made to break out of its literal stays
+text, a failing statement is named without its value, a write in a
+read-only setup is refused), and DuckDB in memory attached to a Quack
+server the test starts in a second process (it lands on the remote, the
+explorer lists the remote's tables, a session opened for the remote runs
+the setup first, a wrong token is named as statement 3, read-only attaches
+`READ_ONLY` and refuses writes).
+
 ## Format code
 
 The **Format** button of the query (⇧⌥F) formats the selection, or everything

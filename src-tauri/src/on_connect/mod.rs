@@ -745,4 +745,6 @@ fn forget_asked(connection_id: &str) {
 }
 
 #[cfg(test)]
+mod live_tests;
+#[cfg(test)]
 mod tests;

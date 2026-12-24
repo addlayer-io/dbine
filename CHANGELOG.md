@@ -5,6 +5,7 @@
 ### New
 
 - **Slash commands in the editor:** typing `/` at the start of an empty line opens a menu (or press ⌘K / Ctrl+K): `/ai` followed by what you need sends it to the AI assistant with the query's context, and `/explain`, `/fix`, `/optimize`, `/format` and `/plan` run the matching action. The AI only proposes; nothing runs by itself. Not available on the consoles that use a leading slash (Elasticsearch, Solr, Oracle…).
+- **On connect: statements every session runs first:** a connection's new "On connect" tab keeps statements that each new session runs before anything else (each tab, the explorer, MCP and the AI assistant open their own): a `search_path`, a role, a time zone, `ALTER SESSION` settings, a default database, or DuckDB attaching a remote DuckDB server (Quack), PostgreSQL, MySQL or SQLite so the explorer and completion work on it. "Add…" offers each engine's templates. `${NAME}` variables take their value from the keychain, a prompt when connecting, an environment variable or a secret manager, and are always written as the engine's quoted text; the saved and synced text keeps `${NAME}`, and history, errors and MCP never show the value. A setup that came by sync or import runs only after you confirm it on this computer, and read-only connections accept only session statements.
 
 ### Improvements
 

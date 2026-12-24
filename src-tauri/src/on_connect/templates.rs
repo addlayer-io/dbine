@@ -68,8 +68,9 @@ fn postgres(i: &DriverInfo) -> bool {
 fn mysql(i: &DriverInfo) -> bool {
     sql_dialect("mysql")(i)
 }
+/// T-SQL with `USE`: SQL Server's family and Sybase ASE (not SQL Anywhere).
 fn tsql(i: &DriverInfo) -> bool {
-    sql_dialect("mssql")(i) || sql_dialect("sybase")(i)
+    sql_dialect("mssql")(i) || i.id == "sybase"
 }
 fn mssql(i: &DriverInfo) -> bool {
     sql_dialect("mssql")(i)
