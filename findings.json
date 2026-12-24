@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-22",
-      "revision": "578f19f5ceee",
+      "date": "2026-12-24",
+      "revision": "149aea93d875",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
     },
     {
       "source": "trivy",
-      "date": "2026-12-22",
-      "revision": "578f19f5ceee",
+      "date": "2026-12-24",
+      "revision": "149aea93d875",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-22",
+      "date": "2026-12-24",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -36,11 +36,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-21",
-      "revision": "a8eb66dd1f84",
+      "date": "2026-12-22",
+      "revision": "578f19f5ceee",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.5
+      "score": 7.4
     }
   ],
   "findings": [
@@ -4578,6 +4578,30 @@
       "status": "open"
     },
     {
+      "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
+      "source": "osv",
+      "severity": "NOTICE",
+      "kind": "Unmaintained dependency",
+      "title": "tao 0.37.1: Null pointer dereference if no X11 display can be opened",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0717",
+      "fixed_version": "0.37.2",
+      "found": "2026-12-24",
+      "status": "notice"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0717-tao-9761a8",
+      "source": "osv",
+      "severity": "NOTICE",
+      "kind": "Unmaintained dependency",
+      "title": "tao 0.37.1: Null pointer dereference if no X11 display can be opened",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0717",
+      "fixed_version": "0.37.2",
+      "found": "2026-12-24",
+      "status": "notice"
+    },
+    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4604,7 +4628,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 5/10 — 6 out of 12 merged PRs checked by a CI test -- score normalized to 5",
+      "title": "CI-Tests: 3/10 — 4 out of 12 merged PRs checked by a CI test -- score normalized to 3",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-16",
@@ -4652,6 +4676,17 @@
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained",
       "found": "2026-10-21",
+      "status": "open"
+    },
+    {
+      "id": "SC-Vulnerabilities",
+      "source": "scorecard",
+      "severity": "HIGH",
+      "kind": "Repository practice",
+      "title": "Vulnerabilities: 9/10 — 1 existing vulnerabilities detected",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
+      "found": "2026-12-22",
       "status": "open"
     }
   ],
