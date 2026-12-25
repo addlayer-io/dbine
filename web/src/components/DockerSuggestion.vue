@@ -16,7 +16,7 @@ import {
 import EngineIcon from './EngineIcon.vue';
 
 // At startup, the databases running in local containers that aren't in
-// DBine yet: "Se detectaron estas bases locales… ¿Desea importarlas?". The
+// DBine yet: "Se detectaron estas bases locales… ¿Querés importarlas?". The
 // check runs in the background a moment after the window opens, after the
 // first launch's offers (ImportSuggestion, TelemetryConsent), and only in
 // the primary window; with Docker missing or stopped nothing shows. It
