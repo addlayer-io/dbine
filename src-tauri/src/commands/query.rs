@@ -76,6 +76,10 @@ pub struct ExecuteArgs {
     /// MCP, the CLI…) leaves it out and reads whole results.
     #[serde(default)]
     pub stop_at_cap: bool,
+    /// [`RunMode::Unit`]: how many times the unit runs (its `GO N`); 1 when
+    /// left out. Ignored by every other mode.
+    #[serde(default)]
+    pub repeat: Option<u32>,
 }
 
 /// The parameters of a notebook run: their definitions and the values given.
@@ -105,6 +109,12 @@ pub enum RunMode {
     PerStatement,
     /// Batch by batch (the driver's dialect batches: T-SQL `GO [N]`).
     Batches,
+    /// The editor's step-by-step run: `sql` is one unit of
+    /// [`split_script`]'s (`repeat` times, a `GO N` batch). Checked,
+    /// reported and run as `Auto` runs each unit of a script, but never cut
+    /// again: a `DELIMITER` body or a batch runs as it would inside the
+    /// whole script.
+    Unit,
 }
 
 /// What `execute_query` returns: the outcome, or what must be confirmed
@@ -273,6 +283,9 @@ pub async fn execute_query(
         .as_ref()
         .map_or(args.sql.as_str(), |p| p.text.as_str());
     let units = match (args.plan, driver) {
+        (PlanMode::None, Some(_)) if args.mode == RunMode::Unit => {
+            Some(vec![one_unit(sql, args.repeat.unwrap_or(1))])
+        }
         (PlanMode::None, Some(d)) => script_units(args.mode, d.as_ref(), sql),
         _ => None,
     };
@@ -740,8 +753,23 @@ pub(crate) fn script_units(
         RunMode::Whole => false,
         RunMode::Auto => driver.script_mode() != ScriptMode::Whole,
         RunMode::PerStatement | RunMode::Batches => true,
+        RunMode::Unit => return Some(vec![one_unit(sql, 1)]),
     };
     per.then(|| driver.split_script(sql))
+}
+
+/// `sql` as the single unit of a step-by-step run ([`RunMode::Unit`]),
+/// run `repeat` times.
+fn one_unit(sql: &str, repeat: u32) -> ScriptStatement {
+    ScriptStatement {
+        text: sql.to_string(),
+        start: 0,
+        end: sql.len(),
+        line: 1,
+        kind: StatementKind::Sql,
+        repeat: repeat.max(1),
+        error: None,
+    }
 }
 
 /// The destructive statements of `sql` (DROP, TRUNCATE, UPDATE / DELETE
@@ -2535,6 +2563,69 @@ select
                 .len(),
             2
         );
+    }
+
+    /// "Ejecutar paso a paso" asks `split_script` (not `statements`) for the
+    /// units, which are the ones a whole run goes through: SQL statement by
+    /// statement, T-SQL batches with their `GO N`, and the consoles that cut
+    /// their own scripts. Each unit then runs as one ([`RunMode::Unit`]),
+    /// never cut again: a `DELIMITER` body keeps its `;`.
+    #[test]
+    fn step_by_step_runs_the_units_of_a_whole_run() {
+        let cases = [
+            (
+                "postgres",
+                "create temp table t (a int);\ninsert into t values (1);\nselect * from t;",
+                3,
+            ),
+            (
+                "mysql",
+                "DELIMITER //\nCREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END//\nDELIMITER ;\nCALL p();",
+                2,
+            ),
+            ("sqlserver", "SELECT 1; SELECT 2\nGO 3\nSELECT 3\nGO", 2),
+            (
+                "mongodb",
+                "use shop\ndb.orders.find({a: 1})\ndb.orders.countDocuments()",
+                3,
+            ),
+            ("redis", "SET k 1\nINCR k\nGET k", 3),
+            (
+                "neo4j",
+                ":param x => 1\nRETURN $x;\nMATCH (n) RETURN count(n);",
+                3,
+            ),
+        ];
+        for (id, script, statements) in cases {
+            let d = dbine_drivers::find(id).unwrap().as_ref();
+            let ui = split_for_ui(Some(d), script, false);
+            let whole_run = script_units(RunMode::PerStatement, d, script).unwrap();
+            assert_eq!(
+                ui.iter().map(|u| (&u.text, u.repeat)).collect::<Vec<_>>(),
+                whole_run
+                    .iter()
+                    .map(|u| (&u.text, u.repeat))
+                    .collect::<Vec<_>>(),
+                "{id}"
+            );
+            let run: Vec<_> = ui
+                .iter()
+                .filter(|u| u.kind != StatementKind::ClientCommand)
+                .collect();
+            assert_eq!(run.len(), statements, "{id}: {ui:?}");
+            for u in run {
+                let once = script_units(RunMode::Unit, d, &u.text).unwrap();
+                assert_eq!(once.len(), 1, "{id}");
+                assert_eq!(once[0].text, u.text, "{id}");
+            }
+        }
+        // A `GO 3` batch: its count goes with it, not in its text.
+        let ms = dbine_drivers::find("sqlserver").unwrap().as_ref();
+        let batches = split_for_ui(Some(ms), "SELECT 1; SELECT 2\nGO 3\nSELECT 3\nGO", false);
+        assert_eq!(batches[0].text, "SELECT 1; SELECT 2");
+        assert_eq!(batches[0].repeat, 3);
+        assert_eq!(one_unit(&batches[0].text, 3).repeat, 3);
+        assert_eq!(one_unit("SELECT 1", 0).repeat, 1);
     }
 
     fn kw_lines<T: KwLine>(found: &[T]) -> Vec<(&str, u32)> {

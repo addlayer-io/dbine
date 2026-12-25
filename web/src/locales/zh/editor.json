@@ -10,6 +10,7 @@
     "runSelection": "运行所选内容",
     "runAll": "全部运行",
     "runStatement": "运行光标所在语句",
+    "runStepByStep": "逐步运行",
     "planEstimated": "预估计划",
     "planActual": "运行并获取实际计划",
     "comment": "切换注释",

@@ -161,10 +161,17 @@ const props = withDefaults(defineProps<{
    *  start of an empty line opens their menu, ⌘K anywhere. The parent
    *  handles `slash`. Off in the consoles where a line may start with `/`. */
   slashCommands?: boolean;
+  /** "Ejecutar paso a paso" (composables/stepRun.ts): its keys and the menu
+   *  item ask the parent (`runSteps`). */
+  stepRun?: boolean;
+  /** The statement a step-by-step run is at: highlighted and scrolled into
+   *  view. Null: none. */
+  stepAt?: { from: number; to: number } | null;
 }>(), {
   language: 'sql', dialect: '', driverId: '', readOnly: false, schema: () => ({}), databases: undefined, databaseNames: () => [], fieldNames: () => ({}), database: '', objectNames: () => ({}), placeholder: '', lint: null, runActions: false, menuItems: null, snippets: () => [], linkAt: null,
   fileReaders: false, grantedFiles: () => [], pickFile: null, params: () => [], tableHover: null, otherNames: () => [],
   lenses: null, lensPlan: false, lensBusy: false, functions: undefined, pasteFormat: null, tables: undefined, routines: undefined, syntaxCheck: false, slashCommands: false,
+  stepRun: false, stepAt: null,
 });
 
 const emit = defineEmits<{
@@ -175,6 +182,8 @@ const emit = defineEmits<{
   runnableChange: [];
   /** ⌘⇧↵: the statement at the cursor (`cursor`, an index into `doc`). */
   runStatement: [doc: string, cursor: number];
+  /** ⌘⌥↵ (with `stepRun`): the selection (or everything) one statement at a time; `from`: where it starts. */
+  runSteps: [text: string, from: number];
   /** ⌘L: estimated plan. ⌘⇧L: run with the actual plan. */
   plan: [text: string, actual: boolean, from: number];
   save: [];
@@ -1187,6 +1196,31 @@ const lensExt = [
   }),
 ];
 
+// -- "Ejecutar paso a paso": the statement it is at, highlighted (`stepAt`) ---------------------
+const setStep = StateEffect.define<{ from: number; to: number } | null>();
+const stepLine = Decoration.line({ class: 'cm-step-line' });
+function stepDecos(state: EditorState, at: { from: number; to: number } | null): DecorationSet {
+  if (!at || at.from < 0 || at.to > state.doc.length || at.to < at.from) return Decoration.none;
+  const out: Range<Decoration>[] = [];
+  const last = state.doc.lineAt(at.to).number;
+  for (let n = state.doc.lineAt(at.from).number; n <= last; n++) out.push(stepLine.range(state.doc.line(n).from));
+  return Decoration.set(out);
+}
+const stepField = StateField.define<DecorationSet>({
+  create: (state) => stepDecos(state, props.stepAt),
+  update(deco, tr) {
+    for (const e of tr.effects) if (e.is(setStep)) return stepDecos(tr.state, e.value);
+    return tr.docChanged ? deco.map(tr.changes) : deco;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+const stepExt = [
+  stepField,
+  EditorView.baseTheme({
+    '.cm-step-line': { backgroundColor: 'color-mix(in srgb, var(--ide-focus, #007fd4) 14%, transparent)', boxShadow: 'inset 3px 0 0 var(--ide-focus, #007fd4)' },
+  }),
+];
+
 /** The selection, or the whole text when nothing is selected. */
 function runnableText(v: EditorView): string {
   return runnable(v).text;
@@ -1246,6 +1280,7 @@ onMounted(() => {
         smart.extension,
         tableHoverExt,
         lensExt,
+        stepExt,
         proposalExtension((why) => emit('proposalEnd', why)),
       ],
     }),
@@ -1267,13 +1302,16 @@ onBeforeUnmount(() => {
 /** ⌘⇧K is CodeMirror's "delete line": "Verificar sintaxis" takes it only in
  *  editors that have the check, and gives it back when moved to other keys. */
 const CHECK_SYNTAX = 'editor.checkSyntax';
-const runsHere = (id: string) => (id !== CHECK_SYNTAX || props.syntaxCheck) && (id !== 'editor.slashMenu' || props.slashCommands);
+const STEP_RUN = 'editor.runStepByStep';
+const runsHere = (id: string) => (id !== CHECK_SYNTAX || props.syntaxCheck) && (id !== 'editor.slashMenu' || props.slashCommands)
+  && (id !== STEP_RUN || props.stepRun);
 const checkSyntaxDefault = (e: KeyboardEvent) => keyOfEvent(e) === defaultBinding(commandDef(CHECK_SYNTAX)!);
 
 /** What each `editor` command does in this editor. */
 const editorCommands: Record<string, (v: EditorView) => void> = {
   'editor.run': (v) => { const r = runnable(v); emit('run', r.text, r.from); },
   'editor.runStatement': (v) => emit('runStatement', v.state.doc.toString(), v.state.selection.main.head),
+  [STEP_RUN]: (v) => { const r = runnable(v); emit('runSteps', r.text, r.from); },
   'editor.planEstimated': (v) => { const r = runnable(v); emit('plan', r.text, false, r.from); },
   'editor.planActual': (v) => { const r = runnable(v); emit('plan', r.text, true, r.from); },
   'editor.format': () => emit('format'),
@@ -1378,6 +1416,12 @@ watch(() => props.placeholder, (p) => view?.dispatch({ effects: ph.reconfigure(c
 // Another connection or other rules: lint again with them.
 watch(() => props.lint, () => view?.dispatch({ effects: lintC.reconfigure(lintExt()) }));
 // New statements (or none): the lenses follow.
+// The step-by-step run moved to another statement: highlight it and show it.
+watch(() => props.stepAt, (at) => {
+  if (!view) return;
+  const ok = at && at.from >= 0 && at.to <= view.state.doc.length;
+  view.dispatch({ effects: ok ? [setStep.of(at), EditorView.scrollIntoView(at.from, { y: 'nearest', yMargin: 48 })] : setStep.of(null) });
+});
 watch(() => [props.lenses, props.lensPlan] as const, ([lenses, plan]) => {
   view?.dispatch({ effects: setLenses.of({ lenses: lenses ?? [], plan }) });
 });
@@ -1465,6 +1509,7 @@ function openMenu(e: MouseEvent) {
   if (props.runActions) {
     items.push({ label: t(empty ? 'editor:menu.runAll' : 'editor:menu.runSelection'), shortcut: keyOf('editor.run'), divided: true, action: () => { const r = runnable(view!); emit('run', r.text, r.from); } });
     items.push({ label: t('editor:menu.runStatement'), shortcut: keyOf('editor.runStatement'), action: () => emit('runStatement', view!.state.doc.toString(), view!.state.selection.main.head) });
+    if (props.stepRun) items.push({ label: t('editor:menu.runStepByStep'), shortcut: keyOf(STEP_RUN), action: () => { const r = runnable(view!); emit('runSteps', r.text, r.from); } });
     items.push({ label: t('editor:menu.planEstimated'), shortcut: keyOf('editor.planEstimated'), action: () => { const r = runnable(view!); emit('plan', r.text, false, r.from); } });
     items.push({ label: t('editor:menu.planActual'), shortcut: keyOf('editor.planActual'), action: () => { const r = runnable(view!); emit('plan', r.text, true, r.from); } });
   }

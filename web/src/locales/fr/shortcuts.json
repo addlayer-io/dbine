@@ -42,6 +42,7 @@
     "editor": {
       "run": "Exécuter la sélection ou tout",
       "runStatement": "Exécuter l'instruction du curseur",
+      "runStepByStep": "Exécuter pas à pas",
       "planEstimated": "Plan estimé",
       "planActual": "Exécuter avec le plan réel",
       "format": "Formater",
