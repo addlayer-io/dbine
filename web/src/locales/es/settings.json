@@ -30,7 +30,7 @@
     "clearResultsOk": "Borrar",
     "clearResultsDone": "Resultados guardados borrados.",
     "duckdbRepository": "Repositorio de extensiones de DuckDB",
-    "duckdbRepositoryHelp": "De dónde bajan sus extensiones las instancias de DuckDB propias de DBine (resultados guardados, comparación de datos, DataFrame SQL, exportación a Python): una dirección http(s) o una carpeta con su ruta completa. Vacío: el de DuckDB. Rige para las que se abran desde ahora; las ya abiertas siguen con el anterior hasta reiniciar DBine.",
+    "duckdbRepositoryHelp": "De dónde bajan sus extensiones las instancias de DuckDB propias de DBine (resultados guardados, comparación de datos, DataFrame SQL, exportación a Python) y las conexiones DuckDB y de archivos que no tienen uno propio: una dirección http(s) o una carpeta con su ruta completa. Vacío: el de DuckDB. Rige para las que se abran desde ahora; las ya abiertas siguen con el anterior hasta reiniciar DBine.",
     "duckdbRepositoryInvalid": "Tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.",
     "vim": "Modo Vim en el editor",
     "vimHelp": "Teclas de Vim (NORMAL, INSERT, VISUAL) en los editores de consultas, archivos y rutinas. La línea de estado del editor muestra el modo y :w guarda.",

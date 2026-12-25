@@ -146,6 +146,55 @@ pub(crate) fn extension_repository() -> Result<Option<String>, &'static str> {
     )
 }
 
+/// The DuckDB drivers' connection option with their own extension
+/// repository (`dbine_driver_duckdb::EXTENSION_REPOSITORY`; release builds
+/// don't compile that crate into the app).
+pub(crate) const CONNECTION_EXTENSION_REPOSITORY: &str = "extension_repository";
+
+/// The drivers whose connections have [`CONNECTION_EXTENSION_REPOSITORY`].
+const DRIVERS_WITH_EXTENSION_REPOSITORY: [&str; 2] = ["duckdb", "duckdb_files"];
+
+/// A DuckDB connection with no extension repository of its own (or a blank
+/// one) gets `settings`, the one in Settings; its own wins, and no other
+/// engine is touched, nor a DBine Enterprise connection (the company's
+/// console sets its options).
+pub(crate) fn inherit_extension_repository(cfg: &mut ConnectionConfig, settings: Option<&str>) {
+    let Some(repo) = settings else { return };
+    if !DRIVERS_WITH_EXTENSION_REPOSITORY.contains(&cfg.driver.as_str())
+        || crate::enterprise::is_managed(cfg)
+    {
+        return;
+    }
+    let own = cfg
+        .option(CONNECTION_EXTENSION_REPOSITORY)
+        .is_some_and(|v| !v.trim().is_empty());
+    if !own {
+        cfg.options
+            .insert(CONNECTION_EXTENSION_REPOSITORY.into(), repo.into());
+    }
+}
+
+/// [`inherit_extension_repository`] with the one in `store`'s Settings now,
+/// before a connection's session opens. A setting that can't be read, or
+/// isn't valid (it never is kept so), is left out, not a connect error
+/// about a field the connection doesn't have.
+pub(crate) fn inherit_settings_extension_repository(
+    store: &dbine_core::StateStore,
+    cfg: &mut ConnectionConfig,
+) {
+    if !DRIVERS_WITH_EXTENSION_REPOSITORY.contains(&cfg.driver.as_str()) {
+        return;
+    }
+    let setting = store
+        .get_setting(EXTENSION_REPOSITORY_SETTING)
+        .ok()
+        .flatten();
+    match extension_repository_of(setting.as_ref()) {
+        Ok(repo) => inherit_extension_repository(cfg, repo.as_deref()),
+        Err(e) => tracing::warn!("DuckDB extension repository in Settings ignored: {e}"),
+    }
+}
+
 /// `e` (an extension that couldn't be installed or loaded) with the
 /// repository it was looked for in, so a wrong mirror is obvious.
 pub(crate) fn extension_error(e: &str, repo: Option<&str>) -> String {
@@ -650,6 +699,54 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_duckdb_connection_without_a_repository_of_its_own_takes_the_one_in_settings() {
+        let mirror = Some("https://m.example.com");
+        let conn = |driver: &str, own: Option<&str>| {
+            let mut cfg = ConnectionConfig {
+                driver: driver.into(),
+                ..Default::default()
+            };
+            if let Some(v) = own {
+                cfg.options
+                    .insert(CONNECTION_EXTENSION_REPOSITORY.into(), v.into());
+            }
+            cfg
+        };
+        let repo = |cfg: &ConnectionConfig| {
+            cfg.option(CONNECTION_EXTENSION_REPOSITORY)
+                .map(str::to_string)
+        };
+        // None of its own, or a blank one: Settings', on both DuckDB drivers.
+        for (driver, own) in [
+            ("duckdb", None),
+            ("duckdb", Some("  ")),
+            ("duckdb_files", None),
+        ] {
+            let mut cfg = conn(driver, own);
+            inherit_extension_repository(&mut cfg, mirror);
+            assert_eq!(repo(&cfg).as_deref(), mirror, "{driver} {own:?}");
+        }
+        // Its own wins.
+        let mut cfg = conn("duckdb", Some("/srv/own"));
+        inherit_extension_repository(&mut cfg, mirror);
+        assert_eq!(repo(&cfg).as_deref(), Some("/srv/own"));
+        // Nothing in Settings: as it was.
+        let mut cfg = conn("duckdb", None);
+        inherit_extension_repository(&mut cfg, None);
+        assert_eq!(repo(&cfg), None);
+        // Another engine never gets it.
+        let mut cfg = conn("postgres", None);
+        inherit_extension_repository(&mut cfg, mirror);
+        assert_eq!(repo(&cfg), None);
+        // Nor a DBine Enterprise connection: the company's console sets it.
+        let mut cfg = conn("duckdb", None);
+        cfg.options
+            .insert(crate::enterprise::PROFILE_OPTION.into(), "p1".into());
+        inherit_extension_repository(&mut cfg, mirror);
+        assert_eq!(repo(&cfg), None);
     }
 
     #[test]

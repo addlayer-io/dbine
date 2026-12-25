@@ -26,7 +26,7 @@
     "clearResultsOk": "Usuń",
     "clearResultsDone": "Zapisane wyniki zostały usunięte.",
     "duckdbRepository": "Repozytorium rozszerzeń DuckDB",
-    "duckdbRepositoryHelp": "Skąd własne instancje DuckDB w DBine pobierają rozszerzenia (zapisane wyniki, porównywanie danych, DataFrame SQL, eksport do Pythona): adres http(s) lub folder z pełną ścieżką. Puste: repozytorium DuckDB. Dotyczy instancji otwieranych od teraz; już otwarte zachowują poprzednie do ponownego uruchomienia DBine.",
+    "duckdbRepositoryHelp": "Skąd własne instancje DuckDB w DBine pobierają rozszerzenia (zapisane wyniki, porównywanie danych, DataFrame SQL, eksport do Pythona) oraz połączenia DuckDB i plikowe, które nie mają własnego: adres http(s) lub folder z pełną ścieżką. Puste: repozytorium DuckDB. Dotyczy instancji otwieranych od teraz; już otwarte zachowują poprzednie do ponownego uruchomienia DBine.",
     "duckdbRepositoryInvalid": "Musi to być adres http:// lub https:// albo folder z pełną ścieżką.",
     "vim": "Tryb Vim w edytorze",
     "vimHelp": "Klawisze Vim (NORMAL, INSERT, VISUAL) w edytorach zapytań, plików i procedur. Wiersz stanu edytora pokazuje tryb, a :w zapisuje.",

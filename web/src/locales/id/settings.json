@@ -26,7 +26,7 @@
     "clearResultsOk": "Hapus",
     "clearResultsDone": "Hasil tersimpan dihapus.",
     "duckdbRepository": "Repositori ekstensi DuckDB",
-    "duckdbRepositoryHelp": "Tempat instans DuckDB milik DBine sendiri mengunduh ekstensinya (hasil tersimpan, perbandingan data, DataFrame SQL, ekspor ke Python): alamat http(s) atau folder dengan jalur lengkapnya. Kosong: repositori DuckDB. Berlaku untuk instans yang dibuka mulai sekarang; yang sudah terbuka tetap memakai yang lama sampai DBine dimulai ulang.",
+    "duckdbRepositoryHelp": "Tempat instans DuckDB milik DBine sendiri mengunduh ekstensinya (hasil tersimpan, perbandingan data, DataFrame SQL, ekspor ke Python) dan koneksi DuckDB serta koneksi berkas yang tidak punya sendiri: alamat http(s) atau folder dengan jalur lengkapnya. Kosong: repositori DuckDB. Berlaku untuk instans yang dibuka mulai sekarang; yang sudah terbuka tetap memakai yang lama sampai DBine dimulai ulang.",
     "duckdbRepositoryInvalid": "Harus berupa alamat http:// atau https://, atau folder dengan jalur lengkapnya.",
     "vim": "Mode Vim di editor",
     "vimHelp": "Tombol Vim (NORMAL, INSERT, VISUAL) di editor kueri, berkas, dan rutin. Baris status editor menampilkan mode dan :w menyimpan.",

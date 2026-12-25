@@ -26,7 +26,7 @@
     "clearResultsOk": "Supprimer",
     "clearResultsDone": "Résultats enregistrés supprimés.",
     "duckdbRepository": "Dépôt d'extensions DuckDB",
-    "duckdbRepositoryHelp": "D'où les instances DuckDB propres à DBine téléchargent leurs extensions (résultats enregistrés, comparaison de données, DataFrame SQL, export Python) : une adresse http(s) ou un dossier avec son chemin complet. Vide : celui de DuckDB. S'applique aux instances ouvertes à partir de maintenant ; celles déjà ouvertes gardent l'ancien jusqu'au redémarrage de DBine.",
+    "duckdbRepositoryHelp": "D'où les instances DuckDB propres à DBine téléchargent leurs extensions (résultats enregistrés, comparaison de données, DataFrame SQL, export Python) et les connexions DuckDB et de fichiers qui n'en ont pas de propre : une adresse http(s) ou un dossier avec son chemin complet. Vide : celui de DuckDB. S'applique aux instances ouvertes à partir de maintenant ; celles déjà ouvertes gardent l'ancien jusqu'au redémarrage de DBine.",
     "duckdbRepositoryInvalid": "Doit être une adresse http:// ou https://, ou un dossier avec son chemin complet.",
     "vim": "Mode Vim dans l'éditeur",
     "vimHelp": "Touches Vim (NORMAL, INSERT, VISUAL) dans les éditeurs de requêtes, de fichiers et de routines. La ligne d'état de l'éditeur affiche le mode et :w enregistre.",

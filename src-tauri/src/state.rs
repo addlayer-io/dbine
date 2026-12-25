@@ -447,6 +447,8 @@ impl AppState {
         }
         // A sample database is made the first time it opens (samples.rs).
         crate::samples::ensure(connection_id, &s.config).await?;
+        // DuckDB without a repository of its own: the one in Settings.
+        crate::local_duckdb::inherit_settings_extension_repository(&self.store, &mut s.config);
         let plan = match def.filter(|_| setup) {
             Some(def) => {
                 crate::on_connect::prepare(
@@ -1155,6 +1157,63 @@ mod tests {
 
     use super::*;
     use dbine_driver::{Field, FieldKind};
+
+    #[tokio::test]
+    async fn a_duckdb_connection_opens_with_the_extension_repository_in_settings() {
+        use crate::local_duckdb::{CONNECTION_EXTENSION_REPOSITORY, EXTENSION_REPOSITORY_SETTING};
+        let state = AppState::new(StateStore::open_in_memory().unwrap());
+        let save = |id: &str, own: Option<&str>| {
+            let mut config = ConnectionConfig {
+                driver: "duckdb".into(),
+                host: ":memory:".into(),
+                ..Default::default()
+            };
+            if let Some(v) = own {
+                config
+                    .options
+                    .insert(CONNECTION_EXTENSION_REPOSITORY.into(), v.into());
+            }
+            state
+                .store
+                .save_connection(&dbine_core::SavedConnection {
+                    id: id.into(),
+                    name: id.into(),
+                    color: None,
+                    config,
+                    save_password: false,
+                    folder_id: None,
+                    tags: vec![],
+                    mcp_level: None,
+                    updated_at: String::new(),
+                })
+                .unwrap();
+        };
+        save("plain", None);
+        save("own", Some("/srv/own"));
+        let repo = |cfg: ConnectionConfig| {
+            cfg.option(CONNECTION_EXTENSION_REPOSITORY)
+                .map(str::to_string)
+        };
+        assert_eq!(repo(state.connect_config("plain").await.unwrap()), None);
+        state
+            .store
+            .set_setting(
+                EXTENSION_REPOSITORY_SETTING,
+                Some(&serde_json::json!("https://m.example.com")),
+            )
+            .unwrap();
+        assert_eq!(
+            repo(state.connect_config("plain").await.unwrap()).as_deref(),
+            Some("https://m.example.com")
+        );
+        assert_eq!(
+            repo(state.connect_config("own").await.unwrap()).as_deref(),
+            Some("/srv/own")
+        );
+        // Only the session's config: the saved connection keeps none.
+        let saved = state.store.get_connection("plain").unwrap().unwrap();
+        assert_eq!(saved.config.option(CONNECTION_EXTENSION_REPOSITORY), None);
+    }
 
     #[test]
     fn the_password_is_asked_only_where_it_applies() {
