@@ -1,6 +1,6 @@
 //! `dbine --run-task <id>`: the OS scheduler starts the app this way. It
 //! runs the task with no window and exits; nothing of the app's start runs
-//! (single instance, windows, updater, MCP server, telemetry, cloud sync).
+//! (single instance, windows, updater, MCP server, cloud sync).
 //! An agent step gets what it needs here: the AI providers and the tools'
 //! activity log (tasks/agent.rs). What needs the user's approval is asked
 //! of the open DBine through the state store (mcp/relay.rs), and refused at

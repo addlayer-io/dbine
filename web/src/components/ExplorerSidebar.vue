@@ -5,7 +5,6 @@ import ImportSuggestion from './ImportSuggestion.vue';
 import DockerSuggestion from './DockerSuggestion.vue';
 import SampleDatabases from './SampleDatabases.vue';
 import SupportReminder from './SupportReminder.vue';
-import TelemetryConsent from './TelemetryConsent.vue';
 import UpdateNotice from './UpdateNotice.vue';
 import SchemaIcon from './SchemaIcon.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
@@ -2240,7 +2239,6 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
     <ImportSuggestion @import="(s) => ui.openImportConnections(s)" />
     <DockerSuggestion />
     <SupportReminder />
-    <TelemetryConsent />
     <UpdateNotice />
   </div>
 </template>

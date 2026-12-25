@@ -33,7 +33,6 @@ jobs:
       - name: Tests
         run: |
           python3 scripts/test_downloads_badge.py
-          python3 scripts/test_usage_report.py
 
       - name: Count
         env:

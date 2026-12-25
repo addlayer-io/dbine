@@ -9,6 +9,7 @@
 //! of this repository's issue forms (the web side can't open arbitrary links
 //! through this).
 
+use std::sync::OnceLock;
 use crate::error::{CommandError, CommandResult};
 use serde::{Deserialize, Serialize};
 
@@ -34,12 +35,78 @@ pub struct FeedbackSystemInfo {
 
 #[tauri::command(rename_all = "camelCase")]
 pub async fn feedback_system_info(app: tauri::AppHandle) -> CommandResult<FeedbackSystemInfo> {
-    let (name, version) = super::telemetry::os();
+    let (name, version) = os();
     Ok(FeedbackSystemInfo {
         app_version: app.package_info().version.to_string(),
         os: format!("{name} {version}").trim().to_string(),
         arch: std::env::consts::ARCH.to_string(),
     })
+}
+
+/// OS name and version, read once.
+fn os() -> (&'static str, &'static str) {
+    static OS: OnceLock<(&'static str, String)> = OnceLock::new();
+    let (name, version) = OS.get_or_init(|| (os_name(), os_version()));
+    (name, version)
+}
+
+fn os_name() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn os_version() -> String {
+    std::process::Command::new("sw_vers")
+        .arg("-productVersion")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
+/// `ver` prints "Microsoft Windows [Version 10.0.22631.4460]".
+#[cfg(target_os = "windows")]
+fn os_version() -> String {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("cmd")
+        .args(["/C", "ver"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+    let text = out
+        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+        .unwrap_or_default();
+    text.rsplit(' ')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_end_matches(']')
+        .to_string()
+}
+
+/// The distribution and its version, e.g. "ubuntu 24.04".
+#[cfg(target_os = "linux")]
+fn os_version() -> String {
+    let release = std::fs::read_to_string("/etc/os-release").unwrap_or_default();
+    let field = |key: &str| {
+        release
+            .lines()
+            .find_map(|l| l.strip_prefix(key)?.strip_prefix('='))
+            .map(|v| v.trim_matches('"').to_string())
+            .unwrap_or_default()
+    };
+    format!("{} {}", field("ID"), field("VERSION_ID"))
+        .trim()
+        .to_string()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn os_version() -> String {
+    String::new()
 }
 
 #[derive(Deserialize)]
