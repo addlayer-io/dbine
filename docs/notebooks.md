@@ -388,7 +388,9 @@ JOIN read_csv('~/Downloads/CustomerTest.csv') t ON t.CustomerID = c.CustomerID
 - **Readers:** `read_csv`, `read_csv_auto`, `read_parquet` / `parquet_scan`,
   `read_json`, `read_json_auto`, `read_ndjson`, `read_ndjson_auto` and
   `read_xlsx` (an Excel workbook, one file; DuckDB's `excel` extension is
-  fetched the first time, as for `.xlsx` data-file connections). Their
+  fetched the first time, as for `.xlsx` data-file connections, from the
+  repository in Settings › General, see
+  [Extension repository](results-store.md#extension-repository)). Their
   options work as in DuckDB (`read_csv('x.csv', delim = ';', header = true)`).
   Also geographic files with `st_read` and tables of SQLite and DuckDB
   database files with `sqlite_scan` and `read_duckdb` (below).
@@ -1018,7 +1020,11 @@ AI proposes, the user runs.
   DuckDB finds the DataFrames above by their names (its replacement scans
   of pandas variables), and the file readers (`read_csv`, `st_read`,
   `sqlite_scan`, `read_xlsx`…) are kept as written, paths included; the
-  extensions they need are loaded in the setup cell. A relative path is read
+  extensions they need are loaded in the setup cell. With a DuckDB extension
+  repository set in DBine ([Settings › General](results-store.md#extension-repository)),
+  the setup cell sets it first (`SET custom_extension_repository = '…'`,
+  and `autoinstall_extension_repository`), so the Python `duckdb` installs
+  from there too, and the notes say so. A relative path is read
   from the folder the Python notebook runs in, so it goes next to the
   original. A cell name that is a Python keyword or a name the code uses
   (`pd`, `os`…) gets `_df` and is registered under its name

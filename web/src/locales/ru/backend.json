@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Не удалось скачать расширение DuckDB: если эта сеть не достаёт до его репозитория, укажите другой в поле «Репозиторий расширений» (вкладка «Дополнительно» подключения)",
   "Repositorio de extensiones": "Репозиторий расширений",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (оператор {1})\nОператор {2} настройки при подключении («{3}») вернул: {4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (оператор {1}, {2})\nОператор {3} настройки при подключении («{4}») вернул: {5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (оператор {1}, {2})\nОператор {3} настройки при подключении («{4}») вернул: {5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Репозиторий расширений DuckDB должен быть адресом http:// или https:// либо папкой с полным путём.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (репозиторий расширений DuckDB: {1})"
 }

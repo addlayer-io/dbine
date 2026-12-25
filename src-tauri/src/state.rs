@@ -304,8 +304,11 @@ pub fn cache_allowed_for(connection_id: &str, allows: impl FnOnce() -> bool) -> 
 
 impl AppState {
     pub fn new(store: StateStore) -> Self {
+        let store = Arc::new(store);
+        // DBine's own DuckDB instances read their extension repository there.
+        crate::local_duckdb::register_store(&store);
         Self {
-            store: Arc::new(store),
+            store,
             sessions: Arc::new(DashMap::new()),
             typed_secrets: Arc::new(DashMap::new()),
             keychain_cache: Arc::new(DashMap::new()),

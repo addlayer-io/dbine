@@ -300,6 +300,12 @@ pub fn export_notebook(args: &ExportArgs, store: &dbine_core::StateStore) -> Com
             previews: args.previews,
             limits,
             parameters: python::parameters(&args.notebook),
+            extension_repository: crate::local_duckdb::extension_repository_of(
+                store
+                    .get_setting(crate::local_duckdb::EXTENSION_REPOSITORY_SETTING)?
+                    .as_ref(),
+            )
+            .map_err(|e| CommandError::BadRequest(e.into()))?,
         };
         return Ok(python::python(&args.notebook, &conns, &opts));
     }

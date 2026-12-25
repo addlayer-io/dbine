@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "DuckDB 확장을 내려받을 수 없습니다: 이 네트워크에서 저장소에 접근할 수 없다면 연결의 고급 탭에 있는 확장 저장소에 다른 저장소를 지정하세요",
   "Repositorio de extensiones": "확장 저장소",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (문 {1})\n연결 시 설정의 문 {2}(«{3}»)이(가) 반환함: {4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (문 {1}, {2})\n연결 시 설정의 문 {3}(«{4}»)이(가) 반환함: {5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (문 {1}, {2})\n연결 시 설정의 문 {3}(«{4}»)이(가) 반환함: {5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "DuckDB 확장 저장소는 http:// 또는 https:// 주소이거나 전체 경로의 폴더여야 합니다.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (DuckDB 확장 저장소: {1})"
 }

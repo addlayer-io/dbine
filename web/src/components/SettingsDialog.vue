@@ -46,6 +46,7 @@ import McpSettings from './McpSettings.vue';
 import AiApprovalSetting from './AiApprovalSetting.vue';
 import AiProvidersSettings from './AiProvidersSettings.vue';
 import CliCommandSetting from './CliCommandSetting.vue';
+import DuckdbExtensionRepoSetting from './DuckdbExtensionRepoSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
 import NotebookSettings from './notebook/NotebookSettings.vue';
@@ -662,6 +663,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
             <el-button :disabled="!resultsStatus?.bytes" @click="clearStoredResults()">{{ $t('settings:general.clearResults') }}</el-button>
           </div>
         </div>
+        <DuckdbExtensionRepoSetting />
         <div class="st-row">
           <div><strong>{{ $t('settings:general.longQueryNotice') }}</strong><span>{{ $t('settings:general.longQueryNoticeHelp') }}</span></div>
           <div class="st-inline">

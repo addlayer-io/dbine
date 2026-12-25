@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Impossible de télécharger une extension DuckDB : si ce réseau n'atteint pas son dépôt, indiquez-en un autre dans Dépôt d'extensions (onglet Avancé de la connexion)",
   "Repositorio de extensiones": "Dépôt d'extensions",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (instruction {1})\nL'instruction {2} de la configuration à la connexion («{3}») a renvoyé : {4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (instruction {1}, {2})\nL'instruction {3} de la configuration à la connexion («{4}») a renvoyé : {5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (instruction {1}, {2})\nL'instruction {3} de la configuration à la connexion («{4}») a renvoyé : {5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Le dépôt d'extensions DuckDB doit être une adresse http:// ou https://, ou un dossier avec son chemin complet.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (dépôt d'extensions DuckDB : {1})"
 }

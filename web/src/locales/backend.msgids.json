@@ -132,10 +132,6 @@
  " (y {0} documentos más de ese envío)": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
- " (ya se habían insertado {0} y actualizado {1}, que quedan)": [
-  "crates/drivers/redis/src/transfer.rs",
-  "src-tauri/src/commands/imports.rs"
- ],
  " ({0} filas de historial copiadas de «{1}.{2}»)": [
   "crates/dbine-transfer/src/clone_table/mssql.rs"
  ],
@@ -1581,18 +1577,6 @@
  "AWS CodeCommit": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
- "AWS SSM: el nodo administrado no es válido (por ejemplo i-0123456789abcdef0)": [
-  "src-tauri/src/forwards.rs"
- ],
- "AWS SSM: el perfil o la región no son válidos": [
-  "src-tauri/src/forwards.rs"
- ],
- "AWS SSM: el servidor de la base no es válido": [
-  "src-tauri/src/forwards.rs"
- ],
- "AWS SSM: falta el nodo administrado (el id de la instancia)": [
-  "src-tauri/src/forwards.rs"
- ],
  "AWS STS no devolvió la identidad": [
   "src-tauri/src/secret_sources/aws.rs"
  ],
@@ -1637,9 +1621,6 @@
  ],
  "AWS no pudo descifrar el secreto con su clave KMS: {0}": [
   "src-tauri/src/secret_sources/aws.rs"
- ],
- "AWS rechazó el documento o sus parámetros: revisá el servidor y el puerto de la base": [
-  "src-tauri/src/forwards.rs"
  ],
  "AWS rechazó las credenciales (¿vencieron? probá «aws sso login»): {0}": [
   "src-tauri/src/secret_sources/aws.rs",
@@ -7916,9 +7897,6 @@
  "Chroma no devolvió la colección «{0}»: {1}": [
   "crates/drivers/chroma/src/lib.rs"
  ],
- "Chroma no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/chroma/src/transfer.rs"
- ],
  "Chroma no expone por la API su configuración (el archivo del servidor o sus variables CHROMA_…: puerto, persistencia, CORS, telemetría…): solo los límites que informa a los clientes.": [
   "crates/drivers/chroma/src/settings.rs"
  ],
@@ -13542,11 +13520,6 @@
  "De cada (meses)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
  ],
- "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": [
-  "crates/drivers/duckdb/src/lib.rs",
-  "driver duckdb",
-  "driver duckdb_files"
- ],
  "De inicio del usuario (home)": [
   "crates/drivers/neo4j/src/properties.rs"
  ],
@@ -14800,14 +14773,6 @@
  "Doc values": [
   "crates/drivers/elasticsearch/src/ddl.rs",
   "crates/drivers/solr/src/ddl.rs"
- ],
- "Docker": [
-  "crates/dbine-core/src/conn_import/docker.rs",
-  "crates/dbine-core/src/conn_import/mod.rs",
-  "src-tauri/src/commands/conn_import/docker.rs"
- ],
- "Docker no responde; iniciá Docker Desktop o tu runtime de contenedores y volvé a leer": [
-  "src-tauri/src/commands/conn_import.rs"
  ],
  "Documentación guardada en {0} (tablas: {1}, objetos: {2}).": [
   "src-tauri/src/cli/docs.rs"
@@ -17739,8 +17704,8 @@
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
   "crates/drivers/elasticsearch/src/scheduler/sm.rs"
  ],
- "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": [
-  "crates/drivers/duckdb/src/lib.rs"
+ "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": [
+  "src-tauri/src/local_duckdb.rs"
  ],
  "El repositorio donde se guarda el snapshot (sys.repositories).": [
   "crates/drivers/postgres/src/backup.rs"
@@ -18069,9 +18034,6 @@
  ],
  "El servidor rechaza escrituras: pasó el límite de memoria": [
   "crates/drivers/qdrant/src/health.rs"
- ],
- "El servidor rechazó el token o la contraseña": [
-  "src-tauri/src/on_connect/text.rs"
  ],
  "El servidor rechazó la nueva definición ({0}) y tampoco se pudo volver a crear «{1}» como estaba ({2}). Su definición era:\n{3}": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -22344,9 +22306,6 @@
  "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas y se contaron. {2}": [
   "crates/drivers/redis/src/transfer.rs"
  ],
- "Fallaron {0} de {1} filas de una tanda; las demás quedaron escritas{2}. {3}": [
-  "crates/drivers/redis/src/transfer.rs"
- ],
  "Fallas": [
   "crates/drivers/odbc/src/scheduler/dameng_dbms.rs",
   "crates/drivers/oracle/src/jobs.rs",
@@ -25216,9 +25175,6 @@
  "HelixDB no es un motor de claves: el explorador lista etiquetas de nodos y de aristas.": [
   "crates/drivers/helixdb/src/unsupported.rs"
  ],
- "HelixDB no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/helixdb/src/transfer.rs"
- ],
  "HelixDB no está listo para recibir consultas.": [
   "crates/drivers/helixdb/src/ops.rs"
  ],
@@ -27337,27 +27293,6 @@
  "KingbaseES no permite detener un job en ejecución": [
   "crates/drivers/postgres/src/jobs.rs"
  ],
- "Kubernetes: el contexto no es válido": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: el namespace no es válido": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: el nombre del destino no es válido": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: el puerto remoto no es un número": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: el tipo de destino no es válido": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: falta el nombre del destino": [
-  "src-tauri/src/forwards.rs"
- ],
- "Kubernetes: indicá el puerto remoto": [
-  "src-tauri/src/forwards.rs"
- ],
  "Kudu": [
   "crates/drivers/odbc/src/design.rs"
  ],
@@ -28223,8 +28158,7 @@
   "crates/dbine-core/src/conn_import/mod.rs"
  ],
  "La conexión ya no existe.": [
-  "src-tauri/src/commands/row_cap.rs",
-  "src-tauri/src/commands/whole_result.rs"
+  "src-tauri/src/commands/row_cap.rs"
  ],
  "La configuración SQL del workspace (los parámetros que pone a todos los warehouses, la política de seguridad y el acceso a datos) solo la lee un administrador del workspace": [
   "crates/drivers/databricks/src/settings.rs"
@@ -29566,9 +29500,6 @@
  ],
  "LanceDB no ejecuta «{0}…». La consola acepta {1}.": [
   "crates/drivers/lancedb/src/stmt.rs"
- ],
- "LanceDB no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/lancedb/src/transfer.rs"
  ],
  "LanceDB no hace «{0}» en ALTER TABLE: ADD COLUMN, DROP COLUMN, RENAME COLUMN, RENAME TO, ALTER COLUMN … TYPE / DROP NOT NULL, SET UNENFORCED PRIMARY KEY y SET, UNSET o REPLACE CONFIG / METADATA.": [
   "crates/drivers/lancedb/src/stmt.rs"
@@ -33284,9 +33215,6 @@
  "Milvus no detiene una carga, una compactación, un flush, una construcción de índices ni una importación en curso. Una colección que se está cargando se puede liberar deshabilitando su carga.": [
   "crates/drivers/milvus/src/jobs.rs"
  ],
- "Milvus no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/milvus/src/transfer.rs"
- ],
  "Milvus no fija la dimensión de los vectores dispersos: queda SparseFloatVector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/milvus.rs"
  ],
@@ -34334,7 +34262,6 @@
   "crates/drivers/powerbi/src/meta/info.rs",
   "crates/drivers/powerbi/src/references/m.rs",
   "crates/drivers/sqlserver/src/plan.rs",
-  "src-tauri/src/commands/conn_import/docker.rs",
   "src-tauri/src/secret_sources/aws.rs",
   "src-tauri/src/secret_sources/ssm.rs"
  ],
@@ -35178,12 +35105,6 @@
  "No reintentar": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
- "No responde el servidor": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "No responde el servidor {0}": [
-  "src-tauri/src/on_connect/text.rs"
- ],
  "No se borró la base de datos «{0}». {1}": [
   "crates/drivers/chroma/src/drop_guard.rs"
  ],
@@ -35288,12 +35209,6 @@
   "crates/drivers/dremio/src/lib.rs",
   "crates/drivers/dremio/src/properties.rs"
  ],
- "No se encuentra el servidor": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "No se encuentra el servidor {0}": [
-  "src-tauri/src/on_connect/text.rs"
- ],
  "No se entiende cómo se refresca la vista «{0}.{1}»: {2}": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
  ],
@@ -35301,7 +35216,6 @@
   "src-tauri/src/notebook/write.rs"
  ],
  "No se escribió nada: la tabla quedó como estaba. {0}": [
-  "src-tauri/src/commands/imports.rs",
   "src-tauri/src/notebook/write.rs"
  ],
  "No se guardó el cambio ({0}) ni se pudo dejar el objeto como estaba ({1}). Para dejarlo como estaba:\n{2}": [
@@ -35850,12 +35764,6 @@
  ],
  "No se pudo crear un índice o clave foránea: {0}": [
   "src-tauri/src/commands/subset/mod.rs"
- ],
- "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
-  "src-tauri/src/on_connect/text.rs"
  ],
  "No se pudo describir la función {0}: {1}": [
   "crates/drivers/ksqldb/src/settings.rs"
@@ -39737,15 +39645,6 @@
  "Para conectarse con ese privilegio administrativo (scripts de RMAN o SQL*Plus).": [
   "crates/drivers/oracle/src/scheduler/credential.rs"
  ],
- "Para conectarse por AWS SSM hace falta el plugin de Session Manager («session-manager-plugin»): instalalo desde https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html y volvé a conectar.": [
-  "src-tauri/src/forwards.rs"
- ],
- "Para conectarse por AWS SSM hace falta la CLI de AWS («aws»): instalala desde https://aws.amazon.com/cli/ y volvé a conectar.": [
-  "src-tauri/src/forwards.rs"
- ],
- "Para conectarse por Kubernetes hace falta kubectl: instalalo desde https://kubernetes.io/docs/tasks/tools/ y volvé a conectar.": [
-  "src-tauri/src/forwards.rs"
- ],
  "Para crear un scheduler job hace falta el privilegio CREATE ANY en su esquema y EXECUTE sobre el procedimiento; para cambiarlo o borrarlo, ser su dueño o tener ALTER o DROP sobre él. El job corre con los privilegios de quien lo creó.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
@@ -40887,9 +40786,6 @@
  "Pinecone no dio el host del índice «{0}».": [
   "crates/drivers/pinecone/src/lib.rs"
  ],
- "Pinecone no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/pinecone/src/transfer.rs"
- ],
  "Pinecone no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -41138,9 +41034,6 @@
  ],
  "Pod (heredado)": [
   "crates/drivers/pinecone/src/ddl.rs"
- ],
- "Podman": [
-  "src-tauri/src/commands/conn_import/docker.rs"
  ],
  "Pods": [
   "crates/drivers/pinecone/src/ddl.rs"
@@ -42851,9 +42744,6 @@
  "Qdrant no da el menor ni el mayor id de una colección sin leer todos sus puntos": [
   "crates/drivers/qdrant/src/lib.rs"
  ],
- "Qdrant no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/qdrant/src/transfer.rs"
- ],
  "Qdrant no fija la dimensión de los vectores dispersos: queda sparse_vector, sin la dimensión {0}.": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
@@ -43538,9 +43428,6 @@
  "Redis busca solo con vectores densos": [
   "crates/drivers/redis/src/vector_search.rs"
  ],
- "Redis encuentra cada fila solo por su key: la clave tiene que ser «{0}»": [
-  "crates/drivers/redis/src/transfer.rs"
- ],
  "Redis lee claves enteras: no filtra la lectura por lotes": [
   "crates/drivers/redis/src/transfer.rs"
  ],
@@ -43553,14 +43440,8 @@
  "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas.": [
   "crates/drivers/redis/src/transfer.rs"
  ],
- "Redis no ejecutó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": [
-  "crates/drivers/redis/src/transfer.rs"
- ],
  "Redis no permite quitar un patrón suelto ({0}): resetkeys / resetchannels borran todos los del usuario. Hacelo desde la consola y volvé a agregar los que quieras conservar.": [
   "crates/drivers/redis/src/security.rs"
- ],
- "Redis no reemplaza el contenido de un destino": [
-  "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis no restaura un RDB con un comando: hay que detener el servidor, copiar el archivo a su carpeta `dir` y volver a iniciarlo": [
   "crates/drivers/redis/src/backup.rs"
@@ -43584,9 +43465,6 @@
   "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis rechazó la fila {0}: {1}. No se escribió ninguna fila de esa tanda.": [
-  "crates/drivers/redis/src/transfer.rs"
- ],
- "Redis rechazó la tanda que empieza en la fila {0}: {1}. No se escribió ninguna de sus filas{2}.": [
   "crates/drivers/redis/src/transfer.rs"
  ],
  "Redis {0}{1}": [
@@ -44300,11 +44178,6 @@
  ],
  "Repositorio de backups definido en solr.xml (S3, GCS, HDFS…).": [
   "crates/drivers/solr/src/backup.rs"
- ],
- "Repositorio de extensiones": [
-  "crates/drivers/duckdb/src/lib.rs",
-  "driver duckdb",
-  "driver duckdb_files"
  ],
  "Repositorio de snapshots registrado en el cluster (GET /_snapshot los lista).": [
   "crates/drivers/elasticsearch/src/backup.rs"
@@ -46022,12 +45895,6 @@
  ],
  "Se conserva": [
   "crates/drivers/mysql/src/jobs/events.rs"
- ],
- "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": [
-  "crates/drivers/mysql/src/session.rs",
-  "crates/drivers/neo4j/src/lib.rs",
-  "crates/drivers/oracle/src/lib.rs",
-  "crates/drivers/sqlserver/src/lib.rs"
  ],
  "Se crea el índice primario, para poder consultar la colección sin otros índices.": [
   "crates/dbine-schema/src/dialect/couchbase.rs"
@@ -57270,9 +57137,6 @@
  "Weaviate no deja ver las consultas de otros clientes: no guarda un registro de las consultas lentas. Sus tiempos por tipo de consulta están en el Monitor, con el puerto de métricas.": [
   "crates/drivers/weaviate/src/unsupported.rs"
  ],
- "Weaviate no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/weaviate/src/transfer.rs"
- ],
  "Weaviate no escribió {0} de los {1} objetos del lote: {2}": [
   "crates/drivers/weaviate/src/transfer.rs"
  ],
@@ -58758,9 +58622,6 @@
  "completados": [
   "crates/drivers/elasticsearch/src/monitor.rs"
  ],
- "completá al menos un campo": [
-  "src-tauri/src/on_connect/templates.rs"
- ],
  "completá el nombre y el email": [
   "src-tauri/src/commands/projects.rs"
  ],
@@ -58875,9 +58736,6 @@
  ],
  "conexión de DBine": [
   "crates/drivers/sqlite/src/settings.rs"
- ],
- "conexión de solo lectura: la configuración al conectar solo puede tener sentencias de sesión (SET, USE, ALTER SESSION, ATTACH … READ_ONLY…); se bloqueó la sentencia {0} («{1}»)": [
-  "src-tauri/src/on_connect/mod.rs"
  ],
  "conexión inexistente": [
   "src-tauri/src/commands/compare.rs",
@@ -60232,12 +60090,6 @@
  "el destino no es una sesión de MongoDB": [
   "crates/drivers/mongodb/src/transfer.rs"
  ],
- "el destino no existe en ese namespace": [
-  "src-tauri/src/forwards.rs"
- ],
- "el destino no expone ese puerto": [
-  "src-tauri/src/forwards.rs"
- ],
  "el destino no puede ser el mismo backup": [
   "crates/drivers/databricks/src/backup.rs"
  ],
@@ -60507,9 +60359,6 @@
  "el filtro tiene un texto, un nombre entre comillas o un comentario sin cerrar": [
   "crates/drivers/bigquery/src/transfer.rs"
  ],
- "el formato de fecha es mdy, dmy, ymd, ydm, myd o dym": [
-  "src-tauri/src/on_connect/templates.rs"
- ],
  "el gráfico agrupa en el servidor una consulta con un solo EVALUATE": [
   "crates/drivers/powerbi/src/dax/aggregate.rs"
  ],
@@ -60778,9 +60627,6 @@
  ],
  "el más preciso en SQL · 19,9 GB": [
   "crates/dbine-ai/src/embedded.rs"
- ],
- "el nodo administrado no está conectado a Systems Manager (revisá que el agente de SSM esté corriendo y que la instancia sea la correcta)": [
-  "src-tauri/src/forwards.rs"
  ],
  "el nombre": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -61709,15 +61555,6 @@
  "el valor binario no es texto UTF-8": [
   "crates/drivers/ksqldb/src/transfer.rs"
  ],
- "el valor de ${raw:{0}} solo puede tener letras, números, _ y . (un valor con otros caracteres va como ${{1}}, entre comillas)": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "el valor de ${{0}} no se pudo escribir: {1}": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "el valor de ${{0}} tiene un carácter nulo, que no se puede escribir en una sentencia": [
-  "src-tauri/src/on_connect/text.rs"
- ],
  "el valor de 1Password es demasiado largo": [
   "src-tauri/src/secret_sources/onepassword.rs"
  ],
@@ -61741,9 +61578,6 @@
  ],
  "el valor editado no es un nodo o relación en JSON": [
   "crates/drivers/neo4j/src/ddl.rs"
- ],
- "el valor es earliest o latest": [
-  "src-tauri/src/on_connect/templates.rs"
  ],
  "el valor está vacío": [
   "src-tauri/src/secret_sources/mod.rs"
@@ -62016,9 +61850,6 @@
  ],
  "elegí la carpeta": [
   "src-tauri/src/sync.rs"
- ],
- "elegí la clave para buscar las filas que ya existen": [
-  "src-tauri/src/commands/import_match.rs"
  ],
  "elegí la columna clave para actualizar por clave": [
   "crates/dbine-driver/src/write.rs",
@@ -62472,7 +62303,6 @@
   "src-tauri/src/cli/mod.rs"
  ],
  "error leyendo el archivo (fila {0}): {1}": [
-  "src-tauri/src/commands/import_match.rs",
   "src-tauri/src/commands/imports.rs"
  ],
  "error leyendo el archivo: {0}": [
@@ -62714,9 +62544,6 @@
  "ese acceso no vence": [
   "src-tauri/src/enterprise/mod.rs"
  ],
- "ese archivo no está en la carpeta de registros": [
-  "src-tauri/src/commands/logs.rs"
- ],
  "ese archivo no lo generó DBine": [
   "src-tauri/src/commands/dbdocs.rs"
  ],
@@ -62725,9 +62552,6 @@
  ],
  "ese clonado ya está en curso": [
   "src-tauri/src/commands/clone_table.rs"
- ],
- "ese contexto no existe en tu kubeconfig": [
-  "src-tauri/src/forwards.rs"
  ],
  "ese puerto habla HTTP, no Bolt (el puerto Bolt suele ser 7687)": [
   "crates/drivers/neo4j/src/bolt.rs"
@@ -65057,9 +64881,6 @@
  "kdb+ no cambió el límite de memoria, que sigue en {0}: con -w solo se puede subir.": [
   "crates/drivers/kdb/src/props.rs"
  ],
- "kdb+ no escribe en modo «insertar solo las filas nuevas»": [
-  "crates/drivers/kdb/src/write.rs"
- ],
  "kdb+ no informó su línea de comandos (.z.X, desde 4.0): faltan -b, -l y -u.": [
   "crates/drivers/kdb/src/settings.rs"
  ],
@@ -65181,9 +65002,6 @@
  ],
  "ksqlDB solo tiene consultas persistentes en su planificador": [
   "crates/drivers/ksqldb/src/scheduler.rs"
- ],
- "kubectl no respondió en {0} s": [
-  "src-tauri/src/forwards.rs"
  ],
  "l2 queda l2-squared, el cuadrado de la distancia euclidiana: ordena los vecinos igual": [
   "crates/dbine-schema/src/dialect/weaviate.rs"
@@ -65392,9 +65210,6 @@
  "la búsqueda de valores no tiene SQL para el dialecto «{0}»": [
   "crates/dbine-driver/src/value_search/sql.rs"
  ],
- "la búsqueda de {0} claves en la tabla devolvió más de {1} filas: no se puede saber cuáles existen": [
-  "src-tauri/src/commands/import_match.rs"
- ],
  "la búsqueda exacta (flat) queda aproximada: Pinecone elige el algoritmo del índice": [
   "crates/dbine-schema/src/dialect/pinecone.rs"
  ],
@@ -65409,9 +65224,6 @@
  ],
  "la búsqueda no devolvió filas": [
   "crates/dbine-driver/src/value_search/sql.rs"
- ],
- "la búsqueda por clave no devolvió la columna «{0}»": [
-  "src-tauri/src/commands/import_match.rs"
  ],
  "la búsqueda vectorial (ANN OF con un índice SAI) necesita Cassandra 5.0 o posterior; este servidor es {0}": [
   "crates/drivers/cassandra/src/search.rs"
@@ -65516,9 +65328,6 @@
  ],
  "la carpeta de la copia": [
   "crates/drivers/mysql/src/backup.rs"
- ],
- "la carpeta de registros no está disponible": [
-  "src-tauri/src/commands/logs.rs"
  ],
  "la carpeta del backup": [
   "crates/drivers/mysql/src/backup.rs"
@@ -65727,9 +65536,6 @@
  "la clave tiene un valor compuesto en {0}: no se lee una celda por él": [
   "crates/dbine-driver/src/cell.rs",
   "crates/drivers/mongodb/src/ddl.rs"
- ],
- "la clave usa columnas que el archivo no llena: {0}. Asigná una columna del archivo a cada una": [
-  "src-tauri/src/commands/import_match.rs"
  ],
  "la clave {0} está repetida en el mapa y solo quedaría una": [
   "crates/drivers/cassandra/src/transfer.rs"
@@ -65969,9 +65775,6 @@
  "la conexión sigue ocupada leyendo la estructura{0} (por ejemplo, una comparación de esquemas en curso); volvé a intentar en un momento.": [
   "src-tauri/src/state.rs"
  ],
- "la conexión tiene más de una forma de llegar al servidor activada (túnel SSH, AWS SSM, Kubernetes): dejá una sola": [
-  "src-tauri/src/tunnels.rs"
- ],
  "la conexión ya no existe": [
   "crates/dbine-core/src/lineage_link.rs",
   "src-tauri/src/commands/backup.rs",
@@ -66007,9 +65810,6 @@
  "la conexión «{0}» no es una de las de este paso: el agente solo usa las que el paso eligió (list_connections las muestra)": [
   "src-tauri/src/mcp/tools.rs"
  ],
- "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": [
-  "src-tauri/src/error.rs"
- ],
  "la conexión «{0}» tiene el nivel «{1}» por MCP y {2} necesita «{3}». El usuario lo puede cambiar en DBine, en la conexión o en Configuración › MCP.": [
   "src-tauri/src/mcp/tools.rs"
  ],
@@ -66018,9 +65818,6 @@
  ],
  "la conexión «{0}» tiene la etiqueta de producción «{1}»: la IA nunca pasa de lectura en ella.": [
   "src-tauri/src/mcp/write.rs"
- ],
- "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": [
-  "src-tauri/src/error.rs"
  ],
  "la conexión «{0}» toma un secreto ({1}) de un origen que todavía no se confirmó en esta computadora: abrila en DBine para revisarlo": [
   "src-tauri/src/error.rs"
@@ -66031,12 +65828,6 @@
  ],
  "la configuración (SET -v)": [
   "crates/drivers/odbc/src/settings/hadoop.rs"
- ],
- "la configuración al conectar no se pudo leer: {0}": [
-  "src-tauri/src/on_connect/mod.rs"
- ],
- "la configuración al conectar tiene más de {0} KB": [
-  "src-tauri/src/on_connect/commands.rs"
  ],
  "la configuración de HeavyDB (heavy.conf o las opciones de heavydb) no se lee por SQL": [
   "crates/drivers/odbc/src/settings/mod.rs"
@@ -66150,8 +65941,7 @@
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
  "la consulta no devolvió ese resultado": [
-  "src-tauri/src/commands/export.rs",
-  "src-tauri/src/commands/whole_result.rs"
+  "src-tauri/src/commands/export.rs"
  ],
  "la consulta no devolvió filas para el gráfico": [
   "crates/dbine-driver/src/aggregate.rs"
@@ -66515,9 +66305,6 @@
  "la fila {0} da un documento de {1} bytes, y Couchbase admite hasta {2} bytes por documento": [
   "crates/drivers/couchbase/src/transfer.rs"
  ],
- "la fila {0} no tiene valor en «{1}», que es parte de la clave: no se puede buscar en la tabla": [
-  "src-tauri/src/commands/import_match.rs"
- ],
  "la firma de la actualización no es válida": [
   "src-tauri/src/commands/updates.rs"
  ],
@@ -66603,9 +66390,6 @@
  ],
  "la importación escribe en este índice": [
   "crates/drivers/pinecone/src/jobs.rs"
- ],
- "la importación no reemplaza el contenido de la tabla": [
-  "src-tauri/src/commands/imports.rs"
  ],
  "la información del sistema (DBC.DBCInfoV)": [
   "crates/drivers/odbc/src/settings/sql_misc.rs"
@@ -66849,9 +66633,6 @@
  ],
  "la respuesta de Google no trae access_token": [
   "crates/drivers/bigquery/src/gcp.rs"
- ],
- "la respuesta de kubectl no se pudo leer": [
-  "src-tauri/src/forwards.rs"
  ],
  "la respuesta del inicio de sesión vino de otro servidor ({0}) y no del workspace de Databricks de la conexión: se canceló el inicio de sesión": [
   "crates/drivers/databricks/src/u2m.rs"
@@ -67167,27 +66948,12 @@
  "la validación {0} no tiene función": [
   "crates/drivers/couchdb/src/ddl.rs"
  ],
- "la variable ${{0}} no tiene definido de dónde sale su valor": [
-  "src-tauri/src/on_connect/mod.rs"
- ],
- "la variable ${{0}} no tiene un valor guardado: escribilo en «Al conectar» de la conexión": [
-  "src-tauri/src/on_connect/mod.rs"
- ],
- "la variable ${{0}} no tiene valor": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "la variable ${{0}} toma su valor de la variable de entorno {1}, que no está definida": [
-  "src-tauri/src/on_connect/mod.rs"
- ],
  "la variable «{0}» de Conjur no es texto": [
   "src-tauri/src/secret_sources/cyberark.rs"
  ],
  "la versión": [
   "crates/drivers/sqlserver/src/babelfish.rs",
   "crates/drivers/sqlserver/src/monitor.rs"
- ],
- "la versión de Flathub de DBine no puede ejecutar «{0}»: el sandbox de Flatpak no tiene acceso a los programas del sistema. Usá la versión de DBine de dbine.com": [
-  "src-tauri/src/forwards.rs"
  ],
  "la versión de Flathub de DBine no puede usar la CLI de AWS ni credential_process: el sandbox de Flatpak no tiene acceso a los programas del sistema. Usá claves en AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY o en ~/.aws/credentials, o la versión de DBine de dbine.com": [
   "crates/drivers/postgres/src/cloud_auth.rs"
@@ -67367,9 +67133,6 @@
  "las filas no cumplen la restricción CHECK {0} (ORA-02293)": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
- "las filas {0} y {1} tienen la misma clave ({2}: {3}): cada clave tiene que estar una sola vez en el archivo": [
-  "src-tauri/src/commands/import_match.rs"
- ],
  "las marcas (flags) de la instancia": [
   "crates/drivers/mysql/src/settings/mysql.rs"
  ],
@@ -67475,9 +67238,6 @@
  ],
  "las transacciones (MON$TRANSACTIONS)": [
   "crates/drivers/firebird/src/monitor.rs"
- ],
- "las variables de la configuración al conectar no se pudieron leer: {0}": [
-  "src-tauri/src/on_connect/mod.rs"
  ],
  "las variables del servidor": [
   "crates/drivers/mysql/src/settings/mysql.rs",
@@ -68769,9 +68529,6 @@
  "no hay contraseña para la conexión ({0}): guardala en DBine (la línea de comandos no pide contraseñas)": [
   "src-tauri/src/cli/mod.rs"
  ],
- "no hay credenciales de AWS válidas para ese perfil (si usás SSO, iniciá sesión con «aws sso login»)": [
-  "src-tauri/src/forwards.rs"
- ],
  "no hay cómo vaciarla": [
   "crates/dbine-transfer/src/engine.rs"
  ],
@@ -68783,12 +68540,9 @@
  ],
  "no hay driver '{0}'": [
   "crates/dbine-drivers/src/lib.rs",
-  "src-tauri/src/commands/connections.rs",
   "src-tauri/src/commands/data_compare.rs",
   "src-tauri/src/commands/row_cap.rs",
-  "src-tauri/src/commands/security.rs",
-  "src-tauri/src/commands/whole_result.rs",
-  "src-tauri/src/on_connect/mod.rs"
+  "src-tauri/src/commands/security.rs"
  ],
  "no hay jobs en el workspace que este usuario pueda ver": [
   "crates/drivers/databricks/src/jobs.rs"
@@ -68838,9 +68592,6 @@
  "no hay un linaje a medio leer para continuar: abrilo de nuevo": [
   "src-tauri/src/commands/lineage_cache.rs"
  ],
- "no hay un puerto local libre: {0}": [
-  "src-tauri/src/forwards.rs"
- ],
  "no hay un ticket de Kerberos vigente": [
   "crates/drivers/sqlserver/src/lib.rs"
  ],
@@ -68869,9 +68620,6 @@
  ],
  "no hay una entrada «{0}» en la base de KeePass (parecidas: {1})": [
   "src-tauri/src/secret_sources/keepass.rs"
- ],
- "no hay una plantilla «{0}» para {1}": [
-  "src-tauri/src/on_connect/templates.rs"
  ],
  "no instalado": [
   "crates/dbine-ai/src/detect.rs"
@@ -68968,9 +68716,6 @@
  ],
  "no se encontraron credenciales de AWS": [
   "crates/drivers/neo4j/src/neptune.rs"
- ],
- "no se encontró Docker ni Podman en esta máquina": [
-  "src-tauri/src/commands/conn_import.rs"
  ],
  "no se encontró el encabezado CREATE de «{0}» en su definición": [
   "crates/drivers/sqlserver/src/rename.rs"
@@ -69621,9 +69366,6 @@
  "no se pudo ejecutar {0}: {1}": [
   "crates/dbine-ai/src/cli.rs"
  ],
- "no se pudo ejecutar «{0}»: {1}": [
-  "src-tauri/src/forwards.rs"
- ],
  "no se pudo ejecutar: {0}": [
   "crates/drivers/powerbi/src/auth/service.rs",
   "crates/drivers/sqlserver/src/entra.rs"
@@ -69668,9 +69410,6 @@
  ],
  "no se pudo examinar {0}: {1}": [
   "src-tauri/src/secret_sources/browse.rs"
- ],
- "no se pudo exportar el registro: {0}": [
-  "src-tauri/src/commands/logs.rs"
  ],
  "no se pudo firmar con la clave": [
   "crates/dbine-tunnel/src/lib.rs"
@@ -69839,9 +69578,6 @@
  ],
  "no se pudo leer el registro de cambios: {0}": [
   "src-tauri/src/commands/updates.rs"
- ],
- "no se pudo leer el registro: {0}": [
-  "src-tauri/src/commands/logs.rs"
  ],
  "no se pudo leer el snapshot: {0}": [
   "crates/dbine-schema/src/snapshot.rs"
@@ -70042,9 +69778,6 @@
  ],
  "no se pudo llegar al controlador de dominio (KDC)": [
   "crates/drivers/sqlserver/src/lib.rs"
- ],
- "no se pudo llegar al servidor de Kubernetes del contexto": [
-  "src-tauri/src/forwards.rs"
  ],
  "no se pudo llegar al servidor: {0}": [
   "crates/drivers/libsql/src/hrana.rs",
@@ -70734,9 +70467,6 @@
  ],
  "par de claves": [
   "crates/drivers/snowflake/src/security.rs"
- ],
- "para actualizar hace falta al menos una columna además de la clave": [
-  "src-tauri/src/commands/imports.rs"
  ],
  "para actualizar un documento hace falta su _id": [
   "crates/drivers/elasticsearch/src/ddl.rs"
@@ -72240,9 +71970,6 @@
  "sin ON UPDATE": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
- "sin PID": [
-  "src-tauri/src/forwards.rs"
- ],
  "sin ROW MOVEMENT": [
   "crates/dbine-transfer/src/clone_table/oracle.rs"
  ],
@@ -72358,9 +72085,6 @@
  ],
  "sin rol": [
   "crates/drivers/ahnlich/src/monitor.rs"
- ],
- "sin salida": [
-  "src-tauri/src/forwards.rs"
  ],
  "sin servidor": [
   "src-tauri/src/enterprise/events.rs"
@@ -73136,17 +72860,11 @@
  "tu perfil permite sacar hasta {0} filas por consulta: la exportación se detuvo": [
   "src-tauri/src/enterprise/mod.rs"
  ],
- "tu usuario de Kubernetes no tiene permiso para hacer port-forward a ese destino": [
-  "src-tauri/src/forwards.rs"
- ],
  "tu usuario no puede ejecutar cron.alter_job: pg_cron solo se lo permite a su dueño, salvo que se le dé EXECUTE": [
   "crates/drivers/postgres/src/jobs/cron.rs"
  ],
  "tu usuario no tiene el privilegio ALTER SYSTEM para cancelar la consulta: {0}": [
   "crates/drivers/oracle/src/processes.rs"
- ],
- "tu usuario o rol de AWS no tiene permiso para abrir la sesión: hace falta ssm:StartSession sobre la instancia y el documento": [
-  "src-tauri/src/forwards.rs"
  ],
  "término": [
   "crates/drivers/ahnlich/src/monitor.rs"
@@ -73422,9 +73140,6 @@
  "un vector set no tiene la columna {0}": [
   "crates/drivers/redis/src/ddl.rs"
  ],
- "un vector set se escribe por elemento, no por key: cargalo con «insertar»": [
-  "crates/drivers/redis/src/transfer.rs"
- ],
  "un vector tiene un valor que no es un número": [
   "crates/dbine-vecmap/src/lib.rs"
  ],
@@ -73597,9 +73312,6 @@
  "una tabla de ksqlDB necesita una columna PRIMARY KEY: falta en {0}": [
   "crates/drivers/ksqldb/src/ddl.rs"
  ],
- "una tabla nueva no tiene filas: elegí «insertar todas las filas»": [
-  "src-tauri/src/commands/imports.rs"
- ],
  "una tabla virtual depende de su módulo (FTS, R*Tree…) y de sus tablas internas": [
   "crates/dbine-transfer/src/clone_table.rs"
  ],
@@ -73608,9 +73320,6 @@
  ],
  "una unión no tiene columnas: arrastrá una columna sobre otra para unirlas": [
   "src-tauri/src/commands/query_builder.rs"
- ],
- "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": [
-  "src-tauri/src/on_connect/text.rs"
  ],
  "una vista materializada depende de su consulta: se copiaría su resultado, no la vista": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -73823,9 +73532,6 @@
  ],
  "varchar({0}) supera los 4000 bytes de VARCHAR2: se usa CLOB.": [
   "crates/dbine-schema/src/dialect/oracle.rs"
- ],
- "variable ${{0}} de la configuración al conectar": [
-  "src-tauri/src/secret_sources/mod.rs"
  ],
  "variables de entorno": [
   "crates/drivers/powerbi/src/auth/service.rs",
@@ -74153,11 +73859,8 @@
  "{0} (repartido: restauralo desde el servidor)": [
   "crates/drivers/sqlserver/src/backup.rs"
  ],
- "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": [
-  "src-tauri/src/on_connect/text.rs"
- ],
- "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": [
-  "src-tauri/src/on_connect/text.rs"
+ "{0} (repositorio de extensiones de DuckDB: {1})": [
+  "src-tauri/src/local_duckdb.rs"
  ],
  "{0} (sin jobs)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
@@ -74580,9 +74283,6 @@
  "{0} está activo": [
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
- "{0} está entre comillas: escribilo fuera de ellas, el valor se escribe como texto entre comillas": [
-  "src-tauri/src/on_connect/text.rs"
- ],
  "{0} está fuera del rango de Date": [
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
@@ -74748,9 +74448,6 @@
  "{0} no cabe exacto en un {1}; se redondearía": [
   "crates/drivers/cassandra/src/transfer.rs"
  ],
- "{0} no cambia filas que ya existen, solo agrega nuevas: elegí «insertar todas las filas» o «insertar solo las filas nuevas»": [
-  "src-tauri/src/commands/imports.rs"
- ],
  "{0} no clona bases": [
   "crates/drivers/postgres/src/clone.rs",
   "src-tauri/src/commands/migration.rs"
@@ -74874,9 +74571,6 @@
  "{0} no es una tabla": [
   "crates/drivers/postgres/src/clone.rs"
  ],
- "{0} no es una variable válida: el nombre lleva letras, números y _, y empieza con una letra": [
-  "src-tauri/src/on_connect/text.rs"
- ],
  "{0} no escribe datos desde un notebook": [
   "src-tauri/src/notebook/write.rs"
  ],
@@ -74884,9 +74578,6 @@
   "src-tauri/src/notebook/write.rs"
  ],
  "{0} no escribe en modo «insertar o actualizar» desde un notebook": [
-  "src-tauri/src/notebook/write.rs"
- ],
- "{0} no escribe en modo «insertar solo las filas nuevas» desde un notebook": [
   "src-tauri/src/notebook/write.rs"
  ],
  "{0} no escribe en modo «insertar» desde un notebook": [
@@ -74993,9 +74684,6 @@
  "{0} no lleva el parámetro «{1}»{2}": [
   "crates/drivers/lancedb/src/index.rs"
  ],
- "{0} no mantiene una sesión entre sentencias: no tiene configuración al conectar": [
-  "src-tauri/src/on_connect/commands.rs"
- ],
  "{0} no modifica las propiedades de una base": [
   "crates/drivers/odbc/src/properties.rs"
  ],
@@ -75010,9 +74698,6 @@
  ],
  "{0} no permite cambiar variables del servidor con SET: cambialas desde {1}: {2}.": [
   "crates/drivers/mysql/src/settings/mysql.rs"
- ],
- "{0} no puede buscar filas por clave ({1}): importá con «insertar todas las filas»": [
-  "src-tauri/src/commands/import_match.rs"
  ],
  "{0} no puede correr después de sí misma.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
@@ -75786,9 +75471,6 @@
  ],
  "{0}. Además, no se pudieron deshacer las filas ya confirmadas ({1}): pueden haber quedado filas de la carga; la versión Delta anterior a la carga es la {2} (RESTORE TABLE {3} TO VERSION AS OF {4}).": [
   "crates/drivers/databricks/src/transfer.rs"
- ],
- "{0}. Lo que dijo {1}: {2}": [
-  "src-tauri/src/forwards.rs"
  ],
  "{0}. No se pudo confirmar si la última sentencia de la carga terminó: puede confirmarse igual y dejar filas en la tabla. Revisala; la versión Delta anterior a la carga es la {1} (RESTORE TABLE {2} TO VERSION AS OF {3}).": [
   "crates/drivers/databricks/src/transfer.rs"
@@ -77933,12 +77615,6 @@
  "«{0}» necesita su dimensión: vector(n), de 1 a {1}.": [
   "crates/drivers/pinecone/src/documents.rs"
  ],
- "«{0}» no abrió el puerto en {1} s": [
-  "src-tauri/src/forwards.rs"
- ],
- "«{0}» no abrió el puerto en {1} s: {2}": [
-  "src-tauri/src/forwards.rs"
- ],
  "«{0}» no acepta nulos": [
   "src-tauri/src/commands/datagen.rs"
  ],
@@ -78652,12 +78328,6 @@
  "«{0}» no es un nombre de usuario válido para la autenticación básica": [
   "crates/drivers/solr/src/security.rs"
  ],
- "«{0}» no es un nombre de variable válido": [
-  "src-tauri/src/on_connect/commands.rs"
- ],
- "«{0}» no es un nombre de variable válido: letras, números y _, empezando con una letra": [
-  "src-tauri/src/on_connect/templates.rs"
- ],
  "«{0}» no es un nombre de variable: quedó afuera.": [
   "crates/drivers/mysql/src/settings/mysql.rs",
   "crates/drivers/mysql/src/settings/olap.rs",
@@ -78669,9 +78339,6 @@
  ],
  "«{0}» no es un nombre de índice": [
   "crates/drivers/elasticsearch/src/ddl.rs"
- ],
- "«{0}» no es un nombre que se pueda escribir sin comillas: escribí la sentencia a mano": [
-  "src-tauri/src/on_connect/templates.rs"
  ],
  "«{0}» no es un nombre válido": [
   "crates/drivers/snowflake/src/backup.rs"
@@ -78723,9 +78390,6 @@
   "crates/drivers/flightsql/src/transfer.rs",
   "crates/drivers/ksqldb/src/transfer.rs",
   "crates/drivers/lancedb/src/arrow_cells.rs"
- ],
- "«{0}» no es un número entero": [
-  "src-tauri/src/on_connect/templates.rs"
  ],
  "«{0}» no es un número válido para un parámetro del índice vectorial": [
   "crates/drivers/mysql/src/vectors.rs"
@@ -79625,9 +79289,6 @@
  "«{0}» no sirve como nombre nuevo del namespace: no puede estar vacío, ser __default__ ni el mismo.": [
   "crates/drivers/pinecone/src/rename.rs"
  ],
- "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": [
-  "src-tauri/src/on_connect/templates.rs"
- ],
  "«{0}» no son índices de algoritmo de Ahnlich: kdtree, hnsw o hnsw {distance: cosine, …}.": [
   "crates/drivers/ahnlich/src/ai/edit.rs"
  ],
@@ -79845,12 +79506,6 @@
  ],
  "«{0}» tardó demasiado en responder": [
   "src-tauri/src/notebook/remote.rs"
- ],
- "«{0}» terminó sin abrir el puerto": [
-  "src-tauri/src/forwards.rs"
- ],
- "«{0}» terminó sin abrir el puerto: {1}": [
-  "src-tauri/src/forwards.rs"
  ],
  "«{0}» tiene caracteres (`, \\, ; o de control) que DBine no escribe en un script de OrientDB: hacelo desde la consola del servidor": [
   "crates/drivers/orientdb/src/lib.rs"

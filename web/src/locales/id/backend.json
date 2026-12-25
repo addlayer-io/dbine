@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Tidak dapat mengunduh ekstensi DuckDB: jika jaringan ini tidak menjangkau repositorinya, tentukan yang lain di Repositori ekstensi (tab Lanjutan pada koneksi)",
   "Repositorio de extensiones": "Repositori ekstensi",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (pernyataan {1})\nPernyataan {2} dari pengaturan saat terhubung («{3}») mengembalikan: {4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (pernyataan {1}, {2})\nPernyataan {3} dari pengaturan saat terhubung («{4}») mengembalikan: {5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (pernyataan {1}, {2})\nPernyataan {3} dari pengaturan saat terhubung («{4}») mengembalikan: {5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Repositori ekstensi DuckDB harus berupa alamat http:// atau https://, atau folder dengan jalur lengkapnya.",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (repositori ekstensi DuckDB: {1})"
 }

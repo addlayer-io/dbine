@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "无法下载 DuckDB 扩展：如果此网络无法访问其仓库，请在“扩展仓库”（连接的“高级”标签页）中指定另一个",
   "Repositorio de extensiones": "扩展仓库",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0}（语句 {1}）\n连接时设置的语句 {2}（«{3}»）返回：{4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（语句 {1}，{2}）\n连接时设置的语句 {3}（«{4}»）返回：{5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（语句 {1}，{2}）\n连接时设置的语句 {3}（«{4}»）返回：{5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "DuckDB 扩展仓库必须是 http:// 或 https:// 地址，或带完整路径的文件夹。",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0}（DuckDB 扩展仓库：{1}）"
 }

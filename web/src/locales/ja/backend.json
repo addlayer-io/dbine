@@ -23439,5 +23439,7 @@
   "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "DuckDB の拡張機能をダウンロードできませんでした：このネットワークからリポジトリに届かない場合は、接続の「詳細」タブの「拡張機能リポジトリ」に別のものを指定してください",
   "Repositorio de extensiones": "拡張機能リポジトリ",
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0}（ステートメント {1}）\n接続時の設定のステートメント {2}（«{3}»）が返しました：{4}",
-  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（ステートメント {1}、{2}）\n接続時の設定のステートメント {3}（«{4}»）が返しました：{5}"
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（ステートメント {1}、{2}）\n接続時の設定のステートメント {3}（«{4}»）が返しました：{5}",
+  "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "DuckDB 拡張機能リポジトリは http:// または https:// のアドレスか、フルパスで指定したフォルダーにしてください。",
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0}（DuckDB 拡張機能リポジトリ: {1}）"
 }
