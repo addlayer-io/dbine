@@ -23441,5 +23441,18 @@
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0}（语句 {1}）\n连接时设置的语句 {2}（«{3}»）返回：{4}",
   "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0}（语句 {1}，{2}）\n连接时设置的语句 {3}（«{4}»）返回：{5}",
   "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "DuckDB 扩展仓库必须是 http:// 或 https:// 地址，或带完整路径的文件夹。",
-  "{0} (repositorio de extensiones de DuckDB: {1})": "{0}（DuckDB 扩展仓库：{1}）"
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0}（DuckDB 扩展仓库：{1}）",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude 执行失败",
+  "claude falló: {0}": "claude 执行失败：{0}",
+  "claude no terminó a tiempo": "claude 未能及时完成",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "在 {0} 中，“{1}”不是服务器表：DBine 不会修改它",
+  "ese token no es de ningún cliente de DBine": "该令牌不属于任何 DBine 客户端",
+  "format tiene que ser «text» o «toon»": "format 必须是“text”或“toon”",
+  "format tiene que ser «text» o «toon», no «{0}»": "format 必须是“text”或“toon”，而不是“{0}”",
+  "no se pudo ejecutar claude: {0}": "无法运行 claude：{0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} 不是有效的 JSON（{1}）：DBine 不会修改它",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} 不是有效的 TOML（{1}）：DBine 不会修改它",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} 不是 JSON 对象：DBine 不会修改它"
 }

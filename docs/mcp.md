@@ -11,9 +11,49 @@ or, approving each one, changes. It only works while DBine is open.
 2. Check the **port** (`27517` by default). If another program is using it,
    DBine warns you right there: pick another one and save it. DBine doesn't
    change the port on its own.
-3. Under **Clients**, create one per assistant ("Claude Code", "Codex"…).
-   DBine shows its token **only once**, together with the configuration ready
-   to paste.
+3. Under **How to connect it**, pick the assistant and press **Install**
+   (see [Install in one click](#install-in-one-click)), or create a client
+   per assistant under **Clients** ("Claude Code", "Codex"…) and paste its
+   configuration yourself. DBine shows a client's token **only once**,
+   together with the configuration ready to paste.
+
+## Install in one click
+
+For Claude Code, Claude Desktop, Cursor and Codex, Settings › MCP › How to
+connect it shows whether DBine is set up in that assistant, and offers
+**Install**, **Update** or **Remove**:
+
+| State | What it means |
+|---|---|
+| Not detected | The assistant's folder isn't on this computer. You can still install. |
+| Not installed | Its configuration has no `dbine` entry. |
+| Installed | The entry has DBine's current address and the token of one of its clients (it says which). |
+| Outdated | The entry has another port, a revoked token or another shape: **Update** rewrites it. |
+| Can't be read | The file isn't valid JSON or TOML. DBine doesn't touch it: copy and paste the snippet instead. |
+
+Before writing, DBine shows the file and exactly what goes in it (with the
+token cut). It writes the same entry as the snippets below, in each
+assistant's own file:
+
+| Assistant | Where |
+|---|---|
+| Claude Code | `claude mcp add --scope user …` when the `claude` command is found; otherwise `~/.claude.json` (`mcpServers`). |
+| Claude Desktop | `claude_desktop_config.json` in `~/Library/Application Support/Claude` (macOS), `%APPDATA%\Claude` (Windows) or `~/.config/Claude` (Linux), through `mcp-remote`. |
+| Cursor | `~/.cursor/mcp.json` |
+| Codex | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), `[mcp_servers.dbine]` |
+
+- Only the `dbine` entry changes: other servers and settings stay, and so do
+  a TOML file's comments and layout and a JSON file's key order and
+  indentation. The previous file is kept next to it with `.bak` at the end of
+  its name.
+- The file is readable by your user only, since it holds the token.
+- The token: in the dialog of a client just created, that client's. From the
+  page, the one the entry already has while it's still valid (a new port
+  keeps it); otherwise DBine creates a client named after the assistant
+  ("Cursor", "Cursor (2)"…), which then appears under **Clients**.
+- **Remove** takes out the `dbine` entry only. The client and its token stay
+  until you revoke them.
+- Restart the assistant afterwards so it reads the new configuration.
 
 ## Access levels
 
@@ -50,6 +90,39 @@ setting says):
 | `run_query` | Read | A read-only query in the engine's language. Runs at once where the server enforces the read; elsewhere it waits for the user's approval (see [Reads](#reads)). |
 | `explain` | Read | A query's estimated plan, in the engines that have plans. Same rule as `run_query`. |
 | `execute` | Write | Code that changes data or structure, in the engine's language. Waits for the user's approval. |
+
+### Result format
+
+`sample_rows`, `run_query` and `execute` return their rows in one of two
+formats. **Settings › MCP › Result format** picks the one clients get when
+they don't ask; each call can ask for the other with its `format` argument
+(`"text"` or `"toon"`).
+
+- **Text (table)**, the default: a line of column names and one line per row,
+  with the cells separated by ` | ` and `NULL` for nulls.
+- **TOON (compact)**: [Token-Oriented Object Notation](https://github.com/toon-format/spec)
+  (spec 4.4), which takes fewer of the model's tokens. Each result is a
+  tabular array: the columns once in the header, then one row per line with
+  the values separated by commas. A string is quoted when it could be read
+  as something else (a comma, colon, quote, bracket or brace inside it,
+  spaces at either end, empty, or looking like a number, `true`, `false` or
+  `null`), with `\\`, `\"`, `\n`, `\r` and `\t` escapes; nulls are `null`. A
+  result with nested values (documents, arrays) uses TOON's list form
+  instead, a repeated column name gets `_2`, `_3`…, and a result without
+  rows gives its `columns` and `rows: []`.
+
+```
+rows[2]{id,name,note}:
+  1,Ana,null
+  2,"Beto, Jr.","x: y"
+(2 rows)
+```
+
+Both formats have the same limits: the same row caps, cells cut at 300
+characters, the answer cut at 200,000 characters, and the same row-count
+line at the end (`(2 rows)`, or `(100 of 2300 rows shown; limit 100)`).
+DBine's own assistant and scheduled tasks get the text table unless a call
+asks for TOON.
 
 ## Reads
 

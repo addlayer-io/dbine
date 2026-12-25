@@ -23441,5 +23441,18 @@
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (statement {1})\nStatement {2} of the on-connect setup («{3}») returned: {4}",
   "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (statement {1}, {2})\nStatement {3} of the on-connect setup («{4}») returned: {5}",
   "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "The DuckDB extension repository must be an http:// or https:// address, or a folder with its full path.",
-  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (DuckDB extension repository: {1})"
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (DuckDB extension repository: {1})",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude failed",
+  "claude falló: {0}": "claude failed: {0}",
+  "claude no terminó a tiempo": "claude did not finish in time",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "in {0}, \"{1}\" is not a table of servers: DBine does not change it",
+  "ese token no es de ningún cliente de DBine": "that token is not any DBine client's",
+  "format tiene que ser «text» o «toon»": "format must be \"text\" or \"toon\"",
+  "format tiene que ser «text» o «toon», no «{0}»": "format must be \"text\" or \"toon\", not \"{0}\"",
+  "no se pudo ejecutar claude: {0}": "could not run claude: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} is not valid JSON ({1}): DBine does not change it",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} is not valid TOML ({1}): DBine does not change it",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} is not a JSON object: DBine does not change it"
 }

@@ -23441,5 +23441,18 @@
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (інструкція {1})\nІнструкція {2} налаштування під час підключення («{3}») повернула: {4}",
   "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (інструкція {1}, {2})\nІнструкція {3} налаштування під час підключення («{4}») повернула: {5}",
   "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Репозиторій розширень DuckDB має бути адресою http:// або https:// чи текою з повним шляхом.",
-  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (репозиторій розширень DuckDB: {1})"
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (репозиторій розширень DuckDB: {1})",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude завершився з помилкою",
+  "claude falló: {0}": "claude завершився з помилкою: {0}",
+  "claude no terminó a tiempo": "claude не завершився вчасно",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "у {0} «{1}» — не таблиця серверів: DBine його не змінює",
+  "ese token no es de ningún cliente de DBine": "цей токен не належить жодному клієнту DBine",
+  "format tiene que ser «text» o «toon»": "format має бути «text» або «toon»",
+  "format tiene que ser «text» o «toon», no «{0}»": "format має бути «text» або «toon», а не «{0}»",
+  "no se pudo ejecutar claude: {0}": "не вдалося запустити claude: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} — недійсний JSON ({1}): DBine його не змінює",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} — недійсний TOML ({1}): DBine його не змінює",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} — не об'єкт JSON: DBine його не змінює"
 }

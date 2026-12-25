@@ -23,6 +23,16 @@
     "read": "Także przykładowe wiersze, zapytania tylko do odczytu i plany wykonania.",
     "write": "Także zmiany danych i struktury: DBine pokazuje każdą z nich i nie wykonuje jej, dopóki jej nie zatwierdzisz."
   },
+  "resultFormat": "Format wyników",
+  "resultFormatHelp": "Jak klienci, którzy nie proszą o format, dostają wiersze z sample_rows, run_query i execute. Każde wywołanie może poprosić o inny.",
+  "format": {
+    "text": "Tekst (tabela)",
+    "toon": "TOON (zwarty)"
+  },
+  "formatHelp": {
+    "text": "Wiersz z nazwami kolumn i po jednym na każdy wiersz danych, komórki rozdzielone « | ».",
+    "toon": "Token-Oriented Object Notation: kolumny tylko raz, a każdy wiersz z wartościami rozdzielonymi przecinkami. Zużywa mniej tokenów modelu."
+  },
   "clients": "Klienci",
   "clientsHelp": "Każdy klient ma własny token. DBine zapisuje tylko jego skrót (SHA-256): token jest wyświetlany tylko jeden raz.",
   "clientName": "Nazwa klienta (Claude Code, Codex…)",
@@ -123,7 +133,7 @@
   "urlCopied": "URL skopiowany",
   "setup": {
     "title": "Jak go połączyć",
-    "help": "Wybierz swojego asystenta i skopiuj odpowiednią treść. Zastąp <token> tokenem klienta (jest wyświetlany tylko raz, przy tworzeniu).",
+    "help": "Wybierz asystenta: przyciskiem Zainstaluj DBine skonfiguruje go za ciebie; w przeciwnym razie skopiuj odpowiedni fragment. Przy kopiowaniu zastąp <token> tokenem klienta (wyświetlany tylko raz, przy tworzeniu).",
     "claude": "Uruchom w terminalu.",
     "claudeDesktop": "Wklej do claude_desktop_config.json (Ustawienia → Deweloper → Edytuj konfigurację) i uruchom ponownie Claude Desktop. Wymaga Node: mcp-remote działa jako most.",
     "cursor": "Wklej do ~/.cursor/mcp.json (lub .cursor/mcp.json w projekcie).",
@@ -174,5 +184,32 @@
     "nbRefused": "DBine odrzucił je, ponieważ zapisuje dane, a to narzędzie tylko odczytuje: nie wykonano.",
     "nbFailed": "Niepowodzenie: {{error}}",
     "nbNotKept": "Zapytanie zbyt długie, aby zapisać je w całości: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "Wygląda na to, że {{app}} nie ma na tym komputerze. Jeśli jest, i tak możesz go skonfigurować.",
+      "not_installed": "DBine nie jest skonfigurowany w {{app}}.",
+      "installed": "DBine jest skonfigurowany w {{app}}, z tokenem „{{client}}”.",
+      "outdated": "DBine jest skonfigurowany w {{app}}, ale nieaktualny: zmienił się port albo token nie jest już ważny.",
+      "malformed": "Nie można odczytać konfiguracji {{app}}: {{error}}. Skopiuj i wklej fragment poniżej."
+    },
+    "install": "Zainstaluj",
+    "update": "Zaktualizuj",
+    "remove": "Usuń",
+    "confirmTitle": "Skonfiguruj DBine w {{app}}",
+    "action": {
+      "create": "Zostanie utworzony {{path}} z tą zawartością:",
+      "add": "To zostanie dodane do {{path}}. Reszta pliku się nie zmienia, a poprzednia wersja zostaje obok, z .bak na końcu nazwy.",
+      "update": "Wpis „dbine” w {{path}} zostanie zastąpiony tym. Reszta pliku się nie zmienia, a poprzednia wersja zostaje obok, z .bak na końcu nazwy.",
+      "command": "DBine uruchomi to polecenie Claude Code, które zapisze go w konfiguracji użytkownika ({{path}}):"
+    },
+    "newClient": "Zostanie utworzony klient „{{name}}” z własnym tokenem.",
+    "reuse": "Używa tokenu „{{name}}”.",
+    "tokenHidden": "Token jest pokazany w skrócie: do pliku trafia w całości i tylko twój użytkownik może go odczytać.",
+    "restart": "Uruchom ponownie {{app}}, aby zmiany zaczęły działać.",
+    "done": "DBine jest skonfigurowany w {{app}}. Uruchom go ponownie, aby zmiany zaczęły działać.",
+    "removed": "DBine został usunięty z {{app}}.",
+    "removeTitle": "Usuń z {{app}}",
+    "removeConfirm": "Usunąć wpis „dbine” z {{path}}? Reszta pliku się nie zmienia."
   }
 }

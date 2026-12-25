@@ -23441,5 +23441,18 @@
   "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (pernyataan {1})\nPernyataan {2} dari pengaturan saat terhubung («{3}») mengembalikan: {4}",
   "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (pernyataan {1}, {2})\nPernyataan {3} dari pengaturan saat terhubung («{4}») mengembalikan: {5}",
   "El repositorio de extensiones de DuckDB tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Repositori ekstensi DuckDB harus berupa alamat http:// atau https://, atau folder dengan jalur lengkapnya.",
-  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (repositori ekstensi DuckDB: {1})"
+  "{0} (repositorio de extensiones de DuckDB: {1})": "{0} (repositori ekstensi DuckDB: {1})",
+  "Cursor": "Cursor",
+  "Roaming": "Roaming",
+  "claude falló": "claude gagal",
+  "claude falló: {0}": "claude gagal: {0}",
+  "claude no terminó a tiempo": "claude tidak selesai tepat waktu",
+  "en {0}, «{1}» no es una tabla de servidores: DBine no lo modifica": "di {0}, \"{1}\" bukan tabel server: DBine tidak mengubahnya",
+  "ese token no es de ningún cliente de DBine": "token itu bukan milik klien DBine mana pun",
+  "format tiene que ser «text» o «toon»": "format harus \"text\" atau \"toon\"",
+  "format tiene que ser «text» o «toon», no «{0}»": "format harus \"text\" atau \"toon\", bukan \"{0}\"",
+  "no se pudo ejecutar claude: {0}": "tidak dapat menjalankan claude: {0}",
+  "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} bukan JSON yang valid ({1}): DBine tidak mengubahnya",
+  "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} bukan TOML yang valid ({1}): DBine tidak mengubahnya",
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} bukan objek JSON: DBine tidak mengubahnya"
 }

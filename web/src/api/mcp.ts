@@ -7,6 +7,10 @@ import type { Language } from './types';
 export type McpLevel = 'disabled' | 'schema' | 'read' | 'write';
 export const MCP_LEVELS: McpLevel[] = ['disabled', 'schema', 'read', 'write'];
 
+/** How row results come back when a call doesn't say: a ` | ` table or TOON. */
+export type McpResultFormat = 'text' | 'toon';
+export const MCP_RESULT_FORMATS: McpResultFormat[] = ['text', 'toon'];
+
 export interface McpClient {
   id: string;
   name: string;
@@ -22,6 +26,7 @@ export interface McpStatus {
   enabled: boolean;
   port: number;
   default_level: McpLevel;
+  result_format: McpResultFormat;
   /** Listening now. */
   running: boolean;
   /** Why it isn't running although it's on (the port is busy…). */
@@ -64,8 +69,10 @@ export interface McpSession {
 
 export const mcpApi = {
   status: () => invoke<McpStatus>('mcp_status'),
-  configure: (enabled: boolean, port: number, defaultLevel: McpLevel) =>
-    invoke<McpStatus>('mcp_configure', { args: { enabled, port, default_level: defaultLevel } }),
+  configure: (enabled: boolean, port: number, defaultLevel: McpLevel, resultFormat?: McpResultFormat) =>
+    invoke<McpStatus>('mcp_configure', {
+      args: { enabled, port, default_level: defaultLevel, result_format: resultFormat ?? null },
+    }),
   /** The token comes back only here: it's shown once. */
   createClient: (name: string) => invoke<{ client: McpClient; token: string }>('mcp_create_client', { args: { name } }),
   revokeClient: (id: string) => invoke<void>('mcp_revoke_client', { args: { id } }),
@@ -81,7 +88,56 @@ export const mcpApi = {
   /** Ask again before each write (or read) of this client; without `kind`, both. */
   clearApproveAll: (clientId: string, kind?: McpApprovalKind) =>
     invoke<McpStatus>('mcp_clear_approve_all', { args: { client_id: clientId, kind: kind ?? null } }),
+  /** Whether each client is here and has DBine's entry (src-tauri mcp/install.rs). */
+  clientSetups: () => invoke<McpClientSetup[]>('mcp_client_setups'),
+  /** What installing writes, and where. `token`: a client just created; without it,
+   *  the file's own while valid, else a new client's. */
+  setupPreview: (target: McpSetupTarget, token?: string) =>
+    invoke<McpSetupPreview>('mcp_setup_preview', { args: { target, token: token ?? null } }),
+  install: (target: McpSetupTarget, token?: string) =>
+    invoke<McpInstallDone>('mcp_install_client', { args: { target, token: token ?? null } }),
+  /** Takes out DBine's entry only. */
+  uninstall: (target: McpSetupTarget) => invoke<McpClientSetup[]>('mcp_uninstall_client', { args: { target } }),
 };
+
+/** The clients DBine can install itself in (the setup tabs' ids). */
+export type McpSetupTarget = 'claude' | 'claudeDesktop' | 'cursor' | 'codex';
+export const MCP_SETUP_TARGETS: McpSetupTarget[] = ['claude', 'claudeDesktop', 'cursor', 'codex'];
+
+export type McpSetupState = 'not_detected' | 'not_installed' | 'installed' | 'outdated' | 'malformed';
+
+export interface McpClientSetup {
+  target: McpSetupTarget;
+  label: string;
+  /** Its configuration file. */
+  path: string;
+  state: McpSetupState;
+  /** Why the file can't be used (`malformed`). */
+  error: string | null;
+  /** The DBine client the entry's token belongs to. */
+  client: string | null;
+}
+
+export interface McpSetupPreview {
+  target: McpSetupTarget;
+  path: string;
+  /** `create`: no file yet; `add`: no entry yet; `update`: replaces it. */
+  action: 'create' | 'add' | 'update';
+  /** The entry as written, with the token cut. */
+  content: string;
+  /** The command run instead of editing the file (Claude Code's CLI). */
+  command: string | null;
+  /** A new DBine client with this name gets the token. */
+  new_client: string | null;
+  /** Whose token it reuses. */
+  client: string | null;
+}
+
+export interface McpInstallDone {
+  setups: McpClientSetup[];
+  created: string | null;
+  status: McpStatus;
+}
 
 /** The event with the whole list of writes waiting for approval. */
 export const MCP_APPROVALS_EVENT = 'mcp-approvals';

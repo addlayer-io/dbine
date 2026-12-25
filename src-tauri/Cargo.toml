@@ -97,6 +97,9 @@ mimalloc = { version = "0.1", default-features = false }
 # The local MCP server (src/mcp): HTTP on 127.0.0.1, token hashes, its activity log.
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 sha2 = "0.10"
+# Installing DBine in Codex's config.toml (mcp/install.rs): edits keep the
+# user's comments and layout. The copy the build tools already compile.
+toml_edit = "0.25"
 # The drivers build blake2 with its default features (datafusion); the
 # release app, without them, did not (scripts/check-app-features.py).
 blake2 = "0.10"
