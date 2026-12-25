@@ -11,12 +11,13 @@ _Updated 2026-12-25._
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
 | OSV-Scanner (dependency advisories) | 0 | 0 | 1 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
-| CodeQL (static analysis) | 0 | 0 | 0 | 0 |
+| CodeQL (static analysis) | 0 | 1 | 0 | 0 |
 
 Findings from the source-code review and CodeQL show only their kind and component while they're open.
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| CQ-488 | HIGH | codeql | Static analysis finding | `src-tauri` | pending |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
 | OSV-GHSA-67xj-gfww-g738-postcss-selector-parser-3ebf69 | MEDIUM | osv | postcss-selector-parser 7.1.7: postcss-selector-parser: Quadratic complexity in selector parsing allows CPU exhaustion | `web/package-lock.json` | upgrade to 6.1.6, 7.1.8 |
 
@@ -25,10 +26,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-25 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-25 | every lockfile (Cargo, npm) at [`dfc9e92ed`](https://github.com/addlayer-io/dbine/commit/dfc9e92edbd7) | 1 open | — |
+| codeql | 2026-12-25 | Rust, TypeScript/Vue and workflows | 1 open | — |
+| osv | 2026-12-25 | every lockfile (Cargo, npm) at [`f9acdf547`](https://github.com/addlayer-io/dbine/commit/f9acdf547895) | 1 open | — |
 | scorecard | 2026-12-25 | repository settings and workflows at [`dfc9e92ed`](https://github.com/addlayer-io/dbine/commit/dfc9e92edbd7) | score 7.4/10 | — |
-| trivy | 2026-12-25 | whole repository at [`dfc9e92ed`](https://github.com/addlayer-io/dbine/commit/dfc9e92edbd7) | 0 open | — |
+| trivy | 2026-12-25 | whole repository at [`f9acdf547`](https://github.com/addlayer-io/dbine/commit/f9acdf547895) | 0 open | — |
 
 ## Not counted, and why
 

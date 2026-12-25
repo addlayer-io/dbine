@@ -13,7 +13,7 @@
     {
       "source": "osv",
       "date": "2026-12-25",
-      "revision": "dfc9e92edbd7",
+      "revision": "f9acdf547895",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
@@ -21,7 +21,7 @@
     {
       "source": "trivy",
       "date": "2026-12-25",
-      "revision": "dfc9e92edbd7",
+      "revision": "f9acdf547895",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -32,7 +32,7 @@
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 0
+      "found": 1
     },
     {
       "source": "scorecard",
@@ -4122,6 +4122,15 @@
       "dismissed": "2026-12-01",
       "reason": "false positive — password_or_empty() returns an empty string when a connection has no saved password; it is a fallback, not a credential.",
       "by": "mpanichella"
+    },
+    {
+      "id": "CQ-488",
+      "source": "codeql",
+      "severity": "HIGH",
+      "kind": "Static analysis finding",
+      "component": "src-tauri",
+      "found": "2026-12-25",
+      "status": "open"
     },
     {
       "id": "CQ-66",
