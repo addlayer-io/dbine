@@ -13,7 +13,7 @@
     {
       "source": "osv",
       "date": "2026-12-25",
-      "revision": "f9acdf547895",
+      "revision": "924fd2afe50d",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
@@ -21,7 +21,7 @@
     {
       "source": "trivy",
       "date": "2026-12-25",
-      "revision": "f9acdf547895",
+      "revision": "924fd2afe50d",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-25",
-      "revision": "dfc9e92edbd7",
+      "revision": "f9acdf547895",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.4
+      "score": 7.5
     }
   ],
   "findings": [
@@ -4630,17 +4630,6 @@
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection",
       "found": "2026-10-21",
-      "status": "open"
-    },
-    {
-      "id": "SC-CI-Tests",
-      "source": "scorecard",
-      "severity": "LOW",
-      "kind": "Repository practice",
-      "title": "CI-Tests: 6/10 — 2 out of 3 merged PRs checked by a CI test -- score normalized to 6",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
-      "found": "2026-12-16",
       "status": "open"
     },
     {

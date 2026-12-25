@@ -27,9 +27,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-25 | Rust, TypeScript/Vue and workflows | 1 open | — |
-| osv | 2026-12-25 | every lockfile (Cargo, npm) at [`f9acdf547`](https://github.com/addlayer-io/dbine/commit/f9acdf547895) | 1 open | — |
-| scorecard | 2026-12-25 | repository settings and workflows at [`dfc9e92ed`](https://github.com/addlayer-io/dbine/commit/dfc9e92edbd7) | score 7.4/10 | — |
-| trivy | 2026-12-25 | whole repository at [`f9acdf547`](https://github.com/addlayer-io/dbine/commit/f9acdf547895) | 0 open | — |
+| osv | 2026-12-25 | every lockfile (Cargo, npm) at [`924fd2afe`](https://github.com/addlayer-io/dbine/commit/924fd2afe50d) | 1 open | — |
+| scorecard | 2026-12-25 | repository settings and workflows at [`f9acdf547`](https://github.com/addlayer-io/dbine/commit/f9acdf547895) | score 7.5/10 | — |
+| trivy | 2026-12-25 | whole repository at [`924fd2afe`](https://github.com/addlayer-io/dbine/commit/924fd2afe50d) | 0 open | — |
 
 ## Not counted, and why
 
@@ -412,7 +412,7 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **7.4/10** (2026-12-25). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **7.5/10** (2026-12-25). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
@@ -421,6 +421,5 @@ OpenSSF Scorecard: **7.4/10** (2026-12-25). The checks below 10, with Scorecard'
 | Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
 | Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained) |
 | Vulnerabilities: 8/10 — 2 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 6/10 — 2 out of 3 merged PRs checked by a CI test -- score normalized to 6 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |
