@@ -3633,6 +3633,7 @@ dependencies = [
  "zeroize",
  "zerotrie",
  "zerovec",
+ "zip",
  "zstd 0.13.6",
 ]
 

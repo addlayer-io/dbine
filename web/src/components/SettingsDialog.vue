@@ -53,6 +53,7 @@ import DevicesSettings from './DevicesSettings.vue';
 import SecretAccountsSettings from './SecretAccountsSettings.vue';
 import SshProfilesSettings from './SshProfilesSettings.vue';
 import LineageSourcesSettings from './LineageSourcesSettings.vue';
+import LogSettings from './LogSettings.vue';
 import { checkForUpdateNow, checkingForUpdate, formatBytes } from '../composables/updates';
 import { ALL_ROWS } from '../composables/queryControls';
 import { VIEWER_LIMIT_DEFAULT, VIEWER_LIMIT_KEY, VIEWER_LIMIT_MAX, VIEWER_LIMIT_MIN, viewerLimitBytes } from '../composables/cellValue';
@@ -570,6 +571,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <button :class="{ on: section === 'mail' }" @click="section = 'mail'"><el-icon><ei-message /></el-icon>{{ $t('mail:nav') }}</button>
         <button :class="{ on: section === 'maps' }" @click="section = 'maps'"><el-icon><ei-map-location /></el-icon>{{ $t('map:settings.nav') }}</button>
         <button :class="{ on: section === 'notebooks' }" @click="section = 'notebooks'"><el-icon><ei-notebook /></el-icon>{{ $t('notebook:settings.nav') }}</button>
+        <button :class="{ on: section === 'logs' }" @click="section = 'logs'"><el-icon><ei-tickets /></el-icon>{{ $t('logs:nav') }}</button>
         <button v-if="driverPackages" :class="{ on: section === 'drivers' }" @click="section = 'drivers'"><el-icon><ei-connection /></el-icon>{{ $t('settings:nav.drivers') }}</button>
         <!-- Voluntary support: opens Buy Me a Coffee in the browser. -->
         <button class="st-support" :title="$t('settings:nav.supportHint')" @click="openSupport">
@@ -785,6 +787,11 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
       <!-- Notebooks: how much of each result the file keeps (docs/notebooks.md) -->
       <section v-else-if="section === 'notebooks'" class="st-body">
         <NotebookSettings />
+      </section>
+
+      <!-- DBine's own logs, for support (docs/troubleshooting.md) -->
+      <section v-else-if="section === 'logs'" class="st-body">
+        <LogSettings />
       </section>
 
       <!-- The query editor's linter -->

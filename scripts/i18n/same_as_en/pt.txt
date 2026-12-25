@@ -334,3 +334,4 @@ connection.json:onConnect.inputs.host
 connection.json:onConnect.inputs.warehouse
 connection.json:onConnect.inputs.dataset
 connection.json:onConnect.inputs.keyspace
+logs.json:sources.ui

@@ -42,7 +42,7 @@ export const useUiStore = defineStore('ui', {
     /** The AI assistant's sidebar. */
     aiOpen: false,
     /** Configuración open, on this section. */
-    settingsSection: null as 'general' | 'sync' | 'drivers' | 'ai' | 'mcp' | 'devices' | 'mail' | 'lint' | 'format' | 'snippets' | 'shortcuts' | 'maps' | 'notebooks' | 'secrets' | 'sshProfiles' | 'lineageSources' | null,
+    settingsSection: null as 'general' | 'sync' | 'drivers' | 'ai' | 'mcp' | 'devices' | 'mail' | 'lint' | 'format' | 'snippets' | 'shortcuts' | 'maps' | 'notebooks' | 'secrets' | 'sshProfiles' | 'lineageSources' | 'logs' | null,
     /** Bumped when a cloud restore replaced the local state: views reload. */
     syncSeq: 0,
     dbDialog: null as { kind: 'script' | 'import' | 'run'; connectionId: string; database: string } | null,
@@ -50,7 +50,7 @@ export const useUiStore = defineStore('ui', {
     importConnections: null as { source: ImportSource | null } | null,
   }),
   actions: {
-    openSettings(section: 'general' | 'sync' | 'drivers' | 'ai' | 'mcp' | 'devices' | 'mail' | 'lint' | 'format' | 'snippets' | 'shortcuts' | 'maps' | 'notebooks' | 'secrets' | 'sshProfiles' | 'lineageSources' = 'general') { this.settingsSection = section; },
+    openSettings(section: 'general' | 'sync' | 'drivers' | 'ai' | 'mcp' | 'devices' | 'mail' | 'lint' | 'format' | 'snippets' | 'shortcuts' | 'maps' | 'notebooks' | 'secrets' | 'sshProfiles' | 'lineageSources' | 'logs' = 'general') { this.settingsSection = section; },
     closeSettings() { this.settingsSection = null; },
     // The connection form opens as an editor tab.
     newConnection(folderId: string | null = null) { useTabsStore().openConnectionForm({ folderId }); },

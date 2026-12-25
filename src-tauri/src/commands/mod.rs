@@ -48,6 +48,7 @@ pub mod library;
 pub mod library_git;
 pub mod lineage_cache;
 pub mod lint;
+pub mod logs;
 pub mod mail;
 pub mod migration;
 pub mod monitor;
