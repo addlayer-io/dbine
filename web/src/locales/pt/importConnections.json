@@ -4,7 +4,8 @@
     "ssmsHint": "Servidores registrados, o histórico de conexões (UserSettings.xml) ou um .regsrvr exportado",
     "pasteUrls": "Colar URLs",
     "found": "Encontrado nesta máquina",
-    "notFound": "Não encontrado: escolha o local"
+    "notFound": "Não encontrado: escolha o local",
+    "dockerHint": "Bancos de dados em contêineres em execução"
   },
   "urlsPlaceholder": "Uma por linha: postgres://usuario:senha@host:5432/banco, mongodb+srv://…, jdbc:sqlserver://…, Server=host;Database=banco;User Id=…, ou o caminho de um arquivo SQLite",
   "read": "Ler",
@@ -48,5 +49,18 @@
   "importedWithFolders_other": "{{count}} conexões importadas e $t(importConnections:folders, {\"count\": {{folders}} })",
   "folders_one": "{{count}} pasta",
   "folders_many": "{{count}} pastas",
-  "folders_other": "{{count}} pastas"
+  "folders_other": "{{count}} pastas",
+  "docker": {
+    "title": "Estes bancos de dados locais foram detectados",
+    "found": "Estes bancos de dados rodam em contêineres nesta máquina e ainda não estão no DBine:",
+    "question": "Deseja importá-los para o DBine?",
+    "hint": "Eles vão para a pasta “Docker”; as senhas das variáveis do contêiner ficam no chaveiro do sistema.",
+    "selectAll": "Selecionar todos",
+    "container": "Contêiner",
+    "image": "Imagem",
+    "port": "Porta",
+    "dontAsk": "Não perguntar de novo sobre estes",
+    "reread": "Ler novamente",
+    "none": "Nenhum banco de dados em contêineres em execução com uma porta publicada."
+  }
 }

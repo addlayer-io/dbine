@@ -235,6 +235,9 @@ export interface DriverInfo {
    *  `no`: every object updates. The import doesn't offer update / upsert
    *  there (importMatch.ts `appendOnly`). */
   append_only?: 'no' | 'all' | 'except_tables';
+  /** The "On connect" section's templates; absent or null: the engine keeps
+   *  no session, so it has no setup (docs/connections.md#on-connect). */
+  on_connect?: OnConnectTemplate[] | null;
 }
 
 /** How a hybrid search merges its keyword and vector rankings. */
@@ -433,6 +436,49 @@ export interface SecretSourceUnlock {
   kind: 'keepass' | 'zoho' | 'delinea' | 'bitwarden';
   /** The one typed before didn't open it. */
   wrong: boolean;
+}
+
+/** One input of an "On connect" template's small form. */
+export interface OnConnectInput {
+  key: string;
+  kind: 'text' | 'name' | 'names' | 'variable' | 'number' | 'bool';
+  default: string;
+}
+
+/** An "On connect" template ("Agregar…" menu); its label is the UI key
+ *  `connection:onConnect.templates.<id>`. */
+export interface OnConnectTemplate {
+  id: string;
+  inputs: OnConnectInput[];
+}
+
+/** Where an "On connect" variable's value comes from. `source`: the
+ *  connection's `secret_sources` entry for `on_connect.NAME`. */
+export type OnConnectVar =
+  | { from: 'keychain' }
+  | { from: 'ask' }
+  | { from: 'env'; name: string }
+  | { from: 'source' };
+
+/** An `on_connect_approval` error's `on_connect`: the setup to confirm. */
+export interface OnConnectApproval {
+  connection_id: string | null;
+  connection_name: string;
+  text: string;
+  vars: Record<string, OnConnectVar>;
+}
+
+/** An `on_connect_values` error's `ask`: variables to type for this run. */
+export interface OnConnectAsk {
+  connection_id: string;
+  connection_name: string;
+  names: string[];
+}
+
+/** `check_on_connect`: the variables a setup uses, and why it can't run. */
+export interface OnConnectCheck {
+  variables: string[];
+  error: string | null;
 }
 
 /** A `secret_source_approval` error's `approval`: the definition to confirm. */
@@ -690,6 +736,40 @@ export type Cell = null | boolean | number | string;
 /** A row a foreign key can point to (`lookup_rows`): the key's values in key order and its label. */
 export interface LookupRow { key: Cell[]; label?: string | null }
 
+/** What a foreign key does to the rows that reference a deleted row (`delete_preview`). */
+export type DeleteAction = 'cascade' | 'set_null' | 'set_default' | 'block';
+
+/** One foreign key that points at deleted rows (`delete_preview`). */
+export interface ImpactNode {
+  /** The table that holds the key. */
+  table: ObjectRef;
+  constraint: string | null;
+  /** The key's columns in `table`, and those they reference one level up. */
+  columns: string[];
+  ref_columns: string[];
+  action: DeleteAction;
+  /** The rows it reaches; null when not counted (a limit, or the count failed). */
+  rows: number | null;
+  error: string | null;
+  /** `table` is already above it (a self-reference, a cycle). */
+  repeated: boolean;
+  /** Its cascade goes on below, but a limit stopped the tree here. */
+  truncated: boolean;
+  children: ImpactNode[];
+}
+
+/** What deleting the grid's marked rows takes with it (`delete_preview`, docs/delete-preview.md). */
+export interface DeletePreview {
+  /** False: the engine doesn't enforce foreign keys here; no preview. */
+  supported: boolean;
+  /** False: the connection has them off (SQLite, MySQL): nothing cascades or blocks. */
+  enforced: boolean;
+  items: ImpactNode[];
+  /** Rows that make the delete fail. */
+  blocking: number;
+  partial: 'depth' | 'nodes' | 'time' | 'failed' | null;
+}
+
 /** The type of a vector's numbers (`dbine_driver::VectorElement`). */
 export type VectorElement = 'f32' | 'f64' | 'f16' | 'bf16' | 'i8' | 'u8' | 'i32' | 'bit' | 'other';
 
@@ -797,8 +877,9 @@ export interface QueryOutcome {
 }
 
 /** How `execute_query` runs a script: 'whole' (default, every screen but the
- *  editor), 'auto' (the editor: as the driver says), or forced. */
-export type RunMode = 'whole' | 'auto' | 'per_statement' | 'batches';
+ *  editor), 'auto' (the editor: as the driver says), forced, or 'unit' (a
+ *  step-by-step run's statement: one unit of `split_script`, never cut again). */
+export type RunMode = 'whole' | 'auto' | 'per_statement' | 'batches' | 'unit';
 
 /** A statement the editor asks about before running: one that changes data
  *  or structure on production, or a `destructive` one (DROP, TRUNCATE,

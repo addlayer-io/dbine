@@ -4,7 +4,8 @@
     "ssmsHint": "已注册的服务器、连接历史记录（UserSettings.xml）或导出的 .regsrvr 文件",
     "pasteUrls": "粘贴 URL",
     "found": "在这台电脑上找到",
-    "notFound": "未找到：请选择位置"
+    "notFound": "未找到：请选择位置",
+    "dockerHint": "正在运行的容器中的数据库"
   },
   "urlsPlaceholder": "每行一个：postgres://user:password@host:5432/db、mongodb+srv://…、jdbc:sqlserver://…、Server=host;Database=db;User Id=…，或 SQLite 文件的路径",
   "read": "读取",
@@ -40,5 +41,18 @@
     "viewAndImport": "查看并导入…"
   },
   "importedWithFolders_other": "已导入 {{count}} 个连接和 $t(importConnections:folders, {\"count\": {{folders}} })",
-  "folders_other": "{{count}} 个文件夹"
+  "folders_other": "{{count}} 个文件夹",
+  "docker": {
+    "title": "检测到以下本地数据库",
+    "found": "这些数据库运行在本机的容器中，尚未添加到 DBine：",
+    "question": "是否将它们导入 DBine？",
+    "hint": "它们会保存到“Docker”文件夹中；容器变量中的密码保存在系统钥匙串中。",
+    "selectAll": "全选",
+    "container": "容器",
+    "image": "镜像",
+    "port": "端口",
+    "dontAsk": "不再询问这些数据库",
+    "reread": "重新读取",
+    "none": "没有运行中的容器通过已发布的端口提供数据库。"
+  }
 }

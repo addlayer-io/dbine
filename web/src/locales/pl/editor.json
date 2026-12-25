@@ -10,6 +10,7 @@
     "runSelection": "Uruchom zaznaczenie",
     "runAll": "Uruchom wszystko",
     "runStatement": "Uruchom instrukcję w miejscu kursora",
+    "runStepByStep": "Uruchom krok po kroku",
     "planEstimated": "Plan szacunkowy",
     "planActual": "Uruchom z planem rzeczywistym",
     "comment": "Zakomentuj lub odkomentuj",

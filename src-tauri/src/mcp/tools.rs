@@ -10,7 +10,8 @@
 use super::activity::ActivityEntry;
 use super::approvals::{ApprovalKind, ApprovalRequest, Outcome, APPROVAL_TIMEOUT};
 use super::reads::{self, Attempt, How, Refused, NO_USER, REFUSED};
-use super::{cap_of, effective_level, load_config, Inner, McpClient, McpLevel};
+use super::toon::{self, Node};
+use super::{cap_of, effective_level, load_config, Inner, McpClient, McpLevel, ResultFormat};
 use crate::commands::explorer::{META_LIMIT, SCHEMA_LIMIT};
 use crate::error::CommandError;
 use crate::state::SessionEntry;
@@ -28,7 +29,8 @@ read-only and the query calls only built-in, side-effect-free functions; otherwi
 can't enforce reads) the user approves each query in DBine first (it waits up to 2 minutes for the answer). \
 To change data or structure use execute, on connections at the 'write' level: the user must \
 approve each call in DBine (it waits up to 2 minutes for the answer), unless they turned approvals off in DBine's \
-settings. Pass database \"\" for engines without databases.";
+settings. Pass database \"\" for engines without databases. Tools that return rows (sample_rows, run_query, execute) \
+take format \"text\" or \"toon\" (compact TOON tables); see each tool's format parameter.";
 
 const SAMPLE_MAX: u64 = 100;
 const QUERY_MAX: u64 = 500;
@@ -40,6 +42,37 @@ const CELL_MAX: usize = 300;
 /// An answer longer than this is cut.
 const TEXT_MAX: usize = 200_000;
 const LIST_MAX: usize = 5_000;
+
+/// What the `format` parameter tells an agent.
+pub(super) const FORMAT_HELP: &str = "How the rows come back. Without it, the format the user chose in DBine \
+(Settings > MCP > Result format; text unless changed). \"text\": a line of column names, then one line per row with \
+the cells separated by ' | ', NULL for nulls. \"toon\": TOON (Token-Oriented Object Notation): `rows[N]{col1,col2}:` \
+then one indented line per row with the values separated by commas; a string is in double quotes (escapes \\\\ \\\" \
+\\n \\r \\t) when it is empty, has a comma, colon, quote, backslash, bracket or brace, starts with - or #, has \
+spaces at either end, or would read as a number, true, false or null; nulls are null. A result with nested values \
+(documents, arrays) is a list of `- column: value` items instead, and one without rows gives `columns[N]: …` and \
+`rows: []`. Both formats cut cells over 300 characters and end with the same row-count line.";
+
+/// The `format` property of the tools that return rows.
+pub(super) fn format_property() -> Value {
+    json!({ "type": "string", "enum": ["text", "toon"], "description": FORMAT_HELP })
+}
+
+/// The format a call asked for; without one, an MCP client gets the
+/// user's setting and DBine's own assistant and tasks the text table.
+pub(super) fn result_format(
+    inner: &Inner,
+    args: &Value,
+    mcp: bool,
+) -> Result<ResultFormat, String> {
+    match args.get("format") {
+        None | Some(Value::Null) if mcp => Ok(load_config(&inner.state).result_format),
+        None | Some(Value::Null) => Ok(ResultFormat::Text),
+        Some(Value::String(f)) => ResultFormat::parse(f)
+            .ok_or_else(|| format!("format tiene que ser «text» o «toon», no «{f}»")),
+        Some(_) => Err("format tiene que ser «text» o «toon»".into()),
+    }
+}
 
 const NAMES: &[&str] = &[
     "list_connections",
@@ -109,21 +142,23 @@ pub fn definitions() -> Value {
         },
         {
             "name": "sample_rows",
-            "description": "The first rows of a table or collection (needs the 'read' level).",
+            "description": "The first rows of a table or collection (needs the 'read' level), as text or TOON (see format).",
             "inputSchema": { "type": "object", "properties": {
                 "connection": conn, "database": db, "object": obj,
-                "limit": { "type": "integer", "minimum": 1, "maximum": SAMPLE_MAX, "default": 20 }
+                "limit": { "type": "integer", "minimum": 1, "maximum": SAMPLE_MAX, "default": 20 },
+                "format": format_property()
             }, "required": ["connection", "database", "object"] },
             "annotations": ro,
         },
         {
             "name": "run_query",
-            "description": "Run a read-only query in the engine's own language (SQL, a Mongo command, Cypher…) and get the rows as text. Needs the 'read' level; writes are refused. Where the server can enforce a read-only transaction it runs at once (one statement per call); on other engines the user approves this exact query in DBine first (the call waits up to 2 minutes and is rejected without an answer).",
+            "description": "Run a read-only query in the engine's own language (SQL, a Mongo command, Cypher…) and get the rows as text (or TOON: see format). Needs the 'read' level; writes are refused. Where the server can enforce a read-only transaction it runs at once (one statement per call); on other engines the user approves this exact query in DBine first (the call waits up to 2 minutes and is rejected without an answer).",
             "inputSchema": { "type": "object", "properties": {
                 "connection": conn, "database": db,
                 "query": { "type": "string" },
                 "max_rows": { "type": "integer", "minimum": 1, "maximum": QUERY_MAX, "default": QUERY_DEFAULT },
-                "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": TIMEOUT_MAX, "default": TIMEOUT_DEFAULT }
+                "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": TIMEOUT_MAX, "default": TIMEOUT_DEFAULT },
+                "format": format_property()
             }, "required": ["connection", "database", "query"] },
             "annotations": ro,
         },
@@ -692,6 +727,7 @@ async fn run(
             None => index_overview(inner, &conn, db).await,
         },
         "sample_rows" => {
+            let fmt = result_format(inner, args, matches!(who, Who::Mcp(_)))?;
             let obj = find_object(inner, &conn, db, arg(args, "object")?).await?;
             let limit = arg_num(args, "limit", 20, SAMPLE_MAX);
             let entry = inner
@@ -708,10 +744,11 @@ async fn run(
                 Duration::from_secs(TIMEOUT_DEFAULT),
             )
             .await?;
-            Ok(results_text(&out, limit))
+            Ok(results_as(&out, limit, fmt))
         }
         "run_query" => {
             let query = arg(args, "query")?;
+            let fmt = result_format(inner, args, matches!(who, Who::Mcp(_)))?;
             refuse_writes(&conn, query, phase)?;
             let max = arg_num(args, "max_rows", QUERY_DEFAULT, QUERY_MAX);
             let limit = Duration::from_secs(arg_num(
@@ -760,7 +797,7 @@ async fn run(
             )
             .await;
             let (out, how) = routed_phase(routed, phase)?;
-            Ok(approved_head(how, results_text(&out, max)))
+            Ok(approved_head(how, results_as(&out, max, fmt)))
         }
         "explain" => {
             let query = arg(args, "query")?;
@@ -1882,6 +1919,19 @@ fn cell(v: &Value) -> String {
     )
 }
 
+/// The line after a result's rows: how many, and whether some were left out.
+fn count_line(r: &StatementResult, shown_max: u64) -> String {
+    let total = r.total_rows.max(r.rows.len() as u64);
+    if r.truncated || total > r.rows.len() as u64 {
+        format!(
+            "({} of {total} rows shown; limit {shown_max})",
+            r.rows.len()
+        )
+    } else {
+        format!("({} rows)", r.rows.len())
+    }
+}
+
 fn table_text(r: &StatementResult, shown_max: u64) -> String {
     let mut lines = vec![r
         .columns
@@ -1892,25 +1942,79 @@ fn table_text(r: &StatementResult, shown_max: u64) -> String {
     for row in &r.rows {
         lines.push(row.iter().map(cell).collect::<Vec<_>>().join(" | "));
     }
-    let total = r.total_rows.max(r.rows.len() as u64);
-    if r.truncated || total > r.rows.len() as u64 {
-        lines.push(format!(
-            "({} of {total} rows shown; limit {shown_max})",
-            r.rows.len()
-        ));
-    } else {
-        lines.push(format!("({} rows)", r.rows.len()));
-    }
+    lines.push(count_line(r, shown_max));
     lines.join("\n")
 }
 
+/// A cell for TOON: its strings cut as the text table cuts them.
+fn toon_cell(v: &Value) -> Node {
+    match v {
+        Value::String(s) => Node::Prim(Value::String(cut(s, CELL_MAX))),
+        Value::Array(a) => Node::Arr(a.iter().map(toon_cell).collect()),
+        Value::Object(o) => Node::Obj(o.iter().map(|(k, v)| (k.clone(), toon_cell(v))).collect()),
+        p => Node::Prim(p.clone()),
+    }
+}
+
+/// Column names as TOON keys: a repeated one (`a.id`, `b.id` both `id`)
+/// gets `_2`, `_3`…
+fn unique_names(r: &StatementResult) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(r.columns.len());
+    for c in &r.columns {
+        let mut name = c.name.clone();
+        let mut n = 1;
+        while out.contains(&name) {
+            n += 1;
+            name = format!("{}_{n}", c.name);
+        }
+        out.push(name);
+    }
+    out
+}
+
+fn table_toon(r: &StatementResult, shown_max: u64) -> String {
+    let names = unique_names(r);
+    let rows: Vec<Node> = r
+        .rows
+        .iter()
+        .map(|row| {
+            Node::Obj(
+                names
+                    .iter()
+                    .cloned()
+                    .zip(row.iter().map(toon_cell))
+                    .collect(),
+            )
+        })
+        .collect();
+    let mut doc = Vec::new();
+    if rows.is_empty() {
+        let cols = names.iter().map(|n| Node::Prim(Value::String(n.clone())));
+        doc.push(("columns".to_string(), Node::Arr(cols.collect())));
+    }
+    doc.push(("rows".to_string(), Node::Arr(rows)));
+    format!(
+        "{}\n{}",
+        toon::encode(&Node::Obj(doc)),
+        count_line(r, shown_max)
+    )
+}
+
 pub(super) fn results_text(out: &QueryOutcome, max: u64) -> Done {
+    results_as(out, max, ResultFormat::Text)
+}
+
+/// A query's results as the agent asked for them (`format`).
+pub(super) fn results_as(out: &QueryOutcome, max: u64, fmt: ResultFormat) -> Done {
     let mut parts = Vec::new();
     let mut rows = 0u64;
     for r in &out.results {
         if !r.columns.is_empty() {
             rows += r.rows.len() as u64;
-            parts.push(table_text(r, max));
+            parts.push(match fmt {
+                ResultFormat::Text => table_text(r, max),
+                ResultFormat::Toon => table_toon(r, max),
+            });
         } else if let Some(n) = r.rows_affected {
             parts.push(format!("({n} rows affected)"));
         }

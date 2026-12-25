@@ -42,6 +42,7 @@
     "editor": {
       "run": "Jalankan pilihan atau semuanya",
       "runStatement": "Jalankan pernyataan di kursor",
+      "runStepByStep": "Jalankan langkah demi langkah",
       "planEstimated": "Rencana perkiraan",
       "planActual": "Jalankan dengan rencana aktual",
       "format": "Format",
@@ -55,7 +56,8 @@
       "checkSyntax": "Periksa sintaks"
     },
     "results": {
-      "export": "Ekspor hasil…"
+      "export": "Ekspor hasil…",
+      "replace": "Ganti di hasil"
     }
   }
 }

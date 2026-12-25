@@ -1,4 +1,5 @@
 use crate::error::{CommandError, CommandResult};
+use crate::on_connect;
 use crate::state::{apply_secrets, driver_info, extract_secrets, meta_key, AppState};
 use dbine_core::secret_sources as source_defs;
 use dbine_core::secrets;
@@ -6,6 +7,7 @@ use dbine_core::ssh_profiles;
 use dbine_core::SavedConnection;
 use dbine_driver::{ConnectionConfig, DriverInfo};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use tauri::State;
 
 /// A driver as the UI sees it: its info plus the query-syntax help.
@@ -73,6 +75,9 @@ pub struct DriverDescriptor {
     /// Which objects only take new rows (`Driver::append_only`): the
     /// import doesn't offer update / upsert there.
     append_only: dbine_driver::AppendOnly,
+    /// The "On connect" section's templates (crate::on_connect::templates);
+    /// absent: the engine keeps no session, so it has no setup.
+    on_connect: Option<Vec<crate::on_connect::templates::TemplateInfo>>,
 }
 
 #[tauri::command]
@@ -111,6 +116,8 @@ pub async fn list_drivers() -> CommandResult<Vec<DriverDescriptor>> {
                 .is_some_and(|x| x.vector_is_key()),
             vector_search: d.vector_search_spec(),
             append_only: d.append_only(),
+            on_connect: crate::on_connect::supported(d.info().id)
+                .then(|| crate::on_connect::templates::for_driver(d.info())),
         })
         .collect())
 }
@@ -208,7 +215,28 @@ pub async fn save_connection(
         ));
     }
     crate::mcp::check_override(conn.mcp_level.as_deref())?;
+    // Values typed for the "On connect" variables: never in the config.
+    let mut typed_vars = on_connect::take_typed(&mut conn.config);
     let info = driver_info(&conn.config.driver)?;
+    // The "On connect" setup: read in the engine's language, its variables
+    // only those the text uses.
+    let setup = match on_connect::read(&conn.config) {
+        None => {
+            conn.config.options.remove(on_connect::TEXT);
+            conn.config.options.remove(on_connect::VARS);
+            None
+        }
+        Some(Err(e)) => return Err(CommandError::BadRequest(e)),
+        Some(Ok(mut def)) => {
+            let driver = dbine_drivers::find(info.id)
+                .ok_or_else(|| CommandError::BadRequest(format!("no hay driver '{}'", info.id)))?;
+            let used = on_connect::commands::validate(driver.as_ref(), &def.text)
+                .map_err(CommandError::BadRequest)?;
+            def.vars.retain(|k, _| used.contains(k));
+            on_connect::write(&mut conn.config, &def);
+            Some((def, used))
+        }
+    };
     // A tunnel through an SSH profile: the profile has the SSH settings and
     // secrets, the connection only names it (and keeps its own server).
     let uses_profile = match ssh_profiles::profile_of(&conn.config) {
@@ -233,6 +261,11 @@ pub async fn save_connection(
     sources.retain(|k, _| {
         info.fields.iter().any(|f| f.secret && f.key == k)
             || crate::tunnels::SECRETS.contains(&k.as_str())
+            || on_connect::variable_of(k).is_some_and(|n| {
+                setup
+                    .as_ref()
+                    .is_some_and(|(d, _)| d.vars.get(n) == Some(&on_connect::VarSource::Source))
+            })
     });
     for (field, src) in &sources {
         src.validate().map_err(|e| {
@@ -280,17 +313,37 @@ pub async fn save_connection(
     } else {
         secrets::delete(&conn.id)?;
     }
+    // The setup's variables typed in the form: in a keychain item of their
+    // own (the cloud backup carries only the connection's), only those read
+    // from the keychain; one left empty keeps the stored value.
+    save_on_connect_values(
+        &conn.id,
+        setup.as_ref().map(|(d, used)| (d, used.as_slice())),
+        &mut typed_vars,
+    )?;
+    state
+        .keychain_cache
+        .remove(&on_connect::keychain_id(&conn.id));
+    on_connect::forget_run(&conn.id);
     // Typed in this form on this computer: confirmed. A definition that
     // came from outside (an import, a restored backup) and was left as it
     // was, or copied, isn't, and neither is anything saved over a field
     // whose stored definition is still unconfirmed: it's confirmed when it
     // first runs.
-    confirm_typed(
-        &state.store.list_connections()?,
-        &conn.id,
-        args.duplicate_of.as_deref(),
-        &sources,
-    )?;
+    let saved = state.store.list_connections()?;
+    confirm_typed(&saved, &conn.id, args.duplicate_of.as_deref(), &sources)?;
+    if let Some((def, _)) = &setup {
+        if !on_connect::is_confirmed(&conn.id, def)
+            && !on_connect::needs_confirmation(
+                &saved,
+                Some(&conn.id),
+                args.duplicate_of.as_deref(),
+                def,
+            )
+        {
+            source_defs::approve(&on_connect::digest(&conn.id, def))?;
+        }
+    }
     // An opened file saved as it is ("Guardar conexión") keeps its sessions.
     let mut keep_sessions = false;
     // Pointed at another server, database or login: its cached tree is
@@ -343,6 +396,46 @@ fn forget_pin_of_another_server(old: &ConnectionConfig, new: &mut ConnectionConf
     if moved && new.option(dbine_driver::TLS_PIN) == old.option(dbine_driver::TLS_PIN) {
         new.options.remove(dbine_driver::TLS_PIN);
     }
+}
+
+/// Keep the "On connect" variables' typed values (`typed`, wiped after) in
+/// the connection's item for them: only the variables the text uses and
+/// reads from the keychain. An empty value keeps the stored one; no such
+/// variable left, the item goes.
+fn save_on_connect_values(
+    id: &str,
+    setup: Option<(&on_connect::Definition, &[String])>,
+    typed: &mut BTreeMap<String, String>,
+) -> CommandResult<()> {
+    let kid = on_connect::keychain_id(id);
+    let kept: Vec<&String> = setup
+        .map(|(d, used)| {
+            used.iter()
+                .filter(|n| matches!(d.vars.get(*n), None | Some(on_connect::VarSource::Keychain)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut stored = if kept.is_empty() {
+        secrets::Secrets::new()
+    } else {
+        secrets::get(&kid).unwrap_or_default()
+    };
+    stored.retain(|k, _| kept.contains(&k));
+    for (k, v) in typed.iter_mut() {
+        if kept.contains(&k) && !v.is_empty() {
+            stored.insert(k.clone(), std::mem::take(v));
+        }
+        source_defs::wipe(v);
+    }
+    let r = if stored.is_empty() {
+        secrets::delete(&kid)
+    } else {
+        secrets::set(&kid, &stored)
+    };
+    for v in stored.values_mut() {
+        source_defs::wipe(v);
+    }
+    Ok(r?)
 }
 
 /// Confirm the definitions saved for connection `id` that were typed in its
@@ -510,9 +603,19 @@ pub async fn delete_connection(state: State<'_, AppState>, args: IdArgs) -> Comm
             .unwrap_or_default()
             .iter()
             .map(|(f, s)| source_defs::digest(&args.id, f, s))
+            .chain(
+                on_connect::read(&old.config)
+                    .and_then(Result::ok)
+                    .map(|d| on_connect::digest(&args.id, &d)),
+            )
             .collect();
         let _ = source_defs::forget(&digests);
     }
+    on_connect::forget_run(&args.id);
+    state
+        .keychain_cache
+        .remove(&on_connect::keychain_id(&args.id));
+    secrets::delete(&on_connect::keychain_id(&args.id))?;
     state.close_connection_sessions(&args.id);
     state.typed_secrets.remove(&args.id);
     state.keychain_cache.remove(&args.id);
@@ -638,6 +741,27 @@ async fn test_connection_with(
         }
         Err(e) => return Ok(TestResult::failed_with(e.to_string(), e)),
     }
+    // The form's "On connect" setup runs in the test's session, as typed.
+    let setup = match on_connect::prepare_form(
+        state,
+        &mut cfg,
+        id,
+        args.duplicate_of.as_deref().filter(|i| !i.is_empty()),
+        &name,
+        &sources,
+        &tokens,
+    )
+    .await
+    {
+        Ok(s) => s,
+        Err(
+            e @ (CommandError::OnConnectApproval(_)
+            | CommandError::OnConnectValues(_)
+            | CommandError::SecretSourceApproval(_)
+            | CommandError::SecretSourceUnlock(_)),
+        ) => return Err(e),
+        Err(e) => return Ok(TestResult::failed_with(e.to_string(), e)),
+    };
     // The tunnel lives until the test ends. An unknown SSH server is an
     // error (the UI asks to trust it), not a failed test.
     let tunnel = match state.tunnels.route(None, &mut cfg).await {
@@ -656,8 +780,8 @@ async fn test_connection_with(
             .insert("describe_identity".into(), "true".into());
     }
     let run = async {
-        let mut s = dbine_drivers::open_session(&cfg, None).await?;
-        s.server_version().await
+        let mut s = on_connect::open(&cfg, None, setup.as_ref()).await?;
+        Ok::<_, CommandError>(s.server_version().await?)
     };
     let result = run.await;
     drop(tunnel);
@@ -667,7 +791,7 @@ async fn test_connection_with(
             message: v,
             detail: None,
         },
-        Err(e) => TestResult::failed_with(e.to_string(), e.into()),
+        Err(e) => TestResult::failed_with(e.to_string(), e),
     })
 }
 
@@ -744,7 +868,8 @@ pub async fn connect(
         Ok::<_, CommandError>(ConnectResult {
             server_version,
             databases,
-            default_database: cfg.database,
+            // Where the "On connect" setup's `USE` left it, if it has one.
+            default_database: on_connect::landed(&args.connection_id).unwrap_or(cfg.database),
         })
     }
     .await;
@@ -763,6 +888,8 @@ pub struct ConnectionIdArgs {
 #[tauri::command(rename_all = "camelCase")]
 pub async fn disconnect(state: State<'_, AppState>, args: ConnectionIdArgs) -> CommandResult<()> {
     state.close_connection_sessions(&args.connection_id);
+    // Values asked for its setup are asked again next time.
+    on_connect::forget_run(&args.connection_id);
     Ok(())
 }
 

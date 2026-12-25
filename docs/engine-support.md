@@ -1779,6 +1779,87 @@ the reason):
 | InfluxDB 1 / 2 / 3 | Points are written with line protocol, and no query language of the engine expresses it |
 | Power BI | A model has no row API, so there are no rows to add from DBine |
 
+## Delete preview
+
+When rows marked for deletion in the grid are saved, the dialog shows what
+the foreign keys that point at them will do (`CASCADE`, `SET NULL`, `SET
+DEFAULT`, or the rows that make the delete fail), counted before anything
+runs: [delete-preview.md](delete-preview.md). There is no driver code of its
+own: the keys are those `Session::database_schema` reports (the foreign-key
+jump's copy), each count is a `SELECT COUNT(*)` with nested `EXISTS` on a
+read-only session (`Session::run_read_only` where the engine enforces the
+read), and the deleted rows are matched by the `WHERE` of the driver's own
+`DELETE`. A driver opts in with `Capabilities::enforced_foreign_keys`: the
+engine enforces the keys it reports, with their `ON DELETE` rule.
+
+It is offered on PostgreSQL and its variants that enforce foreign keys
+(CockroachDB, YugabyteDB, TimescaleDB, AlloyDB, Cloud SQL, Aurora
+PostgreSQL, EDB, Fujitsu Enterprise Postgres, Kingbase, openGauss, H2),
+MySQL, MariaDB, Amazon Aurora MySQL, Cloud SQL for MySQL (both InnoDB,
+the same keys as MySQL), TiDB, OceanBase, SQL Server, Azure SQL Database, Babelfish,
+Oracle, SQLite, libSQL, DuckDB, Firebird, SAP HANA, Spanner and the ODBC
+presets Db2 (LUW, for i, z/OS), SAP ASE, SQL Anywhere, Informix, GBase 8s,
+Exasol, Altibase, CUBRID, Dameng, MonetDB, Ingres, Mimer SQL, InterSystems
+IRIS, Caché, OpenEdge, Actian Zen and MaxDB.
+
+What each engine adds of its own (native reads of the connection's state):
+
+- **SQLite, libSQL**: `PRAGMA foreign_keys`; off, the dialog says the delete
+  takes nothing with it and nothing blocks it.
+- **MySQL family**: `@@foreign_key_checks`, the same.
+
+  Both are read on the preview's own connection: what a new connection gets,
+  not a setting changed in an editor tab.
+- **SQL Server**: keys disabled with `NOCHECK` (`sys.foreign_keys.is_disabled`)
+  act on nothing and are left out.
+- **Oracle**: `DISABLED` constraints (`all_constraints.status`), the same.
+- **Db2 (LUW)**: `NOT ENFORCED` keys (`SYSCAT.TABCONST.ENFORCED`), the same.
+- **Spanner**: `NOT ENFORCED` keys (`INFORMATION_SCHEMA.TABLE_CONSTRAINTS`),
+  the same.
+- **DuckDB, SAP ASE, Exasol**: no `ON DELETE CASCADE`; their keys only
+  refuse the delete, so the preview shows the rows that block it.
+
+### Engines without the preview
+
+- **Informational keys** (declared, never checked: a delete neither
+  cascades nor fails by them): Snowflake, Google BigQuery, Databricks SQL,
+  Azure Databricks, Amazon Redshift, Yellowbrick, Microsoft Fabric Data
+  Warehouse (only `NOT ENFORCED` keys), Vertica, IBM Netezza, NuoDB.
+- **Enforced and unenforced keys look alike through ODBC**: Teradata (soft
+  referential integrity, `WITH NO CHECK OPTION`), OpenLink Virtuoso and
+  Microsoft Access; a generic ODBC source (ODBC (genérico)), whose engine is
+  unknown.
+- **Relations that are not keys with a delete rule**: Power BI (a model's
+  relationships; the engine is read-only), Weaviate (cross-references),
+  HelixDB (edges), OrientDB (links), KDB+ (linked columns): deleting a row
+  doesn't act on what points at it.
+- **Engines without foreign keys**: those listed under
+  [Engines without the jump](#engines-without-the-jump), and the MySQL
+  variants without them (SingleStore, StarRocks, Apache Doris, VeloDB,
+  Databend, Manticore Search, GreptimeDB).
+
+### Tested against real servers
+
+`src-tauri/src/commands/delete_preview_live_tests.rs`: a parent with a
+child (`CASCADE`), a grandchild under it (`CASCADE`) and another (`NO
+ACTION`), a `SET NULL` child and a `NO ACTION` child. The preview gives
+every table's count and rule, the server refuses the delete the preview said
+would fail, and once the blocking rows are gone the real delete does what
+the preview said (rows deleted, keys set to NULL). Each test drops what it
+created. Run live: SQLite and DuckDB always (DuckDB with its keys that only
+refuse, and SQLite also with `PRAGMA foreign_keys` off); PostgreSQL,
+CockroachDB, MySQL, MariaDB, SQL Server, Oracle, Firebird and Db2 (LUW,
+through ODBC) with `--ignored` against the `dbine-test-*` containers;
+Aurora MySQL and Cloud SQL for MySQL against the MySQL container standing in
+for them. A unit test (`delete_preview_support.rs`) keeps the managed MySQL
+and PostgreSQL products (Aurora, Cloud SQL, AlloyDB, EDB, Fujitsu,
+TimescaleDB, YugabyteDB) offering the preview; RDS and Azure Database for
+MySQL and PostgreSQL connect with the MySQL and PostgreSQL drivers
+themselves. The
+others (the rest of the PostgreSQL and MySQL variants, libSQL, SAP HANA,
+Spanner and the other ODBC presets) share the same code and are covered by
+the unit tests in `delete_preview_tests.rs`, not by a real server.
+
 ## JSON tree view
 
 The "{ }" button in the results bar, next to table and chart, shows the
@@ -2127,6 +2208,128 @@ back to the contract's literal for the driver's dialect.
 SQL Server, MySQL, Oracle, SQLite, MongoDB and Redis, each with a value made
 to break out of its literal (`'; DROP TABLE …; --`), which stays data.
 
+## On connect
+
+A connection's "On connect" statements ([connections.md](connections.md#on-connect))
+run in every new session of the connection, before anything else. Every
+engine that keeps a session between statements has them; the "Add…" menu
+offers that engine's templates. Values of `${NAME}` variables are written as
+the engine's string literals (`Driver::param_literal`, the same quoting as
+[notebook parameters](#notebook-parameters)).
+
+| Engine | Templates in "Add…" | Lands the session (runs only in sessions opened without a database) |
+|---|---|---|
+| DuckDB, DuckDB files | Remote DuckDB server (Quack: `INSTALL`/`LOAD quack`, `ATTACH 'quack:host:port' AS alias (TOKEN ${VAR})`, `USE alias`), attach PostgreSQL / MySQL (a temporary `SECRET` with the password's variable), attach SQLite, load an extension, S3 credentials (`CREATE OR REPLACE SECRET`) | `USE alias` |
+| PostgreSQL and its family (CockroachDB, YugabyteDB, Aurora, Redshift, Aurora DSQL…) | `search_path`, `statement_timeout`, `SET ROLE`, time zone | — (`\c` isn't a statement) |
+| MySQL, MariaDB and their family (TiDB, SingleStore, OceanBase, StarRocks…) | `sql_mode`, `time_zone`, `USE` | `USE db` |
+| SQL Server, Azure SQL, Fabric, Babelfish, Sybase ASE | `USE`; on SQL Server also `LOCK_TIMEOUT`, `DATEFORMAT`, `LANGUAGE` | `USE db` |
+| Oracle, Dameng | `CURRENT_SCHEMA`, `NLS_DATE_FORMAT`, `TIME_ZONE` (`ALTER SESSION`) | — |
+| SQLite, libSQL | `PRAGMA foreign_keys = ON`; SQLite also `ATTACH DATABASE` | — |
+| Snowflake | `USE ROLE` / `WAREHOUSE` / `DATABASE` / `SCHEMA`, `QUERY_TAG`, `TIMEZONE` | `USE DATABASE` (`USE ROLE`, `WAREHOUSE`, `SCHEMA` don't land it) |
+| ClickHouse | `USE`, `max_execution_time` | `USE db` |
+| Trino, Presto, Starburst | `USE catalog.schema`, `SET SESSION` | `USE` |
+| Databricks | `USE CATALOG`, `USE SCHEMA` | — |
+| BigQuery | `@@dataset_id`, `@@query_label` | — |
+| Hive, Impala, Cloudera, Spark SQL, Kyuubi (ODBC presets) | `USE`, `SET name=value` | `USE db` |
+| Db2, SAP HANA | `SET SCHEMA` | — |
+| Vertica | `SET SEARCH_PATH` | — |
+| Exasol | `OPEN SCHEMA` | — |
+| Teradata | `DATABASE` | — |
+| Informix, GBase 8s | `SET LOCK MODE TO WAIT` | — |
+| Apache Drill | `USE` | `USE` |
+| ksqlDB | `SET 'auto.offset.reset'` | — |
+| Redis, Valkey, Dragonfly | `SELECT n`, `CLIENT SETNAME` | `SELECT n` |
+| MongoDB, FerretDB, DocumentDB | `use db` | `use db` |
+| Cassandra, ScyllaDB, Keyspaces | `USE keyspace` | `USE keyspace` |
+| Neo4j, Memgraph | `:use db`, `:param name => ${VAR}` | `:use db` |
+| Neptune | `:param` | — |
+| Every other engine with sessions (Firebird, H2, Phoenix, the other ODBC presets…) | None: the statements are typed | `USE` where the engine has it |
+
+A statement that lands the session (`USE db`, Redis `SELECT n`, Mongo
+`use db`, Cypher `:use db`) runs only in sessions opened without a
+database. The explorer expands where the connect session landed, and a
+session DBine opens for one database stays there. On DuckDB a database that
+only exists once the setup attaches it (the Quack remote) opens in a new
+instance by running the whole setup first.
+
+**Read-only connections.** On SQL engines only session statements run:
+`SET`/`RESET` of the session (not `GLOBAL`/`PERSIST`, not the transaction or
+read-only mode, not `session_replication_role`), `USE`, `ALTER SESSION`,
+DuckDB's `ATTACH … (READ_ONLY)`, `INSTALL`/`LOAD` of an extension and its
+temporary `CREATE SECRET`, SQLite's connection `PRAGMA`s
+(`foreign_keys`, `busy_timeout`, `cache_size`… not `journal_mode` or
+`user_version`) and `ATTACH` (opened read-only like the main file), Exasol's
+`OPEN SCHEMA` and Teradata's `DATABASE`. Anything else, or any of those with
+a word that writes in it, refuses the connection and names the statement.
+The session is then wrapped by the read-only guard, as always. Non-SQL
+drivers refuse writes themselves on read-only connections.
+
+**Errors.** A failed statement's message leads with its cause and the
+statement's number and kind (`(sentencia 3, ATTACH)`). Causes read from
+the engine's message: "could not connect", "connection refused", "timed
+out" (the server doesn't answer, by the address in the message), "could not
+resolve" (not found), "authentication failed", "invalid token", "login
+failed" (credentials refused), and DuckDB's "failed to download extension"
+/ "failed to install" (an extension that couldn't be downloaded: set the
+connection's extension repository). Any other is the engine's first line
+without DuckDB's `… Error:` prefixes, cut at 140 characters; the whole
+message follows on the next line.
+
+**DuckDB's extension repository.** The DuckDB and data-file connections
+have an "Extension repository" option (Advanced tab, option
+`extension_repository`): an `http(s)://` address or an absolute folder
+(`/…`, `C:\…`, `\\server\…`), validated and written as an escaped literal.
+Every session runs `SET custom_extension_repository = '…'; SET
+autoinstall_extension_repository = '…'` first, before the On connect
+statements. DBine's own local DuckDB (the encrypted results store's
+`httpfs`, DataFrame SQL's `spatial` and `excel`, the Python notebook's
+`duckdb`) doesn't read it: those installs still go to DuckDB's repository.
+
+**Quack and read-only.** The templates add `READ_ONLY` to the `ATTACH` on a
+read-only connection, and DuckDB reports the remote catalog as read-only
+(`duckdb_databases().readonly`). Tested with DuckDB 2.0.0 and the `quack`
+extension: the Quack server does **not** enforce the client's `READ_ONLY`.
+An `INSERT` or `CREATE TABLE` sent on that attachment by a plain DuckDB
+client changed the server's data. In DBine the read-only guard refuses
+those statements before they reach DuckDB, so the protection on a
+read-only DBine connection is DBine's guard, not the server. A server that
+must not be written should be served by a login that can't write.
+
+**A dropped connection.** Some drivers put a new connection in place of a
+broken one by themselves: SQL Server (the server ended the session, a
+severity 20 error, a connection out of step), MySQL (a protected read that
+couldn't be undone), Oracle (a session the interrupter killed) and
+Memgraph (a statement abandoned mid-stream; its `USE DATABASE` lives on the
+server). On a session with a setup they don't: the call fails as a lost
+connection, DBine drops the session, and the next run, explorer read or
+MCP call opens a new one that runs the setup again. Nothing runs on a bare
+connection without it. Neo4j keeps its `:use` and `:param` on DBine's
+side, so its reconnect keeps them. Tested on SQL Server by killing the
+session (`KILL <spid>`) from another connection.
+
+### Engines without it
+
+| Engine | Why |
+|---|---|
+| Athena, Dremio, DynamoDB, Cosmos DB, Couchbase, CouchDB, Elasticsearch, OpenSearch, Open Distro, Solr, InfluxDB (1, 2 and 3), IoTDB, TimechoDB, TDengine, HelixDB, OrientDB, Power BI | Each request stands alone over HTTP: there's no session for a statement to set |
+| Chroma, Milvus, Pinecone, Qdrant, Weaviate, Faiss, LanceDB, Ahnlich, Ahnlich AI | Vector engines without session statements: each request carries everything it needs |
+| etcd | Key-value API without a session state to set |
+| Spanner | Sessions are pooled by the client library; there are no session statements |
+| Arrow Flight SQL | The server keeps no session state the protocol can set |
+| kdb+ | A q process's state is shared by every client: a statement would change it for all of them, not for one session |
+
+A managed (DBine Enterprise) connection doesn't run a local setup: the
+company's console defines its sessions.
+
+**Tested against real servers** (`on_connect/live_tests.rs`): PostgreSQL,
+MySQL, SQL Server and Oracle (a value made to break out of its literal stays
+text, a failing statement is named without its value, a write in a
+read-only setup is refused), and DuckDB in memory attached to a Quack
+server the test starts in a second process (it lands on the remote, the
+explorer lists the remote's tables, a session opened for the remote runs
+the setup first, a wrong token is named as statement 3, read-only attaches
+`READ_ONLY` and refuses writes).
+
 ## Format code
 
 The **Format** button of the query (⇧⌥F) formats the selection, or everything
@@ -2155,6 +2358,30 @@ same dialects and profiles; the other languages' files are left alone.
   Weaviate's GraphQL: there is no formatter for them that runs inside the app.
 - DAX (Power BI): there is no reliable formatter for the browser, and the
   online DAX ones would receive the code.
+
+## Run step by step
+
+**Run step by step** ([query-editor.md](query-editor.md#run-step-by-step))
+goes through the units a whole run goes through (`split_script`, the driver's
+own split) and sends each one on the tab's session as a single unit
+(`execute_query` with `mode: unit`, never cut again). It works on every engine
+whose editor runs a script statement by statement or splits it itself: every
+SQL engine (the ODBC presets included; Teradata keeps a macro or a
+`REPLACE PROCEDURE` body as one statement, as its `execute` does), Power BI
+(each `DEFINE` / `EVALUATE` query), InfluxDB 1 and 3, and the consoles and
+shells that cut their own scripts: MongoDB and its compatibles, Redis and its
+compatibles, etcd, Cassandra / ScyllaDB / Keyspaces (CQL and cqlsh commands),
+Neo4j / Memgraph / Neptune (Cypher and `:commands`), KDB+, CouchDB, Cosmos DB,
+DynamoDB, Elasticsearch / OpenSearch / Solr, and the vector engines' consoles
+(Qdrant, Chroma, Pinecone, Weaviate, Milvus, Faiss, Ahnlich, HelixDB).
+
+**Engines without it** (the action is hidden):
+
+| Engine | Reason |
+|---|---|
+| Snowflake | The SQL API gives every request a server session of its own, so a statement per request would lose the temp tables, variables and transaction of the ones before it. A script runs as one request. |
+| BigQuery | A script is one job of BigQuery scripting: its variables and `BEGIN … END` blocks span its statements and don't exist outside that job. |
+| InfluxDB 2 (Flux) | A Flux query is one pipeline with no statements: there is nothing to step through. |
 
 ## Command line (`dbine`)
 
@@ -3711,11 +3938,13 @@ read-only on every engine: a query isn't a table, so there is no sync script.
 | Engines whose driver doesn't type results while streaming (PostgreSQL) | Column types in the first rows | The types arrive after the run; the compare reads `t` / `f` as booleans meanwhile. **Explicit pending item** (the driver reporting the types when the row description arrives). |
 | Driver hosts | Flow control for the rows of a query | The host protocol has no acknowledgements: the compare holds the host's reader thread instead (64 MB per side), and can't for DuckDB sides (512 MB). **Explicit pending item**: acknowledgements in the host protocol (a versioned change). |
 
-## SSH tunnel
+## SSH tunnel, AWS SSM and Kubernetes
 
 All engines that connect over the network can use an SSH tunnel
-([`ssh-tunnels.md`](ssh-tunnels.md)): the tunnel is a local port, so it does
-not depend on the driver.
+([`ssh-tunnels.md`](ssh-tunnels.md)), an AWS SSM Session Manager port
+forward or a Kubernetes `kubectl port-forward` ([`networking.md`](networking.md)):
+each is a local port, so it does not depend on the driver. The same engines
+are left out of the three, for the same reasons:
 
 | Engine | Reason |
 |---|---|
@@ -8440,3 +8669,15 @@ In the table, a cell that says "index's" means the search takes the metric from 
 | Db2 LUW | Vector index; searching INT8 columns with a `FLOAT32` query | Db2 12.1.2 has no vector index. DBine writes an `INT8` query for an `INT8` column when it knows the type; where it doesn't, Db2 refuses the mismatch (`SQL0461N`). |
 | BigQuery | Inner product | The reference doesn't say which way the `DOT_PRODUCT` distance goes, so the score's direction can't be known. |
 | Elasticsearch, OpenSearch | Hybrid search without a license or before the version | Elasticsearch's RRF needs an Enterprise or trial license (a basic one answers 403). OpenSearch's hybrid is 2.10+ (weighted) and 2.19+ (RRF). |
+
+## Databases in local containers
+
+DBine recognizes a database running in a local container by its image and its
+port ([docker-detection.md](docker-detection.md) has the images and the
+variables each one's login comes from). These engines aren't detected:
+
+| Engines | Why |
+|---|---|
+| Athena, BigQuery, Databricks, Snowflake, Spanner, Aurora, AlloyDB, Cloud SQL, Aurora DSQL, Azure SQL, Fabric, Keyspaces, Neptune, Pinecone, Power BI, Redshift, DocumentDB, Oracle Autonomous Database | Cloud services: they don't run in a local container. The Spanner and Pinecone local emulators need a project, instance or index created inside them first, which their image doesn't say. |
+| SQLite, DuckDB, LanceDB, FAISS, Access, dBase | Files, not servers. |
+| kdb+, KX's images, SAP ASE (Sybase), SQL Anywhere, Teradata, Netezza, MaxDB, Db2 for i and z/OS, Ingres, Dameng, GBase 8s, Kingbase, EDB, Denodo, Yellowbrick, Ocient, SQream, NuoDB, Cloudera, Spark, Zen, NetSuite, Cache, VeloDB, TimechoDB, Timeplus, Fujitsu, Cloudberry, Greengage, H2, Arrow Flight SQL, Phoenix / Avatica, HelixDB | No public image with a stable name and port to recognize: they run from licensed or vendor-specific images, or from their own tools. An image of theirs on a port only one engine uses (5432, 3306…) is still recognized by that port, as the engine of that protocol. |

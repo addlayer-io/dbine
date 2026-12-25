@@ -213,7 +213,9 @@ test('the selector: local kinds first, then the managers by their name in the la
   assert.deepEqual(managers.map((k) => names[k]), ['1Password', 'AWS Parameter Store', 'AWS Secrets Manager', 'Azure Key Vault', 'Bitwarden',
     'Bitwarden Secrets Manager', 'CyberArk Central Credential Provider', 'CyberArk Conjur', 'Delinea Secret Server', 'Google Secret Manager',
     'HashiCorp Vault', 'HashiCorp Vault (credenciales de base de datos)', 'KeePass', 'Zoho Vault']);
-  assert.equal(local.length + managers.length, SOURCE_KINDS.length);
+  // Every kind but the environment variable (the "On connect" variables only).
+  assert.equal(local.length + managers.length, SOURCE_KINDS.length - 1);
+  assert.deepEqual(orderedKinds((k) => names[k], 'es', true, true).local, ['saved', 'ask', 'env', 'command']);
   // Without "ask" (SSH, tokens), and another language's names sort their own way.
   assert.deepEqual(orderedKinds((k) => names[k], 'es', false).local, ['saved', 'command']);
   const de = orderedKinds((k) => (k === 'zoho' ? 'Ärger Vault' : names[k]), 'de', false).managers;

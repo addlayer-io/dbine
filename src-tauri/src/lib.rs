@@ -9,6 +9,7 @@ mod devtools;
 mod dock_macos;
 mod enterprise;
 mod error;
+mod forwards;
 mod identifier;
 #[cfg(windows)]
 mod jumplist_windows;
@@ -19,6 +20,7 @@ mod local_duckdb;
 mod mcp;
 mod menu;
 mod notebook;
+mod on_connect;
 mod open_files;
 mod optimizer;
 mod portable;
@@ -82,6 +84,8 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     dbine_ai::embedded::shutdown();
     // Profilers put server settings back (a few seconds at most).
     let state = app.state::<AppState>();
+    // AWS SSM and Kubernetes port forwards run as processes of their own.
+    state.tunnels.close_all();
     // The app's lock goes: a scheduled run stops asking it for approvals.
     mcp::relay::stop();
     // The timeout's timer must be created inside the runtime.
@@ -333,6 +337,9 @@ pub fn run() {
             dbine_driver::runtime::set_components_dir(data_dir.join("components"));
             // The sample databases' files (samples.rs).
             samples::set_dir(data_dir.join("samples"));
+            // AWS SSM and Kubernetes forwards a DBine that crashed left
+            // running into the network: stopped (forwards_registry.rs).
+            forwards::registry::init(data_dir.join("forwards"), true);
             let handle = app.handle().clone();
             dbine_driver::runtime::set_progress_sink(move |p| {
                 use tauri::Emitter;
@@ -373,6 +380,11 @@ pub fn run() {
             commands::health::health,
             commands::health::get_log_dir,
             commands::health::log_ui_error,
+            commands::logs::logs_list,
+            commands::logs::logs_page,
+            commands::logs::logs_since,
+            commands::logs::logs_export,
+            commands::logs::logs_open_folder,
             commands::i18n::backend_catalog,
             commands::health::save_text_file,
             commands::health::save_binary_file,
@@ -389,10 +401,18 @@ pub fn run() {
             commands::ssh_profiles::delete_ssh_profile,
             commands::ssh_profiles::trust_ssh_profile_host,
             commands::ssh_profiles::ssh_config_hosts,
+            commands::forwards::network_tools,
+            commands::forwards::kube_contexts,
+            commands::forwards::kube_namespaces,
+            commands::forwards::kube_targets,
             commands::ssh_profiles::ssh_config_resolve,
             commands::ssh_profiles::approve_ssh_proxy_command,
             secret_sources::test_secret_source,
             secret_sources::approve_secret_source,
+            on_connect::commands::approve_on_connect,
+            on_connect::commands::set_on_connect_values,
+            on_connect::commands::render_on_connect_template,
+            on_connect::commands::check_on_connect,
             secret_sources::unlock_secret_source,
             secret_sources::browse::browse_secret_source,
             secret_sources::accounts::list_secret_accounts,
@@ -531,6 +551,7 @@ pub fn run() {
             commands::schema::insert_script,
             commands::schema::update_script,
             commands::schema::lookup_rows,
+            commands::delete_preview::delete_preview,
             commands::library::list_library,
             commands::library::save_library_script,
             commands::library::delete_library_script,
@@ -647,6 +668,7 @@ pub fn run() {
             commands::imports::import_file,
             commands::query::cancel_query,
             commands::row_cap::count_result,
+            commands::whole_result::read_whole_result,
             commands::query::close_session,
             commands::query::set_tab_autocommit,
             commands::query::commit_tab,
@@ -702,6 +724,10 @@ pub fn run() {
             mcp::commands::mcp_pending_approvals,
             mcp::commands::mcp_answer_approval,
             mcp::commands::mcp_clear_approve_all,
+            mcp::commands::mcp_client_setups,
+            mcp::commands::mcp_setup_preview,
+            mcp::commands::mcp_install_client,
+            mcp::commands::mcp_uninstall_client,
             menu::app_menu_set,
             commands::feedback::feedback_system_info,
             commands::feedback::feedback_open_issue_form,

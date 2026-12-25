@@ -7,5 +7,28 @@
   "doneRows_other": "更改已保存：已更新 {{count}} 行",
   "hintBoth": "这些语句将在服务器上运行（{{list}}）。先删除行，再更新其他行。保存前请检查。",
   "doneAffected_other": "更改已保存：影响 {{count}} 行",
-  "hintInserts": "这些语句将在服务器上运行（{{list}}）。先删除行，再更新，最后插入新行。保存前请检查。"
+  "hintInserts": "这些语句将在服务器上运行（{{list}}）。先删除行，再更新，最后插入新行。保存前请检查。",
+  "impact": {
+    "title": "删除会连带影响什么",
+    "loading": "正在统计依赖于待删除行的行…",
+    "error": "无法确定删除会连带影响什么：{{error}}",
+    "notEnforced": "此连接已关闭外键检查：删除不会连带其他表的行，也不会被任何键阻止。",
+    "cascade_other": "也会删除 {{count}} 行",
+    "setNull_other": "{{count}} 行保留，{{columns}} 设为 NULL",
+    "setDefault_other": "{{count}} 行保留，{{columns}} 设为默认值",
+    "block_other": "{{count}} 行阻止删除",
+    "blockNone": "没有行阻止删除",
+    "failed": "无法统计：{{error}}",
+    "notCounted": "未统计",
+    "repeated": "（又是同一张表）",
+    "truncated": "下面还有更多，未统计",
+    "open": "查看行",
+    "blocked_other": "删除将失败：其他表中有 {{count}} 行阻止它（RESTRICT / NO ACTION）。请在保存前删除或修改这些行。",
+    "partial": {
+      "depth": "部分统计：级联超出了所跟踪的层级。",
+      "nodes": "部分统计：已达到显示表数量的上限。",
+      "time": "部分统计：统计时间已用完；没有数字的表未统计。",
+      "failed": "部分统计：有表无法统计。"
+    }
+  }
 }

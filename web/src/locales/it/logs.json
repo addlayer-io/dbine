@@ -1,0 +1,40 @@
+{
+  "nav": "Log",
+  "help": "I log che DBine scrive su questo computer, per quando qualcosa non funziona e vuoi segnalarlo. Le voci più recenti vengono caricate per prime. Non lasciano il computer a meno che tu non li esporti, e le password e i segreti delle connessioni non vi vengono mai scritti.",
+  "file": "File di log",
+  "current": "in uso",
+  "noFiles": "Non ci sono ancora log.",
+  "emptyFile": "Il file è vuoto.",
+  "noMatch": "Nessuna voce caricata corrisponde al filtro. Il filtro si applica a ciò che è caricato: carica le voci precedenti per cercare più indietro.",
+  "level": "Livello",
+  "levels": {
+    "error": "Solo errori",
+    "warn": "Avvisi ed errori",
+    "info": "Informazioni e più gravi",
+    "debug": "Debug e più gravi",
+    "trace": "Tutti i livelli"
+  },
+  "source": "Origine",
+  "sources": {
+    "all": "Tutte le origini",
+    "app": "App DBine",
+    "ui": "Interfaccia",
+    "driver": "Tutti i driver"
+  },
+  "search": "Filtra per testo…",
+  "follow": "Segui",
+  "followHint": "Aggiunge le nuove voci man mano che DBine le scrive, mentre questa sezione è aperta.",
+  "copySelected": "Copia selezione",
+  "copied": "Le voci selezionate sono state copiate.",
+  "selected": "Selezionate: {{count}}",
+  "selectHint": "Un clic sceglie una voce, Maiusc+clic un intervallo e ⌘/Ctrl+clic ne aggiunge o toglie una; ⌘/Ctrl+A sceglie tutte quelle visibili.",
+  "showMore": "Mostra altro",
+  "loadOlder": "Carica precedenti",
+  "atStart": "Inizio del file",
+  "export": "Esporta…",
+  "exportFile": "Questo file per intero",
+  "exportAll": "Tutti i file (.zip)",
+  "exportTitle": "Esporta log",
+  "exported": "Log esportati.",
+  "openFolder": "Apri cartella"
+}

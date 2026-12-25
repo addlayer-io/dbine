@@ -42,6 +42,7 @@
     "editor": {
       "run": "Esegui la selezione o tutto",
       "runStatement": "Esegui l'istruzione del cursore",
+      "runStepByStep": "Esegui passo passo",
       "planEstimated": "Piano stimato",
       "planActual": "Esegui con il piano reale",
       "format": "Formatta",
@@ -55,7 +56,8 @@
       "checkSyntax": "Verifica sintassi"
     },
     "results": {
-      "export": "Esporta i risultati…"
+      "export": "Esporta i risultati…",
+      "replace": "Sostituisci nei risultati"
     }
   }
 }

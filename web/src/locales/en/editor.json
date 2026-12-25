@@ -10,6 +10,7 @@
     "runSelection": "Run selection",
     "runAll": "Run all",
     "runStatement": "Run statement at cursor",
+    "runStepByStep": "Run step by step",
     "planEstimated": "Estimated plan",
     "planActual": "Run with actual plan",
     "comment": "Toggle comment",

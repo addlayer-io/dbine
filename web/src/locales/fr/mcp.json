@@ -23,6 +23,16 @@
     "read": "Aussi des lignes d'exemple, des requêtes en lecture seule et des plans d'exécution.",
     "write": "Aussi des modifications des données et de la structure : DBine vous montre chacune et rien n'est exécuté tant que vous ne l'approuvez pas."
   },
+  "resultFormat": "Format des résultats",
+  "resultFormatHelp": "La façon dont les clients qui ne demandent pas de format reçoivent les lignes de sample_rows, run_query et execute. Chaque appel peut en demander un autre.",
+  "format": {
+    "text": "Texte (tableau)",
+    "toon": "TOON (format compact)"
+  },
+  "formatHelp": {
+    "text": "Une ligne avec les noms des colonnes puis une par ligne de données, les cellules séparées par « | ».",
+    "toon": "Token-Oriented Object Notation : les colonnes une seule fois et chaque ligne avec ses valeurs séparées par des virgules. Il consomme moins de tokens du modèle."
+  },
   "clients": "Clients",
   "clientsHelp": "Chaque client a son propre jeton. DBine ne conserve que son empreinte (SHA-256) : le jeton n'est affiché qu'une seule fois.",
   "clientName": "Nom du client (Claude Code, Codex…)",
@@ -121,7 +131,7 @@
   "urlCopied": "URL copiée",
   "setup": {
     "title": "Comment le connecter",
-    "help": "Choisissez votre assistant et copiez l'extrait correspondant. Remplacez <token> par celui du client (affiché une seule fois, à sa création).",
+    "help": "Choisissez votre assistant : avec Installer, DBine le configure pour vous ; sinon, copiez l'extrait correspondant. En copiant, remplacez <token> par celui du client (affiché une seule fois, à sa création).",
     "claude": "Exécutez-le dans un terminal.",
     "claudeDesktop": "Collez-le dans claude_desktop_config.json (Paramètres → Développeur → Modifier la configuration) et redémarrez Claude Desktop. Node est requis : mcp-remote fait office de passerelle.",
     "cursor": "Collez-le dans ~/.cursor/mcp.json (ou .cursor/mcp.json à l'intérieur d'un projet).",
@@ -166,5 +176,32 @@
     "nbRefused": "DBine l'a refusée parce qu'elle écrit, et cet outil ne fait que lire : non exécutée.",
     "nbFailed": "Échec : {{error}}",
     "nbNotKept": "Une requête trop longue pour être conservée en entier : {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "{{app}} ne semble pas être sur cet ordinateur. S'il l'est, vous pouvez quand même le configurer.",
+      "not_installed": "DBine n'est pas configuré dans {{app}}.",
+      "installed": "DBine est configuré dans {{app}}, avec le jeton de « {{client}} ».",
+      "outdated": "DBine est configuré dans {{app}}, mais pas à jour : le port a changé ou le jeton n'est plus valide.",
+      "malformed": "Impossible de lire la configuration de {{app}} : {{error}}. Copiez et collez l'extrait ci-dessous."
+    },
+    "install": "Installer",
+    "update": "Mettre à jour",
+    "remove": "Retirer",
+    "confirmTitle": "Configurer DBine dans {{app}}",
+    "action": {
+      "create": "{{path}} est créé avec ceci :",
+      "add": "Ceci est ajouté à {{path}}. Le reste du fichier ne change pas et la version précédente reste à côté, avec .bak à la fin de son nom.",
+      "update": "L'entrée « dbine » de {{path}} est remplacée par ceci. Le reste du fichier ne change pas et la version précédente reste à côté, avec .bak à la fin de son nom.",
+      "command": "DBine exécute cette commande de Claude Code, qui l'enregistre dans sa configuration utilisateur ({{path}}) :"
+    },
+    "newClient": "Un client « {{name}} » est créé, avec son propre jeton.",
+    "reuse": "Il utilise le jeton de « {{name}} ».",
+    "tokenHidden": "Le jeton est affiché tronqué : le fichier le reçoit en entier et seul votre utilisateur peut le lire.",
+    "restart": "Redémarrez {{app}} pour qu'il le prenne en compte.",
+    "done": "DBine est configuré dans {{app}}. Redémarrez-le pour qu'il le prenne en compte.",
+    "removed": "DBine a été retiré de {{app}}.",
+    "removeTitle": "Retirer de {{app}}",
+    "removeConfirm": "Retirer l'entrée « dbine » de {{path}} ? Le reste du fichier ne change pas."
   }
 }

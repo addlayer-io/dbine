@@ -1,0 +1,40 @@
+{
+  "nav": "日志",
+  "help": "DBine 在这台电脑上写入的日志，用于出现故障且你想反馈问题时。最新的条目最先加载。除非你导出，否则日志不会离开这台电脑；连接的密码和密钥从不写入日志。",
+  "file": "日志文件",
+  "current": "使用中",
+  "noFiles": "还没有日志。",
+  "emptyFile": "文件为空。",
+  "noMatch": "已加载的条目中没有符合筛选条件的。筛选只作用于已加载的内容：加载更早的条目以继续往前查找。",
+  "level": "级别",
+  "levels": {
+    "error": "仅错误",
+    "warn": "警告和错误",
+    "info": "信息及更严重",
+    "debug": "调试及更严重",
+    "trace": "所有级别"
+  },
+  "source": "来源",
+  "sources": {
+    "all": "所有来源",
+    "app": "DBine 应用",
+    "ui": "界面",
+    "driver": "所有驱动"
+  },
+  "search": "按文本筛选…",
+  "follow": "跟踪",
+  "followHint": "在此部分打开期间，随着 DBine 写入而添加新条目。",
+  "copySelected": "复制所选",
+  "copied": "已复制所选条目。",
+  "selected": "已选择：{{count}}",
+  "selectHint": "单击选择一个条目，Shift+单击选择一个范围，⌘/Ctrl+单击添加或移除；⌘/Ctrl+A 选择所有可见条目。",
+  "showMore": "显示更多",
+  "loadOlder": "加载更早的",
+  "atStart": "文件开头",
+  "export": "导出…",
+  "exportFile": "整个文件",
+  "exportAll": "所有文件 (.zip)",
+  "exportTitle": "导出日志",
+  "exported": "日志已导出。",
+  "openFolder": "打开文件夹"
+}

@@ -42,6 +42,7 @@
     "editor": {
       "run": "Uruchom zaznaczenie lub całość",
       "runStatement": "Uruchom instrukcję w miejscu kursora",
+      "runStepByStep": "Uruchom krok po kroku",
       "planEstimated": "Plan szacunkowy",
       "planActual": "Uruchom z planem rzeczywistym",
       "format": "Formatuj",
@@ -55,7 +56,8 @@
       "checkSyntax": "Sprawdź składnię"
     },
     "results": {
-      "export": "Eksportuj wyniki…"
+      "export": "Eksportuj wyniki…",
+      "replace": "Zamień w wynikach"
     }
   }
 }

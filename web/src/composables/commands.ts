@@ -56,6 +56,8 @@ export const COMMANDS: CommandDef[] = reactive([
   // Editor
   { id: 'editor.run', label: 'shortcuts:cmd.editor.run', group: 'editor', scope: 'editor', key: 'Mod-Enter' },
   { id: 'editor.runStatement', label: 'shortcuts:cmd.editor.runStatement', group: 'editor', scope: 'editor', key: 'Mod-Shift-Enter' },
+  // ⌘⌥↵ on macOS, Ctrl+Alt+Enter on Windows and Linux; while stepping, the same keys run the next statement.
+  { id: 'editor.runStepByStep', label: 'shortcuts:cmd.editor.runStepByStep', group: 'editor', scope: 'editor', key: 'Mod-Alt-Enter', mac: 'Mod-Alt-Enter' },
   { id: 'editor.planEstimated', label: 'shortcuts:cmd.editor.planEstimated', group: 'editor', scope: 'editor', key: 'Mod-l' },
   { id: 'editor.planActual', label: 'shortcuts:cmd.editor.planActual', group: 'editor', scope: 'editor', key: 'Mod-Shift-l' },
   { id: 'editor.format', label: 'shortcuts:cmd.editor.format', group: 'editor', scope: 'editor', key: 'Alt-Shift-f' },
@@ -71,6 +73,8 @@ export const COMMANDS: CommandDef[] = reactive([
   { id: 'editor.toggleVim', label: 'shortcuts:cmd.editor.toggleVim', group: 'editor', scope: 'global', key: null },
   // Results
   { id: 'results.export', label: 'shortcuts:cmd.results.export', group: 'results', scope: 'global', key: 'Mod-e' },
+  // ⌘H hides the app on macOS: ⌥⌘F there, as editors do.
+  { id: 'results.replace', label: 'shortcuts:cmd.results.replace', group: 'results', scope: 'global', key: 'Ctrl-h', mac: 'Mod-Alt-f' },
 ]);
 
 /** Add a command (the palette's own, another feature's). Ignored when the id

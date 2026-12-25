@@ -46,7 +46,9 @@
     "ssh": "Terowongan SSH",
     "ssl": "SSL/TLS",
     "advanced": "Lanjutan",
-    "empty": "Mesin ini tidak memiliki opsi di sini."
+    "empty": "Mesin ini tidak memiliki opsi di sini.",
+    "network": "Terowongan",
+    "onConnect": "Saat terhubung"
   },
   "profiles": {
     "nav": "Profil SSH",
@@ -78,5 +80,47 @@
     "usedBy": "Koneksi yang memakainya",
     "usedByCount_other": "Dipakai oleh {{count}} koneksi",
     "unused": "Tidak ada koneksi yang memakainya"
+  },
+  "sandboxed": "Versi Flathub DBine tidak dapat menjalankan program sistem (aws, kubectl): gunakan versi dari dbine.com.",
+  "chip": {
+    "ssh": "Terhubung melalui terowongan SSH",
+    "ssm": "Terhubung melalui AWS SSM Session Manager",
+    "k8s": "Terhubung dengan kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Teruskan port melalui node terkelola AWS Systems Manager",
+    "target": "Node terkelola",
+    "profile": "Profil AWS",
+    "profilePlaceholder": "(profil bawaan)",
+    "region": "Wilayah",
+    "regionPlaceholder": "(dari profil)",
+    "document": "Dokumen:",
+    "toNode": "ke port {{port}} pada node itu sendiri",
+    "toHost": "ke {{host}}:{{port}} melalui node",
+    "permission": "Pengguna atau peran AWS Anda memerlukan izin ssm:StartSession pada node dan pada dokumen tersebut.",
+    "help": "DBine menjalankan \"aws ssm start-session\" dengan profil AWS Anda dan menghubungkan database ke port lokal yang bebas; DBine tidak menyimpan kredensial AWS. Dokumen bergantung pada server di tab Umum: kosong atau localhost berarti node itu sendiri.",
+    "missingAws": "AWS CLI (\"aws\") tidak ditemukan: pasang dari https://aws.amazon.com/cli/",
+    "missingPlugin": "Plugin Session Manager (\"session-manager-plugin\") tidak ditemukan: pasang dari https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Terhubung dengan kubectl port-forward ke pod, service, atau deployment",
+    "context": "Konteks",
+    "contextCurrent": "Yang aktif ({{name}})",
+    "contextDefault": "Yang aktif di kubeconfig",
+    "namespace": "Namespace",
+    "namespaceDefault": "Milik konteks",
+    "kind": "Tujuan",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Nama",
+    "namePlaceholder": "Pilih atau ketik namanya",
+    "noTargets": "kubectl tidak menampilkan apa pun: Anda bisa mengetik namanya",
+    "port": "Port jarak jauh",
+    "listFailed": "Tidak dapat menampilkan daftar dengan kubectl ({{error}}): Anda bisa mengetik namanya.",
+    "help": "DBine menjalankan \"kubectl port-forward\" dengan kubeconfig Anda pada port lokal yang bebas. Server di tab Umum tidak dipakai untuk mencapai database, hanya untuk memverifikasi sertifikat TLS-nya.",
+    "missingKubectl": "kubectl tidak ditemukan: pasang dari https://kubernetes.io/docs/tasks/tools/"
   }
 }

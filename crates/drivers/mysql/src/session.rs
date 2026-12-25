@@ -80,7 +80,16 @@ pub struct MySqlSession {
     /// them. `None`: a statement set it in a way the text can't tell; read
     /// again when next needed ([`MySqlSession::dialect`]).
     string_modes: Option<(bool, bool)>,
+    /// The app ran statements of its own when it opened the session (its
+    /// "on connect" setup: SET time_zone, sql_mode…). A new connection
+    /// wouldn't have them, so the session fails instead of replacing its
+    /// connection: the app opens the next one and runs the setup there.
+    pub(crate) setup: bool,
 }
+
+/// The connection option the app sets on a session it runs an "on connect"
+/// setup in ([`MySqlSession::setup`]).
+pub(crate) const SESSION_SETUP: &str = "session_setup";
 
 /// `opts` with a fresh cloud token when the session signs in with one.
 pub(crate) async fn fresh_opts(
@@ -154,6 +163,7 @@ impl MySqlSession {
             vector_columns: Default::default(),
             lookups: None,
             string_modes: None,
+            setup: false,
         }
     }
 
@@ -772,8 +782,15 @@ impl MySqlSession {
     }
 
     /// A new connection in place of this one, with its database, charset
-    /// and access mode.
+    /// and access mode. Not for a session with an "on connect" setup: that
+    /// one fails with a connection error, so the app replaces it and runs
+    /// the setup again.
     async fn reconnect(&mut self, read_only: bool) -> Result<()> {
+        if self.setup {
+            return Err(Error::Connect(
+                "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.".into(),
+            ));
+        }
         self.opts = fresh_opts(&self.opts, self.relogin.as_deref()).await?;
         let conn = tokio::time::timeout(
             std::time::Duration::from_secs(20),

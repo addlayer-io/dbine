@@ -7,7 +7,9 @@
       "newNotebook": "Nowy notebook",
       "closeOtherTabs": "Zamknij pozostałe karty",
       "closeAllTabs": "Zamknij wszystkie karty",
-      "togglePinTab": "Przypnij lub odepnij kartę"
+      "togglePinTab": "Przypnij lub odepnij kartę",
+      "importConnections": "Importuj połączenia…",
+      "detectDocker": "Wykryj bazy danych w Dockerze…"
     },
     "palette": {
       "open": "Pokaż wszystkie polecenia"

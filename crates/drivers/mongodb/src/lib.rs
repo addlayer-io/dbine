@@ -595,6 +595,7 @@ impl Driver for MongoDriver {
             // cluster parameters (see `settings`).
             server_settings: true,
             billed_metadata: false,
+            enforced_foreign_keys: false,
         }
     }
 

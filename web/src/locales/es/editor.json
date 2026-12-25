@@ -10,6 +10,7 @@
     "runSelection": "Ejecutar la selección",
     "runAll": "Ejecutar todo",
     "runStatement": "Ejecutar la sentencia del cursor",
+    "runStepByStep": "Ejecutar paso a paso",
     "planEstimated": "Plan estimado",
     "planActual": "Ejecutar con plan real",
     "comment": "Comentar o descomentar",

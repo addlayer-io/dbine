@@ -25,6 +25,9 @@
     "clearResultsConfirm": "Semua hasil yang tersimpan di komputer ini akan dihapus. Hasil yang Anda lihat sekarang di editor tetap ada sampai DBine ditutup.",
     "clearResultsOk": "Hapus",
     "clearResultsDone": "Hasil tersimpan dihapus.",
+    "duckdbRepository": "Repositori ekstensi DuckDB",
+    "duckdbRepositoryHelp": "Tempat instans DuckDB milik DBine sendiri mengunduh ekstensinya (hasil tersimpan, perbandingan data, DataFrame SQL, ekspor ke Python): alamat http(s) atau folder dengan jalur lengkapnya. Kosong: repositori DuckDB. Berlaku untuk instans yang dibuka mulai sekarang; yang sudah terbuka tetap memakai yang lama sampai DBine dimulai ulang.",
+    "duckdbRepositoryInvalid": "Harus berupa alamat http:// atau https://, atau folder dengan jalur lengkapnya.",
     "vim": "Mode Vim di editor",
     "vimHelp": "Tombol Vim (NORMAL, INSERT, VISUAL) di editor kueri, berkas, dan rutin. Baris status editor menampilkan mode dan :w menyimpan.",
     "runLens": "Tampilkan “▶ Jalankan” di atas setiap pernyataan",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}} mengarah ke salinan DBine yang lain.",
     "cliForeign": "Sudah ada program lain di {{link}}: DBine tidak menggantikannya.",
     "cliConfirmInstall": "DBine akan membuat {{link}} yang mengarah ke {{app}}. macOS mungkin meminta kata sandi administrator.",
-    "cliConfirmRemove": "DBine akan menghapus {{link}}."
+    "cliConfirmRemove": "DBine akan menghapus {{link}}.",
+    "dockerDetect": "Deteksi database di Docker saat memulai",
+    "dockerDetectHelp": "Saat dibuka, DBine mencari database di kontainer lokal yang berjalan (Docker, Podman…) dan menawarkan untuk mengimpor yang belum disimpan."
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

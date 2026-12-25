@@ -371,6 +371,18 @@ impl Driver for OdbcDriver {
         script_dialect(self.preset)
     }
 
+    /// Teradata's macros and `REPLACE PROCEDURE` bodies stay whole, as
+    /// `execute` cuts them ([`teradata_units`]): the statement at the
+    /// cursor, the run lenses and a step-by-step run get the same units.
+    fn split_script(&self, text: &str) -> Vec<dbine_driver::ScriptStatement> {
+        let d = self.script_dialect();
+        if self.preset.id == "teradata" {
+            teradata_script_units(text, &d)
+        } else {
+            split_script(text, &d)
+        }
+    }
+
     fn aggregate_query(&self, query: &str, spec: &dbine_driver::AggregateSpec) -> Result<String> {
         let shape = design::aggregate_shape(self.preset).ok_or_else(|| {
             Error::Unsupported("este origen ODBC no agrupa gráficos en el servidor".into())
@@ -941,6 +953,22 @@ fn paren_depth(s: &str) -> i64 {
         }
     }
     depth
+}
+
+/// [`teradata_units`] as the units of a script ([`Driver::split_script`]).
+fn teradata_script_units(text: &str, d: &ScriptDialect) -> Vec<dbine_driver::ScriptStatement> {
+    teradata_units(text, d)
+        .into_iter()
+        .map(|(s, start)| dbine_driver::ScriptStatement {
+            line: text[..start].matches('\n').count() as u32 + 1,
+            end: start + s.len(),
+            start,
+            text: s,
+            kind: StatementKind::Sql,
+            repeat: 1,
+            error: None,
+        })
+        .collect()
 }
 
 /// What `execute` / `explain` run on this preset.
@@ -3003,6 +3031,27 @@ mod tests {
             preset_statements(p, Batch::Script, script).unwrap().len(),
             1
         );
+        // The editor's units (statement at the cursor, lenses, step by
+        // step) are the ones `execute` runs, each where it is in the script.
+        let td = drivers()
+            .into_iter()
+            .find(|d| d.info().id == "teradata")
+            .unwrap();
+        let units = td.split_script(script);
+        assert_eq!(
+            units.iter().map(|u| u.text.as_str()).collect::<Vec<_>>(),
+            st.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+        for u in &units {
+            assert_eq!(&script[u.start..u.end], u.text);
+            assert_eq!(u.line as usize, script[..u.start].matches('\n').count() + 1);
+        }
+        assert_eq!(units[1].line, 3);
+        let db2 = drivers()
+            .into_iter()
+            .find(|d| d.info().id == "db2")
+            .unwrap();
+        assert_eq!(db2.split_script("SELECT 1; SELECT 2").len(), 2);
     }
 
     fn preset(id: &str) -> &'static Preset {

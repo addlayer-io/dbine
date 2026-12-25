@@ -23,6 +23,16 @@
     "read": "サンプル行、読み取り専用のクエリ、実行計画も可能です。",
     "write": "データと構造の変更も可能です。DBine が変更を 1 件ずつ表示し、承認するまで実行されません。"
   },
+  "resultFormat": "結果の形式",
+  "resultFormatHelp": "形式を指定しないクライアントが sample_rows、run_query、execute の行を受け取る形式です。呼び出しごとに別の形式を指定できます。",
+  "format": {
+    "text": "テキスト(表)",
+    "toon": "TOON(コンパクト)"
+  },
+  "formatHelp": {
+    "text": "列名の行と、データ 1 行ごとに 1 行。セルは「 | 」で区切ります。",
+    "toon": "Token-Oriented Object Notation: 列名は 1 度だけ、各行は値をカンマで区切ります。モデルのトークン消費が少なくなります。"
+  },
   "clients": "クライアント",
   "clientsHelp": "各クライアントは独自のトークンを持ちます。DBine は指紋(SHA-256)のみを保存し、トークンは 1 度だけ表示されます。",
   "clientName": "クライアント名(Claude Code、Codex…)",
@@ -120,7 +130,7 @@
   "urlCopied": "URL をコピーしました",
   "setup": {
     "title": "接続方法",
-    "help": "お使いのアシスタントを選び、該当する内容をコピーしてください。<token> はクライアントのトークン(作成時に 1 度だけ表示)に置き換えてください。",
+    "help": "アシスタントを選んでください。「インストール」で DBine が設定します。それ以外の場合は該当する内容をコピーしてください。コピーするときは <token> をクライアントのトークン(作成時に 1 度だけ表示)に置き換えてください。",
     "claude": "ターミナルで実行してください。",
     "claudeDesktop": "claude_desktop_config.json(設定 → 開発者 → 設定を編集)に貼り付け、Claude Desktop を再起動してください。Node が必要です(mcp-remote が橋渡しをします)。",
     "cursor": "~/.cursor/mcp.json(またはプロジェクト内の .cursor/mcp.json)に貼り付けてください。",
@@ -153,5 +163,32 @@
     "nbRefused": "このクエリは書き込みを行い、このツールは読み取り専用のため、DBine が拒否しました。実行されていません。",
     "nbFailed": "失敗しました: {{error}}",
     "nbNotKept": "長すぎて全体を保存できなかったクエリ: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "このコンピューターには {{app}} がないようです。ある場合は、そのまま設定できます。",
+      "not_installed": "{{app}} には DBine が設定されていません。",
+      "installed": "{{app}} に DBine が設定されています(「{{client}}」のトークン)。",
+      "outdated": "{{app}} に DBine が設定されていますが古くなっています: ポートが変わったか、トークンが無効になりました。",
+      "malformed": "{{app}} の設定を読み取れません: {{error}}。下の内容をコピーして貼り付けてください。"
+    },
+    "install": "インストール",
+    "update": "更新",
+    "remove": "削除",
+    "confirmTitle": "{{app}} に DBine を設定",
+    "action": {
+      "create": "次の内容で {{path}} を作成します:",
+      "add": "{{path}} に次の内容を追加します。ファイルのほかの部分は変わらず、以前の版は名前の末尾に .bak を付けて隣に残ります。",
+      "update": "{{path}} の「dbine」エントリを次の内容に置き換えます。ファイルのほかの部分は変わらず、以前の版は名前の末尾に .bak を付けて隣に残ります。",
+      "command": "DBine は次の Claude Code コマンドを実行し、ユーザー設定({{path}})に保存します:"
+    },
+    "newClient": "専用のトークンを持つクライアント「{{name}}」を作成します。",
+    "reuse": "「{{name}}」のトークンを使用します。",
+    "tokenHidden": "トークンは一部のみ表示しています。ファイルには完全な形で書き込まれ、読み取れるのはあなたのユーザーだけです。",
+    "restart": "反映するには {{app}} を再起動してください。",
+    "done": "{{app}} に DBine を設定しました。反映するには再起動してください。",
+    "removed": "{{app}} から DBine を削除しました。",
+    "removeTitle": "{{app}} から削除",
+    "removeConfirm": "{{path}} から「dbine」エントリを削除しますか?ファイルのほかの部分は変わりません。"
   }
 }

@@ -21,6 +21,7 @@ import { driversApi, type DriverPackage } from '../api/drivers';
 import { syncApi, type LocalBackup, type ProviderKind, type RemoteInfo, type SyncAction } from '../api/sync';
 import { COPY_FORMATS, type CopyFormat } from '../composables/copyFormats';
 import { TELEMETRY_CONSENT, trackAppStarted } from '../composables/telemetry';
+import { DOCKER_AUTO } from '../composables/dockerDetect';
 import { useSettingsStore } from '../stores/settings';
 import { useConnectionsStore } from '../stores/connections';
 import { powerbiAdminApi } from '../api/powerbiAdmin';
@@ -45,6 +46,7 @@ import McpSettings from './McpSettings.vue';
 import AiApprovalSetting from './AiApprovalSetting.vue';
 import AiProvidersSettings from './AiProvidersSettings.vue';
 import CliCommandSetting from './CliCommandSetting.vue';
+import DuckdbExtensionRepoSetting from './DuckdbExtensionRepoSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
 import NotebookSettings from './notebook/NotebookSettings.vue';
@@ -52,6 +54,7 @@ import DevicesSettings from './DevicesSettings.vue';
 import SecretAccountsSettings from './SecretAccountsSettings.vue';
 import SshProfilesSettings from './SshProfilesSettings.vue';
 import LineageSourcesSettings from './LineageSourcesSettings.vue';
+import LogSettings from './LogSettings.vue';
 import { checkForUpdateNow, checkingForUpdate, formatBytes } from '../composables/updates';
 import { ALL_ROWS } from '../composables/queryControls';
 import { VIEWER_LIMIT_DEFAULT, VIEWER_LIMIT_KEY, VIEWER_LIMIT_MAX, VIEWER_LIMIT_MIN, viewerLimitBytes } from '../composables/cellValue';
@@ -249,6 +252,11 @@ async function clearLineageCache() {
 const groupBySchema = computed({
   get: () => settings.get<boolean>('explorer.groupBySchema', true),
   set: (v) => settings.set('explorer.groupBySchema', v),
+});
+/** Look for databases in local containers at startup (DockerSuggestion). */
+const dockerDetect = computed({
+  get: () => settings.get<boolean>(DOCKER_AUTO, true),
+  set: (v) => settings.set(DOCKER_AUTO, v),
 });
 /** A system notification when a long editor query ends with DBine not in
  *  front (src-tauri/src/query_notice.rs); the phones use the same time. */
@@ -564,6 +572,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <button :class="{ on: section === 'mail' }" @click="section = 'mail'"><el-icon><ei-message /></el-icon>{{ $t('mail:nav') }}</button>
         <button :class="{ on: section === 'maps' }" @click="section = 'maps'"><el-icon><ei-map-location /></el-icon>{{ $t('map:settings.nav') }}</button>
         <button :class="{ on: section === 'notebooks' }" @click="section = 'notebooks'"><el-icon><ei-notebook /></el-icon>{{ $t('notebook:settings.nav') }}</button>
+        <button :class="{ on: section === 'logs' }" @click="section = 'logs'"><el-icon><ei-tickets /></el-icon>{{ $t('logs:nav') }}</button>
         <button v-if="driverPackages" :class="{ on: section === 'drivers' }" @click="section = 'drivers'"><el-icon><ei-connection /></el-icon>{{ $t('settings:nav.drivers') }}</button>
         <!-- Voluntary support: opens Buy Me a Coffee in the browser. -->
         <button class="st-support" :title="$t('settings:nav.supportHint')" @click="openSupport">
@@ -654,6 +663,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
             <el-button :disabled="!resultsStatus?.bytes" @click="clearStoredResults()">{{ $t('settings:general.clearResults') }}</el-button>
           </div>
         </div>
+        <DuckdbExtensionRepoSetting />
         <div class="st-row">
           <div><strong>{{ $t('settings:general.longQueryNotice') }}</strong><span>{{ $t('settings:general.longQueryNoticeHelp') }}</span></div>
           <div class="st-inline">
@@ -707,6 +717,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div v-for="c in powerBiConnections" :key="c.id" class="st-row">
           <div><strong>{{ $t('settings:general.lineagePbiAdminConnection', { name: c.name }) }}</strong></div>
           <el-button :loading="authorizing === c.id" :disabled="!lineagePbiAdminScan" @click="authorizePbiAdmin(c.id)">{{ $t('settings:general.lineagePbiAdminAuthorize') }}</el-button>
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('settings:general.dockerDetect') }}</strong><span>{{ $t('settings:general.dockerDetectHelp') }}</span></div>
+          <el-switch v-model="dockerDetect" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('telemetry:settings.label') }}</strong><span>{{ $t('telemetry:settings.help') }}</span></div>
@@ -775,6 +789,11 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
       <!-- Notebooks: how much of each result the file keeps (docs/notebooks.md) -->
       <section v-else-if="section === 'notebooks'" class="st-body">
         <NotebookSettings />
+      </section>
+
+      <!-- DBine's own logs, for support (docs/troubleshooting.md) -->
+      <section v-else-if="section === 'logs'" class="st-body">
+        <LogSettings />
       </section>
 
       <!-- The query editor's linter -->

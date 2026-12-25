@@ -68,6 +68,11 @@ and queries are organized inside each database.
   files, shows what it found and saves the ones you pick. Passwords go
   straight to the system keychain, without passing through the interface.
   From DBeaver and DbGate the SSH tunnel comes along.
+- **Databases in local containers:** at startup DBine finds the databases
+  running in Docker (or Colima, OrbStack, Podman…) that aren't saved yet and
+  offers to import them, with the user and password their image's variables
+  give, into a `Docker` folder. Also on demand from Import connections and
+  the command palette. Details: [`docs/docker-detection.md`](docs/docker-detection.md).
 - **SSH tunnels:** any connection to a network engine can go through an SSH
   server, even through a chain of bastions, with a password, a private key or
   the SSH agent, or from a `Host` of `~/.ssh/config`, with `ProxyJump` and `ProxyCommand`.
@@ -76,6 +81,11 @@ and queries are organized inside each database.
   into the state file or the logs. Everything opened on a connection shares a
   single tunnel, which reopens by itself if it drops. Details:
   [`docs/ssh-tunnels.md`](docs/ssh-tunnels.md).
+- **AWS SSM and Kubernetes:** reach a server through an AWS Systems Manager
+  managed node (Session Manager port forwarding, also to an RDS endpoint
+  behind it) or through `kubectl port-forward` to a pod, service or
+  deployment, with the user's own AWS profile or kubeconfig. Details:
+  [`docs/networking.md`](docs/networking.md).
 - **Cloud sign-in** for managed PostgreSQL and MySQL: AWS IAM (RDS, Aurora),
   Google Cloud IAM (Cloud SQL, AlloyDB) and Microsoft Entra ID (Azure
   Database). DBine makes a new token before every connection from the

@@ -25,6 +25,9 @@
     "clearResultsConfirm": "将删除这台电脑上保存的所有结果。编辑器中当前显示的结果会保留，直到关闭 DBine。",
     "clearResultsOk": "清除",
     "clearResultsDone": "已清除保存的结果。",
+    "duckdbRepository": "DuckDB 扩展仓库",
+    "duckdbRepositoryHelp": "DBine 自身的 DuckDB 实例从哪里下载扩展（已保存的结果、数据比较、DataFrame SQL、导出为 Python）：一个 http(s) 地址，或带完整路径的文件夹。留空：使用 DuckDB 自己的仓库。只对此后打开的实例生效；已打开的实例在重启 DBine 前仍使用之前的设置。",
+    "duckdbRepositoryInvalid": "必须是 http:// 或 https:// 地址，或带完整路径的文件夹。",
     "vim": "编辑器中的 Vim 模式",
     "vimHelp": "在查询、文件和例程编辑器中使用 Vim 按键（NORMAL、INSERT、VISUAL）。编辑器状态栏显示模式，:w 保存。",
     "runLens": "在每条语句上方显示“▶ 运行”",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}} 指向另一个 DBine 副本。",
     "cliForeign": "{{link}} 处已有其他程序：DBine 不会替换它。",
     "cliConfirmInstall": "DBine 将创建指向 {{app}} 的 {{link}}。macOS 可能会要求输入管理员密码。",
-    "cliConfirmRemove": "DBine 将删除 {{link}}。"
+    "cliConfirmRemove": "DBine 将删除 {{link}}。",
+    "dockerDetect": "启动时检测 Docker 中的数据库",
+    "dockerDetectHelp": "打开 DBine 时，会查找正在运行的本地容器（Docker、Podman…）中的数据库，并提议导入尚未保存的数据库。"
   },
   "sync": {
     "folderDialogTitle": "DBine 备份文件夹",

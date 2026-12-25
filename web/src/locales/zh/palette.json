@@ -7,7 +7,9 @@
       "newNotebook": "新建笔记本",
       "closeOtherTabs": "关闭其他标签页",
       "closeAllTabs": "关闭所有标签页",
-      "togglePinTab": "固定或取消固定标签页"
+      "togglePinTab": "固定或取消固定标签页",
+      "importConnections": "导入连接…",
+      "detectDocker": "检测 Docker 中的数据库…"
     },
     "palette": {
       "open": "显示所有命令"

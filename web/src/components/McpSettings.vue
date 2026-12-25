@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { ElMessage } from 'element-plus';
 import { confirmBox } from '../composables/confirm';
 import { useTranslation } from 'i18next-vue';
 import { errorMessage } from '../api/client';
-import { MCP_APPROVALS_EVENT, mcpApi, mcpSnippets, type McpActivity, type McpClient, type McpLevel, type McpSession, type McpStatus } from '../api/mcp';
+import { MCP_APPROVALS_EVENT, MCP_RESULT_FORMATS, mcpApi, mcpSnippets, type McpActivity, type McpResultFormat, type McpClient, type McpLevel, type McpSession, type McpStatus } from '../api/mcp';
 import { sessionNotebook, type SessionText } from '../composables/mcpSessionNotebook';
 import { locale } from '../i18n';
 import { tb } from '../i18n/backend';
@@ -33,12 +33,13 @@ async function load() {
   }
 }
 
-async function configure(patch: Partial<Pick<McpStatus, 'enabled' | 'port' | 'default_level'>>) {
+async function configure(patch: Partial<Pick<McpStatus, 'enabled' | 'port' | 'default_level' | 'result_format'>>) {
   if (!status.value) return;
-  const next = { enabled: status.value.enabled, port: status.value.port, default_level: status.value.default_level, ...patch };
+  const s = status.value;
+  const next = { enabled: s.enabled, port: s.port, default_level: s.default_level, result_format: s.result_format, ...patch };
   saving.value = true;
   try {
-    status.value = await mcpApi.configure(next.enabled, next.port, next.default_level);
+    status.value = await mcpApi.configure(next.enabled, next.port, next.default_level, next.result_format);
     port.value = status.value.port;
   } catch (e) {
     ElMessage.error(errorMessage(e));
@@ -53,6 +54,19 @@ function applyPort() {
 }
 
 const LEVELS: McpLevel[] = ['disabled', 'schema', 'read', 'write'];
+
+/** A client was installed in or removed from an assistant: a new DBine
+ *  client may exist, and the other setup list is stale. */
+const setupKey = ref(0);
+async function setupChanged(next: McpStatus | null, fromDialog = false) {
+  if (next) status.value = next;
+  else await load();
+  if (fromDialog) setupKey.value++;
+}
+// Another port makes installed entries outdated: read them again.
+watch(() => status.value?.port, (now, before) => {
+  if (before !== undefined && now !== before) setupKey.value++;
+});
 
 // -- clients ---------------------------------------------------------------------------
 const newName = ref('');
@@ -252,6 +266,17 @@ onBeforeUnmount(() => unlisten?.());
         </el-select>
       </div>
 
+      <div class="mcp-row">
+        <div>
+          <strong>{{ $t('mcp:resultFormat') }}</strong>
+          <span>{{ $t('mcp:resultFormatHelp') }}</span>
+          <span>{{ $t(`mcp:formatHelp.${status.result_format}`) }}</span>
+        </div>
+        <el-select :model-value="status.result_format" style="width: 240px" @update:model-value="(v: McpResultFormat) => configure({ result_format: v })">
+          <el-option v-for="f in MCP_RESULT_FORMATS" :key="f" :label="$t(`mcp:format.${f}`)" :value="f" />
+        </el-select>
+      </div>
+
       <h4>{{ $t('mcp:clients') }}</h4>
       <p class="mcp-muted">{{ $t('mcp:clientsHelp') }}</p>
       <div class="mcp-inline">
@@ -288,7 +313,7 @@ onBeforeUnmount(() => unlisten?.());
 
       <h4>{{ $t('mcp:setup.title') }}</h4>
       <p class="mcp-muted">{{ $t('mcp:setup.help') }}</p>
-      <McpClientSetup :url="status.url" token="<token>" @copy="(x) => copy(x, t('mcp:copiedWithoutToken'))" />
+      <McpClientSetup :key="setupKey" :url="status.url" token="<token>" @copy="(x) => copy(x, t('mcp:copiedWithoutToken'))" @changed="(s) => setupChanged(s)" />
 
       <h4>{{ $t('mcp:activity') }}</h4>
       <p class="mcp-muted">{{ $t('mcp:activityHelp') }}</p>
@@ -353,7 +378,7 @@ onBeforeUnmount(() => unlisten?.());
           <pre>{{ created.token }}</pre>
           <el-button size="small" @click="copy(created.token)">{{ $t('mcp:copy') }}</el-button>
         </div>
-        <McpClientSetup :url="status!.url" :token="created.token" @copy="(x) => copy(x)" />
+        <McpClientSetup :url="status!.url" :token="created.token" @copy="(x) => copy(x)" @changed="(s) => setupChanged(s, true)" />
       </template>
       <template #footer>
         <el-button type="primary" @click="created = null">{{ $t('mcp:done') }}</el-button>

@@ -62,6 +62,10 @@ import { runWhenOpened } from '../composables/openFiles';
 import { pendingReveal } from '../composables/findInFiles';
 import { useToolbarOverflow } from '../composables/toolbarOverflow';
 import { bindingLabel } from '../composables/commands';
+import StepRunBar from '../components/StepRunBar.vue';
+import {
+  Stepper, currentUnit, loadStepUnits, startStepping, stepAvailable, type StepResult, type StepState, type StepUnit,
+} from '../composables/stepRun';
 import {
   KEPT_RESULTS_SETTING, keptLimit, overflow, runLabel, scriptPreview, type PlanMode, type ResultRun,
 } from '../composables/resultRuns';
@@ -1238,17 +1242,29 @@ async function askParams(items: ParamItem[], mode: 'run' | 'edit'): Promise<Para
  *  tab said not to ask again and has a value for each); the text as it is
  *  when it has none (or the tab doesn't look for them); null: cancelled. */
 async function withParams(script: string): Promise<string | null> {
+  const fill = await paramFiller(script);
+  return fill ? fill(0, script.length) : null;
+}
+
+/** What fills the parameters of `script` from `from` to `to`, asked once
+ *  for the whole of it: a step-by-step run fills each statement with the
+ *  answers given for the script (a positional `?` keeps its number in the
+ *  script). Null: cancelled. */
+async function paramFiller(script: string): Promise<((from: number, to: number) => string) | null> {
   const target = paramTarget.value;
-  if (!target || props.tab.paramsOff) return script;
+  const same = (from: number, to: number) => script.slice(from, to);
+  if (!target || props.tab.paramsOff) return same;
   const spots = findParams(script, target);
-  if (!spots.length) return script;
+  if (!spots.length) return same;
   const items = paramItems(spots);
   const known = silentValues(items.map((i) => i.key), props.tab.params ?? {}, !!props.tab.paramsSilent);
-  if (known) return fillParams(script, spots, known, target);
-  const answer = await askParams(items, 'run');
+  const answer = known ?? await askParams(items, 'run');
   if (answer === null) return null;
-  if (answer === 'off') return script;
-  return fillParams(script, spots, answer, target);
+  if (answer === 'off') return same;
+  return (from: number, to: number) => {
+    const inside = spots.filter((s) => s.start >= from && s.end <= to).map((s) => ({ ...s, start: s.start - from, end: s.end - from }));
+    return fillParams(script.slice(from, to), inside, answer, target);
+  };
 }
 
 function paramsAnswered(values: Record<string, ParamValue>, silent: boolean) {
@@ -1259,8 +1275,13 @@ onBeforeUnmount(() => paramAsk.value?.resolve(null));
 
 /** `into`: "Volver a ejecutar" on a result tab, whose results this run
  *  replaces; otherwise the run opens a new tab, or (`naming`) runs in its
- *  name's tab, or splits into named tabs when it ends. */
-async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean, into?: ResultRun, naming?: RunNaming | null) {
+ *  name's tab, or splits into named tabs when it ends. `unit`: a statement
+ *  of a step-by-step run, sent as the one unit it is (`repeat`: its `GO N`).
+ *  Says how it ended: `declined` when it asked first and the user said no. */
+async function execute(
+  script: string, plan: PlanMode, confirmedUnsafe: boolean, into?: ResultRun, naming?: RunNaming | null, unit?: { repeat: number },
+): Promise<StepResult> {
+  let ended: StepResult = { kind: 'ok' };
   running.value = true;
   startClock();
   // What a cancel that closes the session would roll back: the transaction
@@ -1323,7 +1344,8 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     const o = await api.executeQuery({
       sessionId: props.tab.id, connectionId: props.tab.connectionId, database: props.tab.database,
       sql: script, maxRows: maxRows.value, queryId: doc.queryId ?? null, plan, record: true,
-      mode: 'auto',
+      mode: unit ? 'unit' : 'auto',
+      repeat: unit?.repeat,
       continueOnError: perStatement.value ? continueOnError.value : null,
       confirmedUnsafe,
       confirmChanges,
@@ -1341,6 +1363,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
       unsafe = o.needs_confirmation;
     } else {
       r.outcome = o;
+      if (o.error) ended = { kind: 'error', message: o.error };
       // A cancel that closed the session took the open transaction with it:
       // the one open before the run, or the work of statements that ended.
       if (o.session_closed && manualTx.value && (txWasOpen || o.results.length > 0)) {
@@ -1369,6 +1392,7 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     }
   } catch (e) {
     r.outcome = { results: [], messages: [], error: errorMessage(e), elapsed_ms: Date.now() - startedAt.value, plans: [] };
+    ended = { kind: 'error', message: errorMessage(e) };
     persistRun(r, clears);
     output.add('error', errorMessage(e), { where });
     // A connection error: check the connection (the explorer and this pane
@@ -1383,9 +1407,11 @@ async function execute(script: string, plan: PlanMode, confirmedUnsafe: boolean,
     stopClock();
   }
   if (!unsafe) trimRuns(r);
-  if (unsafe && (await confirmRun(confirmChanges ? 'production' : 'destructive', quietAt, script, unsafe, into ? into.lineOffset : lineOffset))) {
-    await execute(script, plan, true, into, naming);
+  if (unsafe) {
+    if (!(await confirmRun(confirmChanges ? 'production' : 'destructive', quietAt, script, unsafe, into ? into.lineOffset : lineOffset))) return { kind: 'declined' };
+    return execute(script, plan, true, into, naming, unit);
   }
+  return ended;
 }
 
 /** A statement of the editor, with where its code starts (past the
@@ -1427,6 +1453,87 @@ async function runStatement(doc: string, cursor: number) {
     ?? units[0]);
   if (unit) await run(doc.slice(unit.start, unit.end), 'none', unit.start);
 }
+
+// -- "Ejecutar paso a paso" (composables/stepRun.ts) -----------------------------------------
+/** Offered where the engine can run a script a statement at a time. */
+const stepOn = computed(() => runnable.value && !unbound.value && stepAvailable(driver.value?.id));
+const step = ref<StepState | null>(null);
+let stepper: Stepper | null = null;
+/** A statement's text with its parameters filled (asked once, for the whole script). */
+let stepText: ((u: StepUnit) => string) | null = null;
+/** The statement it is at, highlighted in the editor. */
+const stepAt = computed(() => {
+  const u = currentUnit(step.value);
+  return u ? { from: u.from, to: u.to } : null;
+});
+
+/** ⌘⌥↵ / the editor's menu / the toolbar: step through the selection (or
+ *  everything). While stepping, the same keys run the current statement. */
+async function runSteps(sqlText?: string, from?: number) {
+  if (stepper) { void stepper.next(); return; }
+  if (running.value || connecting.value) return;
+  if (!stepOn.value) {
+    if (driver.value && runnable.value && !unbound.value) ElMessage.info({ message: t('query:step.unsupported', { engine: driver.value.name }), duration: 4000 });
+    return;
+  }
+  const doc = text.value;
+  const picked = sqlText !== undefined ? { text: sqlText, from: from ?? 0 } : editor.value?.runnable() ?? { text: doc, from: 0 };
+  if (!picked.text.trim()) return;
+  let units: StepUnit[];
+  try {
+    // The units a whole run goes through (the driver's own split).
+    units = await loadStepUnits((a) => api.splitScript({ connectionId: props.tab.connectionId, ...a }), picked.text, picked.from, (pos) => editor.value?.lineAt(pos) ?? 1);
+  } catch (e) {
+    ElMessage.error(errorMessage(e));
+    return;
+  }
+  const first = startStepping(units, doc);
+  if (!first) { ElMessage.info({ message: t('query:status.noStatement'), duration: 2000 }); return; }
+  const fill = await paramFiller(picked.text);
+  if (fill === null || !(await confirmEnvironment())) return;
+  // Changed while it asked: its statements are no longer where they were.
+  if (text.value !== doc || stepper) return;
+  stepText = (u) => fill(u.from - picked.from, u.to - picked.from);
+  stepper = new Stepper(first, runStep, onStep);
+}
+
+/** One statement, on the tab's session, where a whole run puts its results. */
+async function runStep(u: StepUnit): Promise<StepResult> {
+  // Another run of the tab (⌘↵ between steps) is still going: this one waits.
+  if (running.value) return { kind: 'declined' };
+  if (!(await ensureConnection())) return { kind: 'error', message: t('query:step.notConnected') };
+  if (doc.autosave && saveState.value === 'dirty') save();
+  const sent = stepText ? stepText(u) : u.text;
+  runBase = u.from;
+  lineOffset = u.line - 1;
+  const naming = await nameRun(text.value, u.from, u.text, sent, 'none');
+  return execute(sent, 'none', false, undefined, naming, { repeat: u.repeat });
+}
+
+/** The bar's buttons. */
+function stepDo(action: 'next' | 'skip' | 'rest' | 'stop') {
+  if (!stepper) return;
+  if (action === 'next') void stepper.next();
+  else if (action === 'rest') void stepper.rest();
+  else if (action === 'skip') stepper.skip();
+  else stepper.stop();
+}
+
+function onStep(s: StepState) {
+  step.value = s;
+  if (s.status !== 'done' && s.status !== 'stopped') return;
+  stepper = null;
+  stepText = null;
+  step.value = null;
+  if (s.status === 'done') ElMessage.success({ message: t('query:step.finished', { run: s.executed, skipped: s.skipped }), duration: 3000 });
+  else if (s.edited) ElMessage.info({ message: t('query:step.edited'), duration: 4000 });
+}
+// Editing the text ends it (the statements' places no longer hold); so does
+// another connection. A `USE` the script runs moves the tab's database: the
+// stepping goes on there, as a whole run would.
+watch(text, (v) => stepper?.textChanged(v));
+watch(() => props.tab.connectionId, () => stepper?.stop());
+onBeforeUnmount(() => stepper?.stop());
 
 // -- the run lens: "▶ Ejecutar" over each statement (setting `editor.runLens`) --------------
 const lensOn = computed(() => settings.values[RUN_LENS_SETTING] !== false);
@@ -2018,6 +2125,9 @@ function runOverflow(i: number) {
           <el-tooltip :content="$t('query:runStatementTip')" placement="bottom" :show-after="300">
             <el-button :aria-label="$t('query:runStatement')" :disabled="unbound" @click="editor && runStatement(text, editor.cursor())"><el-icon><ei-caret-right /></el-icon></el-button>
           </el-tooltip>
+          <el-tooltip v-if="stepOn" :content="`${$t('query:step.startTip')} (${bindingLabel('editor.runStepByStep')})`" placement="bottom" :show-after="300">
+            <el-button :aria-label="$t('query:step.start')" :disabled="!!step" @click="runSteps()"><el-icon><ei-guide /></el-icon></el-button>
+          </el-tooltip>
           <el-button-group v-if="driver?.supports_explain">
             <el-tooltip :content="$t('query:estimatedPlanTip')" placement="bottom" :show-after="300">
               <el-button :aria-label="$t('query:estimatedPlan')" @click="run(undefined, 'estimated')"><el-icon><ei-share /></el-icon></el-button>
@@ -2125,6 +2235,16 @@ function runOverflow(i: number) {
         </template>
       </el-dropdown>
     </div>
+    <StepRunBar
+      v-if="step"
+      :state="step"
+      :busy="running || connecting"
+      :next-key="bindingLabel('editor.runStepByStep')"
+      @next="stepDo('next')"
+      @skip="stepDo('skip')"
+      @rest="stepDo('rest')"
+      @stop="stepDo('stop')"
+    />
     <div ref="col" class="qv-body">
       <div class="qv-editor" :style="{ height: split * 100 + '%' }">
         <CodeEditor
@@ -2148,6 +2268,9 @@ function runOverflow(i: number) {
           @run="(t: string, from: number) => run(t, 'none', from)"
           @runnable-change="runnableSeq++"
           @run-statement="runStatement"
+          :step-run="stepOn"
+          :step-at="stepAt"
+          @run-steps="runSteps"
           @proposal-end="onProposalEnd"
           @plan="(t: string, actual: boolean, from: number) => run(t, actual ? 'actual' : 'estimated', from)"
           @save="save"

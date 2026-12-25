@@ -25,6 +25,9 @@
     "clearResultsConfirm": "이 컴퓨터에 저장된 모든 결과가 삭제됩니다. 지금 편집기에 표시된 결과는 DBine을 종료할 때까지 유지됩니다.",
     "clearResultsOk": "삭제",
     "clearResultsDone": "저장된 결과를 삭제했습니다.",
+    "duckdbRepository": "DuckDB 확장 저장소",
+    "duckdbRepositoryHelp": "DBine 자체 DuckDB 인스턴스가 확장을 내려받는 곳(저장된 결과, 데이터 비교, DataFrame SQL, Python 내보내기): http(s) 주소 또는 전체 경로의 폴더. 비워 두면 DuckDB 기본 저장소를 씁니다. 지금부터 여는 인스턴스에 적용되며, 이미 열린 인스턴스는 DBine을 다시 시작할 때까지 이전 설정을 유지합니다.",
+    "duckdbRepositoryInvalid": "http:// 또는 https:// 주소이거나 전체 경로의 폴더여야 합니다.",
     "vim": "편집기 Vim 모드",
     "vimHelp": "쿼리, 파일, 루틴 편집기에서 Vim 키(NORMAL, INSERT, VISUAL)를 사용합니다. 편집기 상태 줄에 모드가 표시되고 :w로 저장합니다.",
     "runLens": "각 문 위에 '▶ 실행' 표시",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}}은(는) 다른 DBine 사본을 가리킵니다.",
     "cliForeign": "{{link}}에 이미 다른 프로그램이 있습니다. DBine은 이를 대체하지 않습니다.",
     "cliConfirmInstall": "DBine이 {{app}}을(를) 가리키는 {{link}}을(를) 만듭니다. macOS에서 관리자 암호를 요청할 수 있습니다.",
-    "cliConfirmRemove": "DBine이 {{link}}을(를) 삭제합니다."
+    "cliConfirmRemove": "DBine이 {{link}}을(를) 삭제합니다.",
+    "dockerDetect": "시작할 때 Docker의 데이터베이스 감지",
+    "dockerDetectHelp": "DBine을 열 때 실행 중인 로컬 컨테이너(Docker, Podman…)의 데이터베이스를 찾아 아직 저장되지 않은 것을 가져오도록 제안합니다."
   },
   "sync": {
     "folderDialogTitle": "DBine 백업 폴더",

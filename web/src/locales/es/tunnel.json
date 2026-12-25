@@ -48,7 +48,9 @@
     "ssh": "Túnel SSH",
     "ssl": "SSL/TLS",
     "advanced": "Avanzado",
-    "empty": "Este motor no tiene opciones acá."
+    "empty": "Este motor no tiene opciones acá.",
+    "network": "Túnel",
+    "onConnect": "Al conectar"
   },
   "profiles": {
     "nav": "Perfiles SSH",
@@ -84,5 +86,47 @@
     "usedByCount_many": "Lo usan {{count}} conexiones",
     "usedByCount_other": "Lo usan {{count}} conexiones",
     "unused": "Ninguna conexión lo usa"
+  },
+  "sandboxed": "La versión de Flathub de DBine no puede ejecutar programas del sistema (aws, kubectl): usá la versión de dbine.com.",
+  "chip": {
+    "ssh": "Se conecta a través de un túnel SSH",
+    "ssm": "Se conecta a través de AWS SSM Session Manager",
+    "k8s": "Se conecta con kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Reenviar un puerto a través de un nodo administrado de AWS Systems Manager",
+    "target": "Nodo administrado",
+    "profile": "Perfil de AWS",
+    "profilePlaceholder": "(el predeterminado)",
+    "region": "Región",
+    "regionPlaceholder": "(la del perfil)",
+    "document": "Documento:",
+    "toNode": "al puerto {{port}} del propio nodo",
+    "toHost": "a {{host}}:{{port}} a través del nodo",
+    "permission": "Tu usuario o rol de AWS necesita el permiso ssm:StartSession sobre el nodo y sobre ese documento.",
+    "help": "DBine ejecuta «aws ssm start-session» con tu perfil de AWS y conecta la base a un puerto local libre; no guarda credenciales de AWS. El documento depende del servidor de la pestaña General: vacío o localhost es el propio nodo.",
+    "missingAws": "No se encontró la CLI de AWS («aws»): instalala desde https://aws.amazon.com/cli/",
+    "missingPlugin": "No se encontró el plugin de Session Manager («session-manager-plugin»): instalalo desde https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Conectarse con kubectl port-forward a un pod, service o deployment",
+    "context": "Contexto",
+    "contextCurrent": "El actual ({{name}})",
+    "contextDefault": "El actual del kubeconfig",
+    "namespace": "Namespace",
+    "namespaceDefault": "El del contexto",
+    "kind": "Destino",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Nombre",
+    "namePlaceholder": "Elegí o escribí el nombre",
+    "noTargets": "kubectl no listó ninguno: podés escribir el nombre",
+    "port": "Puerto remoto",
+    "listFailed": "No se pudo listar con kubectl ({{error}}): podés escribir los nombres.",
+    "help": "DBine ejecuta «kubectl port-forward» con tu kubeconfig en un puerto local libre. El servidor de la pestaña General no se usa para llegar a la base, solo para verificar su certificado TLS.",
+    "missingKubectl": "No se encontró kubectl: instalalo desde https://kubernetes.io/docs/tasks/tools/"
   }
 }

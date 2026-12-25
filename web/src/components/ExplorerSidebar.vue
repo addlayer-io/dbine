@@ -2,6 +2,7 @@
 import { ensureConnectedOrTell } from '../composables/connectionGate';
 import ImportConnectionsDialog from './ImportConnectionsDialog.vue';
 import ImportSuggestion from './ImportSuggestion.vue';
+import DockerSuggestion from './DockerSuggestion.vue';
 import SampleDatabases from './SampleDatabases.vue';
 import SupportReminder from './SupportReminder.vue';
 import TelemetryConsent from './TelemetryConsent.vue';
@@ -57,6 +58,7 @@ import { openDbDocs } from '../composables/dbDocs';
 import { KIND_ICONS } from '../composables/kindIcons';
 import { tagColor } from '../composables/tags';
 import { dropZone, planDrop, type DragItem, type DropOn, type DropZone } from '../composables/explorerDrop';
+import { networkWay } from '../composables/networkForward';
 import { badgeClass, foreignKeyColumns, indexTag, indexUsageEntry, loadIndexUsage, usageBadge, type UsageBadge } from '../composables/indexUsage';
 import { indexVector, vectorLine, vectorTag } from '../composables/indexVectors';
 import { otherKindFolders, revealSeparator } from '../composables/keyKinds';
@@ -75,6 +77,7 @@ import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfi
 import { codeObjects, foundFor, objectId, type CodeHit } from '../composables/explorerFilter';
 import { invoke } from '@tauri-apps/api/core';
 import { saveLiveSnapshot } from '../composables/schemaSnapshot';
+import { firstLine } from '../composables/firstLine';
 
 // The explorer: user folders (clients, environments… nested at will) →
 // connections → databases → Queries + the kinds of objects the driver
@@ -619,11 +622,6 @@ function connectionNode(c: SavedConnection): TNode {
     }
     if (live?.status === 'connecting' && node.children?.length && live.databases.length) node.hint = conns.downloadNote(d!.id) ?? t('explorer:tree.connecting');
     return node;
-}
-
-/** A message's first line (the banner row has room for one). */
-function firstLine(s: string): string {
-  return s.split('\n').find((l) => l.trim())?.trim() ?? s;
 }
 
 /** The banner's text: what kind of failure it was, when the backend could
@@ -1564,6 +1562,11 @@ function filterNode(q: string, n: TNode) {
   return label.toLowerCase().includes(text) || tags.some((t) => t.includes(text));
 }
 const tagsOf = (connectionId?: string) => (connectionId ? conns.byId(connectionId)?.tags ?? [] : []);
+/** How a connection reaches its server (SSH tunnel, AWS SSM, Kubernetes): its chip. */
+const WAY_LABEL = { ssh: 'SSH', ssm: 'SSM', k8s: 'K8s' } as const;
+function wayOf(id: string | undefined): 'ssh' | 'ssm' | 'k8s' | null {
+  return id ? networkWay(conns.byId(id)?.config.options) : null;
+}
 /** Clicking a tag shows only its connections; clicking it again, all. */
 function filterByTag(tag: string) {
   filter.value = activeTag.value?.toLowerCase() === tag.toLowerCase() ? '' : `tag:${tag}`;
@@ -1978,11 +1981,6 @@ function onClick(n: TNode, node: { expanded: boolean; isLeaf?: boolean }, e?: Mo
   lastClick = { id: n.id, at: now };
   open(n, !dbl);
 }
-
-/** "Importar conexiones" is open. */
-const importing = ref(false);
-/** The tool the first-run suggestion found, to open the dialog on it. */
-const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio' | 'ssms' | null>(null);
 </script>
 
 <template>
@@ -2000,7 +1998,7 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
         <button :aria-label="$t('explorer:header.newFolder')" class="ide-icon-btn" :title="$t('explorer:header.newFolder')" @click="ui.newFolder(null)">
           <el-icon><ei-folder-add /></el-icon>
         </button>
-        <button :aria-label="$t('explorer:header.importConnections')" class="ide-icon-btn" :title="$t('explorer:header.importConnections')" @click="importing = true">
+        <button :aria-label="$t('explorer:header.importConnections')" class="ide-icon-btn" :title="$t('explorer:header.importConnections')" @click="ui.openImportConnections()">
           <el-icon><ei-download /></el-icon>
         </button>
       </template>
@@ -2175,6 +2173,10 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
               v-if="n.type === 'connection' && conns.byId(n.connectionId!)?.temporary"
               class="ex-tag ex-file" :title="$t('explorer:tree.fileTitle', { path: conns.byId(n.connectionId!)?.config.host })"
             >{{ $t('explorer:tree.file') }}</span>
+            <span
+              v-if="n.type === 'connection' && wayOf(n.connectionId)" class="ex-tag ex-way" :data-way="wayOf(n.connectionId)"
+              :title="$t(`tunnel:chip.${wayOf(n.connectionId)}`)"
+            >{{ WAY_LABEL[wayOf(n.connectionId)!] }}</span>
             <span v-if="n.type === 'connection' && tagsOf(n.connectionId).length" class="ex-tags">
               <span
                 v-for="tag in tagsOf(n.connectionId).slice(0, 2)"
@@ -2233,9 +2235,10 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
     <Teleport to="body">
       <div v-if="tip" class="ex-tip" :style="{ left: `${tip.x}px`, top: `${tip.y}px` }">{{ tip.text }}</div>
     </Teleport>
-    <ImportConnectionsDialog v-if="importing" :initial-source="importSource" @close="importing = false; importSource = null" />
+    <ImportConnectionsDialog v-if="ui.importConnections" :initial-source="ui.importConnections.source" @close="ui.closeImportConnections()" />
     <SampleDatabases />
-    <ImportSuggestion @import="(s) => { importSource = s; importing = true; }" />
+    <ImportSuggestion @import="(s) => ui.openImportConnections(s)" />
+    <DockerSuggestion />
     <SupportReminder />
     <TelemetryConsent />
     <UpdateNotice />
@@ -2302,6 +2305,8 @@ const importSource = ref<'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio'
 .ex-tag.more { --t: var(--nm-text-dim); cursor: default; }
 .ex-tag.ex-file { --t: var(--ide-focus); cursor: default; flex-shrink: 0; margin-left: 6px; }
 .ex-tag.ex-file:hover { background: color-mix(in srgb, var(--t) 14%, transparent); }
+.ex-tag.ex-way { --t: var(--nm-text-dim); cursor: default; flex-shrink: 0; margin-left: 6px; }
+.ex-tag.ex-way:hover { background: color-mix(in srgb, var(--t) 14%, transparent); }
 .ex-tip {
   position: fixed; z-index: 3000; max-width: min(520px, calc(100vw - 24px)); padding: 5px 9px; border-radius: 4px;
   font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; pointer-events: none;

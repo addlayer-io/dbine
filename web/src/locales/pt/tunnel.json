@@ -48,7 +48,9 @@
     "ssh": "Túnel SSH",
     "ssl": "SSL/TLS",
     "advanced": "Avançado",
-    "empty": "Este motor não tem opções aqui."
+    "empty": "Este motor não tem opções aqui.",
+    "network": "Túnel",
+    "onConnect": "Ao conectar"
   },
   "profiles": {
     "nav": "Perfis SSH",
@@ -84,5 +86,47 @@
     "usedByCount_many": "Usado por {{count}} conexões",
     "usedByCount_other": "Usado por {{count}} conexões",
     "unused": "Nenhuma conexão o usa"
+  },
+  "sandboxed": "A versão do Flathub do DBine não pode executar programas do sistema (aws, kubectl): use a versão de dbine.com.",
+  "chip": {
+    "ssh": "Conecta através de um túnel SSH",
+    "ssm": "Conecta através do AWS SSM Session Manager",
+    "k8s": "Conecta com kubectl port-forward (Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "Encaminhar uma porta através de um nó gerenciado do AWS Systems Manager",
+    "target": "Nó gerenciado",
+    "profile": "Perfil da AWS",
+    "profilePlaceholder": "(o padrão)",
+    "region": "Região",
+    "regionPlaceholder": "(a do perfil)",
+    "document": "Documento:",
+    "toNode": "para a porta {{port}} do próprio nó",
+    "toHost": "para {{host}}:{{port}} através do nó",
+    "permission": "Seu usuário ou função da AWS precisa da permissão ssm:StartSession no nó e nesse documento.",
+    "help": "O DBine executa \"aws ssm start-session\" com seu perfil da AWS e conecta o banco a uma porta local livre; não guarda credenciais da AWS. O documento depende do servidor da aba Geral: vazio ou localhost é o próprio nó.",
+    "missingAws": "A CLI da AWS (\"aws\") não foi encontrada: instale-a em https://aws.amazon.com/cli/",
+    "missingPlugin": "O plugin do Session Manager (\"session-manager-plugin\") não foi encontrado: instale-o em https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "Conectar com kubectl port-forward a um pod, service ou deployment",
+    "context": "Contexto",
+    "contextCurrent": "O atual ({{name}})",
+    "contextDefault": "O atual do kubeconfig",
+    "namespace": "Namespace",
+    "namespaceDefault": "O do contexto",
+    "kind": "Destino",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "Nome",
+    "namePlaceholder": "Escolha ou digite o nome",
+    "noTargets": "O kubectl não listou nenhum: você pode digitar o nome",
+    "port": "Porta remota",
+    "listFailed": "Não foi possível listar com o kubectl ({{error}}): você pode digitar os nomes.",
+    "help": "O DBine executa \"kubectl port-forward\" com seu kubeconfig em uma porta local livre. O servidor da aba Geral não é usado para chegar ao banco, só para verificar o certificado TLS dele.",
+    "missingKubectl": "O kubectl não foi encontrado: instale-o em https://kubernetes.io/docs/tasks/tools/"
   }
 }

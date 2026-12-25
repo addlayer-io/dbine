@@ -7,7 +7,9 @@
       "newNotebook": "Nuovo notebook",
       "closeOtherTabs": "Chiudi le altre schede",
       "closeAllTabs": "Chiudi tutte le schede",
-      "togglePinTab": "Blocca o sblocca la scheda"
+      "togglePinTab": "Blocca o sblocca la scheda",
+      "importConnections": "Importa connessioni…",
+      "detectDocker": "Rileva database in Docker…"
     },
     "palette": {
       "open": "Mostra tutti i comandi"

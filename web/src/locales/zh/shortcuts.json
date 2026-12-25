@@ -42,6 +42,7 @@
     "editor": {
       "run": "运行所选内容或全部",
       "runStatement": "运行光标所在语句",
+      "runStepByStep": "逐步运行",
       "planEstimated": "预估计划",
       "planActual": "运行并获取实际计划",
       "format": "格式化",
@@ -55,7 +56,8 @@
       "checkSyntax": "检查语法"
     },
     "results": {
-      "export": "导出结果…"
+      "export": "导出结果…",
+      "replace": "在结果中替换"
     }
   }
 }

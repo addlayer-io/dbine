@@ -25,6 +25,9 @@
     "clearResultsConfirm": "Tous les résultats enregistrés sur cet ordinateur seront supprimés. Ceux que vous voyez actuellement dans les éditeurs restent jusqu'à la fermeture de DBine.",
     "clearResultsOk": "Supprimer",
     "clearResultsDone": "Résultats enregistrés supprimés.",
+    "duckdbRepository": "Dépôt d'extensions DuckDB",
+    "duckdbRepositoryHelp": "D'où les instances DuckDB propres à DBine téléchargent leurs extensions (résultats enregistrés, comparaison de données, DataFrame SQL, export Python) : une adresse http(s) ou un dossier avec son chemin complet. Vide : celui de DuckDB. S'applique aux instances ouvertes à partir de maintenant ; celles déjà ouvertes gardent l'ancien jusqu'au redémarrage de DBine.",
+    "duckdbRepositoryInvalid": "Doit être une adresse http:// ou https://, ou un dossier avec son chemin complet.",
     "vim": "Mode Vim dans l'éditeur",
     "vimHelp": "Touches Vim (NORMAL, INSERT, VISUAL) dans les éditeurs de requêtes, de fichiers et de routines. La ligne d'état de l'éditeur affiche le mode et :w enregistre.",
     "runLens": "Afficher « ▶ Exécuter » au-dessus de chaque instruction",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}} pointe vers une autre copie de DBine.",
     "cliForeign": "Un autre programme se trouve déjà dans {{link}} : DBine ne le remplace pas.",
     "cliConfirmInstall": "DBine va créer {{link}} pointant vers {{app}}. macOS peut demander le mot de passe d'un administrateur.",
-    "cliConfirmRemove": "DBine va supprimer {{link}}."
+    "cliConfirmRemove": "DBine va supprimer {{link}}.",
+    "dockerDetect": "Détecter les bases de données dans Docker au démarrage",
+    "dockerDetectHelp": "À l'ouverture, DBine recherche des bases de données dans les conteneurs locaux en cours d'exécution (Docker, Podman…) et propose d'importer celles qui ne sont pas encore enregistrées."
   },
   "sync": {
     "folderDialogTitle": "Dossier pour la sauvegarde de DBine",

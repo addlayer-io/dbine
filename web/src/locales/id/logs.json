@@ -1,0 +1,40 @@
+{
+  "nav": "Log",
+  "help": "Log yang ditulis DBine di komputer ini, untuk saat ada yang gagal dan Anda ingin melaporkannya. Entri terbaru dimuat lebih dulu. Log tidak keluar dari komputer kecuali Anda mengekspornya, dan kata sandi serta rahasia koneksi tidak pernah ditulis di dalamnya.",
+  "file": "Berkas log",
+  "current": "sedang dipakai",
+  "noFiles": "Belum ada log.",
+  "emptyFile": "Berkas kosong.",
+  "noMatch": "Tidak ada entri yang dimuat yang cocok dengan filter. Filter berlaku untuk yang sudah dimuat: muat entri sebelumnya untuk mencari lebih jauh ke belakang.",
+  "level": "Tingkat",
+  "levels": {
+    "error": "Hanya galat",
+    "warn": "Peringatan dan galat",
+    "info": "Info dan yang lebih parah",
+    "debug": "Debug dan yang lebih parah",
+    "trace": "Semua tingkat"
+  },
+  "source": "Sumber",
+  "sources": {
+    "all": "Semua sumber",
+    "app": "Aplikasi DBine",
+    "ui": "Antarmuka",
+    "driver": "Semua driver"
+  },
+  "search": "Filter menurut teks…",
+  "follow": "Ikuti",
+  "followHint": "Menambahkan entri baru saat DBine menulisnya, selama bagian ini terbuka.",
+  "copySelected": "Salin pilihan",
+  "copied": "Entri yang dipilih telah disalin.",
+  "selected": "Dipilih: {{count}}",
+  "selectHint": "Klik memilih satu entri, Shift+klik sebuah rentang, dan ⌘/Ctrl+klik menambah atau menghapus; ⌘/Ctrl+A memilih semua yang terlihat.",
+  "showMore": "Tampilkan lebih banyak",
+  "loadOlder": "Muat sebelumnya",
+  "atStart": "Awal berkas",
+  "export": "Ekspor…",
+  "exportFile": "Seluruh berkas ini",
+  "exportAll": "Semua berkas (.zip)",
+  "exportTitle": "Ekspor log",
+  "exported": "Log diekspor.",
+  "openFolder": "Buka folder"
+}

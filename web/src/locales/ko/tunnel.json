@@ -46,7 +46,9 @@
     "ssh": "SSH 터널",
     "ssl": "SSL/TLS",
     "advanced": "고급",
-    "empty": "이 엔진에는 여기에 옵션이 없습니다."
+    "empty": "이 엔진에는 여기에 옵션이 없습니다.",
+    "network": "터널",
+    "onConnect": "연결 시"
   },
   "profiles": {
     "nav": "SSH 프로필",
@@ -78,5 +80,47 @@
     "usedBy": "사용하는 연결",
     "usedByCount_other": "{{count}}개의 연결이 사용 중",
     "unused": "사용하는 연결 없음"
+  },
+  "sandboxed": "Flathub 버전 DBine은 시스템 프로그램(aws, kubectl)을 실행할 수 없습니다. dbine.com의 버전을 사용하세요.",
+  "chip": {
+    "ssh": "SSH 터널을 통해 연결합니다",
+    "ssm": "AWS SSM Session Manager를 통해 연결합니다",
+    "k8s": "kubectl port-forward로 연결합니다(Kubernetes)"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "AWS Systems Manager 관리형 노드를 통해 포트를 전달합니다",
+    "target": "관리형 노드",
+    "profile": "AWS 프로필",
+    "profilePlaceholder": "(기본 프로필)",
+    "region": "리전",
+    "regionPlaceholder": "(프로필의 리전)",
+    "document": "문서:",
+    "toNode": "노드 자체의 포트 {{port}}(으)로",
+    "toHost": "노드를 거쳐 {{host}}:{{port}}(으)로",
+    "permission": "AWS 사용자 또는 역할에 해당 노드와 문서에 대한 ssm:StartSession 권한이 필요합니다.",
+    "help": "DBine은 AWS 프로필로 \"aws ssm start-session\"을 실행하고 데이터베이스를 비어 있는 로컬 포트에 연결합니다. AWS 자격 증명은 저장하지 않습니다. 사용할 문서는 일반 탭의 서버에 따라 정해지며, 비어 있거나 localhost이면 노드 자체입니다.",
+    "missingAws": "AWS CLI(\"aws\")를 찾을 수 없습니다. https://aws.amazon.com/cli/ 에서 설치하세요",
+    "missingPlugin": "Session Manager 플러그인(\"session-manager-plugin\")을 찾을 수 없습니다. https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html 에서 설치하세요"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "kubectl port-forward로 pod, service 또는 deployment에 연결합니다",
+    "context": "컨텍스트",
+    "contextCurrent": "현재 컨텍스트({{name}})",
+    "contextDefault": "kubeconfig의 현재 컨텍스트",
+    "namespace": "네임스페이스",
+    "namespaceDefault": "컨텍스트의 네임스페이스",
+    "kind": "대상",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "이름",
+    "namePlaceholder": "이름을 선택하거나 입력하세요",
+    "noTargets": "kubectl이 아무것도 나열하지 않았습니다. 이름을 입력할 수 있습니다",
+    "port": "원격 포트",
+    "listFailed": "kubectl로 목록을 가져올 수 없습니다({{error}}). 이름을 직접 입력할 수 있습니다.",
+    "help": "DBine은 kubeconfig로 비어 있는 로컬 포트에서 \"kubectl port-forward\"를 실행합니다. 일반 탭의 서버는 데이터베이스에 연결하는 데 쓰이지 않고 TLS 인증서를 확인하는 데만 쓰입니다.",
+    "missingKubectl": "kubectl을 찾을 수 없습니다. https://kubernetes.io/docs/tasks/tools/ 에서 설치하세요"
   }
 }

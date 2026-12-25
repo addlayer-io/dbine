@@ -6,11 +6,13 @@
 import { computed, onBeforeUnmount, ref, shallowRef, triggerRef, watch } from 'vue';
 import type { Cell, ResultColumn } from '../api/types';
 import { shownVectorMeta } from './vector';
-import { lowerBound, matcher, placeOf, rowColumns, rowsWithColumn, searchRows, step, type Hits, type Spot } from './gridSearch';
+import { compileSearch, lowerBound, placeOf, rowColumns, rowsWithColumn, searchRows, step, type EditsByRow, type Hits, type Spot } from './gridSearch';
 
 export interface SearchSource {
   rows: Cell[][];
   columns: ResultColumn[];
+  /** The pending edits by row: cells are searched as the grid shows them. */
+  edits?: EditsByRow | null;
 }
 
 /** A column with matches, for the chips under the search box. */
@@ -26,6 +28,10 @@ export function useGridSearch(source: () => SearchSource | null) {
   const text = ref('');
   const needle = ref('');
   const caseSensitive = ref(false);
+  /** The text is a regular expression ("Expresión regular"). */
+  const regex = ref(false);
+  /** Only cells whose whole text matches ("Celda completa"). */
+  const wholeCell = ref(false);
   /** "Solo filas con coincidencias". */
   const onlyRows = ref(false);
   /** "Solo columnas con coincidencias". */
@@ -55,16 +61,26 @@ export function useGridSearch(source: () => SearchSource | null) {
     needle.value = text.value;
   }
 
-  const re = computed(() => (open.value ? matcher({ text: needle.value, caseSensitive: caseSensitive.value }) : null));
+  const compiled = computed(() => (open.value
+    ? compileSearch({ text: needle.value, caseSensitive: caseSensitive.value, regex: regex.value, wholeCell: wholeCell.value })
+    : { re: null, error: null }));
+  const re = computed(() => compiled.value.re);
+  /** Why the regular expression doesn't compile, or null. */
+  const reError = computed(() => compiled.value.error);
   /** The columns searched: all but vectors (their cells show a preview). */
   const searched = computed(() => source()?.columns.flatMap((c, i) => (shownVectorMeta(c) ? [] : [i])) ?? []);
   const rowsNow = () => source()?.rows ?? null;
+  const editsNow = () => source()?.edits ?? null;
 
   watch(() => source()?.columns, () => { scope.value = null; });
   watch([re, rowsNow, searched], run, { immediate: true });
+  // An edit (typed, or a replace) changes what the cells show: searched
+  // again, on the match the user was on when it's still one.
+  watch(editsNow, () => { if (re.value) run(true); }, { deep: true });
 
-  async function run() {
+  async function run(keepPlace: unknown = false) {
     const g = ++gen;
+    const was = keepPlace === true && at.value ? { row: rowOf(at.value), c: at.value.c } : null;
     at.value = null;
     const src = source();
     const r = re.value;
@@ -77,6 +93,7 @@ export function useGridSearch(source: () => SearchSource | null) {
     }
     busy.value = true;
     const h = await searchRows(src.rows, src.columns.length, searched.value, r, {
+      edits: src.edits,
       cancelled: () => g !== gen,
       onSlice: (x) => {
         if (g !== gen) return;
@@ -88,6 +105,7 @@ export function useGridSearch(source: () => SearchSource | null) {
     hits.value = h;
     triggerRef(live);
     busy.value = false;
+    if (was) at.value = spotAt(was.row, was.c, false);
     const f = whenDone;
     whenDone = null;
     f?.();
@@ -115,7 +133,8 @@ export function useGridSearch(source: () => SearchSource | null) {
     const r = re.value;
     const h = hits.value;
     if (!src || !r || !h) return [];
-    const cols = rowColumns(src.rows[h.rows[k]], searched.value, r);
+    const row = h.rows[k];
+    const cols = rowColumns(src.rows[row], searched.value, r, src.edits?.[row]);
     return scope.value === null ? cols : cols.filter((c) => c === scope.value);
   }
 
@@ -125,7 +144,7 @@ export function useGridSearch(source: () => SearchSource | null) {
     const src = source();
     const r = re.value;
     if (scope.value === null || !h || !src || !r) return null;
-    return rowsWithColumn(src.rows, h, scope.value, r);
+    return rowsWithColumn(src.rows, h, scope.value, r, src.edits);
   });
 
   /** Moves to the next (1) or previous (-1) match; returns it. */
@@ -153,6 +172,25 @@ export function useGridSearch(source: () => SearchSource | null) {
 
   /** The searched row a match is in. */
   const rowOf = (s: Spot) => hits.value?.rows[s.k] ?? -1;
+
+  /** The match in result row `row`, column `c` (null: not one). `after`:
+   *  instead, the first match after that cell, wrapping around (where a
+   *  replace goes on from). */
+  function spotAt(row: number, c: number, after: boolean): Spot | null {
+    const h = hits.value;
+    if (!h || !h.n) return null;
+    const k = lowerBound(h.rows.subarray(0, h.n), row);
+    const there = k < h.n && h.rows[k] === row;
+    if (!after) return there && colsOf(k).includes(c) && (scope.value === null || scope.value === c) ? { k, c } : null;
+    // From that cell (or from just before the row that would hold it).
+    at.value = there ? { k, c } : k > 0 ? { k: k - 1, c: Number.MAX_SAFE_INTEGER } : null;
+    return go(1);
+  }
+  /** Goes to the first match after result row `row`, column `c`, once the
+   *  search for what's there now has finished. */
+  function goAfter(row: number, c: number, then?: (s: Spot | null) => void) {
+    afterSearch(() => then?.(spotAt(row, c, true)));
+  }
 
   /** Matching cells (within the chosen column). */
   const total = computed(() => {
@@ -214,6 +252,8 @@ export function useGridSearch(source: () => SearchSource | null) {
   // Setters for the search bar (its props aren't written to).
   const setText = (v: string) => { text.value = v; };
   const setCaseSensitive = (v: boolean) => { caseSensitive.value = v; };
+  const setRegex = (v: boolean) => { regex.value = v; };
+  const setWholeCell = (v: boolean) => { wholeCell.value = v; };
   const setOnlyRows = (v: boolean) => { onlyRows.value = v; };
   const setOnlyColumns = (v: boolean) => { onlyColumns.value = v; };
 
@@ -226,9 +266,9 @@ export function useGridSearch(source: () => SearchSource | null) {
   }
 
   return {
-    open, text, needle, caseSensitive, onlyRows, onlyColumns, scope, busy, at, re,
+    open, text, needle, caseSensitive, regex, wholeCell, onlyRows, onlyColumns, scope, busy, at, re, reError, searched,
     live, hits, progress, total, place, columnHits, rowsShown, columnsShown, markRows,
-    flush, afterSearch, go, rowOf, setScope, setText, setCaseSensitive, setOnlyRows, setOnlyColumns, show, close,
+    flush, afterSearch, go, goAfter, rowOf, setScope, setText, setCaseSensitive, setRegex, setWholeCell, setOnlyRows, setOnlyColumns, show, close,
   };
 }
 

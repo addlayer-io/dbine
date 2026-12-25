@@ -32,8 +32,10 @@
 // |connection&source=vault-account|bitwarden-account|aws-account|keepass-account|onepassword-account|vault-missing (the account block of each manager)
 // |results&set=vectors[&edit=1] (vector columns: each cell's first numbers and dimensions; &edit=1 the grid editable, with the changes
 //   update_script would get under it)|vecviewer[&col=embedding|cuantizado|terminos] (a vector in the cell viewer)
+// |logs (Configuración › Logs over a fake backend that keeps appending: preview/logs-samples.ts)
 // |cellviewer[&kind=png|svg|xml|json|hex|pdf|cut][&read=1][&load=bytes|text|no] (the value viewer's views: an SVG with a script shows as a
 //   picture only; &kind=cut a cut PNG, read whole by a fake backend with &read=1: preview/cellviewer-samples.ts)
+// |replace[&cut=1][&readonly=1] (find and replace in an editable grid; &cut=1 a cut result read whole: preview/replace-samples.ts)
 // |cellgrid[&nokey=1][&engine=no] (the viewer from an editable grid: cut values read whole by their key, "Cargar desde archivo…")
 // |designer&engine=pgvector|oracle[&new=1][&section=indexes][&alter=1][&vtype=<the vector column's type>] (vector indexes in the
 //   table designer: preview/samples.ts; &alter=1 edits the table in place, &vtype=FLOAT[3]|Array(Float32)|float_vector(3)|… the types
@@ -109,6 +111,8 @@ import {
 } from './samples';
 import CellViewer from '../components/CellViewer.vue';
 import { cellGridSample, cellViewerSample, installCellValueMock, sampleAddress } from './cellviewer-samples';
+import { installLogsPreview } from './logs-samples';
+import LogSettings from '../components/LogSettings.vue';
 import type { CellSource } from '../composables/cellSource';
 import { buildChanges, buildInserts } from '../composables/gridEdit';
 import { rowsForScripts } from '../composables/vector';
@@ -152,6 +156,7 @@ import AccountConnectWizard from '../components/AccountConnectWizard.vue';
 import { accountWizardSample } from './account-samples';
 import { tb } from '../i18n/backend';
 import { connStringPreview, driveConnStringPreview, installConnStringPreview } from './connstring-samples';
+import { installReplacePreview, replacePreview } from './replace-samples';
 import { setProductionTags } from '../composables/prodTags';
 import { confirmRunPreview } from './confirm-samples';
 import { PROD_RUN_SQL, prodRunInvoke } from './prodrun-samples';
@@ -647,6 +652,7 @@ const app = createApp({
       view === 'pivot' ? pivotPreview(params) :
       view === 'messages' ? messagesPreview(params) :
       view === 'connstring' ? connStringPreview() :
+      view === 'replace' ? replacePreview(params) :
       view === 'confirmrun' ? confirmRunPreview(params) :
       view === 'support' ? h(SupportReminder) :
       view === 'feedback' ? h(FeedbackDialog, { modelValue: true }) :
@@ -694,6 +700,7 @@ const app = createApp({
           })
         : view === 'vecviewer' ? vecViewerView()
         : view === 'cellviewer' ? cellViewerView()
+        : view === 'logs' ? h('div', { style: 'padding: 14px 22px; max-width: 680px' }, [h(LogSettings)])
         : view === 'cellgrid' ? cellGridView()
         : view === 'results' && params.get('set') === 'vectors' ? vectorsView()
         : view === 'results' && params.get('set') === 'search' ? searchResultsView()
@@ -718,6 +725,7 @@ app.use(createPinia());
 app.use(I18NextVue, { i18next });
 loadBackendCatalog();
 app.use(ElementPlus, { size: 'small' });
+if (view === 'replace') installReplacePreview();
 if (view === 'connstring') {
   installConnStringPreview(params);
   driveConnStringPreview(params);
@@ -918,6 +926,7 @@ if (view === 'vecwork') installVectorWorkbench(params);
 if (view === 'explorerfilter') installExplorerFilterPreview();
 const lineageTab = view === 'lineage' ? installLineagePreview(params) : null;
 if (view === 'timeline') installTimelinePreview();
+if (view === 'logs') installLogsPreview();
 // ?vim=1: the editors in Vim mode. ?bind=view.ai=Mod-b,…: the user's own
 // shortcuts. Again after a moment: the settings view loads its mock first.
 function previewPrefs() {

@@ -25,6 +25,9 @@
     "clearResultsConfirm": "Todos os resultados salvos neste computador serão apagados. Os que você vê agora nos editores continuam lá até você fechar o DBine.",
     "clearResultsOk": "Apagar",
     "clearResultsDone": "Resultados salvos apagados.",
+    "duckdbRepository": "Repositório de extensões do DuckDB",
+    "duckdbRepositoryHelp": "De onde as instâncias do DuckDB do próprio DBine baixam suas extensões (resultados salvos, comparação de dados, DataFrame SQL, exportação para Python): um endereço http(s) ou uma pasta com seu caminho completo. Vazio: o do DuckDB. Vale para as que forem abertas a partir de agora; as já abertas continuam com o anterior até reiniciar o DBine.",
+    "duckdbRepositoryInvalid": "Precisa ser um endereço http:// ou https://, ou uma pasta com seu caminho completo.",
     "vim": "Modo Vim no editor",
     "vimHelp": "Teclas do Vim (NORMAL, INSERT, VISUAL) nos editores de consultas, arquivos e rotinas. A linha de status do editor mostra o modo e :w salva.",
     "runLens": "Mostrar “▶ Executar” acima de cada instrução",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}} aponta para outra cópia do DBine.",
     "cliForeign": "Já existe outro programa em {{link}}: o DBine não o substitui.",
     "cliConfirmInstall": "O DBine vai criar {{link}} apontando para {{app}}. O macOS pode pedir a senha de um administrador.",
-    "cliConfirmRemove": "O DBine vai apagar {{link}}."
+    "cliConfirmRemove": "O DBine vai apagar {{link}}.",
+    "dockerDetect": "Detectar bancos de dados no Docker ao iniciar",
+    "dockerDetectHelp": "Ao abrir, o DBine procura bancos de dados em contêineres locais em execução (Docker, Podman…) e oferece importar os que ainda não estão salvos."
   },
   "sync": {
     "folderDialogTitle": "Pasta para o backup do DBine",

@@ -4889,6 +4889,10 @@ pub struct PyExport {
     /// The notebook's parameters (name, default), papermill-style: a first
     /// cell tagged `parameters`, bound in the SQLAlchemy cells as `:name`.
     pub parameters: Vec<(String, Value)>,
+    /// The DuckDB extension repository set in DBine (Settings › General):
+    /// the DataFrame SQL cells' DuckDB installs its extensions from there
+    /// too. `None`: DuckDB's own.
+    pub extension_repository: Option<String>,
 }
 
 /// The notebook's parameters (name, default; null without one), for
@@ -5130,6 +5134,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
     let mut packages: Vec<&'static str> = vec!["pandas"];
     let mut helpers: Vec<&'static str> = Vec::new();
     let mut duck_ext: BTreeSet<&'static str> = BTreeSet::new();
+    let mut dataframe_sql = false;
     let mut charts = false;
     let mut notes: Vec<String> = Vec::new();
     let mut needs_duckdb_15 = false;
@@ -5175,6 +5180,7 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
                 let (outputs, count) = preview_outputs(c, nb, opts);
                 let mut working = false;
                 let code = if is_dataframe_sql(c, nb) {
+                    dataframe_sql = true;
                     imports.insert("import duckdb");
                     if !packages.contains(&"duckdb") {
                         packages.push("duckdb");
@@ -5362,6 +5368,19 @@ pub fn to_value(nb: &Notebook, conns: &HashMap<String, PyConn>, opts: &PyExport)
     }
     if charts {
         packages.push("matplotlib");
+    }
+    // DBine's extension repository, before any INSTALL (and DuckDB's
+    // automatic ones) of the DataFrame SQL cells' DuckDB.
+    if let Some((repo, sql)) = opts
+        .extension_repository
+        .as_deref()
+        .filter(|_| dataframe_sql)
+        .and_then(|r| Some((r, crate::local_duckdb::extension_repository_sql(r).ok()?)))
+    {
+        setup_code.push(format!("duckdb.sql({})", py_lit(&sql)));
+        notes.push(format!(
+            "DuckDB installs its extensions from `{repo}` (DBine's DuckDB extension repository); remove that line of the setup cell to use DuckDB's own."
+        ));
     }
     for ext in &duck_ext {
         setup_code.push(format!("duckdb.sql(\"INSTALL {ext}; LOAD {ext}\")"));

@@ -1419,3 +1419,79 @@ async fn remote_model_gets_only_whether_a_write_worked() {
     let r = assistant_call(inner, &conn, "execute", &insert, true, false).await;
     assert!(!r.failed && r.text.contains("1 rows affected"), "{r:?}");
 }
+
+#[tokio::test]
+async fn mcp_rows_come_as_text_or_toon() {
+    let s = server().await;
+    let (c, token) = s.rt.inner.create_client("toon").unwrap();
+    s.rt.inner
+        .approvals
+        .approve_all_for(&c.id, approvals::ApprovalKind::Read);
+    let q = |format: Option<&str>, max: u64| {
+        let mut a = json!({ "connection": "lectura", "database": "", "max_rows": max,
+            "query": "select id, name, 'a, b' as note, null as gone from people order by id" });
+        if let Some(f) = format {
+            a["format"] = json!(f);
+        }
+        a
+    };
+    // The default: the text table, as before.
+    let (text, err) = s.call(&token, "run_query", q(None, 100)).await;
+    assert!(
+        !err && text.contains("id | name | note | gone\n1 | ana | a, b | NULL"),
+        "{text}"
+    );
+    assert!(text.ends_with("(2 rows)"), "{text}");
+    // Asked for: TOON, with the same count line and the same cap.
+    let (toon, err) = s.call(&token, "run_query", q(Some("toon"), 100)).await;
+    assert!(
+        !err && toon.contains(
+            "rows[2]{id,name,note,gone}:\n  1,ana,\"a, b\",null\n  2,beto,\"a, b\",null\n(2 rows)"
+        ),
+        "{toon}"
+    );
+    let (one, _) = s.call(&token, "run_query", q(Some("toon"), 1)).await;
+    let (one_text, _) = s.call(&token, "run_query", q(Some("text"), 1)).await;
+    assert!(
+        one.contains("rows[1]{id,name,note,gone}:\n  1,ana,\"a, b\",null\n"),
+        "{one}"
+    );
+    let last = |s: &str| s.lines().last().unwrap_or_default().to_string();
+    assert_eq!(last(&one), last(&one_text), "the same truncation line");
+    // The setting makes TOON the default; a call can still ask for text.
+    let mut cfg = load_config(&s.rt.inner.state);
+    cfg.result_format = ResultFormat::Toon;
+    save_config(&s.rt.inner.state, &cfg).unwrap();
+    let (rows, _) = s
+        .call(
+            &token,
+            "sample_rows",
+            json!({ "connection": "lectura", "database": "", "object": "people" }),
+        )
+        .await;
+    assert!(
+        rows.contains("rows[2]{id,name}:\n  1,ana\n  2,beto"),
+        "{rows}"
+    );
+    let (rows, _) = s.call(&token, "run_query", q(Some("text"), 100)).await;
+    assert!(rows.contains("id | name"), "{rows}");
+    // A format it doesn't know is refused before anything runs.
+    let (msg, err) = s.call(&token, "run_query", q(Some("csv"), 100)).await;
+    assert!(err && msg.contains("«text» o «toon»"), "{msg}");
+    // The tools say so.
+    let list = s.rpc(&token, "tools/list", json!({})).await;
+    for t in list["result"]["tools"].as_array().unwrap() {
+        let has = t["inputSchema"]["properties"]["format"].is_object();
+        let rows = matches!(
+            t["name"].as_str(),
+            Some("sample_rows" | "run_query" | "execute")
+        );
+        assert_eq!(has, rows, "{}", t["name"]);
+        if has {
+            let d = t["inputSchema"]["properties"]["format"]["description"]
+                .as_str()
+                .unwrap();
+            assert!(d.contains("rows[N]{col1,col2}:"), "{d}");
+        }
+    }
+}

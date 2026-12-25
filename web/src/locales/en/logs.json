@@ -1,0 +1,40 @@
+{
+  "nav": "Logs",
+  "help": "The logs DBine writes on this computer, for when something fails and you want to report it. The most recent entries load first. They don't leave the computer unless you export them, and connection passwords and secrets are never written to them.",
+  "file": "Log file",
+  "current": "in use",
+  "noFiles": "There are no logs yet.",
+  "emptyFile": "The file is empty.",
+  "noMatch": "No loaded entry matches the filter. The filter applies to what is loaded: load earlier entries to search further back.",
+  "level": "Level",
+  "levels": {
+    "error": "Errors only",
+    "warn": "Warnings and errors",
+    "info": "Info and more severe",
+    "debug": "Debug and more severe",
+    "trace": "All levels"
+  },
+  "source": "Source",
+  "sources": {
+    "all": "All sources",
+    "app": "DBine app",
+    "ui": "Interface",
+    "driver": "All drivers"
+  },
+  "search": "Filter by text…",
+  "follow": "Follow",
+  "followHint": "Adds new entries as DBine writes them, while this section is open.",
+  "copySelected": "Copy selection",
+  "copied": "The selected entries were copied.",
+  "selected": "Selected: {{count}}",
+  "selectHint": "Click picks an entry, Shift+click a range and ⌘/Ctrl+click adds or removes one; ⌘/Ctrl+A picks every visible one.",
+  "showMore": "Show more",
+  "loadOlder": "Load earlier",
+  "atStart": "Beginning of the file",
+  "export": "Export…",
+  "exportFile": "This whole file",
+  "exportAll": "All files (.zip)",
+  "exportTitle": "Export logs",
+  "exported": "Logs exported.",
+  "openFolder": "Open folder"
+}

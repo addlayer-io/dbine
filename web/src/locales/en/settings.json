@@ -25,6 +25,9 @@
     "clearResultsConfirm": "All results saved on this computer will be deleted. The ones you see in the editors now stay until you close DBine.",
     "clearResultsOk": "Clear",
     "clearResultsDone": "Saved results cleared.",
+    "duckdbRepository": "DuckDB extension repository",
+    "duckdbRepositoryHelp": "Where DBine's own DuckDB instances download their extensions from (saved results, data compare, DataFrame SQL, Python export): an http(s) address or a folder with its full path. Empty: DuckDB's own. Applies to instances opened from now on; those already open keep the previous one until DBine restarts.",
+    "duckdbRepositoryInvalid": "It must be an http:// or https:// address, or a folder with its full path.",
     "vim": "Vim mode in the editor",
     "vimHelp": "Vim keys (NORMAL, INSERT, VISUAL) in the query, file and routine editors. The editor's status line shows the mode and :w saves.",
     "runLens": "Show “▶ Run” above each statement",
@@ -81,7 +84,9 @@
     "cliOtherCopy": "{{link}} points to another copy of DBine.",
     "cliForeign": "There is already another program at {{link}}: DBine does not replace it.",
     "cliConfirmInstall": "DBine will create {{link}} pointing to {{app}}. macOS may ask for an administrator password.",
-    "cliConfirmRemove": "DBine will delete {{link}}."
+    "cliConfirmRemove": "DBine will delete {{link}}.",
+    "dockerDetect": "Detect databases in Docker at startup",
+    "dockerDetectHelp": "When DBine opens it looks for databases in running local containers (Docker, Podman…) and offers to import the ones not saved yet."
   },
   "sync": {
     "folderDialogTitle": "Folder for the DBine backup",

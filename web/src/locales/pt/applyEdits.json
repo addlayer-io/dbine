@@ -11,5 +11,38 @@
   "doneAffected_one": "Alterações salvas: 1 linha afetada",
   "doneAffected_many": "Alterações salvas: {{count}} linhas afetadas",
   "doneAffected_other": "Alterações salvas: {{count}} linhas afetadas",
-  "hintInserts": "Estas instruções serão executadas no servidor ({{list}}). Primeiro as linhas são excluídas, depois atualizadas e, por fim, as novas são inseridas. Revise-as antes de salvar."
+  "hintInserts": "Estas instruções serão executadas no servidor ({{list}}). Primeiro as linhas são excluídas, depois atualizadas e, por fim, as novas são inseridas. Revise-as antes de salvar.",
+  "impact": {
+    "title": "O que a exclusão leva junto",
+    "loading": "Contando as linhas que dependem das que serão excluídas…",
+    "error": "Não foi possível calcular o que a exclusão leva junto: {{error}}",
+    "notEnforced": "Esta conexão está com as chaves estrangeiras desativadas: a exclusão não leva linhas de outras tabelas e nenhuma chave a impede.",
+    "cascade_one": "{{count}} linha também é excluída",
+    "cascade_many": "{{count}} linhas também são excluídas",
+    "cascade_other": "{{count}} linhas também são excluídas",
+    "setNull_one": "{{count}} linha fica com {{columns}} em NULL",
+    "setNull_many": "{{count}} linhas ficam com {{columns}} em NULL",
+    "setNull_other": "{{count}} linhas ficam com {{columns}} em NULL",
+    "setDefault_one": "{{count}} linha fica com {{columns}} no valor padrão",
+    "setDefault_many": "{{count}} linhas ficam com {{columns}} no valor padrão",
+    "setDefault_other": "{{count}} linhas ficam com {{columns}} no valor padrão",
+    "block_one": "{{count}} linha impede a exclusão",
+    "block_many": "{{count}} linhas impedem a exclusão",
+    "block_other": "{{count}} linhas impedem a exclusão",
+    "blockNone": "nenhuma linha impede a exclusão",
+    "failed": "não foi possível contar: {{error}}",
+    "notCounted": "não contado",
+    "repeated": "(a mesma tabela de novo)",
+    "truncated": "e continua mais abaixo, sem contar",
+    "open": "Ver linhas",
+    "blocked_one": "A exclusão vai falhar: {{count}} linha de outra tabela a impede (RESTRICT / NO ACTION). Exclua ou altere essa linha antes de salvar.",
+    "blocked_many": "A exclusão vai falhar: {{count}} linhas de outras tabelas a impedem (RESTRICT / NO ACTION). Exclua ou altere essas linhas antes de salvar.",
+    "blocked_other": "A exclusão vai falhar: {{count}} linhas de outras tabelas a impedem (RESTRICT / NO ACTION). Exclua ou altere essas linhas antes de salvar.",
+    "partial": {
+      "depth": "Contagem parcial: as cascatas vão além dos níveis percorridos.",
+      "nodes": "Contagem parcial: foi atingido o máximo de tabelas exibidas.",
+      "time": "Contagem parcial: o tempo para contar acabou; as tabelas sem número não foram contadas.",
+      "failed": "Contagem parcial: alguma tabela não pôde ser contada."
+    }
+  }
 }

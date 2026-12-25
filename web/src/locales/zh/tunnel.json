@@ -46,7 +46,9 @@
     "ssh": "SSH 隧道",
     "ssl": "SSL/TLS",
     "advanced": "高级",
-    "empty": "此引擎在这里没有选项。"
+    "empty": "此引擎在这里没有选项。",
+    "network": "隧道",
+    "onConnect": "连接时"
   },
   "profiles": {
     "nav": "SSH 配置文件",
@@ -78,5 +80,47 @@
     "usedBy": "使用它的连接",
     "usedByCount_other": "有 {{count}} 个连接在使用",
     "unused": "没有连接在使用它"
+  },
+  "sandboxed": "Flathub 版 DBine 无法运行系统程序（aws、kubectl）：请使用 dbine.com 提供的版本。",
+  "chip": {
+    "ssh": "通过 SSH 隧道连接",
+    "ssm": "通过 AWS SSM Session Manager 连接",
+    "k8s": "通过 kubectl port-forward 连接（Kubernetes）"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "通过 AWS Systems Manager 托管节点转发端口",
+    "target": "托管节点",
+    "profile": "AWS 配置文件",
+    "profilePlaceholder": "（默认配置文件）",
+    "region": "区域",
+    "regionPlaceholder": "（配置文件中的区域）",
+    "document": "文档：",
+    "toNode": "转发到节点自身的端口 {{port}}",
+    "toHost": "经由节点转发到 {{host}}:{{port}}",
+    "permission": "你的 AWS 用户或角色需要对该节点和该文档拥有 ssm:StartSession 权限。",
+    "help": "DBine 使用你的 AWS 配置文件运行“aws ssm start-session”，并将数据库连接到一个空闲的本地端口；不会保存任何 AWS 凭据。使用哪个文档取决于“常规”选项卡中的服务器：留空或 localhost 表示节点自身。",
+    "missingAws": "未找到 AWS CLI（“aws”）：请从 https://aws.amazon.com/cli/ 安装",
+    "missingPlugin": "未找到 Session Manager 插件（“session-manager-plugin”）：请从 https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html 安装"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "使用 kubectl port-forward 连接到 pod、service 或 deployment",
+    "context": "上下文",
+    "contextCurrent": "当前上下文（{{name}}）",
+    "contextDefault": "kubeconfig 的当前上下文",
+    "namespace": "命名空间",
+    "namespaceDefault": "上下文的命名空间",
+    "kind": "目标",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "名称",
+    "namePlaceholder": "选择或输入名称",
+    "noTargets": "kubectl 未列出任何项：你可以直接输入名称",
+    "port": "远程端口",
+    "listFailed": "无法用 kubectl 列出（{{error}}）：你可以直接输入名称。",
+    "help": "DBine 使用你的 kubeconfig 在一个空闲的本地端口上运行“kubectl port-forward”。“常规”选项卡中的服务器不用于连接数据库，只用于验证其 TLS 证书。",
+    "missingKubectl": "未找到 kubectl：请从 https://kubernetes.io/docs/tasks/tools/ 安装"
   }
 }

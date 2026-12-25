@@ -1434,33 +1434,39 @@ pub enum ExtensionUse {
 
 /// `LOAD` a DuckDB extension, fetching it into DuckDB's extensions folder
 /// the first time (`INSTALL`, as the data-file connections do for
-/// `.xlsx`); only while the session isn't locked down yet. `what`: what it
-/// is for, for the message.
+/// `.xlsx`) from the repository set in Settings
+/// ([`crate::local_duckdb::load_extension_from`]); only while the session isn't
+/// locked down yet. `what`: what it is for, for the message.
 pub async fn load_extension(
     s: &mut dyn Session,
     name: &str,
     what: ExtensionUse,
 ) -> CommandResult<()> {
-    let mut out = QueryOutcome::default();
-    let loaded = s
-        .execute(&format!("LOAD {name}"), 1, &mut out)
+    let repo =
+        crate::local_duckdb::extension_repository().map_err(|e| extension_failed(name, what, e))?;
+    load_extension_from(s, name, what, repo.as_deref()).await
+}
+
+/// [`load_extension`] from `repo` (DuckDB's own when `None`).
+pub(crate) async fn load_extension_from(
+    s: &mut dyn Session,
+    name: &str,
+    what: ExtensionUse,
+    repo: Option<&str>,
+) -> CommandResult<()> {
+    crate::local_duckdb::load_extension_from(s, name, repo)
         .await
-        .is_ok()
-        && out.error.is_none();
-    if !loaded {
-        let mut out = QueryOutcome::default();
-        let r = s
-            .execute(&format!("INSTALL {name}; LOAD {name}"), 1, &mut out)
-            .await;
-        if let Some(e) = r.err().map(|e| e.to_string()).or(out.error) {
-            return Err(CommandError::Internal(match what {
-                ExtensionUse::CellSpatial => format!("no se pudo cargar la extensión {name} de DuckDB para las funciones geográficas (ST_…) de esta celda: {e}"),
-                ExtensionUse::ReadWorkbook => format!("no se pudo cargar la extensión {name} de DuckDB para leer el libro: {e}"),
-                ExtensionUse::ReadGeoFiles => format!("no se pudo cargar la extensión {name} de DuckDB para leer archivos geográficos (st_read): {e}"),
-            }));
-        }
-    }
-    Ok(())
+        .map_err(|e| extension_failed(name, what, &e))
+}
+
+/// The whole message for an extension `name` that couldn't be loaded for
+/// `what`; `e` names the repository it was looked for in.
+fn extension_failed(name: &str, what: ExtensionUse, e: &str) -> CommandError {
+    CommandError::Internal(match what {
+        ExtensionUse::CellSpatial => format!("no se pudo cargar la extensión {name} de DuckDB para las funciones geográficas (ST_…) de esta celda: {e}"),
+        ExtensionUse::ReadWorkbook => format!("no se pudo cargar la extensión {name} de DuckDB para leer el libro: {e}"),
+        ExtensionUse::ReadGeoFiles => format!("no se pudo cargar la extensión {name} de DuckDB para leer archivos geográficos (st_read): {e}"),
+    })
 }
 
 /// What the reader session of `r` may read: its files and their sidecars

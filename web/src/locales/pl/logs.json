@@ -1,0 +1,40 @@
+{
+  "nav": "Dzienniki",
+  "help": "Dzienniki, które DBine zapisuje na tym komputerze, na wypadek gdy coś zawiedzie i chcesz to zgłosić. Najnowsze wpisy wczytują się najpierw. Nie opuszczają komputera, chyba że je wyeksportujesz, a hasła i sekrety połączeń nigdy nie są w nich zapisywane.",
+  "file": "Plik dziennika",
+  "current": "w użyciu",
+  "noFiles": "Nie ma jeszcze dzienników.",
+  "emptyFile": "Plik jest pusty.",
+  "noMatch": "Żaden wczytany wpis nie pasuje do filtra. Filtr dotyczy tego, co wczytano: wczytaj wcześniejsze wpisy, aby szukać dalej wstecz.",
+  "level": "Poziom",
+  "levels": {
+    "error": "Tylko błędy",
+    "warn": "Ostrzeżenia i błędy",
+    "info": "Informacje i poważniejsze",
+    "debug": "Debugowanie i poważniejsze",
+    "trace": "Wszystkie poziomy"
+  },
+  "source": "Źródło",
+  "sources": {
+    "all": "Wszystkie źródła",
+    "app": "Aplikacja DBine",
+    "ui": "Interfejs",
+    "driver": "Wszystkie sterowniki"
+  },
+  "search": "Filtruj po tekście…",
+  "follow": "Śledź",
+  "followHint": "Dodaje nowe wpisy w miarę, jak DBine je zapisuje, dopóki ta sekcja jest otwarta.",
+  "copySelected": "Kopiuj zaznaczenie",
+  "copied": "Skopiowano zaznaczone wpisy.",
+  "selected": "Zaznaczone: {{count}}",
+  "selectHint": "Kliknięcie wybiera wpis, Shift+kliknięcie zakres, a ⌘/Ctrl+kliknięcie dodaje lub usuwa wpis; ⌘/Ctrl+A wybiera wszystkie widoczne.",
+  "showMore": "Pokaż więcej",
+  "loadOlder": "Wczytaj wcześniejsze",
+  "atStart": "Początek pliku",
+  "export": "Eksportuj…",
+  "exportFile": "Cały ten plik",
+  "exportAll": "Wszystkie pliki (.zip)",
+  "exportTitle": "Eksportuj dzienniki",
+  "exported": "Wyeksportowano dzienniki.",
+  "openFolder": "Otwórz folder"
+}

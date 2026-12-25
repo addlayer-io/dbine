@@ -8,13 +8,17 @@ import { tb } from '../i18n/backend';
 import { errorMessage } from '../api/client';
 import { useConnectionsStore } from '../stores/connections';
 import { tagColor } from '../composables/tags';
+import { trackFeature } from '../composables/telemetry';
+import type { ImportSource } from '../stores/ui';
 
 // Brings connections from other tools (DBeaver, DbGate, DataGrip, Azure Data
-// Studio, SSMS) or pasted URLs: reads their own files, lists what's there and
-// saves the chosen ones. Passwords never reach the UI: the backend moves them
-// from the other tool's file or keychain entry to DBine's keychain.
+// Studio, SSMS), pasted URLs or the databases running in local containers
+// (Docker): reads their own files, lists what's there and saves the chosen
+// ones. Passwords never reach the UI: the backend moves them from the other
+// tool's file, keychain entry or the container's variables to DBine's
+// keychain.
 
-type Source = 'dbeaver' | 'dbgate' | 'datagrip' | 'azure_data_studio' | 'ssms' | 'url';
+type Source = ImportSource;
 interface Item {
   key: string; name: string; folder: string[]; color: string | null; source_kind: string;
   driver: string; host: string; port: number; database: string; username: string | null;
@@ -34,6 +38,7 @@ const SOURCES = computed<{ id: Source; label: string; hint?: string }[]>(() => [
   { id: 'azure_data_studio', label: 'Azure Data Studio' },
   { id: 'ssms', label: 'SSMS', hint: t('importConnections:source.ssmsHint') },
   { id: 'url', label: t('importConnections:source.pasteUrls'), hint: 'postgres://…, jdbc:…, Server=…;Database=…' },
+  { id: 'docker', label: 'Docker', hint: t('importConnections:source.dockerHint') },
 ]);
 const detected = ref<Partial<Record<Source, string | null>>>({});
 const urlText = ref('');
@@ -124,6 +129,7 @@ async function doImport() {
       },
     });
     await conns.load();
+    if (source.value === 'docker' && r.imported) trackFeature('docker_import');
     ElMessage.success(r.folders
       ? t('importConnections:importedWithFolders', { count: r.imported, folders: r.folders })
       : t('importConnections:imported', { count: r.imported }));
@@ -161,6 +167,10 @@ detect();
         />
         <el-button :disabled="!urlText.trim()" :loading="loading" @click="load">{{ $t('importConnections:read') }}</el-button>
       </div>
+      <div v-else-if="source === 'docker'" class="ic-path">
+        <span class="ic-path-text" :title="scan?.path ?? ''">{{ scan?.path ?? '—' }}</span>
+        <el-button size="small" :loading="loading" @click="load">{{ $t('importConnections:docker.reread') }}</el-button>
+      </div>
       <div v-else class="ic-path">
         <span class="ic-path-text" :title="scan?.path ?? path ?? ''">{{ scan?.path ?? path ?? detected[source] ?? '—' }}</span>
         <el-button size="small" @click="choose(true)">{{ $t('importConnections:chooseFolder') }}</el-button>
@@ -171,7 +181,7 @@ detect();
       <el-alert v-for="w in scan?.warnings ?? []" :key="w" type="warning" :title="tb(w)" :closable="false" show-icon />
 
       <div v-if="loading" class="ic-empty"><el-icon class="is-loading"><ei-loading /></el-icon> {{ $t('importConnections:reading') }}</div>
-      <div v-else-if="scan && !scan.items.length" class="ic-empty">{{ source === 'url' ? $t('importConnections:noneInText') : $t('importConnections:noneAtPath') }}</div>
+      <div v-else-if="scan && !scan.items.length" class="ic-empty">{{ source === 'url' ? $t('importConnections:noneInText') : source === 'docker' ? $t('importConnections:docker.none') : $t('importConnections:noneAtPath') }}</div>
       <div v-else-if="scan" class="ic-table">
         <div class="ic-row ic-head">
           <el-checkbox :model-value="allPicked" :indeterminate="picked.size > 0 && !allPicked" @change="(v: any) => toggleAll(!!v)" />

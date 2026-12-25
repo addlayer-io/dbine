@@ -42,6 +42,7 @@
     "editor": {
       "run": "Run the selection or everything",
       "runStatement": "Run the statement at the cursor",
+      "runStepByStep": "Run step by step",
       "planEstimated": "Estimated plan",
       "planActual": "Run with actual plan",
       "format": "Format",
@@ -55,7 +56,8 @@
       "checkSyntax": "Check syntax"
     },
     "results": {
-      "export": "Export the results…"
+      "export": "Export the results…",
+      "replace": "Replace in results"
     }
   }
 }

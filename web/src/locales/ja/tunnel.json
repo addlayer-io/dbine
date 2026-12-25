@@ -46,7 +46,9 @@
     "ssh": "SSH トンネル",
     "ssl": "SSL/TLS",
     "advanced": "詳細",
-    "empty": "このエンジンにはここに設定項目がありません。"
+    "empty": "このエンジンにはここに設定項目がありません。",
+    "network": "トンネル",
+    "onConnect": "接続時"
   },
   "profiles": {
     "nav": "SSH プロファイル",
@@ -78,5 +80,47 @@
     "usedBy": "使用している接続",
     "usedByCount_other": "{{count}} 件の接続で使用中",
     "unused": "使用している接続はありません"
+  },
+  "sandboxed": "Flathub 版の DBine はシステムのプログラム（aws、kubectl）を実行できません。dbine.com の版を使ってください。",
+  "chip": {
+    "ssh": "SSH トンネル経由で接続します",
+    "ssm": "AWS SSM Session Manager 経由で接続します",
+    "k8s": "kubectl port-forward で接続します（Kubernetes）"
+  },
+  "ssm": {
+    "title": "AWS SSM Session Manager",
+    "subtitle": "AWS Systems Manager のマネージドノード経由でポートを転送します",
+    "target": "マネージドノード",
+    "profile": "AWS プロファイル",
+    "profilePlaceholder": "（既定のプロファイル）",
+    "region": "リージョン",
+    "regionPlaceholder": "（プロファイルのリージョン）",
+    "document": "ドキュメント:",
+    "toNode": "ノード自身のポート {{port}} へ",
+    "toHost": "ノード経由で {{host}}:{{port}} へ",
+    "permission": "AWS のユーザーまたはロールには、このノードとこのドキュメントに対する ssm:StartSession 権限が必要です。",
+    "help": "DBine は AWS プロファイルで「aws ssm start-session」を実行し、データベースを空いているローカルポートに接続します。AWS の認証情報は保存しません。ドキュメントは「全般」タブのサーバーで決まります。空欄または localhost はノード自身を指します。",
+    "missingAws": "AWS CLI（「aws」）が見つかりません。https://aws.amazon.com/cli/ からインストールしてください",
+    "missingPlugin": "Session Manager プラグイン（「session-manager-plugin」）が見つかりません。https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html からインストールしてください"
+  },
+  "k8s": {
+    "title": "Kubernetes",
+    "subtitle": "kubectl port-forward で pod、service、deployment に接続します",
+    "context": "コンテキスト",
+    "contextCurrent": "現在のコンテキスト（{{name}}）",
+    "contextDefault": "kubeconfig の現在のコンテキスト",
+    "namespace": "名前空間",
+    "namespaceDefault": "コンテキストの名前空間",
+    "kind": "接続先",
+    "service": "Service",
+    "pod": "Pod",
+    "deployment": "Deployment",
+    "name": "名前",
+    "namePlaceholder": "名前を選択または入力",
+    "noTargets": "kubectl は何も一覧表示しませんでした。名前を入力できます",
+    "port": "リモートポート",
+    "listFailed": "kubectl で一覧を取得できませんでした（{{error}}）。名前を入力できます。",
+    "help": "DBine は kubeconfig を使い、空いているローカルポートで「kubectl port-forward」を実行します。「全般」タブのサーバーはデータベースへの接続には使われず、TLS 証明書の検証にだけ使われます。",
+    "missingKubectl": "kubectl が見つかりません。https://kubernetes.io/docs/tasks/tools/ からインストールしてください"
   }
 }

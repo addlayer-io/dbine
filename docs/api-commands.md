@@ -25,6 +25,35 @@ Each driver includes, besides what it already reported:
 - `writes_binary_hex`: `boolean`. `update_script` / `insert_script` write a
   whole `0x…` value into a binary column as those bytes ("Cargar desde
   archivo…" on a binary column).
+- `on_connect`: `[{ id, inputs: [{ key, kind, default }] }] | null`. The "On
+  connect" templates ([`connections.md`](connections.md#on-connect)); `null`:
+  the engine keeps no session, so it has no setup. `kind` is `text`, `name`,
+  `names`, `variable`, `number` or `bool`.
+
+## On connect ([`connections.md`](connections.md#on-connect))
+
+The setup is two connection options: `on_connect` (the text, with
+`${NAME}`) and `on_connect_vars` (JSON, by variable: `{ "from": "keychain" }`,
+`{ "from": "ask" }`, `{ "from": "env", "name": "VAR" }` or
+`{ "from": "source" }`, whose definition is the `secret_sources` entry
+`on_connect.NAME`). `save_connection` and `test_connection` take a value
+typed for a keychain variable as the option `on_connect.NAME`. It's moved
+to the keychain item `on_connect:<id>` and never saved in the config.
+
+- `render_on_connect_template({ driver, id, inputs, read_only })` → `string`:
+  a template's text with the form's inputs, quoted by the driver.
+- `check_on_connect({ driver, text })` → `{ variables, error }`: the
+  variables the text uses, and why it can't run (a placeholder in quotes…).
+- `approve_on_connect({ connection_id, text, vars })`: confirms a setup that
+  came from outside, bound to that exact text and those variables.
+- `set_on_connect_values({ connection_id, values })`: values for the "ask"
+  variables, kept in memory until disconnecting.
+
+Connecting (and any command that opens a session) can fail with
+`on_connect_approval` (`on_connect`: `{ connection_id, connection_name,
+text, vars }`) or `on_connect_values` (`ask`: `{ connection_id,
+connection_name, names }`). The UI answers them and retries. Their messages,
+which MCP and the phone get, never carry the text.
 
 ## Structure and DDL
 
@@ -35,6 +64,7 @@ Each driver includes, besides what it already reported:
 | `insert_script` | `{ connection_id, target: ObjectRef, columns: string[], rows: Cell[][] }` | `string` |
 | `update_script` | `{ connection_id, target: ObjectRef, changes: [{ key: [[col, value]], set: [[col, value]], binary?: string[] }], inserts?, insert_binary?: string[][], deletes?, types? }` | `string` |
 | `lookup_rows` | `{ connection_id, database, table: ObjectRef, key_columns, label_column?, search?, limit? }` | `LookupRow[] \| null` |
+| `delete_preview` | `{ preview_id, connection_id, database, target: ObjectRef, keys, types?, tables?: TableSchema[] }` | `DeletePreview` |
 
 `DdlParts` is `{ drop, if_exists, create, indexes, foreign_keys }`, all booleans.
 
@@ -68,6 +98,23 @@ values in `key_columns` order and the label column's value as text.
 - `null` where the engine (or its driver host) has no lookup: the editor then
   shows no list.
 - A read on the metadata session, with a 15 s limit.
+
+`delete_preview` says what deleting the grid's marked rows takes with it
+(docs/delete-preview.md), before anything runs. `keys` are the rows as
+`update_script`'s `deletes`; `tables` the database's tables with their keys
+when the UI already has them (otherwise they are read). It returns
+`{ supported, enforced, items: ImpactNode[], blocking, partial }`, where each
+`ImpactNode` is `{ table: ObjectRef, constraint, columns, ref_columns,
+action: "cascade" | "set_null" | "set_default" | "block", rows, error,
+repeated, truncated, children }`.
+
+- `supported: false` where the engine doesn't enforce foreign keys
+  (`Capabilities::enforced_foreign_keys`) or its delete can't be matched.
+- `enforced: false` where the connection has them off (SQLite's `PRAGMA
+  foreign_keys`, MySQL's `foreign_key_checks`).
+- `partial` is the first limit hit: `depth`, `nodes`, `time` or `failed`.
+- Only `SELECT COUNT(*)` reads, on a read-only session of its own,
+  `delete-preview:<preview_id>`: `cancel_query` with that id stops it.
 
 ## Charts over the whole result (`chart_aggregate`)
 
@@ -190,8 +237,13 @@ Each column's ⋮ menu offers the same operations according to its type, plus
 | `import_connections_apply` | `{ source, path?, text?, keys, passwords }` | `{ imported, folders, failed: [name, reason][] }` |
 
 `source` is one of `dbeaver`, `dbgate`, `datagrip`, `azure_data_studio`,
-`ssms` or `url`. With `url`, what is read is `text`, with one connection per
-line. The paths below are the macOS ones; on Windows they are under `%APPDATA%`
+`ssms`, `url` or `docker`. With `url`, what is read is `text`, with one connection per
+line. With `docker`, the running containers (`docker`, or `podman`, `ps` and
+`container inspect`): `path` is the CLI and context that answered, each item's
+`key` and `name` are the container's name, `source_kind` its image and
+`folder` is `Docker`; `existing` names a saved connection with the same
+engine, host and port. Without the CLI, or with its daemon stopped, `scan`
+fails with a message that says which ([docker-detection.md](docker-detection.md)). The paths below are the macOS ones; on Windows they are under `%APPDATA%`
 and on Linux under `~/.config`.
 
 | Tool | What is read | Passwords |
@@ -202,6 +254,7 @@ and on Linux under `~/.config`.
 | Azure Data Studio | `azuredatastudio/User/settings.json` (JSON with comments): `datasource.connections` and the groups as folders | No: they stay in its own store and are asked for on connect |
 | SSMS | The registered servers (`Microsoft/SQL Server Management Studio/<version>/RegSrvr.xml`) or an exported `.regsrvr`, with their groups and colors | No: they are protected by the Windows account |
 | URL | `postgres://…`, `mysql://…`, `mongodb+srv://…`, `redis(s)://…`, `sqlserver://…`, `jdbc:…`, `Server=…;Database=…` or the path of a SQLite or DuckDB file | The ones the URL carries |
+| Docker | `docker ps -q`, `docker container inspect` and `docker context inspect` (Podman's CLI when there's no Docker) | Yes: from the variables the image documents (`POSTGRES_PASSWORD`, `MYSQL_ROOT_PASSWORD`…) |
 
 How it imports:
 
@@ -663,7 +716,32 @@ See [backups.md](backups.md). `list_drivers` carries `backup` (`BackupSpec` or
 
 - `value` as `null` deletes the preference and goes back to the default value.
 - `local.*` keys belong to the machine and are not accepted.
-- Keys in use: `grid.copyFormat`, `query.maxRows`.
+- Keys in use: `grid.copyFormat`, `query.maxRows`, `duckdb.extensionRepository`.
+- `duckdb.extensionRepository` must be an `http(s)://` address or a folder
+  with its full path (or empty); anything else is refused with
+  `BadRequest` ([Extension repository](results-store.md#extension-repository)).
+
+## Logs ([`troubleshooting.md`](troubleshooting.md))
+
+| Command | args | Returns |
+|---|---|---|
+| `logs_list` | — | `[{ name, size, modified, current }]`, the file written last first |
+| `logs_page` | `{ file, before? }` | `{ entries, start, end, size, reset }`: the page that ends at `before` (the file's tail when absent) |
+| `logs_since` | `{ file, after }` | the same, with what was appended after `after` (follow mode) |
+| `logs_export` | `{ file?, path }` | `void`: copies the whole `file`, or zips every log file when `file` is absent, to `path` (from the save dialog) |
+| `logs_open_folder` | — | `void` |
+
+- `file` is a name, never a path: only regular files directly inside the logs
+  folder are read (`..`, separators and links are refused).
+- An entry is `{ offset, ts, level, target, source, message, raw }`: `level`
+  `error`, `warn`, `info`, `debug` or `trace`, `source` `app`, `ui` or
+  `driver:<package>`, `raw` every line of the entry as in the file. A line
+  with no timestamp belongs to the entry above it; at the top of a page it
+  comes as an entry with `level: null`, which the interface joins to the
+  entry before it.
+- A page reads about 256 KiB backwards (`logs_page`) or 1 MiB forwards
+  (`logs_since`), always on whole lines. `reset: true` means the file is
+  shorter than the offset asked for: read the tail again.
 
 ## Downloadable drivers
 

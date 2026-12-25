@@ -23,6 +23,16 @@
     "read": "샘플 행, 읽기 전용 쿼리, 실행 계획도 포함합니다.",
     "write": "데이터와 구조 변경도 포함합니다. DBine이 각 변경을 보여 주며 승인하기 전에는 실행되지 않습니다."
   },
+  "resultFormat": "결과 형식",
+  "resultFormatHelp": "형식을 지정하지 않은 클라이언트가 sample_rows, run_query, execute의 행을 받는 방식입니다. 호출마다 다른 형식을 요청할 수 있습니다.",
+  "format": {
+    "text": "텍스트(표)",
+    "toon": "TOON(간결)"
+  },
+  "formatHelp": {
+    "text": "열 이름 한 줄과 데이터 행마다 한 줄, 셀은 « | »로 구분합니다.",
+    "toon": "Token-Oriented Object Notation: 열 이름은 한 번만, 각 행은 값을 쉼표로 구분합니다. 모델의 토큰을 덜 사용합니다."
+  },
   "clients": "클라이언트",
   "clientsHelp": "각 클라이언트에는 고유한 토큰이 있습니다. DBine은 토큰의 지문(SHA-256)만 저장하며 토큰은 한 번만 표시됩니다.",
   "clientName": "클라이언트 이름(Claude Code, Codex…)",
@@ -120,7 +130,7 @@
   "urlCopied": "URL을 복사했습니다",
   "setup": {
     "title": "연결 방법",
-    "help": "어시스턴트를 선택하고 해당 내용을 복사하세요. <token>을 클라이언트의 토큰(만들 때 한 번만 표시됨)으로 바꾸세요.",
+    "help": "어시스턴트를 고르세요. 설치를 누르면 DBine이 설정해 줍니다. 아니면 해당 내용을 복사하세요. 복사할 때는 <token>을 클라이언트의 토큰(만들 때 한 번만 표시)으로 바꾸세요.",
     "claude": "터미널에서 실행하세요.",
     "claudeDesktop": "claude_desktop_config.json(설정 → 개발자 → 설정 편집)에 붙여넣고 Claude Desktop을 다시 시작하세요. Node가 필요하며 mcp-remote가 브리지 역할을 합니다.",
     "cursor": "~/.cursor/mcp.json(또는 프로젝트 안의 .cursor/mcp.json)에 붙여넣으세요.",
@@ -153,5 +163,32 @@
     "nbRefused": "쓰기 쿼리이고 이 도구는 읽기만 하므로 DBine이 거부했습니다. 실행되지 않았습니다.",
     "nbFailed": "실패: {{error}}",
     "nbNotKept": "전체를 저장하기에는 너무 긴 쿼리: {{summary}}"
+  },
+  "install": {
+    "state": {
+      "not_detected": "이 컴퓨터에 {{app}}이(가) 없는 것 같습니다. 있다면 그래도 설정할 수 있습니다.",
+      "not_installed": "{{app}}에 DBine이 설정되어 있지 않습니다.",
+      "installed": "{{app}}에 DBine이 설정되어 있습니다(“{{client}}”의 토큰).",
+      "outdated": "{{app}}에 DBine이 설정되어 있지만 오래되었습니다. 포트가 바뀌었거나 토큰이 더 이상 유효하지 않습니다.",
+      "malformed": "{{app}}의 구성을 읽을 수 없습니다: {{error}}. 아래 내용을 복사해 붙여 넣으세요."
+    },
+    "install": "설치",
+    "update": "업데이트",
+    "remove": "제거",
+    "confirmTitle": "{{app}}에 DBine 설정",
+    "action": {
+      "create": "다음 내용으로 {{path}}을(를) 만듭니다:",
+      "add": "{{path}}에 다음 내용을 추가합니다. 파일의 나머지 부분은 바뀌지 않으며, 이전 버전은 이름 끝에 .bak을 붙여 옆에 남습니다.",
+      "update": "{{path}}의 “dbine” 항목을 다음 내용으로 바꿉니다. 파일의 나머지 부분은 바뀌지 않으며, 이전 버전은 이름 끝에 .bak을 붙여 옆에 남습니다.",
+      "command": "DBine이 다음 Claude Code 명령을 실행해 사용자 구성({{path}})에 저장합니다:"
+    },
+    "newClient": "자체 토큰을 가진 클라이언트 “{{name}}”을(를) 만듭니다.",
+    "reuse": "“{{name}}”의 토큰을 사용합니다.",
+    "tokenHidden": "토큰은 잘린 형태로 표시됩니다. 파일에는 전체가 기록되며 사용자 본인만 읽을 수 있습니다.",
+    "restart": "반영하려면 {{app}}을(를) 다시 시작하세요.",
+    "done": "{{app}}에 DBine을 설정했습니다. 반영하려면 다시 시작하세요.",
+    "removed": "{{app}}에서 DBine을 제거했습니다.",
+    "removeTitle": "{{app}}에서 제거",
+    "removeConfirm": "{{path}}에서 “dbine” 항목을 제거할까요? 파일의 나머지 부분은 바뀌지 않습니다."
   }
 }

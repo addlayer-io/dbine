@@ -5,7 +5,7 @@ import { withExactFamily } from './driverFamily';
 import { ResultRows, type RowBatch } from './resultRows';
 import type {
   AzureFirewallPlan, AzureFirewallRuleAdded, ColumnInfo, ConnectDetail, ConnectResult, ConnectionConfig, ConnectionFolder, DatabaseObjects, DbObject, DependencyReport, DependencyTarget, DriverInfo, IndexUsageReport, KeyPage, KeyScan, CachedLineage, LineageGraph, LineageScope, LineageStep, OpenedSource, LocatedSource, CrossUsers, SourceMatch, ExternalRef, MonitorSnapshot, ObjectPage, ObjectQuery, ObjectRef, Permissions, ProfiledStatement, ProfilerStarted,
-  ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
+  ExecuteResponse, FilteredBrowse, QueryEstimate, QueryOutcome, ResultsStatus, RunMode, StoreArgs, StoredRunMeta, RunParams, RunningTask, SavedConnection, SavedQuery, SchemaInfo, ScriptUnit, SecretBrowseListing, SecretSource, SecretSourceApproval, SecretSourceTest, SecretSourceUnlock, OnConnectApproval, OnConnectAsk, OnConnectCheck, OnConnectVar, SortKey, TaskSummary, TestResult, TxState, UpdateInfo, WhatsNew, WindowRole,
 } from './types';
 import type { ColumnFilter } from '../composables/gridFilter';
 import type { CountResponse } from './types';
@@ -24,6 +24,10 @@ export interface CommandErrorShape {
   approval?: SecretSourceApproval;
   /** `secret_source_unlock`: the master password to ask for. */
   unlock?: SecretSourceUnlock;
+  /** `on_connect_approval`: the "On connect" setup to show and confirm. */
+  on_connect?: OnConnectApproval;
+  /** `on_connect_values`: the setup's variables to ask for. */
+  ask?: OnConnectAsk;
   /** `ssh_proxy_command`: the alias and the exact command to confirm (never in the message). */
   proxy?: { alias: string; command: string };
   /** A tunnel whose ProxyCommand failed: what the command wrote to stderr
@@ -101,6 +105,18 @@ export const api = {
   /** The user confirmed a source that came from outside (the dialog showed `source`). */
   approveSecretSource: (connectionId: string | null, field: string, source: SecretSource) =>
     invoke<void>('approve_secret_source', { args: { connection_id: connectionId, field, source } }),
+  /** The user confirmed an "On connect" setup (the dialog showed `text` and `vars`). */
+  approveOnConnect: (connectionId: string | null, text: string, vars: Record<string, OnConnectVar>) =>
+    invoke<void>('approve_on_connect', { args: { connection_id: connectionId, text, vars } }),
+  /** Values typed for the setup's "ask" variables, kept in memory for the run. */
+  setOnConnectValues: (connectionId: string, values: Record<string, string>) =>
+    invoke<void>('set_on_connect_values', { args: { connection_id: connectionId, values } }),
+  /** An "On connect" template's text with the form's inputs. */
+  renderOnConnectTemplate: (driver: string, id: string, inputs: Record<string, string>, readOnly: boolean) =>
+    invoke<string>('render_on_connect_template', { args: { driver, id, inputs, read_only: readOnly } }),
+  /** The variables a setup text uses, and whether it reads. */
+  checkOnConnect: (driver: string, text: string) =>
+    invoke<OnConnectCheck>('check_on_connect', { args: { driver, text } }),
   testConnection: (config: ConnectionConfig, connectionId: string | null, duplicateOf: string | null = null) =>
     invoke<TestResult>('test_connection', { args: { config, connection_id: connectionId, duplicate_of: duplicateOf } }),
   connect: (connectionId: string, password: string | null = null) =>
@@ -237,6 +253,8 @@ export const api = {
     /** 'auto' from the editor: statement by statement when the driver
      *  allows, progress events, the destructive check, transaction state. */
     mode?: RunMode;
+    /** 'unit': how many times it runs (its `GO N`). */
+    repeat?: number;
     /** Go on after a failed statement; omitted: the engine's default. */
     continueOnError?: boolean | null;
     /** The user confirmed the `needs_confirmation` statements. */
@@ -279,7 +297,7 @@ export const api = {
         record: a.record ?? false, mode: a.mode ?? 'whole', continue_on_error: a.continueOnError ?? null,
         confirmed_unsafe: a.confirmedUnsafe ?? false, confirm_changes: a.confirmChanges ?? false, autocommit: a.autocommit ?? null,
         project_id: file?.projectId ?? null, file_path: file?.path ?? null, params: a.params ?? null,
-        store: a.store ?? null, stop_at_cap: a.stopAtCap ?? false,
+        store: a.store ?? null, stop_at_cap: a.stopAtCap ?? false, repeat: a.repeat ?? null,
       },
     });
     if (o.row_batches) {

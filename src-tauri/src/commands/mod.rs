@@ -21,6 +21,7 @@ pub mod data_compare_query;
 pub mod datagen;
 pub mod db_health;
 pub mod dbdocs;
+pub mod delete_preview;
 #[cfg(test)]
 mod diagram_tests;
 pub mod drivers;
@@ -30,6 +31,7 @@ pub mod export;
 pub mod feedback;
 pub mod find_in_files;
 pub mod folders;
+pub mod forwards;
 pub mod functions;
 pub mod git_cli;
 #[cfg(test)]
@@ -46,6 +48,7 @@ pub mod library;
 pub mod library_git;
 pub mod lineage_cache;
 pub mod lint;
+pub mod logs;
 pub mod mail;
 pub mod migration;
 pub mod monitor;
@@ -86,3 +89,4 @@ mod vector_live_tests;
 pub mod vector_map;
 pub mod vector_search;
 pub(crate) mod vectors;
+pub mod whole_result;

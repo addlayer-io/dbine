@@ -460,6 +460,8 @@ impl SqlServerSession {
         if let Some(e) = fatal {
             // The session is gone on the server: a new one for what follows.
             match self.reconnect().await {
+                // An "on connect" setup: the app opens the new session.
+                Err(re) if self.setup => return Err(re),
                 Ok(()) => out.warning(
                     "El servidor cerró la conexión por un error de nivel 20 o más. Se abrió una nueva: \
                      se perdió el estado de la sesión (transacción abierta, tablas #temp y SET).",
@@ -536,6 +538,11 @@ impl SqlServerSession {
         let lost = self.lost_connection().await;
         let e = ScriptError::new(lost.to_string()).fatal();
         out.push_error(e.clone());
+        // An "on connect" setup: a connection error, so the app replaces
+        // the session and runs the setup in the new one.
+        if self.setup {
+            return lost;
+        }
         e.into()
     }
 }

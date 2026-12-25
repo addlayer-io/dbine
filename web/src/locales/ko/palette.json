@@ -7,7 +7,9 @@
       "newNotebook": "새 노트북",
       "closeOtherTabs": "다른 탭 닫기",
       "closeAllTabs": "모든 탭 닫기",
-      "togglePinTab": "탭 고정 또는 고정 해제"
+      "togglePinTab": "탭 고정 또는 고정 해제",
+      "importConnections": "연결 가져오기…",
+      "detectDocker": "Docker의 데이터베이스 감지…"
     },
     "palette": {
       "open": "모든 명령 표시"
