@@ -77,6 +77,7 @@ import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfi
 import { codeObjects, foundFor, objectId, type CodeHit } from '../composables/explorerFilter';
 import { invoke } from '@tauri-apps/api/core';
 import { saveLiveSnapshot } from '../composables/schemaSnapshot';
+import { firstLine } from '../composables/firstLine';
 
 // The explorer: user folders (clients, environments… nested at will) →
 // connections → databases → Queries + the kinds of objects the driver
@@ -621,11 +622,6 @@ function connectionNode(c: SavedConnection): TNode {
     }
     if (live?.status === 'connecting' && node.children?.length && live.databases.length) node.hint = conns.downloadNote(d!.id) ?? t('explorer:tree.connecting');
     return node;
-}
-
-/** A message's first line (the banner row has room for one). */
-function firstLine(s: string): string {
-  return s.split('\n').find((l) => l.trim())?.trim() ?? s;
 }
 
 /** The banner's text: what kind of failure it was, when the backend could

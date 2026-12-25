@@ -91,10 +91,32 @@ refuses the connection and names the statement. The Quack template adds
 
 ### When a statement fails
 
-The session isn't opened: no half-set session is left. The error names the
-failing statement by its number and as written, with `${NAME}`, and gives
-the server's message with any value taken back out. Values asked for the
-run are asked again on the next try.
+The session isn't opened: no half-set session is left. The error's first
+line, the one the explorer and the form's test show, says why in plain
+words and which statement: "No responde el servidor localhost:9494
+(sentencia 3, ATTACH)", "El servidor rechazó el token o la contraseña
+(sentencia 3, ATTACH)". A server that doesn't answer or can't be found,
+refused credentials and an extension DuckDB couldn't download (with a
+pointer to the extension repository below) have a sentence of their own;
+any other cause is the engine's message, shortened. The rest of the error
+shows the statement as written, with `${NAME}`, and the engine's whole
+message, with any value taken back out. Values asked for the run are asked
+again on the next try.
+
+### DuckDB's extension repository
+
+`INSTALL` downloads DuckDB extensions from DuckDB's repository on the
+internet. Behind a firewall, or where that site is blocked, set the DuckDB
+connection's "Extension repository" (Advanced tab, on DuckDB and on data
+file connections): an `http://` or `https://` address, or a folder with its
+full path, laid out as DuckDB's repository (`<version>/<platform>/<name>.duckdb_extension`).
+Every session of the connection sets it before anything else, the On
+connect statements included, so their `INSTALL`, yours, and the ones DBine
+runs for that connection (vector indexes, spreadsheets) all read from there.
+Empty, DuckDB's own repository is used. It sets both
+`custom_extension_repository` and `autoinstall_extension_repository`; both
+are settings of the open database, so other connections to the same file
+open at the same time see them too.
 
 ### When the connection drops
 

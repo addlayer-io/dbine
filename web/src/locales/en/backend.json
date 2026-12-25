@@ -23405,7 +23405,6 @@
   "el valor es earliest o latest": "the value is earliest or latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "the connection \"{0}\" asks for values for its on-connect setup ({1}): connect it in DBine to enter them",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "the connection \"{0}\" has an on-connect setup that hasn't been confirmed on this computer yet: open it in DBine to review it",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "the on-connect setup failed at statement {0} (\"{1}\"): {2}",
   "la configuración al conectar no se pudo leer: {0}": "the on-connect setup couldn't be read: {0}",
   "la configuración al conectar tiene más de {0} KB": "the on-connect setup is larger than {0} KB",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "the variable ${{0}} has no source for its value defined",
@@ -23424,5 +23423,17 @@
   "«{0}» no es un número entero": "\"{0}\" isn't an integer",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "\"{0}\" aren't names that can be written without quotes: write the statement by hand",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "a variable is missing its closing brace: variables are written as $, then the name in braces",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "The connection to the server was lost. The session had an on-connect setup: a new one is opened that applies it again. Run again."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "The connection to the server was lost. The session had an on-connect setup: a new one is opened that applies it again. Run again.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "Where DuckDB downloads extensions from (INSTALL, including those in the on-connect setup): an http:// or https:// address, or a folder with its full path. Empty: DuckDB's repository.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "The extension repository must be an http:// or https:// address, or a folder with its full path.",
+  "El servidor rechazó el token o la contraseña": "The server rejected the token or password",
+  "No responde el servidor": "The server is not responding",
+  "No responde el servidor {0}": "The server {0} is not responding",
+  "No se encuentra el servidor": "The server can't be found",
+  "No se encuentra el servidor {0}": "The server {0} can't be found",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Could not download the DuckDB extension {0}: if this network can't reach its repository, set another one in Extension repository (Advanced tab of the connection)",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Could not download a DuckDB extension: if this network can't reach its repository, set another one in Extension repository (Advanced tab of the connection)",
+  "Repositorio de extensiones": "Extension repository",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (statement {1})\nStatement {2} of the on-connect setup («{3}») returned: {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (statement {1}, {2})\nStatement {3} of the on-connect setup («{4}») returned: {5}"
 }

@@ -23405,7 +23405,6 @@
   "el valor es earliest o latest": "der Wert ist earliest oder latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "die Verbindung „{0}“ verlangt Werte für ihre Einrichtung beim Verbinden ({1}): Verbinden Sie sie in DBine, um sie einzugeben",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "die Verbindung „{0}“ hat eine Einrichtung beim Verbinden, die auf diesem Computer noch nicht bestätigt wurde: Öffnen Sie sie in DBine, um sie zu prüfen",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "die Einrichtung beim Verbinden ist bei Anweisung {0} („{1}“) fehlgeschlagen: {2}",
   "la configuración al conectar no se pudo leer: {0}": "die Einrichtung beim Verbinden konnte nicht gelesen werden: {0}",
   "la configuración al conectar tiene más de {0} KB": "die Einrichtung beim Verbinden ist größer als {0} KB",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "für die Variable ${{0}} ist nicht festgelegt, woher ihr Wert stammt",
@@ -23424,5 +23423,17 @@
   "«{0}» no es un número entero": "„{0}“ ist keine ganze Zahl",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "„{0}“ sind keine Namen, die ohne Anführungszeichen geschrieben werden können: Schreiben Sie die Anweisung von Hand",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "einer Variablen fehlt die schließende geschweifte Klammer: Variablen werden mit $ und dem Namen in geschweiften Klammern geschrieben",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Die Verbindung zum Server wurde unterbrochen. Die Sitzung hatte eine Einrichtung beim Verbinden: Es wird eine neue geöffnet, die sie erneut anwendet. Erneut ausführen."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "Die Verbindung zum Server wurde unterbrochen. Die Sitzung hatte eine Einrichtung beim Verbinden: Es wird eine neue geöffnet, die sie erneut anwendet. Erneut ausführen.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "Woher DuckDB Erweiterungen lädt (INSTALL, auch die der Einrichtung beim Verbinden): eine http://- oder https://-Adresse oder ein Ordner mit vollständigem Pfad. Leer: das Repository von DuckDB.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Das Erweiterungs-Repository muss eine http://- oder https://-Adresse oder ein Ordner mit vollständigem Pfad sein.",
+  "El servidor rechazó el token o la contraseña": "Der Server hat das Token oder das Passwort abgelehnt",
+  "No responde el servidor": "Der Server antwortet nicht",
+  "No responde el servidor {0}": "Der Server {0} antwortet nicht",
+  "No se encuentra el servidor": "Der Server wurde nicht gefunden",
+  "No se encuentra el servidor {0}": "Der Server {0} wurde nicht gefunden",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Die DuckDB-Erweiterung {0} konnte nicht heruntergeladen werden: Wenn dieses Netz ihr Repository nicht erreicht, gib unter Erweiterungs-Repository (Registerkarte Erweitert der Verbindung) ein anderes an",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Eine DuckDB-Erweiterung konnte nicht heruntergeladen werden: Wenn dieses Netz ihr Repository nicht erreicht, gib unter Erweiterungs-Repository (Registerkarte Erweitert der Verbindung) ein anderes an",
+  "Repositorio de extensiones": "Erweiterungs-Repository",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (Anweisung {1})\nAnweisung {2} der Einrichtung beim Verbinden («{3}») lieferte: {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (Anweisung {1}, {2})\nAnweisung {3} der Einrichtung beim Verbinden («{4}») lieferte: {5}"
 }

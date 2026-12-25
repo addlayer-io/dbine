@@ -513,6 +513,36 @@ async fn on_connect_live_duckdb_quack() {
         e.contains("sentencia 3") && !e.contains("wrong-token-value"),
         "{e}"
     );
+    // The bar's line says why first, in plain words.
+    assert_eq!(
+        e.lines().next(),
+        Some("El servidor rechazó el token o la contraseña (sentencia 3, ATTACH)"),
+        "{e}"
+    );
+
+    // Nothing serves on the port: the server doesn't answer, by its address.
+    let gone = free_port();
+    let inputs_gone = BTreeMap::from([
+        ("server".to_string(), format!("localhost:{gone}")),
+        ("alias".to_string(), "remote".to_string()),
+        ("token".to_string(), "QUACK_TOKEN".to_string()),
+        ("use".to_string(), "true".to_string()),
+    ]);
+    let text_gone =
+        templates::render(driver.as_ref(), "duckdb_quack", &inputs_gone, false).unwrap();
+    let setup = Setup::new("", &text_gone, values(&[("QUACK_TOKEN", &token)]));
+    let e = open(&cfg, None, Some(&setup))
+        .await
+        .err()
+        .expect("nothing serves there")
+        .to_string();
+    assert_eq!(
+        e.lines().next().map(str::to_string),
+        Some(format!(
+            "No responde el servidor localhost:{gone} (sentencia 3, ATTACH)"
+        )),
+        "{e}"
+    );
 
     // Read-only: the template attaches READ_ONLY and the session refuses
     // writes (DBine's guard: the Quack server itself doesn't enforce the

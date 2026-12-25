@@ -301,3 +301,80 @@ fn messages_show_a_statement_on_one_short_line() {
     assert!(long.ends_with('…'));
     assert_eq!(long.chars().count(), 161);
 }
+
+#[test]
+fn a_statement_is_named_by_its_kind() {
+    assert_eq!(
+        verb("ATTACH IF NOT EXISTS 'quack:h:1' AS r (TOKEN ${T})"),
+        "ATTACH"
+    );
+    assert_eq!(verb("-- comment\n  set search_path TO x;"), "SET");
+    assert_eq!(
+        verb("CREATE OR REPLACE TEMP SECRET s (TYPE s3)"),
+        "CREATE SECRET"
+    );
+    assert_eq!(
+        verb("alter session set NLS_DATE_FORMAT = 'x'"),
+        "ALTER SESSION"
+    );
+    assert_eq!(verb("FORCE INSTALL quack"), "FORCE INSTALL");
+    assert_eq!(verb(":use movies"), ":use");
+    assert_eq!(verb(""), "");
+}
+
+/// The engine messages DuckDB and Quack really give (DuckDB 2.0.0).
+#[test]
+fn known_causes_read_in_plain_words() {
+    assert_eq!(
+        cause("IO Error: Failed to send message: IO Error: Could not connect to server error for HTTP POST to 'http://localhost:9494/quack'"),
+        "No responde el servidor localhost:9494"
+    );
+    assert_eq!(
+        cause("IO Error: Failed to send message: IO Error: Could not resolve hostname error for HTTP POST to 'https://nowhere.invalid:9494/quack'"),
+        "No se encuentra el servidor nowhere.invalid:9494"
+    );
+    assert_eq!(
+        cause("Invalid Input Error: Authentication failed"),
+        "El servidor rechazó el token o la contraseña"
+    );
+    let ext = cause("IO Error: Failed to download extension \"tpcds\" at URL \"http://127.0.0.1:1/v2.0.0/osx_arm64/tpcds.duckdb_extension.gz\"\nExtension \"tpcds\" is an existing extension.\n\n(ERROR Could not establish connection)");
+    assert!(
+        ext.starts_with("No se pudo descargar la extensión tpcds de DuckDB"),
+        "{ext}"
+    );
+    assert!(ext.contains("Repositorio de extensiones"), "{ext}");
+    let local = cause("IO Error: Failed to install local extension \"tpcds\", no access to the file at PATH \"/r/v2.0.0/osx_arm64/tpcds.duckdb_extension\"\n");
+    assert!(
+        local.starts_with("No se pudo descargar la extensión tpcds"),
+        "{local}"
+    );
+    // A setting named like a timeout isn't a server that doesn't answer.
+    assert_eq!(
+        cause("invalid value for parameter \"statement_timeout\": \"x\""),
+        "invalid value for parameter \"statement_timeout\": \"x\""
+    );
+    // Anything else: the first line, without DuckDB's class prefix, cut.
+    assert_eq!(
+        cause("Catalog Error: Table with name nope does not exist!\nDid you mean x?"),
+        "Table with name nope does not exist!"
+    );
+    let long = cause(&"x".repeat(500));
+    assert_eq!(long.chars().count(), 141, "{long}");
+}
+
+/// The bar's line leads with the cause and the statement; the statement as
+/// written and the engine's message follow, and no value is added.
+#[test]
+fn a_failure_leads_with_its_cause() {
+    let shown = "ATTACH IF NOT EXISTS 'quack:localhost:9494' AS r (TOKEN ${TOKEN})";
+    let m = failure(3, shown, "Invalid Input Error: Authentication failed");
+    let (first, rest) = m.split_once('\n').unwrap();
+    assert_eq!(
+        first,
+        "El servidor rechazó el token o la contraseña (sentencia 3, ATTACH)"
+    );
+    assert!(
+        rest.contains(shown) && rest.contains("Authentication failed"),
+        "{rest}"
+    );
+}

@@ -36,6 +36,7 @@ import { openConnString } from '../composables/connString';
 import { profilesApply } from '../composables/formatCode';
 import { DEFAULT_PROFILE_ID, connectionProfileId, profileFor, setConnectionProfile, storedProfiles } from '../composables/formatProfiles';
 import { fieldRequired, formValue, LEGACY_TLS_OPTIONS, legacyTlsValues, newConnectionPort, portForLevel, tlsLevel, tlsOn, tlsWarning, writeTls, type TlsOriginal } from '../composables/tlsFields';
+import { firstLine } from '../composables/firstLine';
 
 // New / edit connection, as an editor tab. Step 1 picks the engine; step 2 is
 // the form the driver declares (its `fields`). Secret fields are never read
@@ -864,7 +865,7 @@ function selectOptions(f: Field): [string, string][] {
              footer (the form above may be scrolled), with its explanation. -->
         <span v-if="testResult && !testResult.ok" class="cd-test-fail" role="alert" :title="testResult.message">
           <el-icon><ei-circle-close-filled /></el-icon>
-          <span class="cd-test-fail-text"><strong>{{ $t('connection:form.couldNotConnect') }}</strong> · {{ testResult.message }}</span>
+          <span class="cd-test-fail-text"><strong>{{ $t('connection:form.couldNotConnect') }}</strong> · {{ firstLine(testResult.message) }}</span>
           <el-button size="small" link type="primary" @click="explaining = true">{{ $t('explorer:tree.whatsWrong') }}</el-button>
         </span>
         <span v-if="testResult?.ok" class="cd-test-ok" :title="testResult.message">

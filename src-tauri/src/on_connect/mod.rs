@@ -701,12 +701,8 @@ pub async fn run(
             continue;
         }
         let shown = text::shown(&u.text);
-        let mut stmt = text::expand(driver, u, &all, |n| setup.values.get(n)).map_err(|e| {
-            fail(format!(
-                "la configuración al conectar falló en la sentencia {} («{shown}»): {e}",
-                u.number
-            ))
-        })?;
+        let mut stmt = text::expand(driver, u, &all, |n| setup.values.get(n))
+            .map_err(|e| fail(text::failure(u.number, &shown, &e)))?;
         // Checked as written and as it runs (a raw value is part of the
         // statement); the message shows it as written.
         if read_only
@@ -737,10 +733,7 @@ pub async fn run(
                 u.number,
                 setup.connection_id
             );
-            return Err(fail(format!(
-                "la configuración al conectar falló en la sentencia {} («{shown}»): {e}",
-                u.number
-            )));
+            return Err(fail(text::failure(u.number, &shown, &e)));
         }
         if let Some(db) = out.database.filter(|d| !d.is_empty()) {
             landed = Some(db);

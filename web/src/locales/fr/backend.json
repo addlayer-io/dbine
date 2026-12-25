@@ -23405,7 +23405,6 @@
   "el valor es earliest o latest": "la valeur est earliest ou latest",
   "la conexión «{0}» pide valores para su configuración al conectar ({1}): conectala en DBine para escribirlos": "la connexion « {0} » demande des valeurs pour sa configuration à la connexion ({1}) : connectez-la dans DBine pour les saisir",
   "la conexión «{0}» tiene una configuración al conectar que todavía no se confirmó en esta computadora: abrila en DBine para revisarla": "la connexion « {0} » a une configuration à la connexion qui n'a pas encore été confirmée sur cet ordinateur : ouvrez-la dans DBine pour la vérifier",
-  "la configuración al conectar falló en la sentencia {0} («{1}»): {2}": "la configuration à la connexion a échoué à l'instruction {0} (« {1} ») : {2}",
   "la configuración al conectar no se pudo leer: {0}": "la configuration à la connexion n'a pas pu être lue : {0}",
   "la configuración al conectar tiene más de {0} KB": "la configuration à la connexion dépasse {0} Ko",
   "la variable ${{0}} no tiene definido de dónde sale su valor": "l'origine de la valeur de la variable ${{0}} n'est pas définie",
@@ -23424,5 +23423,17 @@
   "«{0}» no es un número entero": "« {0} » n'est pas un nombre entier",
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "« {0} » ne sont pas des noms qui peuvent être écrits sans guillemets : écrivez l'instruction à la main",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "il manque l’accolade fermante d’une variable : elles s’écrivent avec $ puis le nom entre accolades",
-  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "La connexion au serveur a été coupée. La session avait une configuration à la connexion : une nouvelle session est ouverte qui l'applique à nouveau. Exécutez de nouveau."
+  "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "La connexion au serveur a été coupée. La session avait une configuration à la connexion : une nouvelle session est ouverte qui l'applique à nouveau. Exécutez de nouveau.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "D'où DuckDB télécharge les extensions (INSTALL, y compris celles de la configuration à la connexion) : une adresse http:// ou https://, ou un dossier avec son chemin complet. Vide : le dépôt de DuckDB.",
+  "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "Le dépôt d'extensions doit être une adresse http:// ou https://, ou un dossier avec son chemin complet.",
+  "El servidor rechazó el token o la contraseña": "Le serveur a refusé le jeton ou le mot de passe",
+  "No responde el servidor": "Le serveur ne répond pas",
+  "No responde el servidor {0}": "Le serveur {0} ne répond pas",
+  "No se encuentra el servidor": "Le serveur est introuvable",
+  "No se encuentra el servidor {0}": "Le serveur {0} est introuvable",
+  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Impossible de télécharger l'extension DuckDB {0} : si ce réseau n'atteint pas son dépôt, indiquez-en un autre dans Dépôt d'extensions (onglet Avancé de la connexion)",
+  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": "Impossible de télécharger une extension DuckDB : si ce réseau n'atteint pas son dépôt, indiquez-en un autre dans Dépôt d'extensions (onglet Avancé de la connexion)",
+  "Repositorio de extensiones": "Dépôt d'extensions",
+  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": "{0} (instruction {1})\nL'instruction {2} de la configuration à la connexion («{3}») a renvoyé : {4}",
+  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": "{0} (instruction {1}, {2})\nL'instruction {3} de la configuration à la connexion («{4}») a renvoyé : {5}"
 }

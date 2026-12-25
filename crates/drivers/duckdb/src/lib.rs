@@ -32,8 +32,8 @@ use dbine_driver::sql::{
 use dbine_driver::{
     json_bytes, json_f64, json_i64, json_spatial_bytes, json_u64, kinds, Capabilities, ColumnInfo,
     ConnectionConfig, CreateTemplate, DbObject, DdlParts, DesignerSpec, Driver, DriverInfo, Error,
-    Family, Field, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result, ResultColumn,
-    ScriptError, Session, TableSchema, TxState,
+    Family, Field, FieldKind, Language, ObjectKindInfo, ObjectRef, QueryOutcome, Result,
+    ResultColumn, ScriptError, Session, TableSchema, TxState,
 };
 use duckdb::types::{TimeUnit, Value};
 use duckdb::{AccessMode, Config, Connection, InterruptHandle};
@@ -48,6 +48,77 @@ pub use loader::installed as library_installed;
 /// reads the local DuckDB's function catalog with it (its
 /// `local_duckdb::config_without_download`), also through a driver host.
 pub const NO_DOWNLOAD: &str = "no_download";
+
+/// The connection option with where `INSTALL` downloads extensions from
+/// (an http(s) address or a local folder), for a network that doesn't reach
+/// DuckDB's own repository. Every session of the connection sets it first
+/// ([`extension_repository_sql`]); empty, DuckDB's default.
+pub const EXTENSION_REPOSITORY: &str = "extension_repository";
+
+/// The Advanced tab's field for [`EXTENSION_REPOSITORY`].
+fn extension_repository_field() -> Field {
+    Field::new(
+        EXTENSION_REPOSITORY,
+        "Repositorio de extensiones",
+        FieldKind::Text,
+    )
+    .placeholder("https://extensions.example.com")
+    .help(
+        "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): \
+         una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.",
+    )
+    .advanced()
+}
+
+/// What [`EXTENSION_REPOSITORY`] must be.
+const BAD_REPOSITORY: &str = "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.";
+
+/// Whether `v` is an http(s) address with a host, or an absolute local
+/// path (`/…`, `C:\…`, `\\server\…`), with no control characters.
+fn valid_repository(v: &str) -> bool {
+    if v.chars().any(char::is_control) {
+        return false;
+    }
+    let lower = v.to_ascii_lowercase();
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
+        let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+        return !host.is_empty() && !rest.contains(char::is_whitespace);
+    }
+    if v.contains("://") {
+        return false;
+    }
+    let b = v.as_bytes();
+    v.starts_with('/')
+        || v.starts_with("\\\\")
+        || (b.len() >= 3
+            && b[0].is_ascii_alphabetic()
+            && b[1] == b':'
+            && matches!(b[2], b'\\' | b'/'))
+}
+
+/// The statements that point `INSTALL` (and DuckDB's automatic installs)
+/// at the connection's [`EXTENSION_REPOSITORY`], the value as an escaped
+/// literal; `None` without one. A value that isn't an http(s) address or a
+/// full path is a connect error.
+pub fn extension_repository_sql(cfg: &ConnectionConfig) -> Result<Option<String>> {
+    let Some(v) = cfg
+        .option(EXTENSION_REPOSITORY)
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    else {
+        return Ok(None);
+    };
+    if !valid_repository(v) {
+        return Err(Error::Connect(BAD_REPOSITORY.into()));
+    }
+    let lit = format!("'{}'", v.replace('\'', "''"));
+    Ok(Some(format!(
+        "SET custom_extension_repository = {lit}; SET autoinstall_extension_repository = {lit};"
+    )))
+}
 
 pub fn drivers() -> Vec<Arc<dyn Driver>> {
     vec![
@@ -77,6 +148,7 @@ fn info() -> DriverInfo {
                 .placeholder("/ruta/datos.duckdb")
                 .help("Vacío o :memory: abre una base en memoria.")
                 .default_value(":memory:"),
+            extension_repository_field(),
             Field::read_only(),
         ],
         databases_label: "Bases adjuntas",
@@ -506,13 +578,14 @@ impl Driver for DuckDbDriver {
         cfg: &ConnectionConfig,
         database: Option<&str>,
     ) -> Result<Box<dyn Session>> {
+        let repository = extension_repository_sql(cfg)?;
         if cfg.option(NO_DOWNLOAD) == Some("true") {
             loader::ensure_installed().await?;
         } else {
             loader::ensure().await?;
         }
         if self.files {
-            return connect_files(cfg).await;
+            return connect_files(cfg, repository).await;
         }
         let path = match cfg.host.trim() {
             "" => ":memory:".to_string(),
@@ -537,6 +610,10 @@ impl Driver for DuckDbDriver {
                 .map_err(|_| Error::State("conexión DuckDB envenenada".into()))?
                 .try_clone()
                 .map_err(Error::connect)?;
+            // Before anything that may install an extension.
+            if let Some(sql) = &repository {
+                conn.execute_batch(sql).map_err(Error::connect)?;
+            }
             if let Some(d) = &database {
                 conn.execute_batch(&format!("USE {}", quote_ident(Quote::Double, d)))
                     .map_err(Error::query)?;
@@ -751,7 +828,10 @@ fn with_vss_hint(msg: String) -> String {
 /// A folder of data files: every file becomes a view (recreated on each
 /// connection, so new files show up). With "Sólo este archivo", just that
 /// file (its own in-memory database, apart from its folder's).
-async fn connect_files(cfg: &ConnectionConfig) -> Result<Box<dyn Session>> {
+async fn connect_files(
+    cfg: &ConnectionConfig,
+    repository: Option<String>,
+) -> Result<Box<dyn Session>> {
     let dir = files::folder(&cfg.host);
     if cfg.host.trim().is_empty() || !dir.is_dir() {
         return Err(Error::Connect(format!(
@@ -790,6 +870,10 @@ async fn connect_files(cfg: &ConnectionConfig) -> Result<Box<dyn Session>> {
             .map_err(|_| Error::State("conexión DuckDB envenenada".into()))?
             .try_clone()
             .map_err(Error::connect)?;
+        // Before the views: a workbook's needs the excel extension.
+        if let Some(sql) = &repository {
+            conn.execute_batch(sql).map_err(Error::connect)?;
+        }
         conn.execute_batch(&files::session_sql(&dir))
             .map_err(Error::connect)?;
         for (name, path, format) in found {
@@ -2621,6 +2705,126 @@ mod tests {
         }
         // Nothing on disk: no file named after the host.
         assert!(!std::path::Path::new(":memory:").exists());
+    }
+
+    #[test]
+    fn the_extension_repository_is_checked_and_escaped() {
+        let with = |v: &str| {
+            let mut cfg = ConnectionConfig::default();
+            cfg.options.insert(EXTENSION_REPOSITORY.into(), v.into());
+            extension_repository_sql(&cfg)
+        };
+        assert_eq!(with("").unwrap(), None);
+        assert_eq!(with("   ").unwrap(), None);
+        assert_eq!(
+            with(" https://ext.example.com/duckdb ").unwrap().unwrap(),
+            "SET custom_extension_repository = 'https://ext.example.com/duckdb'; \
+             SET autoinstall_extension_repository = 'https://ext.example.com/duckdb';"
+        );
+        // A quote stays inside the literal.
+        let sql = with("/srv/it's ext").unwrap().unwrap();
+        assert!(
+            sql.starts_with("SET custom_extension_repository = '/srv/it''s ext';"),
+            "{sql}"
+        );
+        for ok in [
+            "http://10.0.0.5:8080",
+            "/opt/ext",
+            "C:\\ext",
+            "D:/ext",
+            "\\\\srv\\ext",
+        ] {
+            assert!(with(ok).is_ok_and(|s| s.is_some()), "{ok}");
+        }
+        for bad in [
+            "ext/relative",
+            "~/ext",
+            "ftp://host/ext",
+            "s3://bucket/ext",
+            "https://",
+            "https:///path",
+            "http://host/a b",
+            "/ext\n; INSTALL x",
+        ] {
+            assert!(
+                matches!(with(bad), Err(Error::Connect(m)) if m == BAD_REPOSITORY),
+                "{bad}"
+            );
+        }
+    }
+
+    /// Every session of a connection with a repository has it set before
+    /// anything runs, and `INSTALL` reads from there (an empty local folder:
+    /// the error names its path).
+    #[tokio::test]
+    async fn sessions_install_from_the_connection_repository() {
+        loader::ensure().await.unwrap();
+        let [duck, files] = <[_; 2]>::try_from(drivers()).ok().unwrap();
+        let repo = std::env::temp_dir().join(format!("dbine-ext-repo-{}", std::process::id()));
+        std::fs::create_dir_all(&repo).unwrap();
+        let path = repo.to_string_lossy().to_string();
+        let mut cfg = ConnectionConfig {
+            driver: "duckdb".into(),
+            host: ":memory:".into(),
+            ..Default::default()
+        };
+        cfg.options.insert("isolated".into(), "true".into());
+        cfg.options
+            .insert(EXTENSION_REPOSITORY.into(), path.clone());
+        let mut s = duck.connect(&cfg, None).await.unwrap();
+        for setting in [
+            "custom_extension_repository",
+            "autoinstall_extension_repository",
+        ] {
+            let mut out = QueryOutcome::default();
+            s.execute(
+                &format!("SELECT current_setting('{setting}')"),
+                10,
+                &mut out,
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                out.results[0].rows[0][0],
+                serde_json::json!(path),
+                "{setting}"
+            );
+        }
+        let mut out = QueryOutcome::default();
+        let r = s.execute("INSTALL tpcds", 10, &mut out).await;
+        let e = r
+            .err()
+            .map(|e| e.to_string())
+            .or(out.error)
+            .expect("an empty repository");
+        assert!(e.contains(&path), "{e}");
+        drop(s);
+
+        // The files preset too.
+        let mut fcfg = ConnectionConfig {
+            driver: "duckdb_files".into(),
+            host: path.clone(),
+            ..Default::default()
+        };
+        fcfg.options
+            .insert(EXTENSION_REPOSITORY.into(), path.clone());
+        let mut s = files.connect(&fcfg, None).await.unwrap();
+        let mut out = QueryOutcome::default();
+        s.execute(
+            "SELECT current_setting('custom_extension_repository')",
+            10,
+            &mut out,
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.results[0].rows[0][0], serde_json::json!(path));
+        drop(s);
+
+        // A value that isn't an address or a full path doesn't connect.
+        cfg.options
+            .insert(EXTENSION_REPOSITORY.into(), "ext/relative".into());
+        assert!(duck.connect(&cfg, None).await.is_err());
+        std::fs::remove_dir_all(&repo).unwrap();
     }
 
     #[tokio::test]
