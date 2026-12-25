@@ -1089,7 +1089,7 @@ async function loadImpact() {
   } catch {
     return;
   }
-  const id = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const id = crypto.randomUUID();
   impactId = id;
   impactLoading.value = true;
   try {
@@ -1154,7 +1154,7 @@ async function applyEdits() {
   const inserted = fresh.length + docs.value.length;
   const target = setup.value && typeof setup.value === 'object' ? setup.value.target : null;
   const where = target ? (target.schema ? `${target.schema}.${target.name}` : target.name) : (props.title || src.database);
-  const sessionId = `apply:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const sessionId = `apply:${crypto.randomUUID()}`;
   const task = applyTask = startTask({
     kind: 'apply-edits',
     title: t('tasks:dialogs.applyEdits', { table: where }),
