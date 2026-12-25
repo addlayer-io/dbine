@@ -53,7 +53,7 @@
   "docker": {
     "title": "Se detectaron estas bases locales",
     "found": "Estas bases de datos corren en contenedores de esta máquina y todavía no están en DBine:",
-    "question": "¿Desea importarlas a DBine?",
+    "question": "¿Querés importarlas a DBine?",
     "hint": "Se guardan en la carpeta «Docker»; las contraseñas de las variables del contenedor quedan en el llavero del sistema.",
     "selectAll": "Seleccionar todas",
     "container": "Contenedor",

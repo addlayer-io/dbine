@@ -75,11 +75,11 @@ pub struct LogPage {
 fn log_dir() -> CommandResult<PathBuf> {
     crate::log_dir()
         .map(Path::to_path_buf)
-        .ok_or_else(|| CommandError::NotFound("la carpeta de registros no está disponible".into()))
+        .ok_or_else(|| CommandError::NotFound("la carpeta de logs no está disponible".into()))
 }
 
 fn not_a_log() -> CommandError {
-    CommandError::BadRequest("ese archivo no está en la carpeta de registros".into())
+    CommandError::BadRequest("ese archivo no está en la carpeta de logs".into())
 }
 
 /// The file `name` inside `dir`, or an error for anything else: a path, `..`,

@@ -1,9 +1,9 @@
 {
-  "nav": "Registros",
-  "help": "Los registros que DBine escribe en esta computadora, para cuando algo falla y querés reportarlo. Se cargan los más recientes primero. No salen de la computadora salvo que los exportes, y las contraseñas y secretos de las conexiones nunca se escriben en ellos.",
-  "file": "Archivo de registro",
+  "nav": "Logs",
+  "help": "Los logs que DBine escribe en esta computadora, para cuando algo falla y querés reportarlo. Se cargan los más recientes primero. No salen de la computadora salvo que los exportes, y las contraseñas y secretos de las conexiones nunca se escriben en ellos.",
+  "file": "Archivo de log",
   "current": "en uso",
-  "noFiles": "Todavía no hay registros.",
+  "noFiles": "Todavía no hay logs.",
   "emptyFile": "El archivo está vacío.",
   "noMatch": "Ninguna entrada cargada coincide con el filtro. El filtro se aplica a lo cargado: cargá entradas anteriores para buscar más atrás.",
   "level": "Nivel",
@@ -34,7 +34,7 @@
   "export": "Exportar…",
   "exportFile": "Este archivo completo",
   "exportAll": "Todos los archivos (.zip)",
-  "exportTitle": "Exportar registros",
-  "exported": "Registros exportados.",
+  "exportTitle": "Exportar logs",
+  "exported": "Logs exportados.",
   "openFolder": "Abrir carpeta"
 }

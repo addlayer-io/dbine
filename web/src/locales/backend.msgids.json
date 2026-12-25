@@ -62741,7 +62741,7 @@
  "ese acceso no vence": [
   "src-tauri/src/enterprise/mod.rs"
  ],
- "ese archivo no está en la carpeta de registros": [
+ "ese archivo no está en la carpeta de logs": [
   "src-tauri/src/commands/logs.rs"
  ],
  "ese archivo no lo generó DBine": [
@@ -65553,7 +65553,7 @@
  "la carpeta de la copia": [
   "crates/drivers/mysql/src/backup.rs"
  ],
- "la carpeta de registros no está disponible": [
+ "la carpeta de logs no está disponible": [
   "src-tauri/src/commands/logs.rs"
  ],
  "la carpeta del backup": [
