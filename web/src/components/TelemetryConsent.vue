@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { useConnectionsStore } from '../stores/connections';
 import { useSettingsStore } from '../stores/settings';
-import { useTabsStore } from '../stores/tabs';
-import { useUiStore } from '../stores/ui';
 import {
-  TELEMETRY_CONSENT, TELEMETRY_NOTICE, newDayOfUse, telemetryAllowed, trackAppStarted, trackConnectionOpened, trackModuleOpened,
+  TELEMETRY_CONSENT, TELEMETRY_NOTICE, newDayOfUse, trackAppStarted,
 } from '../composables/telemetry';
 import { initWindowRole } from '../composables/windowRole';
 import { importOfferPending } from '../composables/firstRun';
@@ -35,36 +32,10 @@ watch(() => settings.loaded, async (l) => {
   }, 2500);
 }, { immediate: true });
 
-// A module counts as used when its tab is shown, not when it's restored in
-// the background at startup. Also re-checked when the setting changes.
-const tabs = useTabsStore();
-watch(() => [tabs.tabs.find((t) => t.id === tabs.activeId)?.kind, telemetryAllowed()] as const, ([kind, allowed]) => {
-  if (kind && allowed) trackModuleOpened(kind);
-}, { immediate: true });
-
-// Side panels that aren't tabs: the AI assistant, Proyectos, Biblioteca,
-// Historial, Programadas and Buscar en archivos. The sidebar's "search" goes
-// as findInFiles, because "search" is already the search tab's kind.
-const ui = useUiStore();
-const sidebarModule = (view: string) => (view === 'search' ? 'findInFiles' : view);
-watch(() => [ui.aiOpen, telemetryAllowed()] as const, ([open, allowed]) => {
-  if (open && allowed) trackModuleOpened('ai');
-}, { immediate: true });
-watch(() => [ui.sidebarView, telemetryAllowed()] as const, ([view, allowed]) => {
-  if (allowed && view !== 'explorer') trackModuleOpened(sidebarModule(view));
-});
-
 // A new day with DBine still open counts like opening it: on the first click
-// or key of the day, `app_started` goes again (newDayOfUse) and what's on
-// screen counts again: the shown tab, the open panels, the connected engines.
-const connections = useConnectionsStore();
+// or key of the day, `app_started` goes again (newDayOfUse).
 function onActivity() {
-  if (!newDayOfUse() || !telemetryAllowed()) return;
-  const kind = tabs.tabs.find((t) => t.id === tabs.activeId)?.kind;
-  if (kind) trackModuleOpened(kind);
-  if (ui.aiOpen) trackModuleOpened('ai');
-  if (ui.sidebarView !== 'explorer') trackModuleOpened(sidebarModule(ui.sidebarView));
-  for (const c of connections.list) if (connections.isConnected(c.id)) trackConnectionOpened(c.config.driver);
+  newDayOfUse();
 }
 const listen = { capture: true, passive: true };
 onMounted(() => {

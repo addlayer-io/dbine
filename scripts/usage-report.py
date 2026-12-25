@@ -1,79 +1,77 @@
 #!/usr/bin/env python3
-"""Real use of DBine, telemetry or not: the update checks.
+"""How many DBine installations are used each day, from AddLayer's own counter.
 
-Every running DBine reads latest.json to look for an update, at start and
-then every 6 hours, also with the usage data turned off (it's the updater,
-not telemetry; Flathub builds don't update themselves and don't count). The
-app asks for `releases/latest/download/latest.json`, so the checks pile up on
-the newest release's latest.json while it's the newest one: its count divided
-by the days until the next release is that period's checks per day.
+Reads `GET https://telemetry.dbine.com/api/v1/stats` (the Worker in the
+corporate repository's `telemetry/`), which answers the totals per day: the
+installations that opened DBine (one random id per installation and day), how
+many of them were first launches, and the split by version, operating system,
+language and country.
 
-Checks per day are between 1 and about 4 times the installations used that day
-(one at start, then one every 6 hours an app stays open). Compared with
-Aptabase's daily users (only those with the usage data on) they show the trend
-of the whole base. New Mac installations come along (the .dmg, which updates
-never download).
+The key is in the macOS keychain (service `dbine-telemetry-stats-key`) or in
+the `DBINE_STATS_KEY` environment variable. It is never printed.
 
-    gh api --paginate "repos/OWNER/REPO/releases?per_page=100" | jq -s add > releases.json
-    python3 scripts/usage-report.py releases.json
-
-Nothing is sent anywhere: it reads GitHub's public download counts.
+    python3 scripts/usage-report.py            # the last 30 days
+    python3 scripts/usage-report.py 90         # the last 90 days
 """
 
 import datetime as dt
 import json
+import os
+import subprocess
 import sys
+import urllib.request
+
+URL = "https://telemetry.dbine.com/api/v1/stats"
 
 
-def _asset(release: dict, test) -> int:
-    return sum(a.get("download_count", 0) for a in release.get("assets", []) if test(a.get("name", "")))
+def key() -> str:
+    env = os.environ.get("DBINE_STATS_KEY")
+    if env:
+        return env.strip()
+    out = subprocess.run(
+        ["security", "find-generic-password", "-s", "dbine-telemetry-stats-key", "-w"],
+        capture_output=True, text=True,
+    )
+    if out.returncode != 0 or not out.stdout.strip():
+        sys.exit("No key: set DBINE_STATS_KEY or save it in the keychain (dbine-telemetry-stats-key).")
+    return out.stdout.strip()
 
 
-def windows(releases: list, now: dt.datetime) -> list:
-    """Each app release while it was the newest: tag, start, days, checks,
-    checks per day, new Mac installations per day. Drafts and the `drivers`
-    release are left out."""
-    apps = [r for r in releases if not r.get("draft") and r.get("tag_name", "").startswith("v") and r.get("published_at")]
-    apps.sort(key=lambda r: r["published_at"])
-    out = []
-    for i, r in enumerate(apps):
-        start = dt.datetime.fromisoformat(r["published_at"].replace("Z", "+00:00"))
-        end = dt.datetime.fromisoformat(apps[i + 1]["published_at"].replace("Z", "+00:00")) if i + 1 < len(apps) else now
-        days = max((end - start).total_seconds() / 86400, 1 / 24)
-        checks = _asset(r, lambda n: n == "latest.json")
-        dmg = _asset(r, lambda n: n.endswith(".dmg"))
-        out.append({
-            "tag": r["tag_name"], "start": start, "end": end, "days": days,
-            "checks": checks, "checks_per_day": checks / days, "mac_new_per_day": dmg / days,
-        })
-    return out
+def fetch(days: int, today: dt.date) -> dict:
+    query = f"?from={today - dt.timedelta(days=days - 1)}&to={today}"
+    req = urllib.request.Request(URL + query, headers={"Authorization": f"Bearer {key()}", "User-Agent": "dbine-usage-report"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.load(r)
 
 
-def per_day_since(rows: list, since: dt.datetime) -> float:
-    """Checks per day from `since` on: each period counts for the part of it
-    after `since` (spread evenly over the period)."""
-    checks = days = 0.0
-    for w in rows:
-        overlap = (w["end"] - max(w["start"], since)).total_seconds() / 86400
-        if overlap <= 0:
-            continue
-        checks += w["checks_per_day"] * overlap
-        days += overlap
-    return checks / days if days else 0.0
+def top(rows: list, limit: int = 8) -> list:
+    """The breakdown rows (`day`, `name`, `n`) added up over the days: [(name, installation-days)], biggest first."""
+    total: dict = {}
+    for r in rows:
+        total[r["name"]] = total.get(r["name"], 0) + r["n"]
+    return sorted(total.items(), key=lambda kv: (-kv[1], kv[0]))[:limit]
 
 
-def main(path: str) -> None:
-    now = dt.datetime.now(dt.timezone.utc)
-    rows = windows(json.load(open(path)), now)
-    print("release    from        days  checks  checks/day  new Mac/day")
-    for w in rows:
-        print(f"{w['tag']:10} {w['start']:%Y-%m-%d} {w['days']:5.1f} {w['checks']:7d} {w['checks_per_day']:11.1f} {w['mac_new_per_day']:12.1f}")
-    for label, d in (("last 7 days", 7), ("last 30 days", 30)):
-        c = per_day_since(rows, now - dt.timedelta(days=d))
-        print(f"{label}: {c:.0f} checks/day, about {c / 4:.0f} to {c:.0f} installations used per day")
+def summarize(stats: dict) -> str:
+    days = stats.get("days", [])
+    out = ["day         active  new"]
+    for d in days:
+        out.append(f"{d['day']}  {d['active']:6d}  {d['new'] or 0:3d}")
+    if days:
+        avg = sum(d["active"] for d in days) / len(days)
+        out.append(f"\naverage: {avg:.1f} installations a day over {len(days)} days with use; best day {max(d['active'] for d in days)}")
+    for title, name in (("version", "app"), ("os", "os"), ("language", "lang"), ("country", "country")):
+        rows = top(stats.get(name, []))
+        if rows:
+            out.append(f"\nby {title} (installation-days): " + ", ".join(f"{k or '?'} {v}" for k, v in rows))
+    return "\n".join(out)
+
+
+def main(days: int) -> None:
+    print(summarize(fetch(days, dt.datetime.now(dt.timezone.utc).date())))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) > 2 or (len(sys.argv) == 2 and not sys.argv[1].isdigit()):
         sys.exit(__doc__)
-    main(sys.argv[1])
+    main(int(sys.argv[1]) if len(sys.argv) == 2 else 30)

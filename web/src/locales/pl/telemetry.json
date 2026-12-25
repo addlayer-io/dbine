@@ -1,14 +1,14 @@
 {
   "consent": {
     "title": "Anonimowe dane o użyciu",
-    "text": "DBine wysyła anonimowe dane o użyciu. Pomagają nam ocenić, jak bardzo jest używany i nad czym warto pracować.",
-    "sent": "Wysyłane są: wersja DBine, system operacyjny, język, jakich silników baz danych oraz jakich modułów i funkcji DBine używasz (na przykład PostgreSQL, monitora lub asystenta AI, i czy jest to model lokalny, czy zewnętrzny) oraz przybliżony kraj.",
-    "notSent": "Nigdy nie są wysyłane: nazwy serwerów, użytkowników, baz, zapytania ani dane. Nie ma żadnego Twojego identyfikatora.",
+    "text": "DBine anonimowo liczy, ile instalacji jest używanych każdego dnia. Pomaga nam to wiedzieć, ile osób z niego korzysta.",
+    "sent": "Co jest wysyłane, raz na dzień użytkowania: losowa liczba zmieniająca się każdego dnia, wersja DBine, system operacyjny, język i przybliżony kraj.",
+    "notSent": "Nigdy nie są wysyłane: nazwy serwerów, użytkownicy, bazy danych, zapytania ani dane, a także informacje o tym, z jakich silników, modułów lub funkcji korzystasz. Nie ma żadnego identyfikatora ani Ciebie, ani Twojego komputera.",
     "change": "Jeśli chcesz to wyłączyć, przejdź do Ustawienia › Ogólne › Udostępniaj anonimowe dane o użyciu.",
     "ok": "Rozumiem"
   },
   "settings": {
     "label": "Udostępniaj anonimowe dane o użyciu",
-    "help": "Wersja, system operacyjny, język, silniki, moduły i funkcje, których używasz, oraz przybliżony kraj. Nigdy serwery, zapytania ani dane."
+    "help": "Raz na dzień użytkowania: losowa liczba zmieniająca się każdego dnia, wersja, system operacyjny, język i przybliżony kraj. Nigdy serwery, zapytania ani dane."
   }
 }

@@ -35,7 +35,6 @@ import { useConnectionsStore } from '../stores/connections';
 import { readJson, writeJson } from '../stores/storage';
 import { prodQuietTabs, useTabsStore, type CompareTab } from '../stores/tabs';
 import { startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
-import { trackFeature } from '../composables/telemetry';
 import { vKeyActivate } from '../composables/keyActivate';
 import { vectorIndexLine } from '../composables/vectorLabels';
 import { sameVectorIndex } from '../composables/vector';
@@ -1769,7 +1768,6 @@ async function runSync() {
       readyRun = payload.run_id;
       task.progress({ done: ran + payload.done });
     });
-    trackFeature('schema_sync');
     for (const tab of todo) {
       if (task.isCancelling) { stopped = true; break; }
       const s = tab.side;

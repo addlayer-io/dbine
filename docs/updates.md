@@ -163,7 +163,7 @@ nothing. The update itself is not affected:
   `latest.json`: the GitHub API is asked only by the builds that can't update
   themselves, at most once per period.
 - No telemetry is added: each version's adoption is already visible in
-  `app_started`, which carries the version ([`telemetry.md`](telemetry.md)).
+  the daily count, which carries the version ([`telemetry.md`](telemetry.md)).
 
 ### Commands
 

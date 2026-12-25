@@ -9,7 +9,6 @@ import { sealedApi } from '../api/sealed';
 import { readJson } from './storage';
 import { useSettingsStore } from './settings';
 import { ownsSavedState, useTabsStore } from './tabs';
-import { trackFeature } from '../composables/telemetry';
 import { forgetStored, isCompanyId, toolLine, usedCompany, usedLost, withoutCompanyChats, withoutLostChats, type Lost, type PendingLoss } from './companyData';
 
 // The AI assistant's state: detected providers, the chosen one, and the
@@ -510,7 +509,6 @@ export const useAiStore = defineStore('ai', {
       const scope = `${where?.connectionId ?? ''}|${where?.database ?? ''}`;
       if (this.approveScope !== scope) { this.approveReads = false; this.approveScope = scope; }
       try {
-        trackFeature('ai_message', p.kind);
         const r = await aiApi.chat(answer.id, p.kind, this.model, history, {
           connection_id: where?.connectionId ?? null,
           database: where?.database ?? null,

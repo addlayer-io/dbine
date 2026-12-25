@@ -59,11 +59,9 @@ RUST = (
     # The backend's messages, the lint rules', the database docs' and the compare report's texts
     # (every language's: the command line writes both in the UI language), the UI languages' list,
     # the docs' logo, the driver texts (and the ones kept as they are), the docs pages tests
-    # check the code against, and the UI's tab kinds, side panels, dialogs and features (telemetry's
-    # module and feature lists).
+    # check the code against.
     # test_changes.py finds every such file and fails on one missing here.
     "web/src/locales/*/backend.json", "web/src/locales/es/lint.json",
-    "web/src/stores/tabs.ts", "web/src/stores/ui.ts", "web/src/composables/telemetry.ts",
     "web/src/locales/*/dbDocs.json", "web/src/locales/*/compare.json",
     "scripts/i18n/languages.json",
     "web/src/locales/driver.msgids.json",

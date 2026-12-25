@@ -1,14 +1,14 @@
 {
   "consent": {
     "title": "Anonymous usage data",
-    "text": "DBine sends anonymous usage data. It helps us know how much it's used and what to work on.",
-    "sent": "What's sent: the DBine version, the operating system, the language, which database engines and which DBine modules and features you use (for example PostgreSQL, the monitor or the AI assistant, and whether it's a local or external model) and the approximate country.",
-    "notSent": "Never sent: server names, users, databases, queries or data. There's no identifier of you.",
+    "text": "DBine counts, anonymously, how many installations are used each day. It helps us know how many people use it.",
+    "sent": "What's sent, once on each day you use it: a random number that changes every day, the DBine version, the operating system, the language and the approximate country.",
+    "notSent": "Never sent: server names, users, databases, queries or data, or which engines or features you use. There's no identifier of you or your computer.",
     "change": "If you want to turn it off, go to Settings › General › Share anonymous usage data.",
     "ok": "Got it"
   },
   "settings": {
     "label": "Share anonymous usage data",
-    "help": "Version, operating system, language, engines, modules and features you use, and approximate country. Never servers, queries or data."
+    "help": "Once per day of use: a random number that changes every day, version, operating system, language and approximate country. Never servers, queries or data."
   }
 }

@@ -9,7 +9,7 @@ import { useConnectionsStore } from '../stores/connections';
 import { useSettingsStore } from '../stores/settings';
 import { importOfferPending } from '../composables/firstRun';
 import { initWindowRole } from '../composables/windowRole';
-import { TELEMETRY_CONSENT, TELEMETRY_NOTICE, trackDialogOpened, trackFeature } from '../composables/telemetry';
+import { TELEMETRY_CONSENT, TELEMETRY_NOTICE } from '../composables/telemetry';
 import {
   DOCKER_AUTO, DOCKER_DISMISSED, afterAnswer, anotherDialogOpen, offered, pickState, type DockerItem,
 } from '../composables/dockerDetect';
@@ -75,7 +75,6 @@ async function evaluate() {
   items.value = found;
   picked.value = new Set(found.map((i) => i.key));
   open.value = true;
-  trackDialogOpened('dockerDetect');
 }
 
 function toggleAll(v: boolean) {
@@ -101,7 +100,6 @@ async function doImport() {
       args: { source: 'docker', path: null, text: null, keys, passwords: true },
     });
     await conns.load();
-    if (r.imported) trackFeature('docker_import');
     ElMessage.success(t('importConnections:imported', { count: r.imported }));
     finish(keys);
     if (r.failed.length) {

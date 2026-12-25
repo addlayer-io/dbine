@@ -1,14 +1,14 @@
 {
   "consent": {
     "title": "Dados de uso anônimos",
-    "text": "O DBine envia dados de uso anônimos. Eles nos ajudam a saber quanto é usado e no que vale a pena trabalhar.",
-    "sent": "O que é enviado: a versão do DBine, o sistema operacional, o idioma, quais bancos de dados e quais módulos e recursos do DBine você usa (por exemplo PostgreSQL, o monitor ou o assistente de IA, e se é um modelo local ou externo) e o país aproximado.",
-    "notSent": "Nunca é enviado: nomes de servidores, usuários, bancos, consultas ou dados. Não há nenhum identificador seu.",
+    "text": "O DBine conta, de forma anônima, quantas instalações são usadas a cada dia. Isso nos ajuda a saber quantas pessoas o usam.",
+    "sent": "O que é enviado, uma vez por dia de uso: um número aleatório que muda a cada dia, a versão do DBine, o sistema operacional, o idioma e o país aproximado.",
+    "notSent": "Nunca é enviado: nomes de servidores, usuários, bancos, consultas ou dados, nem quais bancos, módulos ou recursos você usa. Não há nenhum identificador seu nem do seu computador.",
     "change": "Se quiser desativar, vá em Configurações › Geral › Compartilhar dados de uso anônimos.",
     "ok": "Entendi"
   },
   "settings": {
     "label": "Compartilhar dados de uso anônimos",
-    "help": "Versão, sistema operacional, idioma, bancos, módulos e recursos que você usa, e país aproximado. Nunca servidores, consultas ou dados."
+    "help": "Uma vez por dia de uso: um número aleatório que muda a cada dia, versão, sistema operacional, idioma e país aproximado. Nunca servidores, consultas ou dados."
   }
 }

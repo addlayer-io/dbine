@@ -25,7 +25,6 @@ import {
   addRelation, addTable, afterRun, applyEdit, canEditDiagram, currentTables, dependents, diagramSnapshot, draftChanges, dropColumn, dropRelation, dropTable,
   checksOn, editMarks, entryOf, lostData, nameLimit, nameTaken, notRun, proposeFkName, relationIssues, relationText, startDraft, type ColumnRef, type Dependent, type Draft,
 } from '../composables/diagramDraft';
-import { trackFeature } from '../composables/telemetry';
 import { saveModelSnapshot } from '../composables/schemaSnapshot';
 import { confirmRows, joinStatements, keepsQuiet, quietKey, syncConfirmItems, type ConfirmRow } from '../composables/runConfirm';
 import { runConfirmed } from '../composables/syncRun';
@@ -544,7 +543,6 @@ async function runReview() {
     }
     if (!r.failed) {
       ElMessage.success(t('diagram:review.applied', { count: r.done }));
-      trackFeature('schema_sync');
       review.open = false;
     }
   } catch (e) {
