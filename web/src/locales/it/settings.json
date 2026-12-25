@@ -26,7 +26,7 @@
     "clearResultsOk": "Elimina",
     "clearResultsDone": "Risultati salvati eliminati.",
     "duckdbRepository": "Repository delle estensioni di DuckDB",
-    "duckdbRepositoryHelp": "Da dove le istanze DuckDB proprie di DBine scaricano le estensioni (risultati salvati, confronto dati, DataFrame SQL, esportazione in Python): un indirizzo http(s) o una cartella con il percorso completo. Vuoto: quello di DuckDB. Vale per le istanze aperte da ora in poi; quelle già aperte mantengono il precedente fino al riavvio di DBine.",
+    "duckdbRepositoryHelp": "Da dove le istanze DuckDB proprie di DBine scaricano le estensioni (risultati salvati, confronto dati, DataFrame SQL, esportazione in Python) e le connessioni DuckDB e di file che non ne hanno uno proprio: un indirizzo http(s) o una cartella con il percorso completo. Vuoto: quello di DuckDB. Vale per le istanze aperte da ora in poi; quelle già aperte mantengono il precedente fino al riavvio di DBine.",
     "duckdbRepositoryInvalid": "Deve essere un indirizzo http:// o https://, oppure una cartella con il percorso completo.",
     "vim": "Modalità Vim nell'editor",
     "vimHelp": "Tasti di Vim (NORMAL, INSERT, VISUAL) negli editor di query, file e routine. La riga di stato dell'editor mostra la modalità e :w salva.",

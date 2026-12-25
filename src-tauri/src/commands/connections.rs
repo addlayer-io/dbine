@@ -741,6 +741,9 @@ async fn test_connection_with(
         }
         Err(e) => return Ok(TestResult::failed_with(e.to_string(), e)),
     }
+    // DuckDB without a repository of its own: the one in Settings, as
+    // when the saved connection opens (AppState::connect_plan).
+    crate::local_duckdb::inherit_settings_extension_repository(&state.store, &mut cfg);
     // The form's "On connect" setup runs in the test's session, as typed.
     let setup = match on_connect::prepare_form(
         state,
@@ -897,6 +900,46 @@ pub async fn disconnect(state: State<'_, AppState>, args: ConnectionIdArgs) -> C
 mod tests {
     use super::*;
     use source_defs::SecretSource;
+
+    /// "Probar" on a DuckDB form without a repository of its own opens with
+    /// the one in Settings, as the saved connection would: the setup fails
+    /// unless the session has it.
+    #[tokio::test]
+    async fn the_test_of_a_duckdb_form_uses_the_extension_repository_in_settings() {
+        let state = AppState::new(dbine_core::StateStore::open_in_memory().unwrap());
+        let mut config = ConnectionConfig {
+            driver: "duckdb".into(),
+            host: ":memory:".into(),
+            ..Default::default()
+        };
+        config.options.insert(
+            on_connect::TEXT.into(),
+            "SELECT error('sin repositorio') \
+             WHERE current_setting('custom_extension_repository') <> '/srv/mirror';"
+                .into(),
+        );
+        let test = |config: ConnectionConfig| {
+            test_connection_with(
+                &state,
+                TestConnectionArgs {
+                    config,
+                    connection_id: None,
+                    duplicate_of: None,
+                },
+            )
+        };
+        let without = test(config.clone()).await.unwrap();
+        assert!(!without.ok, "nothing in Settings yet");
+        state
+            .store
+            .set_setting(
+                crate::local_duckdb::EXTENSION_REPOSITORY_SETTING,
+                Some(&serde_json::json!("/srv/mirror")),
+            )
+            .unwrap();
+        let with = test(config).await.unwrap();
+        assert!(with.ok, "{}", with.message);
+    }
 
     /// The UI's production tags are the backend's (tasks, subsets, MCP).
     #[test]

@@ -113,7 +113,10 @@ full path, laid out as DuckDB's repository (`<version>/<platform>/<name>.duckdb_
 Every session of the connection sets it before anything else, the On
 connect statements included, so their `INSTALL`, yours, and the ones DBine
 runs for that connection (vector indexes, spreadsheets) all read from there.
-Empty, DuckDB's own repository is used. It sets both
+Empty, the connection uses the one in Settings › General › DuckDB extension
+repository ([Extension repository](results-store.md#extension-repository)),
+and with none there, DuckDB's own; DBine Enterprise connections keep what
+the company's console sets. It sets both
 `custom_extension_repository` and `autoinstall_extension_repository`; both
 are settings of the open database, so other connections to the same file
 open at the same time see them too.

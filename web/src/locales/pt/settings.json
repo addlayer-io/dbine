@@ -26,7 +26,7 @@
     "clearResultsOk": "Apagar",
     "clearResultsDone": "Resultados salvos apagados.",
     "duckdbRepository": "Repositório de extensões do DuckDB",
-    "duckdbRepositoryHelp": "De onde as instâncias do DuckDB do próprio DBine baixam suas extensões (resultados salvos, comparação de dados, DataFrame SQL, exportação para Python): um endereço http(s) ou uma pasta com seu caminho completo. Vazio: o do DuckDB. Vale para as que forem abertas a partir de agora; as já abertas continuam com o anterior até reiniciar o DBine.",
+    "duckdbRepositoryHelp": "De onde as instâncias do DuckDB do próprio DBine baixam suas extensões (resultados salvos, comparação de dados, DataFrame SQL, exportação para Python) e as conexões DuckDB e de arquivos que não têm um próprio: um endereço http(s) ou uma pasta com seu caminho completo. Vazio: o do DuckDB. Vale para as que forem abertas a partir de agora; as já abertas continuam com o anterior até reiniciar o DBine.",
     "duckdbRepositoryInvalid": "Precisa ser um endereço http:// ou https://, ou uma pasta com seu caminho completo.",
     "vim": "Modo Vim no editor",
     "vimHelp": "Teclas do Vim (NORMAL, INSERT, VISUAL) nos editores de consultas, arquivos e rotinas. A linha de status do editor mostra o modo e :w salva.",

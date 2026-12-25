@@ -95,7 +95,10 @@ DuckDB's own repository, `http://extensions.duckdb.org`.
   `spatial` and `excel` for [DataFrame SQL cells](notebooks.md#reading-local-files)
   and the notebook's spatial functions, and the `INSTALL` lines of a
   [notebook exported as Python](notebooks.md#export-as-a-python-notebook).
-  It doesn't apply to your DuckDB connections, which are set separately.
+  A DuckDB or data-file connection without an "Extension repository" of
+  its own (Advanced tab) uses this one too, when it connects and when
+  "Test connection" runs; one set on the connection wins. DBine Enterprise
+  connections keep what the company's console sets.
 - **How:** before any `LOAD` or `INSTALL`, the instance runs
   `SET custom_extension_repository = '…'` and
   `SET autoinstall_extension_repository = '…'`. An extension already on disk

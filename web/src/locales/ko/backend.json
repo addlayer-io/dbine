@@ -23428,7 +23428,7 @@
   "«{0}» no son nombres que se puedan escribir sin comillas: escribí la sentencia a mano": "\"{0}\"은(는) 따옴표 없이 쓸 수 있는 이름이 아닙니다: 문을 직접 작성하세요",
   "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": "변수에 닫는 중괄호가 없습니다. 변수는 $와 중괄호로 감싼 이름으로 씁니다",
   "Se cortó la conexión con el servidor. La sesión tenía una configuración al conectar: se abre una nueva que la vuelve a aplicar. Volvé a ejecutar.": "서버와의 연결이 끊어졌습니다. 이 세션에는 연결 시 설정이 있었습니다. 설정을 다시 적용하는 새 세션을 엽니다. 다시 실행하세요.",
-  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.": "DuckDB가 확장을 내려받는 위치(INSTALL, 연결 시 설정의 것 포함): http:// 또는 https:// 주소, 또는 전체 경로의 폴더. 비워 두면 DuckDB 저장소를 사용합니다.",
+  "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el de Configuración › General o, si ahí no hay ninguno, el de DuckDB.": "DuckDB가 확장을 내려받는 위치(INSTALL, 연결 시 설정의 것 포함): http:// 또는 https:// 주소, 또는 전체 경로의 폴더. 비워 두면 설정 › 일반의 저장소를, 거기에도 없으면 DuckDB 저장소를 사용합니다.",
   "El repositorio de extensiones tiene que ser una dirección http:// o https://, o una carpeta con su ruta completa.": "확장 저장소는 http:// 또는 https:// 주소이거나 전체 경로의 폴더여야 합니다.",
   "El servidor rechazó el token o la contraseña": "서버가 토큰 또는 비밀번호를 거부했습니다",
   "No responde el servidor": "서버가 응답하지 않습니다",

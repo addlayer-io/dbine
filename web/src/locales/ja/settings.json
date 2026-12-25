@@ -26,7 +26,7 @@
     "clearResultsOk": "削除",
     "clearResultsDone": "保存した結果を削除しました。",
     "duckdbRepository": "DuckDB 拡張機能リポジトリ",
-    "duckdbRepositoryHelp": "DBine 自身の DuckDB インスタンスが拡張機能をダウンロードする場所（保存済みの結果、データ比較、DataFrame SQL、Python へのエクスポート）：http(s) アドレス、またはフルパスで指定したフォルダー。空欄：DuckDB 公式のリポジトリ。今後開くインスタンスに適用されます。すでに開いているものは DBine を再起動するまで以前の設定のままです。",
+    "duckdbRepositoryHelp": "DBine 自身の DuckDB インスタンスが拡張機能をダウンロードする場所（保存済みの結果、データ比較、DataFrame SQL、Python へのエクスポート）、および独自のリポジトリを持たない DuckDB 接続とファイル接続：http(s) アドレス、またはフルパスで指定したフォルダー。空欄：DuckDB 公式のリポジトリ。今後開くインスタンスに適用されます。すでに開いているものは DBine を再起動するまで以前の設定のままです。",
     "duckdbRepositoryInvalid": "http:// または https:// のアドレスか、フルパスで指定したフォルダーにしてください。",
     "vim": "エディターの Vim モード",
     "vimHelp": "クエリ、ファイル、ルーチンのエディターで Vim のキー(NORMAL、INSERT、VISUAL)を使います。エディターのステータス行にモードが表示され、:w で保存します。",

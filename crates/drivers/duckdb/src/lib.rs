@@ -65,7 +65,8 @@ fn extension_repository_field() -> Field {
     .placeholder("https://extensions.example.com")
     .help(
         "De dónde descarga DuckDB las extensiones (INSTALL, también las de la configuración al conectar): \
-         una dirección http:// o https://, o una carpeta con su ruta completa. Vacío: el repositorio de DuckDB.",
+         una dirección http:// o https://, o una carpeta con su ruta completa. \
+         Vacío: el de Configuración › General o, si ahí no hay ninguno, el de DuckDB.",
     )
     .advanced()
 }

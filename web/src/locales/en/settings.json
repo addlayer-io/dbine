@@ -26,7 +26,7 @@
     "clearResultsOk": "Clear",
     "clearResultsDone": "Saved results cleared.",
     "duckdbRepository": "DuckDB extension repository",
-    "duckdbRepositoryHelp": "Where DBine's own DuckDB instances download their extensions from (saved results, data compare, DataFrame SQL, Python export): an http(s) address or a folder with its full path. Empty: DuckDB's own. Applies to instances opened from now on; those already open keep the previous one until DBine restarts.",
+    "duckdbRepositoryHelp": "Where DBine's own DuckDB instances download their extensions from (saved results, data compare, DataFrame SQL, Python export) and DuckDB and data-file connections that don't have one of their own: an http(s) address or a folder with its full path. Empty: DuckDB's own. Applies to instances opened from now on; those already open keep the previous one until DBine restarts.",
     "duckdbRepositoryInvalid": "It must be an http:// or https:// address, or a folder with its full path.",
     "vim": "Vim mode in the editor",
     "vimHelp": "Vim keys (NORMAL, INSERT, VISUAL) in the query, file and routine editors. The editor's status line shows the mode and :w saves.",
