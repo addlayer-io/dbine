@@ -175,8 +175,10 @@ nothing. The update itself is not affected:
   the app makes up the first time and keeps in its local settings
   (`local.install_id`, which the cloud backup doesn't carry). The id goes only
   in the path of the request to `update.dbine.com`; the redirect to GitHub
-  doesn't carry it, and the service stores a hash of it, not the number. It
-  holds no hardware identifier, no name and no data from your databases.
+  doesn't carry it, and the service stores a hash of it, not the number. The
+  operating system's version and the UI language go in the same address (a
+  query, not headers, for the same reason). It holds no hardware identifier,
+  no name and no data from your databases.
   The service also forwards each machine's first check of the day to Aptabase
   as a launch (version, system, architecture, country and the machine's hashed
   code; never the install id), so AddLayer's dashboard there keeps counting

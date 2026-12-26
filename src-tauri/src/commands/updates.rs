@@ -66,7 +66,7 @@ const AUTO_UPDATE_ENV: &str = "DBINE_AUTO_UPDATE";
 /// plugin fills in the platform, the architecture and the running version).
 /// The address in `tauri.conf.json` is the same without the id.
 const ENDPOINT_WITH_ID: &str =
-    "https://update.dbine.com/{{target}}/{{arch}}/{{current_version}}/{id}/latest.json";
+    "https://update.dbine.com/{{target}}/{{arch}}/{{current_version}}/{id}/latest.json?v={v}&l={l}";
 /// The setting that turns the installation id off (`false`); on by default.
 const INSTALL_ID_SETTING: &str = "updates.sendInstallId";
 /// This machine's id: random, made once, kept only here (the `local.` prefix
@@ -189,7 +189,7 @@ pub async fn check_for_update(
     window: WebviewWindow,
     args: CheckForUpdateArgs,
 ) -> CommandResult<UpdateInfo> {
-    let mut info = check(window, args.manual, args.periodic).await?;
+    let mut info = check(window, args.manual, args.periodic, args.lang.as_deref()).await?;
     // The notes are read only where they're shown: not for an update that
     // downloads silently in the background.
     let shown = args.manual || !info.auto;
@@ -269,7 +269,12 @@ fn ready_or(
     }
 }
 
-async fn check(window: WebviewWindow, manual: bool, periodic: bool) -> CommandResult<UpdateInfo> {
+async fn check(
+    window: WebviewWindow,
+    manual: bool,
+    periodic: bool,
+    lang: Option<&str>,
+) -> CommandResult<UpdateInfo> {
     let app = window.app_handle().clone();
     let me = window.label().to_string();
     let current = app.package_info().version.to_string();
@@ -312,7 +317,7 @@ async fn check(window: WebviewWindow, manual: bool, periodic: bool) -> CommandRe
     if let Some(reason) = self_update_block(&app) {
         return github_check(&current, reason).await;
     }
-    let updater = match build_updater(&app) {
+    let updater = match build_updater(&app, lang) {
         Ok(u) => u,
         Err(e) => {
             tracing::warn!("updater unavailable: {e}");
@@ -457,6 +462,43 @@ fn install_id_off(
         || lower(telemetry).is_some_and(|v| matches!(v.as_str(), "0" | "false" | "off" | "no"))
 }
 
+/// The operating system's version as the update service takes it (letters,
+/// digits, dots, dashes and underscores; a space becomes a dash).
+fn clean_os_version(v: &str) -> String {
+    v.chars()
+        .map(|c| if c == ' ' { '-' } else { c })
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .take(32)
+        .collect()
+}
+
+/// The UI language (`es`, `pt-BR`) as the update service takes it, or empty.
+fn clean_lang(lang: Option<&str>) -> String {
+    let lang = lang.unwrap_or_default();
+    let mut parts = lang.splitn(2, '-');
+    let a = parts.next().unwrap_or_default();
+    let ok = a.len() == 2
+        && a.bytes().all(|b| b.is_ascii_lowercase())
+        && parts.next().is_none_or(|b| {
+            (2..=4).contains(&b.len()) && b.bytes().all(|c| c.is_ascii_alphabetic())
+        });
+    if ok {
+        lang.to_string()
+    } else {
+        String::new()
+    }
+}
+
+/// The address of the update check for this machine: its id in the path, and
+/// the system version and UI language in the query (not headers: a redirect
+/// would carry those to GitHub, and the service's redirect has no query).
+fn endpoint_with_id(id: &str, os_version: &str, lang: Option<&str>) -> String {
+    ENDPOINT_WITH_ID
+        .replace("{id}", id)
+        .replace("{v}", &clean_os_version(os_version))
+        .replace("{l}", &clean_lang(lang))
+}
+
 /// A new random id: 32 lowercase hex.
 fn new_install_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
@@ -497,6 +539,7 @@ fn install_id(app: &AppHandle) -> Option<String> {
 
 fn build_updater(
     app: &AppHandle,
+    lang: Option<&str>,
 ) -> Result<tauri_plugin_updater::Updater, tauri_plugin_updater::Error> {
     let cleanup = app.clone();
     #[allow(unused_mut)]
@@ -517,7 +560,7 @@ fn build_updater(
     // The installation's id goes in the path to AddLayer's update service, which
     // counts machines with it; the redirect to GitHub doesn't carry it.
     if let Some(id) = install_id(app) {
-        let url = ENDPOINT_WITH_ID.replace("{id}", &id);
+        let url = endpoint_with_id(&id, crate::commands::feedback::os().1, lang);
         let url = url.parse().map_err(tauri_plugin_updater::Error::UrlParse)?;
         builder = builder.endpoints(vec![url])?;
     }
@@ -1823,8 +1866,25 @@ mod install_id_tests {
         let conf: serde_json::Value =
             serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
         let plain = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
-        let with = ENDPOINT_WITH_ID.replace("{id}", &"ab".repeat(16));
-        assert_eq!(with.replace(&format!("/{}", "ab".repeat(16)), ""), plain);
+        let with = endpoint_with_id(&"ab".repeat(16), "26.0", Some("es"));
+        let bare = with.replace(&format!("/{}", "ab".repeat(16)), "");
+        assert_eq!(bare.split('?').next().unwrap(), plain);
+        assert!(with.ends_with("/latest.json?v=26.0&l=es"), "{with}");
         assert!(with.parse::<reqwest::Url>().is_ok());
+    }
+
+    #[test]
+    fn the_system_version_and_language_are_cleaned_for_the_address() {
+        assert_eq!(clean_os_version("ubuntu 24.04"), "ubuntu-24.04");
+        assert_eq!(clean_os_version("10.0.26100"), "10.0.26100");
+        assert_eq!(clean_os_version("a&b=c/d?e#f"), "abcdef");
+        assert_eq!(clean_os_version(&"9".repeat(80)).len(), 32);
+        assert_eq!(clean_lang(Some("pt-BR")), "pt-BR");
+        assert_eq!(clean_lang(Some("es")), "es");
+        assert_eq!(clean_lang(Some("es&x=1")), "");
+        assert_eq!(clean_lang(Some("EN")), "");
+        assert_eq!(clean_lang(None), "");
+        let url = endpoint_with_id(&"ab".repeat(16), "x&y", Some("e s"));
+        assert!(url.ends_with("latest.json?v=xy&l="), "{url}");
     }
 }
