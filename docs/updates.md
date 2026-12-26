@@ -177,6 +177,10 @@ nothing. The update itself is not affected:
   in the path of the request to `update.dbine.com`; the redirect to GitHub
   doesn't carry it, and the service stores a hash of it, not the number. It
   holds no hardware identifier, no name and no data from your databases.
+  The service also forwards each machine's first check of the day to Aptabase
+  as a launch (version, system, architecture, country and the machine's hashed
+  code; never the install id), so AddLayer's dashboard there keeps counting
+  daily users.
   **Settings › General › Count this installation in update checks** (setting
   `updates.sendInstallId`), `DO_NOT_TRACK=1` or `DBINE_TELEMETRY=0` stop the
   id from being sent: the service then counts that check by a hash of the
