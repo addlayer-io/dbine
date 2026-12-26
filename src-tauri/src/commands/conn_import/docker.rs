@@ -206,13 +206,8 @@ mod tests {
             .collect();
         for c in &test {
             println!(
-                "{} -> {} {}:{} user={:?} password={}",
-                c.name,
-                c.config.driver,
-                c.config.host,
-                c.config.port,
-                c.config.username,
-                c.config.password.is_some()
+                "{} -> {} {}:{}",
+                c.name, c.config.driver, c.config.host, c.config.port
             );
         }
         assert!(
