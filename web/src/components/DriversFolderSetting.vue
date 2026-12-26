@@ -2,15 +2,16 @@
 import { onMounted, ref } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import { useI18n } from 'vue-i18n';
+import { useTranslation } from 'i18next-vue';
 import { ElMessage } from 'element-plus';
+import { errorMessage } from '../api/client';
 
 // Settings › General: the folder with the drivers' executables, for a machine
 // without internet (docs/on-demand-drivers.md › Offline). With it DBine
 // downloads and updates nothing. Kept on this machine only: it isn't part of
 // the preferences that sync.
 
-const { t } = useI18n();
+const { t } = useTranslation();
 const folder = ref('');
 
 onMounted(async () => {
@@ -22,7 +23,7 @@ async function save(path: string | null) {
     await invoke('set_drivers_dir', { path });
     folder.value = path ?? '';
   } catch (e) {
-    ElMessage.error(String((e as { message?: string })?.message ?? e));
+    ElMessage.error(errorMessage(e));
   }
 }
 
