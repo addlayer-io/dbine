@@ -27,7 +27,9 @@
   "settings": {
     "installed": "Versi terpasang: {{version}}",
     "help": "DBine memeriksa versi baru saat dibuka dan setiap 6 jam, mengunduhnya sendiri, lalu memasangnya saat DBine dimulai ulang atau ditutup.",
-    "check": "Periksa pembaruan"
+    "check": "Periksa pembaruan",
+    "installId": "Hitung instalasi ini dalam pemeriksaan pembaruan",
+    "installIdHelp": "Saat memeriksa pembaruan, DBine mengirim angka acak ke AddLayer, yang disimpan hanya di komputer ini, untuk menghitung jumlah instalasi yang digunakan. Angka itu tidak memuat apa pun tentang basis data, koneksi, atau kueri Anda. Jika dimatikan, penghitungan dilakukan berdasarkan alamat jaringan, secara perkiraan."
   },
   "status": {
     "restart": "Mulai ulang untuk memperbarui",

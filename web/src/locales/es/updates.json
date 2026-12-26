@@ -27,7 +27,9 @@
   "settings": {
     "installed": "Versión instalada: {{version}}",
     "help": "DBine busca versiones nuevas al abrirse y cada 6 horas, las descarga sola y las instala cuando la reiniciás o la cerrás.",
-    "check": "Buscar actualizaciones"
+    "check": "Buscar actualizaciones",
+    "installId": "Contar esta instalación en las actualizaciones",
+    "installIdHelp": "Al buscar actualizaciones DBine manda a AddLayer un número al azar, guardado solo en esta computadora, para contar cuántas instalaciones se usan. No incluye nada de tus bases, conexiones ni consultas. Apagado, se cuenta por la dirección de red, de forma aproximada."
   },
   "status": {
     "restart": "Reiniciar para actualizar",

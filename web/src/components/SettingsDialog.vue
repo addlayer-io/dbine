@@ -247,6 +247,11 @@ const groupBySchema = computed({
   get: () => settings.get<boolean>('explorer.groupBySchema', true),
   set: (v) => settings.set('explorer.groupBySchema', v),
 });
+/** The installation's id in the update check (`updates.sendInstallId`): on unless `false`. */
+const sendInstallId = computed({
+  get: () => settings.get<boolean | null>('updates.sendInstallId', null) !== false,
+  set: (v) => settings.set('updates.sendInstallId', v),
+});
 /** Look for databases in local containers at startup (DockerSuggestion). */
 const dockerDetect = computed({
   get: () => settings.get<boolean>(DOCKER_AUTO, true),
@@ -715,6 +720,10 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div class="st-row">
           <div><strong>{{ $t('settings:general.dockerDetect') }}</strong><span>{{ $t('settings:general.dockerDetectHelp') }}</span></div>
           <el-switch v-model="dockerDetect" />
+        </div>
+        <div class="st-row">
+          <div><strong>{{ $t('updates:settings.installId') }}</strong><span>{{ $t('updates:settings.installIdHelp') }}</span></div>
+          <el-switch v-model="sendInstallId" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('updates:settings.installed', { version: appVersion || '…' }) }}</strong><span>{{ $t('updates:settings.help') }}</span></div>

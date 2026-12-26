@@ -170,10 +170,19 @@ nothing. The update itself is not affected:
   themselves, at most once per period.
 - DBine sends no usage data of its own. The only request to an AddLayer
   server is this update check, and it's the update service that counts the
-  checks: it keeps a count per day, version, operating system and country, and
-  doesn't store IP addresses. The check itself has no switch in DBine (it
-  is how the app learns of a security fix); blocking `update.dbine.com` on the
-  network leaves the check to the GitHub fallback, and the Flathub build
+  checks: per day, one row per machine with the version, operating system,
+  architecture and country. The machine is told apart by a random id (32 hex)
+  the app makes up the first time and keeps in its local settings
+  (`local.install_id`, which the cloud backup doesn't carry). The id goes only
+  in the path of the request to `update.dbine.com`; the redirect to GitHub
+  doesn't carry it, and the service stores a hash of it, not the number. It
+  holds no hardware identifier, no name and no data from your databases.
+  **Settings › General › Count this installation in update checks** (setting
+  `updates.sendInstallId`), `DO_NOT_TRACK=1` or `DBINE_TELEMETRY=0` stop the
+  id from being sent: the service then counts that check by a hash of the
+  address and the day, approximately. The check itself has no switch in DBine
+  (it is how the app learns of a security fix); blocking `update.dbine.com` on
+  the network leaves the check to the GitHub fallback, and the Flathub build
   doesn't check at all.
 
 ### Commands
