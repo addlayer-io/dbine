@@ -247,11 +247,6 @@ const groupBySchema = computed({
   get: () => settings.get<boolean>('explorer.groupBySchema', true),
   set: (v) => settings.set('explorer.groupBySchema', v),
 });
-/** The installation's id in the update check (`updates.sendInstallId`): on unless `false`. */
-const sendInstallId = computed({
-  get: () => settings.get<boolean | null>('updates.sendInstallId', null) !== false,
-  set: (v) => settings.set('updates.sendInstallId', v),
-});
 /** Look for databases in local containers at startup (DockerSuggestion). */
 const dockerDetect = computed({
   get: () => settings.get<boolean>(DOCKER_AUTO, true),
@@ -720,125 +715,6 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div class="st-row">
           <div><strong>{{ $t('settings:general.dockerDetect') }}</strong><span>{{ $t('settings:general.dockerDetectHelp') }}</span></div>
           <el-switch v-model="dockerDetect" />
-        </div>
-        <div class="st-row">
-          <div><strong>{{ $t('updates:settings.installId') }}</strong><span>{{ $t('updates:settings.installIdHelp') }}</span></div>
-          <el-switch v-model="sendInstallId" />
-        </div>
-        <div class="st-row">
-          <div><strong>{{ $t('updates:settings.installed', { version: appVersion || '…' }) }}</strong><span>{{ $t('updates:settings.help') }}</span></div>
-          <el-button :loading="checkingForUpdate" @click="checkForUpdateNow">{{ $t('updates:settings.check') }}</el-button>
-        </div>
-        <CliCommandSetting />
-      </section>
-
-      <!-- The AI: models and providers, approvals, instructions (docs/ai-assistant.md) -->
-      <section v-else-if="section === 'ai'" class="st-body">
-        <h3>{{ $t('ai:contexts.settingsNav') }}</h3>
-        <AiProvidersSettings />
-        <AiApprovalSetting />
-        <p class="st-ai-note">{{ $t('ai:contexts.globalHelp') }}</p>
-        <el-input
-          :model-value="globalInstructions"
-          type="textarea"
-          :rows="12"
-          :placeholder="$t('ai:contexts.globalPlaceholder')"
-          @update:model-value="onGlobalInstructions"
-          @blur="saveGlobalInstructions"
-        />
-        <p class="st-ai-note">{{ $t('ai:contexts.guidance') }}</p>
-        <p class="st-ai-note">{{ $t('ai:contexts.sharing') }}</p>
-      </section>
-
-      <!-- The local MCP server (docs/mcp.md) -->
-      <section v-else-if="section === 'mcp'" class="st-body">
-        <McpSettings />
-      </section>
-
-      <!-- The phone app (docs/mobile-companion.md) -->
-      <section v-else-if="section === 'devices'" class="st-body">
-        <DevicesSettings />
-      </section>
-
-      <!-- Secret-manager accounts of this computer (docs/secret-sources.md) -->
-      <section v-else-if="section === 'secrets'" class="st-body">
-        <SecretAccountsSettings />
-      </section>
-
-      <!-- SSH tunnel profiles (docs/ssh-tunnels.md, "Profiles") -->
-      <section v-else-if="section === 'sshProfiles'" class="st-body">
-        <SshProfilesSettings />
-      </section>
-
-      <!-- The lineage's internal connections (components/LineageSourcesSettings.vue) -->
-      <section v-else-if="section === 'lineageSources'" class="st-body">
-        <LineageSourcesSettings />
-      </section>
-
-      <!-- The mail server of the scheduled tasks -->
-      <section v-else-if="section === 'mail'" class="st-body">
-        <MailSettings />
-      </section>
-
-      <!-- The results' map view: base map and online tiles (composables/mapTiles.ts) -->
-      <section v-else-if="section === 'maps'" class="st-body">
-        <MapSettings />
-      </section>
-
-      <!-- Notebooks: how much of each result the file keeps (docs/notebooks.md) -->
-      <section v-else-if="section === 'notebooks'" class="st-body">
-        <NotebookSettings />
-      </section>
-
-      <!-- DBine's own logs, for support (docs/troubleshooting.md) -->
-      <section v-else-if="section === 'logs'" class="st-body">
-        <LogSettings />
-      </section>
-
-      <!-- The query editor's linter -->
-      <section v-else-if="section === 'lint'" class="st-body">
-        <LintSettings />
-      </section>
-
-      <!-- The query editor's formatter profiles -->
-      <section v-else-if="section === 'format'" class="st-body">
-        <FormatSettings />
-      </section>
-
-      <!-- Keyboard shortcuts (composables/commands.ts) -->
-      <section v-else-if="section === 'shortcuts'" class="st-body">
-        <ShortcutSettings />
-      </section>
-
-      <!-- The query editor's snippets -->
-      <section v-else-if="section === 'snippets'" class="st-body">
-        <SnippetSettings />
-      </section>
-
-      <!-- Downloadable drivers -->
-      <section v-else-if="section === 'drivers' && driverPackages" class="st-body">
-        <h3>{{ $t('settings:nav.drivers') }}</h3>
-        <DriversSettings :packages="driverPackages" @changed="loadDrivers" />
-      </section>
-
-      <!-- Sync -->
-      <section v-else class="st-body">
-        <h3>{{ $t('settings:sync.heading') }}</h3>
-        <p class="st-muted">{{ $t('settings:sync.intro') }}</p>
-
-        <div v-if="cfg?.enabled" class="st-secure-line">
-          <el-icon><ei-lock /></el-icon>
-          {{ $t('settings:sync.secureLine') }}
-        </div>
-        <div v-else class="st-secure">
-          <el-icon :size="22" class="st-secure-icon"><ei-lock /></el-icon>
-          <div>
-            <strong>{{ $t('settings:sync.secureTitle') }}</strong>
-            <p>
-              {{ $t('settings:sync.secureBody') }}
-              <b>{{ $t('settings:sync.secureWarning') }}</b>
-            </p>
-          </div>
         </div>
 
         <!-- 1. Where -->
