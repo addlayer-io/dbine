@@ -27,9 +27,7 @@
   "settings": {
     "installed": "Installierte Version: {{version}}",
     "help": "DBine sucht beim Öffnen und alle 6 Stunden nach neuen Versionen, lädt sie selbstständig herunter und installiert sie, wenn Sie DBine neu starten oder schließen.",
-    "check": "Nach Updates suchen",
-    "installId": "Diese Installation bei der Update-Suche mitzählen",
-    "installIdHelp": "Bei der Update-Suche sendet DBine eine Zufallszahl an AddLayer, die nur auf diesem Computer gespeichert wird, um zu zählen, wie viele Installationen im Einsatz sind. Sie enthält nichts zu Ihren Datenbanken, Verbindungen oder Abfragen. Ist die Option aus, wird ungefähr anhand der Netzwerkadresse gezählt."
+    "check": "Nach Updates suchen"
   },
   "status": {
     "restart": "Neu starten zum Aktualisieren",

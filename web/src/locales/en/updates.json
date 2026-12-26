@@ -27,9 +27,7 @@
   "settings": {
     "installed": "Installed version: {{version}}",
     "help": "DBine checks for new versions when it opens and every 6 hours, downloads them by itself and installs them when you restart or close it.",
-    "check": "Check for updates",
-    "installId": "Count this installation in update checks",
-    "installIdHelp": "When it looks for updates DBine sends AddLayer a random number, kept only on this computer, to count how many installations are in use. It includes nothing about your databases, connections or queries. Off, it is counted by network address, approximately."
+    "check": "Check for updates"
   },
   "status": {
     "restart": "Restart to update",

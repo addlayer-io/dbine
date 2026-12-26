@@ -168,26 +168,12 @@ nothing. The update itself is not affected:
   package, so it installs once. The installable builds read only
   `latest.json`: the GitHub API is asked only by the builds that can't update
   themselves, at most once per period.
-- DBine sends no usage data of its own. The only request to an AddLayer
-  server is this update check, and it's the update service that counts the
-  checks: per day, one row per machine with the version, operating system,
-  architecture and country. The machine is told apart by a random id (32 hex)
-  the app makes up the first time and keeps in its local settings
-  (`local.install_id`, which the cloud backup doesn't carry). The id goes only
-  in the path of the request to `update.dbine.com`; the redirect to GitHub
-  doesn't carry it, and the service stores a hash of it, not the number. It
-  holds no hardware identifier, no name and no data from your databases.
-  The service also forwards each machine's first check of the day to Aptabase
-  as a launch (version, system, architecture, country and the machine's hashed
-  code; never the install id), so AddLayer's dashboard there keeps counting
-  daily users.
-  **Settings › General › Count this installation in update checks** (setting
-  `updates.sendInstallId`), `DO_NOT_TRACK=1` or `DBINE_TELEMETRY=0` stop the
-  id from being sent: the service then counts that check by a hash of the
-  address and the day, approximately. The check itself has no switch in DBine
-  (it is how the app learns of a security fix); blocking `update.dbine.com` on
-  the network leaves the check to the GitHub fallback, and the Flathub build
-  doesn't check at all.
+- DBine sends no usage data of its own. The check is a request to
+  `update.dbine.com`, which answers with a redirect to the release's
+  `latest.json` on GitHub. The check itself has no switch in DBine (it is how
+  the app learns of a security fix); blocking `update.dbine.com` on the network
+  leaves the check to the GitHub fallback, and the Flathub build doesn't check
+  at all.
 
 ### Commands
 
