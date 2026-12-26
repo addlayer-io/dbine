@@ -9,9 +9,9 @@
 //! of this repository's issue forms (the web side can't open arbitrary links
 //! through this).
 
-use std::sync::OnceLock;
 use crate::error::{CommandError, CommandResult};
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 const NEW_ISSUE: &str = "https://github.com/addlayer-io/dbine/issues/new?template=";
 const TEMPLATES: &[&str] = &[
