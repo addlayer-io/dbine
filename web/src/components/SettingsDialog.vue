@@ -1005,6 +1005,8 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
 .st-ai-note { margin: 8px 0; font-size: 12px; color: var(--nm-text-dim); }
 .st-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--nm-border); }
 .st-row > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+/* The number fields keep their width: with a long label (Portuguese, German) the rule above shrank them until the digits were cut. */
+.st-row > .el-input-number { display: inline-flex; flex-direction: row; flex: 0 0 auto; width: 150px; gap: 0; }
 .st-row strong { font-size: 13px; color: var(--nm-text-strong); font-weight: 500; }
 .st-row span { font-size: 12px; color: var(--nm-text-dim); }
 .st-row span.st-warn { display: block; margin-top: 4px; color: var(--nm-warn-fg); }
