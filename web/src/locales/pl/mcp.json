@@ -200,8 +200,7 @@
     "action": {
       "create": "Zostanie utworzony {{path}} z tą zawartością:",
       "add": "To zostanie dodane do {{path}}. Reszta pliku się nie zmienia, a poprzednia wersja zostaje obok, z .bak na końcu nazwy.",
-      "update": "Wpis „dbine” w {{path}} zostanie zastąpiony tym. Reszta pliku się nie zmienia, a poprzednia wersja zostaje obok, z .bak na końcu nazwy.",
-      "command": "DBine uruchomi to polecenie Claude Code, które zapisze go w konfiguracji użytkownika ({{path}}):"
+      "update": "Wpis „dbine” w {{path}} zostanie zastąpiony tym. Reszta pliku się nie zmienia, a poprzednia wersja zostaje obok, z .bak na końcu nazwy."
     },
     "newClient": "Zostanie utworzony klient „{{name}}” z własnym tokenem.",
     "reuse": "Używa tokenu „{{name}}”.",

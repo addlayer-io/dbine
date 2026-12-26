@@ -192,8 +192,7 @@
     "action": {
       "create": "{{path}} est créé avec ceci :",
       "add": "Ceci est ajouté à {{path}}. Le reste du fichier ne change pas et la version précédente reste à côté, avec .bak à la fin de son nom.",
-      "update": "L'entrée « dbine » de {{path}} est remplacée par ceci. Le reste du fichier ne change pas et la version précédente reste à côté, avec .bak à la fin de son nom.",
-      "command": "DBine exécute cette commande de Claude Code, qui l'enregistre dans sa configuration utilisateur ({{path}}) :"
+      "update": "L'entrée « dbine » de {{path}} est remplacée par ceci. Le reste du fichier ne change pas et la version précédente reste à côté, avec .bak à la fin de son nom."
     },
     "newClient": "Un client « {{name}} » est créé, avec son propre jeton.",
     "reuse": "Il utilise le jeton de « {{name}} ».",

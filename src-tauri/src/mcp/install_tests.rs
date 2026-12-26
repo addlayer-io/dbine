@@ -425,7 +425,7 @@ fn install_creates_a_client_once_and_refuses_bad_files() {
     let inner = &rt.inner;
     std::fs::create_dir_all(h.places.home.join(".cursor")).unwrap();
     // No token: a new client named after the app.
-    let pv = preview(inner, &h.places, Target::Cursor, URL, None, false).unwrap();
+    let pv = preview(inner, &h.places, Target::Cursor, URL, None).unwrap();
     assert_eq!(pv.action, "create");
     assert_eq!(pv.new_client.as_deref(), Some("Cursor"));
     assert!(pv.content.contains("dbine_…") && pv.content.contains(URL));
@@ -442,7 +442,7 @@ fn install_creates_a_client_once_and_refuses_bad_files() {
     );
     // Again (the port changed): the file's token is kept, no new client.
     let other = "http://127.0.0.1:30000/mcp";
-    let pv = preview(inner, &h.places, Target::Cursor, other, None, false).unwrap();
+    let pv = preview(inner, &h.places, Target::Cursor, other, None).unwrap();
     assert_eq!(
         (pv.action, pv.new_client.as_deref(), pv.client.as_deref()),
         ("update", None, Some("Cursor"))
@@ -493,7 +493,7 @@ fn install_creates_a_client_once_and_refuses_bad_files() {
     std::fs::write(&desktop, "{ nope").unwrap();
     let before = load_clients(&inner.state).len();
     assert!(install_file(inner, &h.places, Target::ClaudeDesktop, URL, None).is_err());
-    assert!(preview(inner, &h.places, Target::ClaudeDesktop, URL, None, false).is_err());
+    assert!(preview(inner, &h.places, Target::ClaudeDesktop, URL, None).is_err());
     assert_eq!(std::fs::read_to_string(&desktop).unwrap(), "{ nope");
     assert!(!desktop
         .with_file_name("claude_desktop_config.json.bak")
@@ -510,54 +510,24 @@ fn install_creates_a_client_once_and_refuses_bad_files() {
     );
 }
 
-/// Claude Code through its CLI: a stand-in `claude` that records its
-/// arguments.
-#[cfg(unix)]
-#[tokio::test]
-async fn install_with_claude_codes_cli() {
-    use std::os::unix::fs::PermissionsExt;
-    let h = home("cli");
+/// Claude Code is set up by writing its file, never by running `claude mcp
+/// add`: that would put the token in the process arguments, which other
+/// users of the machine can read.
+#[test]
+fn claude_code_is_installed_through_its_file() {
+    let h = home("claude-file");
     let rt = runtime();
-    let log = h.dir.join("calls.txt");
-    let bin = h.dir.join("claude");
-    std::fs::write(
-        &bin,
-        format!(
-            "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\" >> '{}'; done\necho -- >> '{}'\n[ \"$2\" = remove ] && exit 1\nexit 0\n",
-            log.display(),
-            log.display()
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let cli = Cli { bin, path: None };
-    let created = install_cli(&rt.inner, &h.places, &cli, URL, None)
-        .await
-        .unwrap();
+    let created = install_file(&rt.inner, &h.places, Target::Claude, URL, None).unwrap();
     assert_eq!(created.as_deref(), Some("Claude Code"));
-    let calls = std::fs::read_to_string(&log).unwrap();
-    let calls: Vec<Vec<&str>> = calls
-        .split("--\n")
-        .filter(|c| !c.is_empty())
-        .map(|c| c.lines().collect())
-        .collect();
-    assert_eq!(calls[0], ["mcp", "remove", "--scope", "user", "dbine"]);
-    assert_eq!(
-        &calls[1][..8],
-        [
-            "mcp",
-            "add",
-            "--scope",
-            "user",
-            "--transport",
-            "http",
-            "dbine",
-            URL
-        ]
-    );
-    assert_eq!(calls[1][8], "--header");
-    let token = calls[1][9].strip_prefix("Authorization: Bearer ").unwrap();
+    let path = h.places.file(Target::Claude);
+    let v = json_of(&std::fs::read_to_string(&path).unwrap());
+    let entry = &v["mcpServers"]["dbine"];
+    assert_eq!(entry["type"], "http");
+    assert_eq!(entry["url"], URL);
+    let auth = entry["headers"]["Authorization"].as_str().unwrap();
+    let token = auth.strip_prefix("Bearer ").unwrap();
     assert_eq!(owner(&rt.inner, token).as_deref(), Some("Claude Code"));
-    // A failing remove is an error to the caller (who checks the file).
-    assert!(remove_cli(&cli).await.is_err());
+    #[cfg(unix)]
+    assert_eq!(mode(&path) & 0o077, 0, "only its owner reads the file");
+    assert!(remove_file(&h.places, Target::Claude).unwrap());
 }

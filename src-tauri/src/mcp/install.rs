@@ -573,8 +573,6 @@ pub struct SetupPreview {
     pub action: &'static str,
     /// The entry as it will be written, with the token cut.
     pub content: String,
-    /// The command DBine runs instead of editing the file (Claude Code).
-    pub command: Option<String>,
     /// A new DBine client with this name is created for it.
     pub new_client: Option<String>,
     /// The token's owner when one is reused or given.
@@ -600,31 +598,12 @@ fn shown_entry(t: Target, url: &str, token: &str) -> String {
         .unwrap_or_default()
 }
 
-fn claude_args(url: &str, token: &str) -> Vec<String> {
-    [
-        "mcp",
-        "add",
-        "--scope",
-        "user",
-        "--transport",
-        "http",
-        ENTRY,
-        url,
-        "--header",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .chain([format!("Authorization: {}", bearer(token))])
-    .collect()
-}
-
 pub fn preview(
     inner: &Inner,
     places: &Places,
     t: Target,
     url: &str,
     given: Option<&str>,
-    cli: bool,
 ) -> CommandResult<SetupPreview> {
     let path = places.file(t);
     let text = read(&path).map_err(CommandError::BadRequest)?;
@@ -639,23 +618,11 @@ pub fn preview(
         Token::Given(tk) | Token::Kept(tk) => (masked(&tk), None, owner(inner, &tk)),
         Token::New(name) => ("dbine_…".to_string(), Some(name), None),
     };
-    let command = (t == Target::Claude && cli).then(|| {
-        let mut parts = vec!["claude".to_string()];
-        for a in claude_args(url, &shown) {
-            parts.push(if a.contains(' ') {
-                format!("\"{a}\"")
-            } else {
-                a
-            });
-        }
-        parts.join(" ")
-    });
     Ok(SetupPreview {
         target: t,
         path: path.display().to_string(),
         action,
         content: shown_entry(t, url, &shown),
-        command,
         new_client,
         client,
     })
@@ -711,108 +678,6 @@ pub fn remove_file(places: &Places, t: Target) -> CommandResult<bool> {
         }
         None => Ok(false),
     }
-}
-
-// -- Claude Code's CLI ----------------------------------------------------------------
-
-/// Claude Code's `claude`, and the `PATH` to run it with (an app started
-/// from the desktop doesn't get the terminal's: the login shell's is read).
-pub struct Cli {
-    pub bin: PathBuf,
-    pub path: Option<std::ffi::OsString>,
-}
-
-#[cfg(unix)]
-async fn login_path() -> Option<std::ffi::OsString> {
-    let cmd = crate::secret_sources::exec::shell_command("printf '%s' \"$PATH\"");
-    crate::secret_sources::exec::run(cmd, std::time::Duration::from_secs(10))
-        .await
-        .ok()
-        .filter(|p| !p.is_empty())
-        .map(Into::into)
-}
-
-#[cfg(windows)]
-async fn login_path() -> Option<std::ffi::OsString> {
-    None
-}
-
-pub async fn find_cli(places: &Places) -> Option<Cli> {
-    let shell = login_path().await;
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    for p in [shell.clone(), std::env::var_os("PATH")]
-        .into_iter()
-        .flatten()
-    {
-        dirs.extend(std::env::split_paths(&p));
-    }
-    // Where its installers put it.
-    dirs.push(places.home.join(".claude").join("local"));
-    dirs.push(places.home.join(".local").join("bin"));
-    if cfg!(windows) {
-        dirs.push(places.app_data.join("npm"));
-    } else {
-        dirs.push("/opt/homebrew/bin".into());
-        dirs.push("/usr/local/bin".into());
-    }
-    let names: &[&str] = if cfg!(windows) {
-        &["claude.exe", "claude.cmd"]
-    } else {
-        &["claude"]
-    };
-    let bin = dirs
-        .iter()
-        .flat_map(|d| names.iter().map(move |n| d.join(n)))
-        .find(|p| p.is_file())?;
-    Some(Cli { bin, path: shell })
-}
-
-async fn run_cli(cli: &Cli, args: &[String]) -> Result<String, String> {
-    use crate::secret_sources::exec::{run, Failure};
-    let mut cmd = tokio::process::Command::new(&cli.bin);
-    cmd.args(args);
-    if let Some(p) = &cli.path {
-        cmd.env("PATH", p);
-    }
-    run(cmd, std::time::Duration::from_secs(60))
-        .await
-        .map_err(|f| match f {
-            Failure::Spawn(e) => format!("no se pudo ejecutar claude: {e}"),
-            Failure::Timeout(_) => "claude no terminó a tiempo".into(),
-            Failure::Exit { stderr, .. } => format!("claude falló: {stderr}"),
-            Failure::TooLong | Failure::NotText => "claude falló".into(),
-        })
-}
-
-/// Install with Claude Code's own command (user scope).
-pub async fn install_cli(
-    inner: &Inner,
-    places: &Places,
-    cli: &Cli,
-    url: &str,
-    given: Option<&str>,
-) -> CommandResult<Option<String>> {
-    let (token, created) = resolve(inner, places, Target::Claude, given)?;
-    // `add` refuses a name that exists: the old entry goes first.
-    let _ = run_cli(cli, &remove_args()).await;
-    run_cli(cli, &claude_args(url, &token))
-        .await
-        .map_err(CommandError::BadRequest)?;
-    Ok(created)
-}
-
-fn remove_args() -> Vec<String> {
-    ["mcp", "remove", "--scope", "user", ENTRY]
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
-}
-
-pub async fn remove_cli(cli: &Cli) -> CommandResult<()> {
-    run_cli(cli, &remove_args())
-        .await
-        .map(|_| ())
-        .map_err(CommandError::BadRequest)
 }
 
 #[cfg(test)]

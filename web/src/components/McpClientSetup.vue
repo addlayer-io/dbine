@@ -136,9 +136,8 @@ onMounted(loadSetups);
   <!-- What installing writes, and where: nothing is written before this yes. -->
   <el-dialog :model-value="!!preview" :title="$t('mcp:install.confirmTitle', { app: previewLabel })" width="600px" append-to-body @close="preview = null">
     <template v-if="preview">
-      <p class="mcs-p">{{ $t(`mcp:install.action.${preview.command ? 'command' : preview.action}`, { path: preview.path }) }}</p>
-      <pre v-if="preview.command" class="mcs-pre nm-selectable">{{ preview.command }}</pre>
-      <pre v-else class="mcs-pre nm-selectable">{{ preview.content }}</pre>
+      <p class="mcs-p">{{ $t(`mcp:install.action.${preview.action}`, { path: preview.path }) }}</p>
+      <pre class="mcs-pre nm-selectable">{{ preview.content }}</pre>
       <p v-if="preview.new_client" class="mcs-p">{{ $t('mcp:install.newClient', { name: preview.new_client }) }}</p>
       <p v-else-if="preview.client" class="mcs-p">{{ $t('mcp:install.reuse', { name: preview.client }) }}</p>
       <p class="mcs-p mcs-dim">{{ $t('mcp:install.tokenHidden') }} {{ $t('mcp:install.restart', { app: previewLabel }) }}</p>

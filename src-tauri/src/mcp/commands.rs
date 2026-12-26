@@ -303,16 +303,8 @@ pub async fn mcp_setup_preview(
     args: SetupArgs,
 ) -> CommandResult<SetupPreview> {
     let places = places()?;
-    let cli = args.target == Target::Claude && install::find_cli(&places).await.is_some();
     let url = server_url(load_config(&rt.inner.state).port);
-    install::preview(
-        &rt.inner,
-        &places,
-        args.target,
-        &url,
-        args.token.as_deref(),
-        cli,
-    )
+    install::preview(&rt.inner, &places, args.target, &url, args.token.as_deref())
 }
 
 #[derive(Serialize)]
@@ -332,13 +324,7 @@ pub async fn mcp_install_client(
     let places = places()?;
     let url = server_url(load_config(&rt.inner.state).port);
     let token = args.token.as_deref();
-    let created = match args.target {
-        Target::Claude => match install::find_cli(&places).await {
-            Some(cli) => install::install_cli(&rt.inner, &places, &cli, &url, token).await?,
-            None => install::install_file(&rt.inner, &places, Target::Claude, &url, token)?,
-        },
-        t => install::install_file(&rt.inner, &places, t, &url, token)?,
-    };
+    let created = install::install_file(&rt.inner, &places, args.target, &url, token)?;
     Ok(InstallDone {
         setups: setups(&rt, &places),
         created,
@@ -358,24 +344,6 @@ pub async fn mcp_uninstall_client(
     args: UninstallArgs,
 ) -> CommandResult<Vec<ClientSetup>> {
     let places = places()?;
-    if args.target == Target::Claude {
-        if let Some(cli) = install::find_cli(&places).await {
-            let done = install::remove_cli(&cli).await;
-            let after = setups(&rt, &places);
-            // It fails too when there was nothing to remove.
-            let left = after.iter().any(|s| {
-                s.target == Target::Claude
-                    && matches!(
-                        s.state,
-                        install::SetupState::Installed | install::SetupState::Outdated
-                    )
-            });
-            if left {
-                done?;
-            }
-            return Ok(after);
-        }
-    }
     install::remove_file(&places, args.target)?;
     Ok(setups(&rt, &places))
 }
