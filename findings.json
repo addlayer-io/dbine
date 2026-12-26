@@ -13,7 +13,7 @@
     {
       "source": "osv",
       "date": "2026-12-26",
-      "revision": "9c21f2553281",
+      "revision": "70c8aebb90f3",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 1
@@ -21,7 +21,7 @@
     {
       "source": "trivy",
       "date": "2026-12-26",
-      "revision": "9c21f2553281",
+      "revision": "70c8aebb90f3",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -32,15 +32,15 @@
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
-      "found": 1
+      "found": 0
     },
     {
       "source": "scorecard",
       "date": "2026-12-26",
-      "revision": "38eedef74731",
+      "revision": "70c8aebb90f3",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.5
+      "score": 7.3
     }
   ],
   "findings": [
@@ -4124,15 +4124,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "CQ-488",
-      "source": "codeql",
-      "severity": "HIGH",
-      "kind": "Static analysis finding",
-      "component": "src-tauri",
-      "found": "2026-12-25",
-      "status": "open"
-    },
-    {
       "id": "CQ-66",
       "source": "codeql",
       "severity": "HIGH",
@@ -4633,6 +4624,17 @@
       "status": "open"
     },
     {
+      "id": "SC-CI-Tests",
+      "source": "scorecard",
+      "severity": "LOW",
+      "kind": "Repository practice",
+      "title": "CI-Tests: 3/10 — 4 out of 12 merged PRs checked by a CI test -- score normalized to 3",
+      "component": "repository",
+      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
+      "found": "2026-12-26",
+      "status": "open"
+    },
+    {
       "id": "SC-CII-Best-Practices",
       "source": "scorecard",
       "severity": "LOW",
@@ -4648,7 +4650,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/10 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/12 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
