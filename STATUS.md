@@ -26,9 +26,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-26 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-26 | every lockfile (Cargo, npm) at [`70c8aebb9`](https://github.com/addlayer-io/dbine/commit/70c8aebb90f3) | 1 open | — |
+| osv | 2026-12-26 | every lockfile (Cargo, npm) at [`52bd445e0`](https://github.com/addlayer-io/dbine/commit/52bd445e08e6) | 1 open | — |
 | scorecard | 2026-12-26 | repository settings and workflows at [`70c8aebb9`](https://github.com/addlayer-io/dbine/commit/70c8aebb90f3) | score 7.3/10 | — |
-| trivy | 2026-12-26 | whole repository at [`70c8aebb9`](https://github.com/addlayer-io/dbine/commit/70c8aebb90f3) | 0 open | — |
+| trivy | 2026-12-26 | whole repository at [`52bd445e0`](https://github.com/addlayer-io/dbine/commit/52bd445e08e6) | 0 open | — |
 
 ## Not counted, and why
 
