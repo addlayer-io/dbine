@@ -1625,7 +1625,7 @@ mod tests {
             .starts_with("untrusted comment: minisign public key"));
         assert_eq!(
             updater["endpoints"][0],
-            "https://github.com/addlayer-io/dbine/releases/latest/download/latest.json"
+            "https://update.dbine.com/{{target}}/{{arch}}/{{current_version}}/latest.json"
         );
         assert_eq!(updater["requireSignedVersion"], true);
         // What the plugin reads at startup (a bad config panics there).

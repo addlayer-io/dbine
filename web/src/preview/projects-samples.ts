@@ -339,7 +339,7 @@ export function installProjectsPreview() {
         case 'list_queries': return palette ? paletteQueries(String(a.connection_id), String(a.database)) : [];
         case 'list_folders': case 'list_saved_migrations': case 'list_saved_diagrams': case 'list_library': case 'list_history': return [];
         case 'list_database_objects': return { objects: [{ kind: 'table', schema: 'public', name: 'clientes' }, { kind: 'table', schema: 'public', name: 'pedidos' }], schemas: null };
-        case 'list_settings': case 'get_settings': return { 'telemetry.noticeSeen': true, 'telemetry.consent': false, 'import.suggested': true, 'support.next': '2099-01-01T00:00:00Z' };
+        case 'list_settings': case 'get_settings': return { 'import.suggested': true, 'support.next': '2099-01-01T00:00:00Z' };
         case 'set_setting': return null;
         case 'get_cached': return palette ? paletteCached(String(a.connection_id), String(a.database), String(a.kind)) : null;
         case 'execute_query': {

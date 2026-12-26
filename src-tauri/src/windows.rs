@@ -466,7 +466,7 @@ pub fn quit_end(window: WebviewWindow) {
 }
 
 /// True only for the first caller in this process: the once-per-run work
-/// (update check, app-start telemetry) runs in one window.
+/// (update check) runs in one window.
 #[tauri::command]
 pub fn app_claim_startup() -> bool {
     !STARTUP_CLAIMED.swap(true, Ordering::SeqCst)

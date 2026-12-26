@@ -50,5 +50,5 @@ support it (see [AGENTS.md](AGENTS.md)). Ideas and requests go to the
   locally).
 - **An AI that changes data on its own.** The assistant reads through
   DBine's tools, and every change needs the user's approval.
-- **Telemetry with personal or database content.** Usage telemetry stays
-  anonymous and can be turned off.
+- **Telemetry in the app.** DBine sends no usage data; the only request to
+  an AddLayer server is the update check.

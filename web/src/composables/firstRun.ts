@@ -1,8 +1,7 @@
 import { ref } from 'vue';
 
-// The first launch shows one thing at a time, importing first: the offer to
-// import other tools' connections (ImportSuggestion) decides before the
-// telemetry notice (TelemetryConsent) may show.
+// The first launch shows one thing at a time: the offer to import other
+// tools' connections (ImportSuggestion) decides before anything else may show.
 
 /** The import offer is still checking or open. */
 export const importOfferPending = ref(true);

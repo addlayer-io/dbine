@@ -63,7 +63,7 @@ export function initWindowRole(): Promise<WindowRoleState> {
 let claim: Promise<boolean> | null = null;
 
 /** True in the one window that does the once-per-run work (update check,
- *  app-start telemetry): the first to ask in this run. Asked once per window. */
+ *  update check): the first to ask in this run. Asked once per window. */
 export function startupClaim(): Promise<boolean> {
   if (claim) return claim;
   claim = inTauri()

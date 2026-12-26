@@ -37,5 +37,5 @@ export function sampleTexts(t: T): SampleTexts {
   };
 }
 
-/** One of the sample connections (telemetry counts them apart). */
+/** One of the sample connections. */
 export const isSampleConnection = (id: string) => (SAMPLE_CONNECTION_IDS as readonly string[]).includes(id);

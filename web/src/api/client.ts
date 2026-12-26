@@ -416,7 +416,7 @@ export const windowApi = {
   /** Asks every window to cancel its tasks ("tasks-cancel-all"). */
   cancelAllBroadcast: () => invoke<void>('tasks_cancel_all_broadcast'),
   /** True only for the first window to ask in this run: it does the
-   *  once-per-run work (update check, app-start telemetry). */
+   *  once-per-run work (update check). */
   claimStartup: () => invoke<boolean>('app_claim_startup'),
 
 };

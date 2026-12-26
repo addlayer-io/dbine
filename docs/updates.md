@@ -143,7 +143,13 @@ nothing. The update itself is not affected:
 
 - The `tauri-plugin-updater` plugin (pinned to 2.12: 2.13 requires tauri
   2.12) reads
-  `https://github.com/addlayer-io/dbine/releases/latest/download/latest.json`.
+  `https://update.dbine.com/{{target}}/{{arch}}/{{current_version}}/latest.json`
+  (the plugin fills in the platform, the architecture and the running version).
+  That address is a small AddLayer service that answers with a redirect to
+  the release's `latest.json` on GitHub; the signed files are still downloaded
+  from GitHub and verified against the public key in `tauri.conf.json`, so the
+  service can't change what gets installed. If it doesn't answer, the check
+  falls back to the GitHub release page, as when there is no manifest.
 - The backend handles everything (`src-tauri/src/commands/updates.rs`): the
   check, the download and the installation. The webview has no plugin
   permissions, so it cannot ask for anything to be installed on its own.
@@ -162,8 +168,13 @@ nothing. The update itself is not affected:
   package, so it installs once. The installable builds read only
   `latest.json`: the GitHub API is asked only by the builds that can't update
   themselves, at most once per period.
-- No telemetry is added: each version's adoption is already visible in
-  `app_started`, which carries the version ([`telemetry.md`](telemetry.md)).
+- DBine sends no usage data of its own. The only request to an AddLayer
+  server is this update check, and it's the update service that counts the
+  checks: it keeps a count per day, version, operating system and country, and
+  doesn't store IP addresses. The check itself has no switch in DBine (it
+  is how the app learns of a security fix); blocking `update.dbine.com` on the
+  network leaves the check to the GitHub fallback, and the Flathub build
+  doesn't check at all.
 
 ### Commands
 

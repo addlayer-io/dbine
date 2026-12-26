@@ -30503,7 +30503,7 @@
   "crates/drivers/lancedb/src/maint.rs"
  ],
  "Linux": [
-  "src-tauri/src/commands/telemetry.rs"
+  "src-tauri/src/commands/feedback.rs"
  ],
  "Lisboa": [
   "src-tauri/src/commands/datagen.rs"
@@ -57502,7 +57502,7 @@
   "crates/drivers/databricks/src/settings.rs"
  ],
  "Windows": [
-  "src-tauri/src/commands/telemetry.rs"
+  "src-tauri/src/commands/feedback.rs"
  ],
  "Windows con usuario y contraseña de dominio solo está disponible en Windows. En macOS y Linux usá «Windows: usuario actual» con un ticket de Kerberos (kinit usuario@DOMINIO).": [
   "crates/drivers/sqlserver/src/variant.rs"

@@ -24,7 +24,6 @@ import { tb } from '../i18n/backend';
 import { dbKey, objKey, useConnectionsStore } from '../stores/connections';
 import { useTabsStore, type DataCompareTab, type QueryComparePick } from '../stores/tabs';
 import { formatElapsed, startTask, useTasksStore, type TaskHandle } from '../stores/tasks';
-import { trackFeature } from '../composables/telemetry';
 import { vectorDiffPreview, vectorPreview, type VectorDiff, type VectorPreview } from '../composables/vector';
 import type { VectorMeta } from '../api/types';
 import VectorValue from '../components/VectorValue.vue';
@@ -986,7 +985,6 @@ async function apply() {
   if (!first) return;
   const table = tableName();
   let session: string | null = null;
-  trackFeature('data_sync');
   const task = startTask({
     kind: 'data-sync',
     title: t('tasks:dataSync.title', { table, where: toRun.map((s) => sideName(s.side)).join(' / ') }),

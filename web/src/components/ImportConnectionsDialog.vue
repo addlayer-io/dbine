@@ -8,7 +8,6 @@ import { tb } from '../i18n/backend';
 import { errorMessage } from '../api/client';
 import { useConnectionsStore } from '../stores/connections';
 import { tagColor } from '../composables/tags';
-import { trackFeature } from '../composables/telemetry';
 import type { ImportSource } from '../stores/ui';
 
 // Brings connections from other tools (DBeaver, DbGate, DataGrip, Azure Data
@@ -129,7 +128,6 @@ async function doImport() {
       },
     });
     await conns.load();
-    if (source.value === 'docker' && r.imported) trackFeature('docker_import');
     ElMessage.success(r.folders
       ? t('importConnections:importedWithFolders', { count: r.imported, folders: r.folders })
       : t('importConnections:imported', { count: r.imported }));

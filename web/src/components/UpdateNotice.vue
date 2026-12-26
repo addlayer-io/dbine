@@ -2,7 +2,6 @@
 import { computed, onBeforeUnmount, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { api, errorMessage } from '../api/client';
-import { TELEMETRY_CONSENT, TELEMETRY_NOTICE } from '../composables/telemetry';
 import {
   UPDATES_SKIPPED, cancelUpdateDownload, formatBytes, restartToUpdate, startUpdateChecks,
   startUpdateDownload, updateError, updateOffer, updateProgress, updateStage, useUpdateEvents, whatsNew,
@@ -27,15 +26,11 @@ const DELAY_MS = 5000;
 const settings = useSettingsStore();
 useUpdateEvents();
 
-// The telemetry notice (TelemetryConsent) goes first: while it's due or
-// open, this one waits.
-const telemetryNoticePending = computed(() =>
-  settings.get<boolean | null>(TELEMETRY_CONSENT, null) === null && !settings.get<boolean>(TELEMETRY_NOTICE, false));
-const open = computed(() => updateOffer.value !== null && !telemetryNoticePending.value);
+const open = computed(() => updateOffer.value !== null);
 /** The notes' Markdown as plain-text blocks (composables/releaseNotes.ts). */
 const notes = computed(() => noteBlocks(updateOffer.value?.notes ?? ''));
 /** After the update dialog, if both are due. */
-const newsOpen = computed(() => whatsNew.value !== null && !open.value && !telemetryNoticePending.value);
+const newsOpen = computed(() => whatsNew.value !== null && !open.value);
 const newsNotes = computed(() => noteBlocks(whatsNew.value?.notes ?? ''));
 /** "Omitir esta versión" only where the update isn't automatic. */
 const canSkip = computed(() => !(updateOffer.value?.installable && updateOffer.value.auto));

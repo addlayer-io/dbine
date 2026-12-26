@@ -9,7 +9,6 @@ import { useConnectionsStore } from '../stores/connections';
 import { useSettingsStore } from '../stores/settings';
 import { importOfferPending } from '../composables/firstRun';
 import { initWindowRole } from '../composables/windowRole';
-import { TELEMETRY_CONSENT, TELEMETRY_NOTICE, trackDialogOpened, trackFeature } from '../composables/telemetry';
 import {
   DOCKER_AUTO, DOCKER_DISMISSED, afterAnswer, anotherDialogOpen, offered, pickState, type DockerItem,
 } from '../composables/dockerDetect';
@@ -18,7 +17,7 @@ import EngineIcon from './EngineIcon.vue';
 // At startup, the databases running in local containers that aren't in
 // DBine yet: "Se detectaron estas bases locales… ¿Querés importarlas?". The
 // check runs in the background a moment after the window opens, after the
-// first launch's offers (ImportSuggestion, TelemetryConsent), and only in
+// first launch's offer (ImportSuggestion), and only in
 // the primary window; with Docker missing or stopped nothing shows. It
 // never opens over another dialog. Configuración › General turns it off.
 
@@ -39,10 +38,8 @@ const driverName = (id: string) => conns.drivers.find((d) => d.id === id)?.name 
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const enabled = () => settings.get<boolean>(DOCKER_AUTO, true);
-/** The first launch's own offers are still to answer. */
-const firstRunBusy = () =>
-  importOfferPending.value
-  || (settings.get<boolean | null>(TELEMETRY_CONSENT, null) === null && !settings.get<boolean>(TELEMETRY_NOTICE, false));
+/** The first launch's own offer is still to answer. */
+const firstRunBusy = () => importOfferPending.value;
 
 function until(ok: () => boolean): Promise<void> {
   if (ok()) return Promise.resolve();
@@ -75,7 +72,6 @@ async function evaluate() {
   items.value = found;
   picked.value = new Set(found.map((i) => i.key));
   open.value = true;
-  trackDialogOpened('dockerDetect');
 }
 
 function toggleAll(v: boolean) {
@@ -101,7 +97,6 @@ async function doImport() {
       args: { source: 'docker', path: null, text: null, keys, passwords: true },
     });
     await conns.load();
-    if (r.imported) trackFeature('docker_import');
     ElMessage.success(t('importConnections:imported', { count: r.imported }));
     finish(keys);
     if (r.failed.length) {

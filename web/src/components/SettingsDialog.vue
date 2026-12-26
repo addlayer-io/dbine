@@ -20,7 +20,6 @@ import { api, errorKind, errorMessage } from '../api/client';
 import { driversApi, type DriverPackage } from '../api/drivers';
 import { syncApi, type LocalBackup, type ProviderKind, type RemoteInfo, type SyncAction } from '../api/sync';
 import { COPY_FORMATS, type CopyFormat } from '../composables/copyFormats';
-import { TELEMETRY_CONSENT, trackAppStarted } from '../composables/telemetry';
 import { DOCKER_AUTO } from '../composables/dockerDetect';
 import { useSettingsStore } from '../stores/settings';
 import { useConnectionsStore } from '../stores/connections';
@@ -176,11 +175,6 @@ async function clearStoredResults(ask = true) {
   }
   await loadResultsStatus();
 }
-/** Anonymous usage data: on by default (TelemetryConsent tells once). */
-const telemetry = computed({
-  get: () => settings.get<boolean | null>(TELEMETRY_CONSENT, null) !== false,
-  set: (v) => { settings.set(TELEMETRY_CONSENT, v); if (v) trackAppStarted(); },
-});
 const MAX_ROWS = [100, 500, 1000, 5000, 10000, 50000, 100000];
 /** The presets, plus a number picked in the status bar (QueryStatusItems)
  *  so the select shows it instead of the raw value. "All" is ALL_ROWS. */
@@ -721,10 +715,6 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
         <div class="st-row">
           <div><strong>{{ $t('settings:general.dockerDetect') }}</strong><span>{{ $t('settings:general.dockerDetectHelp') }}</span></div>
           <el-switch v-model="dockerDetect" />
-        </div>
-        <div class="st-row">
-          <div><strong>{{ $t('telemetry:settings.label') }}</strong><span>{{ $t('telemetry:settings.help') }}</span></div>
-          <el-switch v-model="telemetry" />
         </div>
         <div class="st-row">
           <div><strong>{{ $t('updates:settings.installed', { version: appVersion || '…' }) }}</strong><span>{{ $t('updates:settings.help') }}</span></div>
