@@ -62,6 +62,16 @@ const PERIODIC_MIN_GAP: Duration = Duration::from_secs(5 * 60 * 60 + 50 * 60);
 /// The environment variable that turns the automatic download and the
 /// install on quit off (managed machines): `0`, `false`, `off` or `no`.
 const AUTO_UPDATE_ENV: &str = "DBINE_AUTO_UPDATE";
+/// Where the check goes, with the installation's id before `latest.json` (the
+/// plugin fills in the platform, the architecture and the running version).
+/// The address in `tauri.conf.json` is the same without the id.
+const ENDPOINT_WITH_ID: &str =
+    "https://update.dbine.com/{{target}}/{{arch}}/{{current_version}}/{id}/latest.json";
+/// The setting that turns the installation id off (`false`); on by default.
+const INSTALL_ID_SETTING: &str = "updates.sendInstallId";
+/// This machine's id: random, made once, kept only here (the `local.` prefix
+/// keeps it out of the cloud backup, so a copied configuration is another machine).
+const INSTALL_ID_KEY: &str = "local.install_id";
 
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -434,6 +444,57 @@ async fn github_check(current: &str, reason: &str) -> CommandResult<UpdateInfo> 
     Ok(info)
 }
 
+/// Turned off by the setting or by `DO_NOT_TRACK` (any value but empty or
+/// `0`/`false`) or `DBINE_TELEMETRY=0|false|off|no`.
+fn install_id_off(
+    setting: Option<&serde_json::Value>,
+    do_not_track: Option<&str>,
+    telemetry: Option<&str>,
+) -> bool {
+    let lower = |v: Option<&str>| v.map(|v| v.trim().to_ascii_lowercase());
+    setting == Some(&serde_json::Value::Bool(false))
+        || lower(do_not_track).is_some_and(|v| !v.is_empty() && v != "0" && v != "false")
+        || lower(telemetry).is_some_and(|v| matches!(v.as_str(), "0" | "false" | "off" | "no"))
+}
+
+/// A new random id: 32 lowercase hex.
+fn new_install_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+fn valid_install_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// This machine's id for the update check, made on first use; `None` when it's
+/// turned off (the check then counts by address, approximately).
+fn install_id(app: &AppHandle) -> Option<String> {
+    let state = app.try_state::<crate::state::AppState>()?;
+    let setting = state.store.get_setting(INSTALL_ID_SETTING).ok().flatten();
+    let env = |k: &str| std::env::var(k).ok();
+    if install_id_off(
+        setting.as_ref(),
+        env("DO_NOT_TRACK").as_deref(),
+        env("DBINE_TELEMETRY").as_deref(),
+    ) {
+        return None;
+    }
+    if let Ok(Some(serde_json::Value::String(id))) = state.store.get_setting(INSTALL_ID_KEY) {
+        if valid_install_id(&id) {
+            return Some(id);
+        }
+    }
+    let id = new_install_id();
+    state
+        .store
+        .set_setting(INSTALL_ID_KEY, Some(&serde_json::Value::String(id.clone())))
+        .ok()?;
+    Some(id)
+}
+
 fn build_updater(
     app: &AppHandle,
 ) -> Result<tauri_plugin_updater::Updater, tauri_plugin_updater::Error> {
@@ -452,6 +513,13 @@ fn build_updater(
         });
     if let Some(target) = updater_target(portable_exe(app)) {
         builder = builder.target(target);
+    }
+    // The installation's id goes in the path to AddLayer's update service, which
+    // counts machines with it; the redirect to GitHub doesn't carry it.
+    if let Some(id) = install_id(app) {
+        let url = ENDPOINT_WITH_ID.replace("{id}", &id);
+        let url = url.parse().map_err(tauri_plugin_updater::Error::UrlParse)?;
+        builder = builder.endpoints(vec![url])?;
     }
     // Tests only: a local manifest and a test key (docs/updates.md).
     #[cfg(debug_assertions)]
@@ -1722,5 +1790,41 @@ mod tests {
         if latest == "0.1.2" {
             assert!(!evaluate("0.1.2", again()).unwrap().available);
         }
+    }
+}
+
+#[cfg(test)]
+mod install_id_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_id_is_32_lowercase_hex_and_different_each_time() {
+        let (a, b) = (new_install_id(), new_install_id());
+        assert!(valid_install_id(&a));
+        assert_ne!(a, b);
+        assert!(!valid_install_id("ABCDEF0123456789abcdef0123456789"));
+        assert!(!valid_install_id("short"));
+    }
+
+    #[test]
+    fn it_is_on_by_default_and_off_by_setting_or_environment() {
+        assert!(!install_id_off(None, None, None));
+        assert!(!install_id_off(Some(&json!(true)), Some("0"), Some("1")));
+        assert!(install_id_off(Some(&json!(false)), None, None));
+        assert!(install_id_off(None, Some("1"), None));
+        assert!(!install_id_off(None, Some(""), None));
+        assert!(install_id_off(None, None, Some("off")));
+        assert!(!install_id_off(None, None, Some("1")));
+    }
+
+    #[test]
+    fn the_endpoint_with_an_id_keeps_the_plugin_variables() {
+        let conf: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let plain = conf["plugins"]["updater"]["endpoints"][0].as_str().unwrap();
+        let with = ENDPOINT_WITH_ID.replace("{id}", &"ab".repeat(16));
+        assert_eq!(with.replace(&format!("/{}", "ab".repeat(16)), ""), plain);
+        assert!(with.parse::<reqwest::Url>().is_ok());
     }
 }

@@ -27,7 +27,9 @@
   "settings": {
     "installed": "Zainstalowana wersja: {{version}}",
     "help": "DBine sprawdza dostępność nowych wersji przy uruchomieniu i co 6 godzin, pobiera je samodzielnie i instaluje po ponownym uruchomieniu lub zamknięciu aplikacji.",
-    "check": "Sprawdź aktualizacje"
+    "check": "Sprawdź aktualizacje",
+    "installId": "Wliczaj tę instalację przy sprawdzaniu aktualizacji",
+    "installIdHelp": "Podczas sprawdzania aktualizacji DBine wysyła do AddLayer losową liczbę, zapisaną tylko na tym komputerze, aby policzyć, ile instalacji jest używanych. Nie zawiera ona niczego o bazach danych, połączeniach ani zapytaniach. Gdy opcja jest wyłączona, liczenie odbywa się w przybliżeniu na podstawie adresu sieciowego."
   },
   "status": {
     "restart": "Uruchom ponownie, aby zaktualizować",
