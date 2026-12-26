@@ -44,6 +44,69 @@ fn check_value(key: &str, value: Option<&Value>) -> CommandResult<()> {
     Ok(())
 }
 
+/// The folder with the drivers' executables, for a machine without internet
+/// (machine-local: it isn't synced with the other machines' preferences).
+pub const DRIVERS_DIR_SETTING: &str = "local.drivers_dir";
+
+/// What a drivers folder must be to be kept: a folder, given by its full path.
+fn check_drivers_dir(path: &str) -> CommandResult<std::path::PathBuf> {
+    let p = std::path::PathBuf::from(path);
+    if path.chars().any(char::is_control) || !p.is_absolute() {
+        return Err(CommandError::BadRequest(
+            "La carpeta de drivers tiene que ser una ruta completa.".into(),
+        ));
+    }
+    if !p.is_dir() {
+        return Err(CommandError::BadRequest(
+            "La carpeta de drivers no existe.".into(),
+        ));
+    }
+    Ok(p)
+}
+
+/// Use the folder kept in Settings from now on (at start).
+pub fn apply_drivers_dir(state: &AppState) {
+    let dir = state
+        .store
+        .get_setting(DRIVERS_DIR_SETTING)
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_str().map(std::path::PathBuf::from))
+        .filter(|p| p.is_dir());
+    dbine_plugin::install::set_drivers_dir(dir);
+}
+
+/// The drivers folder set in Settings (`None`: they're downloaded).
+#[tauri::command]
+pub async fn get_drivers_dir(state: State<'_, AppState>) -> CommandResult<Option<String>> {
+    Ok(state
+        .store
+        .get_setting(DRIVERS_DIR_SETTING)?
+        .and_then(|v| v.as_str().map(str::to_string)))
+}
+
+/// Set (or, with `None`, clear) the drivers folder: DBine downloads nothing
+/// and takes each driver's executable from there. `DBINE_DRIVERS_DIR` still
+/// wins over it.
+#[tauri::command(rename_all = "camelCase")]
+pub async fn set_drivers_dir(
+    state: State<'_, AppState>,
+    path: Option<String>,
+) -> CommandResult<()> {
+    let path = path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+    let value = match &path {
+        Some(p) => Some(serde_json::Value::String(
+            check_drivers_dir(p)?.to_string_lossy().into_owned(),
+        )),
+        None => None,
+    };
+    state
+        .store
+        .set_local_quietly(DRIVERS_DIR_SETTING, value.as_ref())?;
+    apply_drivers_dir(&state);
+    Ok(())
+}
+
 /// Where "Apoyar el proyecto" goes (Buy Me a Coffee, while GitHub Sponsors
 /// is pending approval). Voluntary support: nothing in the app depends on it.
 pub const SUPPORT_URL: &str = "https://buymeacoffee.com/addlayer";
@@ -62,6 +125,16 @@ pub async fn open_support_page(app: tauri::AppHandle) -> CommandResult<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn the_drivers_folder_must_be_a_full_path_to_a_folder() {
+        assert!(check_drivers_dir("drivers").is_err());
+        assert!(check_drivers_dir("").is_err());
+        let missing = std::env::temp_dir().join("dbine-no-such-drivers-folder");
+        assert!(check_drivers_dir(&missing.to_string_lossy()).is_err());
+        let ok = std::env::temp_dir();
+        assert_eq!(check_drivers_dir(&ok.to_string_lossy()).unwrap(), ok);
+    }
 
     #[test]
     fn the_duckdb_extension_repository_is_checked_before_it_is_kept() {

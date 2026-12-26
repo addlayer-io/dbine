@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine akan membuat {{link}} yang mengarah ke {{app}}. macOS mungkin meminta kata sandi administrator.",
     "cliConfirmRemove": "DBine akan menghapus {{link}}.",
     "dockerDetect": "Deteksi database di Docker saat memulai",
-    "dockerDetectHelp": "Saat dibuka, DBine mencari database di kontainer lokal yang berjalan (Docker, Podman…) dan menawarkan untuk mengimpor yang belum disimpan."
+    "dockerDetectHelp": "Saat dibuka, DBine mencari database di kontainer lokal yang berjalan (Docker, Podman…) dan menawarkan untuk mengimpor yang belum disimpan.",
+    "driversFolder": "Folder driver (offline)",
+    "driversFolderHelp": "Untuk mesin tanpa internet: folder berisi file eksekusi driver (dbine-driver-<crate>-<version>). Dengan folder ini DBine tidak mengunduh atau memperbarui driver dan memakai driver di folder tersebut. Disimpan hanya di mesin ini. Berlaku mulai koneksi berikutnya; variabel DBINE_DRIVERS_DIR, jika ada, diprioritaskan.",
+    "driversFolderPlaceholder": "Kosong: diunduh saat digunakan",
+    "driversFolderChoose": "Pilih folder…"
   },
   "sync": {
     "folderDialogTitle": "Folder untuk cadangan DBine",

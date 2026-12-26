@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine erstellt {{link}} mit Verweis auf {{app}}. macOS fragt eventuell nach dem Passwort eines Administrators.",
     "cliConfirmRemove": "DBine löscht {{link}}.",
     "dockerDetect": "Datenbanken in Docker beim Start erkennen",
-    "dockerDetectHelp": "Beim Öffnen sucht DBine nach Datenbanken in laufenden lokalen Containern (Docker, Podman…) und bietet an, die noch nicht gespeicherten zu importieren."
+    "dockerDetectHelp": "Beim Öffnen sucht DBine nach Datenbanken in laufenden lokalen Containern (Docker, Podman…) und bietet an, die noch nicht gespeicherten zu importieren.",
+    "driversFolder": "Treiberordner (offline)",
+    "driversFolderHelp": "Für Rechner ohne Internet: ein Ordner mit den ausführbaren Dateien der Treiber (dbine-driver-<crate>-<version>). Damit lädt DBine keine Treiber herunter oder aktualisiert sie, sondern verwendet die in diesem Ordner. Wird nur auf diesem Rechner gespeichert. Gilt ab der nächsten Verbindung; die Variable DBINE_DRIVERS_DIR hat, falls gesetzt, Vorrang.",
+    "driversFolderPlaceholder": "Leer: Download bei Verwendung",
+    "driversFolderChoose": "Ordner auswählen…"
   },
   "sync": {
     "folderDialogTitle": "Ordner für die DBine-Sicherung",

@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine utworzy {{link}} wskazujące na {{app}}. macOS może poprosić o hasło administratora.",
     "cliConfirmRemove": "DBine usunie {{link}}.",
     "dockerDetect": "Wykrywaj bazy danych w Dockerze przy uruchomieniu",
-    "dockerDetectHelp": "Po otwarciu DBine szuka baz danych w działających lokalnych kontenerach (Docker, Podman…) i proponuje zaimportowanie tych, których jeszcze nie zapisano."
+    "dockerDetectHelp": "Po otwarciu DBine szuka baz danych w działających lokalnych kontenerach (Docker, Podman…) i proponuje zaimportowanie tych, których jeszcze nie zapisano.",
+    "driversFolder": "Folder sterowników (offline)",
+    "driversFolderHelp": "Dla komputerów bez internetu: folder z plikami wykonywalnymi sterowników (dbine-driver-<crate>-<version>). Wtedy DBine nie pobiera ani nie aktualizuje sterowników i korzysta z tych z folderu. Zapisywany tylko na tym komputerze. Obowiązuje od następnego połączenia; zmienna DBINE_DRIVERS_DIR, jeśli jest ustawiona, ma pierwszeństwo.",
+    "driversFolderPlaceholder": "Puste: pobierane przy użyciu",
+    "driversFolderChoose": "Wybierz folder…"
   },
   "sync": {
     "folderDialogTitle": "Folder na kopię zapasową DBine",

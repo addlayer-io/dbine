@@ -134,7 +134,7 @@ pub struct Updater {
     app: semver::Version,
     pubkey: String,
     index_url: Option<String>,
-    /// `DBINE_DRIVERS_DIR`: the floor only, from that folder.
+    /// `DBINE_DRIVERS_DIR` when the updater was built (see [`Updater::fixed_dir`]).
     fixed_dir: Option<PathBuf>,
     inner: Mutex<Inner>,
     /// Driver crate → the manifest (JSON) its drivers were loaded from at
@@ -254,6 +254,13 @@ impl Updater {
             }
         }
         Arc::new(up)
+    }
+
+    /// The folder the hosts are taken from, with no download or check: the
+    /// floor only. `DBINE_DRIVERS_DIR`, or the folder set in Settings (which
+    /// can change while the app runs).
+    fn fixed_dir(&self) -> Option<PathBuf> {
+        self.fixed_dir.clone().or_else(install::drivers_dir)
     }
 
     /// The catalog the app carries.
@@ -550,7 +557,7 @@ impl Updater {
     /// and the previous version, and partial downloads of the floor and of
     /// the version the index picks. Call it at start.
     pub fn gc(&self) {
-        if self.fixed_dir.is_some() {
+        if self.fixed_dir().is_some() {
             return;
         }
         install::gc(&self.dir, &self.keep_set());
@@ -607,7 +614,7 @@ impl Updater {
     /// fails) and make it active.
     async fn resolve(&self, package: &str) -> Result<Target> {
         let label = self.label(package);
-        if let Some(dir) = &self.fixed_dir {
+        if let Some(dir) = self.fixed_dir() {
             let floor = self.floor(package).ok_or_else(|| {
                 Error::Unsupported(format!(
                     "el driver de {label} no se publica para esta plataforma"
@@ -622,7 +629,7 @@ impl Updater {
                 })
             } else {
                 Err(Error::Connect(format!(
-                    "no está el driver de {label} en DBINE_DRIVERS_DIR ({})",
+                    "no está el driver de {label} en la carpeta de drivers ({})",
                     exe.display()
                 )))
             };
@@ -797,7 +804,7 @@ impl Updater {
         } else if running
             .as_ref()
             .zip(active.as_ref())
-            .is_some_and(|(r, a)| r != a && self.fixed_dir.is_none())
+            .is_some_and(|(r, a)| r != a && self.fixed_dir().is_none())
         {
             PkgStatus::ReadyNextConnection
         } else if active
@@ -831,7 +838,7 @@ impl Updater {
     /// background the newer versions of the installed drivers. Returns once
     /// the index is in (not the downloads).
     pub async fn check(self: &Arc<Self>) -> std::result::Result<(), String> {
-        if self.fixed_dir.is_some() || self.catalog.hosts.is_empty() {
+        if self.fixed_dir().is_some() || self.catalog.hosts.is_empty() {
             return Ok(());
         }
         let url = self
@@ -991,7 +998,7 @@ impl Updater {
 
     /// The periodic check: a little after start, then every 6 hours.
     pub async fn run(self: Arc<Self>) {
-        if self.fixed_dir.is_some() || self.catalog.hosts.is_empty() {
+        if self.fixed_dir().is_some() || self.catalog.hosts.is_empty() {
             return;
         }
         tokio::time::sleep(FIRST_CHECK).await;

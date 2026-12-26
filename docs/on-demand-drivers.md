@@ -24,9 +24,12 @@ tests check it (`crates/dbine-plugin-host/tests/parity.rs`).
   needs DBine X or later", "Version X failed and it went back to Y"). "Check
   for updates" queries the index right away and "Roll back" drops the
   current version and goes back to the previous one.
-- **Offline:** the `DBINE_DRIVERS_DIR` variable points to a folder that
-  already has the drivers (`dbine-driver-<crate>[.exe]`), and then nothing is
-  downloaded or updated. More in [Environment variables](#environment-variables).
+- **Offline:** a folder that already has the drivers
+  (`dbine-driver-<crate>-<version>[.exe]`) makes DBine download and update
+  nothing, and use those. Set it in Settings › General › Drivers folder
+  (kept on this machine only, not synced; it applies from the next
+  connection) or with the `DBINE_DRIVERS_DIR` variable, which wins when both
+  are set. More in [Environment variables](#environment-variables).
 - **LanceDB:** its driver is large, about 58 MB compressed. It is downloaded
   only the first time someone connects to LanceDB, like the others, and not
   before.
@@ -398,7 +401,7 @@ for it.
 
 | Variable | What it does |
 |---|---|
-| `DBINE_DRIVERS_DIR` | Folder with the already downloaded drivers (`dbine-driver-<crate>[.exe]`). Nothing is downloaded or checked: only the floor. |
+| `DBINE_DRIVERS_DIR` | Folder with the already downloaded drivers (`dbine-driver-<crate>-<version>[.exe]`). Nothing is downloaded or checked: only the floor. Takes priority over the folder set in Settings. |
 | `DBINE_DRIVERS_INDEX_URL` | Another index (a mirror, local tests); the driver files are looked up next to it. It is verified with the signature just like the official one. |
 | `DBINE_DRIVERS_PUBKEY` | Another public key to verify the index. Only in debug builds (with a test key); ignored in release. |
 

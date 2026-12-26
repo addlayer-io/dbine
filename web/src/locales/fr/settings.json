@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine va créer {{link}} pointant vers {{app}}. macOS peut demander le mot de passe d'un administrateur.",
     "cliConfirmRemove": "DBine va supprimer {{link}}.",
     "dockerDetect": "Détecter les bases de données dans Docker au démarrage",
-    "dockerDetectHelp": "À l'ouverture, DBine recherche des bases de données dans les conteneurs locaux en cours d'exécution (Docker, Podman…) et propose d'importer celles qui ne sont pas encore enregistrées."
+    "dockerDetectHelp": "À l'ouverture, DBine recherche des bases de données dans les conteneurs locaux en cours d'exécution (Docker, Podman…) et propose d'importer celles qui ne sont pas encore enregistrées.",
+    "driversFolder": "Dossier des pilotes (hors ligne)",
+    "driversFolderHelp": "Pour les machines sans internet : un dossier contenant les exécutables des pilotes (dbine-driver-<crate>-<version>). Avec lui, DBine ne télécharge ni ne met à jour aucun pilote et utilise ceux de ce dossier. Enregistré uniquement sur cette machine. S'applique à partir de la prochaine connexion ; la variable DBINE_DRIVERS_DIR, si elle existe, est prioritaire.",
+    "driversFolderPlaceholder": "Vide : téléchargés à l'utilisation",
+    "driversFolderChoose": "Choisir un dossier…"
   },
   "sync": {
     "folderDialogTitle": "Dossier pour la sauvegarde de DBine",

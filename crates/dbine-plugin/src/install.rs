@@ -6,8 +6,9 @@
 //! driver's version keeps its file, and a new version never overwrites a
 //! host that's running.
 //!
-//! `DBINE_DRIVERS_DIR` points to a folder that already has the hosts
-//! (machines without internet): nothing is downloaded then.
+//! A folder that already has the hosts (machines without internet) makes
+//! DBine download nothing: the `DBINE_DRIVERS_DIR` variable, or the folder
+//! set in Settings ([`set_drivers_dir`]); the variable wins.
 
 use dbine_driver::runtime::{components_dir, report_progress, ComponentProgress};
 use dbine_driver::{Error, Result};
@@ -52,6 +53,25 @@ pub fn exe_name(package: &str, version: &str) -> String {
         "dbine-driver-{package}-{version}{}",
         std::env::consts::EXE_SUFFIX
     )
+}
+
+/// The folder set in Settings, for machines without internet.
+static DRIVERS_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Use `dir` as the folder with the hosts (`None`: download them as usual).
+/// `DBINE_DRIVERS_DIR` still wins over it.
+pub fn set_drivers_dir(dir: Option<PathBuf>) {
+    if let Ok(mut d) = DRIVERS_DIR.write() {
+        *d = dir;
+    }
+}
+
+/// The folder the hosts must be in, instead of being downloaded:
+/// `DBINE_DRIVERS_DIR`, else the one set in Settings.
+pub fn drivers_dir() -> Option<PathBuf> {
+    std::env::var_os("DBINE_DRIVERS_DIR")
+        .map(PathBuf::from)
+        .or_else(|| DRIVERS_DIR.read().ok().and_then(|d| d.clone()))
 }
 
 /// Where the hosts are.
@@ -174,13 +194,13 @@ pub async fn ensure(
             catalog.target
         ))
     })?;
-    if let Some(dir) = std::env::var_os("DBINE_DRIVERS_DIR") {
-        let exe = PathBuf::from(dir).join(exe_name(package, &asset.version));
+    if let Some(dir) = drivers_dir() {
+        let exe = dir.join(exe_name(package, &asset.version));
         return if exe.is_file() {
             Ok(exe)
         } else {
             Err(Error::Connect(format!(
-                "no está el driver de {label} en DBINE_DRIVERS_DIR ({})",
+                "no está el driver de {label} en la carpeta de drivers ({})",
                 exe.display()
             )))
         };

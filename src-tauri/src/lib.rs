@@ -285,6 +285,7 @@ pub fn run() {
                 let _ = handle.emit("state-changed", change);
             }));
             let state = AppState::new(store);
+            commands::settings::apply_drivers_dir(&state);
             // 4c. The explorer's cache, next to the state (not part of it:
             //     never synced, rebuilt if lost; docs/explorer-cache.md).
             match dbine_core::ExplorerCache::open(&dir.join("cache.db")) {
@@ -703,6 +704,8 @@ pub fn run() {
             commands::saved_diagrams::delete_saved_diagram,
             commands::settings::list_settings,
             commands::settings::set_setting,
+            commands::settings::get_drivers_dir,
+            commands::settings::set_drivers_dir,
             commands::settings::open_support_page,
             cli::install::cli_command_status,
             cli::install::cli_command_install,
