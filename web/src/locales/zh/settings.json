@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine 将创建指向 {{app}} 的 {{link}}。macOS 可能会要求输入管理员密码。",
     "cliConfirmRemove": "DBine 将删除 {{link}}。",
     "dockerDetect": "启动时检测 Docker 中的数据库",
-    "dockerDetectHelp": "打开 DBine 时，会查找正在运行的本地容器（Docker、Podman…）中的数据库，并提议导入尚未保存的数据库。"
+    "dockerDetectHelp": "打开 DBine 时，会查找正在运行的本地容器（Docker、Podman…）中的数据库，并提议导入尚未保存的数据库。",
+    "driversFolder": "驱动文件夹（离线）",
+    "driversFolderHelp": "适用于没有网络的电脑：指定一个存放驱动可执行文件（dbine-driver-<crate>-<version>）的文件夹。设置后，DBine 不会下载或更新驱动，而是使用该文件夹中的驱动。仅保存在本机。从下次连接起生效；如果设置了变量 DBINE_DRIVERS_DIR，则以该变量为准。",
+    "driversFolderPlaceholder": "留空：使用时下载",
+    "driversFolderChoose": "选择文件夹…"
   },
   "sync": {
     "folderDialogTitle": "DBine 备份文件夹",

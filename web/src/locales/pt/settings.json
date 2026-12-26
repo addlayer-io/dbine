@@ -86,7 +86,11 @@
     "cliConfirmInstall": "O DBine vai criar {{link}} apontando para {{app}}. O macOS pode pedir a senha de um administrador.",
     "cliConfirmRemove": "O DBine vai apagar {{link}}.",
     "dockerDetect": "Detectar bancos de dados no Docker ao iniciar",
-    "dockerDetectHelp": "Ao abrir, o DBine procura bancos de dados em contêineres locais em execução (Docker, Podman…) e oferece importar os que ainda não estão salvos."
+    "dockerDetectHelp": "Ao abrir, o DBine procura bancos de dados em contêineres locais em execução (Docker, Podman…) e oferece importar os que ainda não estão salvos.",
+    "driversFolder": "Pasta de drivers (offline)",
+    "driversFolderHelp": "Para máquinas sem internet: uma pasta com os executáveis dos drivers (dbine-driver-<crate>-<version>). Com ela, o DBine não baixa nem atualiza drivers e usa os dessa pasta. Fica salva apenas nesta máquina. Vale a partir da próxima conexão; a variável DBINE_DRIVERS_DIR, se existir, tem prioridade.",
+    "driversFolderPlaceholder": "Vazio: baixados ao usar",
+    "driversFolderChoose": "Escolher pasta…"
   },
   "sync": {
     "folderDialogTitle": "Pasta para o backup do DBine",

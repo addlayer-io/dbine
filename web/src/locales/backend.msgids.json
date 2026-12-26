@@ -27863,6 +27863,12 @@
  "La carpeta de copias «{0}» es un enlace a otro lugar: DBine no escribe copias a través de enlaces. Reemplazala por una carpeta.": [
   "crates/drivers/faiss/src/backup.rs"
  ],
+ "La carpeta de drivers no existe.": [
+  "src-tauri/src/commands/settings.rs"
+ ],
+ "La carpeta de drivers tiene que ser una ruta completa.": [
+  "src-tauri/src/commands/settings.rs"
+ ],
  "La categoría de alertas «{0}» no existe.": [
   "crates/drivers/sqlserver/src/agent/alert.rs"
  ],
@@ -68386,7 +68392,7 @@
  "no estaba definido": [
   "crates/drivers/hana/src/profiler.rs"
  ],
- "no está el driver de {0} en DBINE_DRIVERS_DIR ({1})": [
+ "no está el driver de {0} en la carpeta de drivers ({1})": [
   "crates/dbine-plugin/src/install.rs",
   "crates/dbine-plugin/src/updater.rs"
  ],

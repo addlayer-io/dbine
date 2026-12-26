@@ -45,6 +45,7 @@ import McpSettings from './McpSettings.vue';
 import AiApprovalSetting from './AiApprovalSetting.vue';
 import AiProvidersSettings from './AiProvidersSettings.vue';
 import CliCommandSetting from './CliCommandSetting.vue';
+import DriversFolderSetting from './DriversFolderSetting.vue';
 import DuckdbExtensionRepoSetting from './DuckdbExtensionRepoSetting.vue';
 import { GLOBAL_INSTRUCTIONS } from '../composables/contexts';
 import MapSettings from './MapSettings.vue';
@@ -658,6 +659,7 @@ const PROVIDER_HINT: Record<ProviderKind, string> = {
           </div>
         </div>
         <DuckdbExtensionRepoSetting />
+        <DriversFolderSetting />
         <div class="st-row">
           <div><strong>{{ $t('settings:general.longQueryNotice') }}</strong><span>{{ $t('settings:general.longQueryNoticeHelp') }}</span></div>
           <div class="st-inline">

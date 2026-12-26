@@ -86,7 +86,11 @@
     "cliConfirmInstall": "DBine は {{app}} を指す {{link}} を作成します。macOS が管理者のパスワードを求める場合があります。",
     "cliConfirmRemove": "DBine は {{link}} を削除します。",
     "dockerDetect": "起動時に Docker 内のデータベースを検出",
-    "dockerDetectHelp": "DBine を開くと、実行中のローカルコンテナー（Docker、Podman…）内のデータベースを探し、まだ保存されていないもののインポートを提案します。"
+    "dockerDetectHelp": "DBine を開くと、実行中のローカルコンテナー（Docker、Podman…）内のデータベースを探し、まだ保存されていないもののインポートを提案します。",
+    "driversFolder": "ドライバーのフォルダー（オフライン）",
+    "driversFolderHelp": "インターネットに接続できないマシン向けです。ドライバーの実行ファイル（dbine-driver-<crate>-<version>）を入れたフォルダーを指定します。指定すると、DBine はドライバーのダウンロードも更新も行わず、そのフォルダー内のものを使用します。このマシンにのみ保存されます。次回の接続から有効になります。変数 DBINE_DRIVERS_DIR が設定されている場合は、そちらが優先されます。",
+    "driversFolderPlaceholder": "空の場合: 使用時にダウンロード",
+    "driversFolderChoose": "フォルダーを選択…"
   },
   "sync": {
     "folderDialogTitle": "DBine のバックアップ用フォルダー",
