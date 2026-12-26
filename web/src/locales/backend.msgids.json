@@ -58584,15 +58584,6 @@
  "clasificación de caracteres": [
   "crates/drivers/postgres/src/create_db.rs"
  ],
- "claude falló": [
-  "src-tauri/src/mcp/install.rs"
- ],
- "claude falló: {0}": [
-  "src-tauri/src/mcp/install.rs"
- ],
- "claude no terminó a tiempo": [
-  "src-tauri/src/mcp/install.rs"
- ],
  "clave ({0} con {1}, vector({2}))": [
   "crates/drivers/ahnlich/src/ai/ops.rs"
  ],
@@ -69636,9 +69627,6 @@
  ],
  "no se pudo detener la ejecución (hace falta SESSION ADMIN): {0}": [
   "crates/drivers/hana/src/jobs.rs"
- ],
- "no se pudo ejecutar claude: {0}": [
-  "src-tauri/src/mcp/install.rs"
  ],
  "no se pudo ejecutar el ProxyCommand": [
   "src-tauri/src/ssh_config.rs"
