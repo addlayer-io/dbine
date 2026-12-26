@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-25
+
 ### New
 
 - **Find and replace in results:** Ctrl+H (⌥⌘F on macOS) adds a replace row to the grid's search, with match case, whole cell and regular expressions ($1, $&…), over all columns, the current column or the selected cells. Replacements become pending changes like typed edits, written only with Save; Replace all counts first, covers every row of the result (a cut one is read again, read-only), and leaves non-text, NULL, binary and would-be-invalid cells as they are, saying how many and why.
