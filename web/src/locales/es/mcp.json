@@ -186,8 +186,7 @@
     "action": {
       "create": "Se crea {{path}} con esto:",
       "add": "Se agrega esto a {{path}}. El resto del archivo no cambia y la versión anterior queda al lado, con .bak al final del nombre.",
-      "update": "Se reemplaza la entrada «dbine» de {{path}} por esto. El resto del archivo no cambia y la versión anterior queda al lado, con .bak al final del nombre.",
-      "command": "DBine ejecuta este comando de Claude Code, que lo guarda en su configuración de usuario ({{path}}):"
+      "update": "Se reemplaza la entrada «dbine» de {{path}} por esto. El resto del archivo no cambia y la versión anterior queda al lado, con .bak al final del nombre."
     },
     "newClient": "Se crea el cliente «{{name}}», con su propio token.",
     "reuse": "Usa el token de «{{name}}».",

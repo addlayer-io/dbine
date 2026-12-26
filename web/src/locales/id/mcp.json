@@ -179,8 +179,7 @@
     "action": {
       "create": "{{path}} dibuat dengan isi ini:",
       "add": "Ini ditambahkan ke {{path}}. Bagian lain file tidak berubah, dan versi sebelumnya tetap ada di sebelahnya, dengan .bak di akhir namanya.",
-      "update": "Entri \"dbine\" di {{path}} diganti dengan ini. Bagian lain file tidak berubah, dan versi sebelumnya tetap ada di sebelahnya, dengan .bak di akhir namanya.",
-      "command": "DBine menjalankan perintah Claude Code ini, yang menyimpannya di konfigurasi pengguna ({{path}}):"
+      "update": "Entri \"dbine\" di {{path}} diganti dengan ini. Bagian lain file tidak berubah, dan versi sebelumnya tetap ada di sebelahnya, dengan .bak di akhir namanya."
     },
     "newClient": "Klien \"{{name}}\" dibuat, dengan tokennya sendiri.",
     "reuse": "Memakai token milik \"{{name}}\".",

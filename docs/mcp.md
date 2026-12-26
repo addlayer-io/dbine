@@ -37,7 +37,7 @@ assistant's own file:
 
 | Assistant | Where |
 |---|---|
-| Claude Code | `claude mcp add --scope user …` when the `claude` command is found; otherwise `~/.claude.json` (`mcpServers`). |
+| Claude Code | `~/.claude.json` (`mcpServers`), the file `claude mcp add --scope user` writes. DBine edits the file itself: the command would put the token in the process arguments, which other users of the machine can read. |
 | Claude Desktop | `claude_desktop_config.json` in `~/Library/Application Support/Claude` (macOS), `%APPDATA%\Claude` (Windows) or `~/.config/Claude` (Linux), through `mcp-remote`. |
 | Cursor | `~/.cursor/mcp.json` |
 | Codex | `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), `[mcp_servers.dbine]` |

@@ -125,8 +125,6 @@ export interface McpSetupPreview {
   action: 'create' | 'add' | 'update';
   /** The entry as written, with the token cut. */
   content: string;
-  /** The command run instead of editing the file (Claude Code's CLI). */
-  command: string | null;
   /** A new DBine client with this name gets the token. */
   new_client: string | null;
   /** Whose token it reuses. */
