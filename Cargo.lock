@@ -3709,7 +3709,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-athena"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3724,7 +3724,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-bigquery"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3739,7 +3739,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cassandra"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3769,7 +3769,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-clickhouse"
-version = "0.1.22"
+version = "0.1.23"
 dependencies = [
  "async-trait",
  "dbine-driver",
@@ -3784,7 +3784,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-cosmosdb"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3801,7 +3801,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchbase"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3814,7 +3814,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-couchdb"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -3828,7 +3828,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-databricks"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3842,7 +3842,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dremio"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3855,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-drill"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.22.1",
  "chacha20poly1305 0.10.1",
@@ -3870,7 +3870,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dsql"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3907,7 +3907,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-dynamodb"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "aws-config",
  "aws-credential-types",
@@ -3922,7 +3922,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-elasticsearch"
-version = "0.1.18"
+version = "0.1.19"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3936,7 +3936,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-etcd"
-version = "0.1.14"
+version = "0.1.15"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-flightsql"
-version = "0.1.21"
+version = "0.1.22"
 dependencies = [
  "arrow-array 58.4.2",
  "arrow-cast 58.4.2",
@@ -4038,7 +4038,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-iotdb"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "chrono",
  "dbine-driver",
@@ -4200,7 +4200,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-orientdb"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "dbine-driver",
  "dbine-tls",
@@ -4214,7 +4214,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-phoenix"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4336,7 +4336,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-solr"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "dbine-driver",
  "dbine-driver-elasticsearch",
@@ -4403,7 +4403,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-tdengine"
-version = "0.1.16"
+version = "0.1.17"
 dependencies = [
  "base64 0.22.1",
  "dbine-driver",
@@ -4416,7 +4416,7 @@ dependencies = [
 
 [[package]]
 name = "dbine-driver-trino"
-version = "0.1.19"
+version = "0.1.20"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
