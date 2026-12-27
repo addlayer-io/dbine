@@ -133,4 +133,8 @@ a new session, with the setup, for the next run. Run the statement again.
 - Scheduled tasks and the command line run the setup too. A variable set to
   "Ask every time" can't be asked there, so the run fails and says which
   variable it needs.
-- DBine Enterprise's managed connections don't run a local setup.
+- DBine Enterprise's managed connections don't run a local setup. The
+  company sets their setup in the Enterprise console, and DBine Bastion runs
+  it on each session before handing it over, with the same rules (from the
+  `dbine-session-setup` crate). Its values come from the console, plus
+  `${DBINE_USER}`: the email of the person connecting.

@@ -18082,7 +18082,7 @@
   "crates/drivers/qdrant/src/health.rs"
  ],
  "El servidor rechazó el token o la contraseña": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "El servidor rechazó la nueva definición ({0}) y tampoco se pudo volver a crear «{1}» como estaba ({2}). Su definición era:\n{3}": [
   "crates/drivers/clickhouse/src/scheduler/mod.rs",
@@ -35197,10 +35197,10 @@
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
  "No responde el servidor": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No responde el servidor {0}": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No se borró la base de datos «{0}». {1}": [
   "crates/drivers/chroma/src/drop_guard.rs"
@@ -35307,10 +35307,10 @@
   "crates/drivers/dremio/src/properties.rs"
  ],
  "No se encuentra el servidor": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No se encuentra el servidor {0}": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No se entiende cómo se refresca la vista «{0}.{1}»: {2}": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
@@ -35870,10 +35870,10 @@
   "src-tauri/src/commands/subset/mod.rs"
  ],
  "No se pudo descargar la extensión {0} de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No se pudo descargar una extensión de DuckDB: si esta red no llega a su repositorio, indicá otro en Repositorio de extensiones (pestaña Avanzado de la conexión)": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "No se pudo describir la función {0}: {1}": [
   "crates/drivers/ksqldb/src/settings.rs"
@@ -61731,13 +61731,13 @@
   "crates/drivers/ksqldb/src/transfer.rs"
  ],
  "el valor de ${raw:{0}} solo puede tener letras, números, _ y . (un valor con otros caracteres va como ${{1}}, entre comillas)": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "el valor de ${{0}} no se pudo escribir: {1}": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "el valor de ${{0}} tiene un carácter nulo, que no se puede escribir en una sentencia": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "el valor de 1Password es demasiado largo": [
   "src-tauri/src/secret_sources/onepassword.rs"
@@ -62808,6 +62808,9 @@
   "src-tauri/src/commands/cross.rs"
  ],
  "esta conexión no pasa por DBine Bastion": [
+  "src-tauri/src/enterprise/mod.rs"
+ ],
+ "esta conexión tiene una configuración al conectar, pero su motor no mantiene una sesión entre sentencias: pedile a quien administra DBine Enterprise que la quite": [
   "src-tauri/src/enterprise/mod.rs"
  ],
  "esta conexión usa credenciales temporales de HashiCorp Vault: no se copian en la cadena": [
@@ -67207,7 +67210,7 @@
   "src-tauri/src/on_connect/mod.rs"
  ],
  "la variable ${{0}} no tiene valor": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "la variable ${{0}} toma su valor de la variable de entorno {1}, que no está definida": [
   "src-tauri/src/on_connect/mod.rs"
@@ -73646,7 +73649,7 @@
   "src-tauri/src/commands/query_builder.rs"
  ],
  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "una vista materializada depende de su consulta: se copiaría su resultado, no la vista": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -74193,10 +74196,10 @@
   "src-tauri/src/local_duckdb.rs"
  ],
  "{0} (sentencia {1})\nLa sentencia {2} de la configuración al conectar («{3}») devolvió: {4}": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "{0} (sentencia {1}, {2})\nLa sentencia {3} de la configuración al conectar («{4}») devolvió: {5}": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "{0} (sin jobs)": [
   "crates/drivers/sqlserver/src/agent/schedule.rs"
@@ -74620,7 +74623,7 @@
   "crates/drivers/sqlserver/src/transfer.rs"
  ],
  "{0} está entre comillas: escribilo fuera de ellas, el valor se escribe como texto entre comillas": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "{0} está fuera del rango de Date": [
   "crates/drivers/clickhouse/src/transfer.rs"
@@ -74923,7 +74926,7 @@
   "crates/drivers/postgres/src/clone.rs"
  ],
  "{0} no es una variable válida: el nombre lleva letras, números y _, y empieza con una letra": [
-  "src-tauri/src/on_connect/text.rs"
+  "crates/dbine-session-setup/src/lib.rs"
  ],
  "{0} no escribe datos desde un notebook": [
   "src-tauri/src/notebook/write.rs"

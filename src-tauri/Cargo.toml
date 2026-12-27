@@ -57,6 +57,7 @@ sqlparser = { version = "0.62.0", default-features = false, features = ["std"] }
 dbine-transfer = { path = "../crates/dbine-transfer" }
 dbine-ai = { path = "../crates/dbine-ai" }
 dbine-vecmap = { path = "../crates/dbine-vecmap" }
+dbine-session-setup = { path = "../crates/dbine-session-setup" }
 # Signed in to DBine Enterprise (src/enterprise): the company's connections
 # open through its gateway, a WebSocket carrying the driver-host protocol.
 dbine-plugin = { path = "../crates/dbine-plugin" }

@@ -23452,5 +23452,6 @@
   "format tiene que ser «text» o «toon», no «{0}»": "format doit être « text » ou « toon », pas « {0} »",
   "{0} no es JSON válido ({1}): DBine no lo modifica": "{0} n'est pas un JSON valide ({1}) : DBine ne le modifie pas",
   "{0} no es TOML válido ({1}): DBine no lo modifica": "{0} n'est pas un TOML valide ({1}) : DBine ne le modifie pas",
-  "{0} no es un objeto JSON: DBine no lo modifica": "{0} n'est pas un objet JSON : DBine ne le modifie pas"
+  "{0} no es un objeto JSON: DBine no lo modifica": "{0} n'est pas un objet JSON : DBine ne le modifie pas",
+  "esta conexión tiene una configuración al conectar, pero su motor no mantiene una sesión entre sentencias: pedile a quien administra DBine Enterprise que la quite": "cette connexion a une configuration à la connexion, mais son moteur ne conserve pas de session entre les instructions : demandez à la personne qui administre DBine Enterprise de la supprimer"
 }

@@ -184,54 +184,7 @@ pub fn take_typed(cfg: &mut ConnectionConfig) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The connection option that tells a driver its session runs a setup:
-/// no reconnecting by itself, since a new connection wouldn't have it.
-pub const SESSION_SETUP: &str = "session_setup";
-
-/// Whether the engine keeps a session between statements, so a setup has
-/// something to set. The others (each request on its own, or no session
-/// statements at all) are listed with their reason in
-/// docs/engine-support.md#on-connect.
-pub fn supported(driver_id: &str) -> bool {
-    !matches!(
-        driver_id,
-        // HTTP APIs without a session: each request stands alone.
-        "athena"
-            | "chroma"
-            | "cosmosdb"
-            | "couchbase"
-            | "couchdb"
-            | "dremio"
-            | "dynamodb"
-            | "elasticsearch"
-            | "opendistro"
-            | "opensearch"
-            | "helixdb"
-            | "influxdb"
-            | "influxdb1"
-            | "influxdb3"
-            | "iotdb"
-            | "timechodb"
-            | "milvus"
-            | "orientdb"
-            | "pinecone"
-            | "powerbi"
-            | "qdrant"
-            | "solr"
-            | "tdengine"
-            | "weaviate"
-            // No session statements in the language.
-            | "ahnlich"
-            | "ahnlich-ai"
-            | "etcd"
-            | "faiss"
-            | "lancedb"
-            | "spanner"
-            | "flightsql"
-            // q's state is the server process's, shared by every client.
-            | "kdb"
-    )
-}
+pub use dbine_session_setup::{supported, SESSION_SETUP};
 
 /// The setup ready to run: its text and the values of the variables it
 /// uses (wiped when dropped).
