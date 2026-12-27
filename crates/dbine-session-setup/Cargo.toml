@@ -1,0 +1,9 @@
+[package]
+name = "dbine-session-setup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A connection's setup on connect, read without a session: its ${NAME} variables, its statements with the values written in, errors with the values taken back out, and the read-only check. Shared by the app and DBine Enterprise's Bastion."
+
+[dependencies]
+dbine-driver = { path = "../dbine-driver" }

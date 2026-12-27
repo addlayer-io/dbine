@@ -80,6 +80,7 @@ const SERVER_MESSAGES: &[&str] = &[
     "nadie aprueba su propio pedido",
     "ya tenés {} sesiones abiertas con este perfil: cerrá alguna para abrir otra",
     "tu perfil permite sacar hasta {} filas por consulta: la exportación se detuvo",
+    "esta conexión tiene una configuración al conectar, pero su motor no mantiene una sesión entre sentencias: pedile a quien administra DBine Enterprise que la quite",
 ];
 
 /// Whether a connection is one of the company's.

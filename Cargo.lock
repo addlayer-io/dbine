@@ -3531,6 +3531,7 @@ dependencies = [
  "dbine-link",
  "dbine-plugin",
  "dbine-schema",
+ "dbine-session-setup",
  "dbine-sync",
  "dbine-tls",
  "dbine-transfer",
@@ -4577,6 +4578,13 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "dbine-session-setup"
+version = "1.11.0"
+dependencies = [
+ "dbine-driver",
 ]
 
 [[package]]
