@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-26",
-      "revision": "cd320d641e91",
+      "date": "2026-12-27",
+      "revision": "a84b695825fa",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 1
+      "found": 4
     },
     {
       "source": "trivy",
-      "date": "2026-12-26",
-      "revision": "cd320d641e91",
+      "date": "2026-12-27",
+      "revision": "a84b695825fa",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-26",
+      "date": "2026-12-27",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-26",
-      "revision": "52bd445e08e6",
+      "revision": "cd320d641e91",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.3
+      "score": 7.4
     }
   ],
   "findings": [
@@ -4602,6 +4602,42 @@
       "status": "notice"
     },
     {
+      "id": "OSV-RUSTSEC-2026-0724-zbus-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0724",
+      "fixed_version": "6.9.0",
+      "found": "2026-12-27",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0724-zbus-9761a8",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0724",
+      "fixed_version": "6.9.0",
+      "found": "2026-12-27",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0724-zbus-c4afe4",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0724",
+      "fixed_version": "6.9.0",
+      "found": "2026-12-27",
+      "status": "open"
+    },
+    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4628,7 +4664,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 3/10 — 5 out of 13 merged PRs checked by a CI test -- score normalized to 3",
+      "title": "CI-Tests: 4/10 — 5 out of 12 merged PRs checked by a CI test -- score normalized to 4",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-26",
@@ -4650,7 +4686,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/13 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/12 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
