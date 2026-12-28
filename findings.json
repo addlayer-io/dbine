@@ -12,7 +12,7 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-27",
+      "date": "2026-12-28",
       "revision": "a84b695825fa",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
@@ -20,7 +20,7 @@
     },
     {
       "source": "trivy",
-      "date": "2026-12-27",
+      "date": "2026-12-28",
       "revision": "a84b695825fa",
       "kind": "full",
       "scope": "whole repository",
@@ -28,7 +28,7 @@
     },
     {
       "source": "codeql",
-      "date": "2026-12-27",
+      "date": "2026-12-28",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -36,11 +36,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-26",
-      "revision": "cd320d641e91",
+      "date": "2026-12-28",
+      "revision": "a84b695825fa",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.4
+      "score": 8
     }
   ],
   "findings": [
@@ -4609,7 +4609,7 @@
       "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
       "component": "Cargo.lock",
       "advisory": "RUSTSEC-2026-0724",
-      "fixed_version": "6.9.0",
+      "fixed_version": "5.19.1, 6.9.0",
       "found": "2026-12-27",
       "status": "open"
     },
@@ -4621,7 +4621,7 @@
       "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
       "component": "mobile/src-tauri/Cargo.lock",
       "advisory": "RUSTSEC-2026-0724",
-      "fixed_version": "6.9.0",
+      "fixed_version": "5.19.1, 6.9.0",
       "found": "2026-12-27",
       "status": "open"
     },
@@ -4633,7 +4633,7 @@
       "title": "zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus",
       "component": "fuzz/Cargo.lock",
       "advisory": "RUSTSEC-2026-0724",
-      "fixed_version": "6.9.0",
+      "fixed_version": "5.19.1, 6.9.0",
       "found": "2026-12-27",
       "status": "open"
     },
@@ -4664,7 +4664,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 4/10 — 5 out of 12 merged PRs checked by a CI test -- score normalized to 4",
+      "title": "CI-Tests: 1/10 — 2 out of 12 merged PRs checked by a CI test -- score normalized to 1",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-26",
@@ -4704,22 +4704,11 @@
       "status": "open"
     },
     {
-      "id": "SC-Maintained",
-      "source": "scorecard",
-      "severity": "HIGH",
-      "kind": "Repository practice",
-      "title": "Maintained: 0/10 — project was created within the last 90 days. Please review its contents carefully",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#maintained",
-      "found": "2026-10-21",
-      "status": "open"
-    },
-    {
       "id": "SC-Vulnerabilities",
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 8/10 — 2 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 7/10 — 3 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-12-22",
