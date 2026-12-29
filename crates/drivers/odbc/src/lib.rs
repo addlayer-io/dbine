@@ -38,7 +38,9 @@ mod stats;
 mod steps;
 mod structure;
 mod sync;
+mod tally;
 mod tls;
+mod top_statements;
 mod transfer;
 mod vector;
 mod vector_search;
@@ -2214,6 +2216,46 @@ impl Session for OdbcSession {
         }
         self.run(move |c, slot| processes::collect(preset, &mut ConnSource { c, slot }))
             .await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        let (preset, opts) = (self.preset, opts.clone());
+        self.run(move |c, slot| {
+            let dialect = script_dialect(preset);
+            top_statements::collect(preset, &dialect, &mut ConnSource { c, slot }, &opts)
+        })
+        .await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        let (preset, which, manual) = (self.preset, which.clone(), self.manual);
+        self.run(move |c, slot| {
+            let gone = || Error::Query("el servidor ya no tiene esa consulta".into());
+            let values =
+                |text: &str| dbine_driver::sql::without_values(text, &script_dialect(preset));
+            let mut src = ConnSource { c, slot };
+            let plan = if design::eng(preset) == design::Eng::Db2 {
+                let s = monitor::Source::query(&mut src, &top_statements::db2_entry_sql(&which)?)?;
+                let id = s.get(0, "X").ok_or_else(gone)?;
+                let text = values(s.get(0, "TXT").unwrap_or_default());
+                explain::db2_cached(c, slot, manual, id, &text)?
+            } else {
+                let sql = top_statements::plan_text_sql(preset, &which)?;
+                let s = monitor::Source::query(&mut src, &sql)?;
+                dbine_driver::plan::plan_from_text("", s.at(0, 0).ok_or_else(gone)?, false)
+            };
+            Ok(dbine_driver::StatementPlan {
+                plan,
+                ..Default::default()
+            })
+        })
+        .await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
