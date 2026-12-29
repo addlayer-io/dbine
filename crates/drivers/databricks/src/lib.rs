@@ -39,6 +39,7 @@ mod security;
 mod settings;
 mod stats;
 mod sync;
+mod top_statements;
 mod transfer;
 mod u2m;
 
@@ -528,6 +529,7 @@ impl Driver for DatabricksDriver {
             // The warehouse, `SET -v`, the workspace's SQL configuration
             // and the catalog (see [`settings`]).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -1549,6 +1551,14 @@ impl Session for DatabricksSession {
 
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
         self.sched_clear_history(id).await
+    }
+
+    /// From the query history (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
     }
 
     async fn profiler_start(
