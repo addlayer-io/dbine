@@ -26,6 +26,9 @@ Selecting a statement opens its detail:
 
 - Its full text, to copy or open in the query editor, and in the optimizer
   when the text has no parameter markers.
+  Values are replaced by the engine's markers or by `?`. SQL Server's own
+  sources and Oracle keep the text as it was sent, so there a statement
+  written with values instead of parameters shows them.
 - Its waits, by category: CPU, disk, locks, memory, parallelism, network,
   transaction log and other. The tooltip has the engine's own name.
 - The plans it ran with: runs, mean time, reads per run and whether it is
