@@ -458,40 +458,8 @@ impl SpannerSession {
             m.insert("lock_wait", v);
         }
 
-        // The last minute's heaviest queries, transactions and lock waits.
-        let top = self
-            .sys(
-                "QUERY_STATS_TOP_MINUTE",
-                "SELECT TEXT, EXECUTION_COUNT, AVG_LATENCY_SECONDS, AVG_CPU_SECONDS, AVG_ROWS_SCANNED, AVG_BYTES
-                 FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE
-                 WHERE INTERVAL_END = (SELECT MAX(INTERVAL_END) FROM SPANNER_SYS.QUERY_STATS_TOP_MINUTE)
-                 ORDER BY AVG_CPU_SECONDS * EXECUTION_COUNT DESC LIMIT 20",
-                &mut failures,
-            )
-            .await;
-        let mut t = MonitorTable::new(
-            "top_queries",
-            "Consultas más costosas (último minuto)",
-            &[
-                "Consulta",
-                "Ejecuciones",
-                "Latencia prom. (s)",
-                "CPU prom. (s)",
-                "Filas escaneadas prom.",
-                "Bytes prom.",
-            ],
-        );
-        for r in top.iter().filter(|r| r.len() == 6) {
-            t.rows.push(vec![
-                json!(truncate(r[0].as_deref().unwrap_or(""))),
-                cell_num(&r[1]),
-                cell_num(&r[2]),
-                cell_num(&r[3]),
-                cell_num(&r[4]),
-                cell_num(&r[5]),
-            ]);
-        }
-        snap.tables.push(t);
+        // The last minute's heaviest transactions and lock waits; the queries
+        // are in "Consultas costosas" (see `top_statements`).
         let top_txn = self
             .sys(
                 "TXN_STATS_TOP_MINUTE",

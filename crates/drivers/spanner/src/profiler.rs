@@ -58,7 +58,7 @@ pub(crate) fn epoch_ms(t: &str) -> Option<i64> {
 }
 
 /// Epoch milliseconds as `YYYY-MM-DD HH:MM:SS.mmm` (UTC).
-fn utc(ms: i64) -> String {
+pub(crate) fn utc(ms: i64) -> String {
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
     let z = days + 719_468;
     let (era, doe) = (z.div_euclid(146_097), z.rem_euclid(146_097));

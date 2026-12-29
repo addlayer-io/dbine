@@ -24,6 +24,7 @@ mod security;
 mod settings;
 mod structure;
 mod sync;
+mod top_statements;
 mod transfer;
 mod vector_search;
 
@@ -227,6 +228,7 @@ impl Driver for SpannerDriver {
             vectors: true,
             // The instance and the database's options (see `settings`).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -2072,6 +2074,21 @@ impl Session for SpannerSession {
     /// A schedule's history is its backups: refused with a note.
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
         scheduler::clear_history(id).await
+    }
+
+    /// From `SPANNER_SYS` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(
