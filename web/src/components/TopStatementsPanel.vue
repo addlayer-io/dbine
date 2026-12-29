@@ -60,19 +60,25 @@ async function refresh() {
   }
 }
 
+/**
+ * Repeating the read is what builds DBine's own periods. An engine that keeps
+ * them is read again only when asked: some bill every read.
+ */
+const onDemand = () => !error.value && !!view.value?.support.window;
+
 let timer: ReturnType<typeof setInterval> | undefined;
 watch(
   () => props.polling,
   async (polling) => {
     clearInterval(timer);
     if (!polling) return;
-    refresh();
-    timer = setInterval(refresh, EVERY);
+    if (!onDemand()) refresh();
+    timer = setInterval(() => { if (!onDemand()) refresh(); }, EVERY);
     if (!databases.value.length) databases.value = await api.listDatabases(props.connectionId).catch(() => []);
   },
   { immediate: true },
 );
-watch([period, order, database], () => { if (props.polling) refresh(); });
+watch([period, order, database], () => refresh());
 onUnmounted(() => {
   asked++;
   clearInterval(timer);

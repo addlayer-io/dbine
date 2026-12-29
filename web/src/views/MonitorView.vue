@@ -94,6 +94,7 @@ function refreshNow() {
 }
 /** The driver doesn't report a snapshot (known before connecting). */
 const unsupported = computed(() => !!driver.value && !driver.value.capabilities.monitor);
+watch(unsupported, (none) => { if (none && canTop.value && view.value === 'dashboard') view.value = 'top'; }, { immediate: true });
 const loading = ref(false);
 const paused = ref(false);
 const every = ref(5);
