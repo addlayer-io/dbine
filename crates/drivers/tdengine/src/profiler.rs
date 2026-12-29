@@ -5,7 +5,7 @@
 //! heartbeat, and keeps it until the next. It doesn't say which database a
 //! query uses: the whole server is watched.
 //!
-//! The slow query log would be complete, but it reaches SQL only through
+//! The slow query log ([`crate::top_statements`]) reaches SQL only through
 //! taosKeeper's `log` database, when the cluster runs one.
 
 use crate::{text, TdSession};
