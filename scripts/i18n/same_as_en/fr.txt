@@ -637,3 +637,7 @@ connection.json:onConnect.inputs.format
 connection.json:onConnect.inputs.warehouse
 connection.json:onConnect.inputs.dataset
 connection.json:onConnect.inputs.keyspace
+topStatements.json:col.total
+backend:Query insights
+backend:Unauthorized
+topStatements.json:plan
