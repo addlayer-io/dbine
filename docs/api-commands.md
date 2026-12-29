@@ -496,6 +496,30 @@ running query; if the connection drops, the next call reconnects.
 - `info`: `[label, value]` pairs (version, role, parameters).
 - `notes`: what the engine can't report and why.
 
+## Costly queries
+
+| Command | args | Returns |
+|---|---|---|
+| `top_statements` | `{ connection_id, database?, period_ms?, order_by? }` | `TopView` |
+| `top_statement_plan` | `{ connection_id, which }` | `StatementPlan` |
+| `top_statement_script` | `{ connection_id, which, force }` | the script, as a string |
+
+The [Costly queries](top-queries.md) view, only for drivers with
+`capabilities.top_statements`. The three use their own session
+(`top:<connection_id>`) on the database asked and, if the connection drops, the
+next call reconnects. They have no events and can't be cancelled.
+
+- `database`: omitted or empty, the whole server. `period_ms`: the last so many
+  milliseconds; omitted, all the server has. `order_by`: `total` (default),
+  `mean`, `cpu`, `reads` or `runs`.
+- `TopView` = `{ source, support, notes, from, to, totals, compared, saved,
+  statements }`. `totals`: a period was asked and there is no earlier snapshot
+  yet. `compared`: there was a period before to compare with. `saved`: `false`
+  when the snapshots are only in memory. Each statement has `worse`
+  (`{ mean_ms, reads, plan_changed }`, or `null`).
+- `which` = `{ statement, database?, plan? }`. `force: false` gives the script
+  that releases the plan. No command runs the script.
+
 ## Estimated time of a query ([`query-editor.md`](query-editor.md#estimated-time))
 
 | Command | args | Returns |

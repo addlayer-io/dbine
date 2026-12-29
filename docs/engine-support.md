@@ -8681,3 +8681,26 @@ variables each one's login comes from). These engines aren't detected:
 | Athena, BigQuery, Databricks, Snowflake, Spanner, Aurora, AlloyDB, Cloud SQL, Aurora DSQL, Azure SQL, Fabric, Keyspaces, Neptune, Pinecone, Power BI, Redshift, DocumentDB, Oracle Autonomous Database | Cloud services: they don't run in a local container. The Spanner and Pinecone local emulators need a project, instance or index created inside them first, which their image doesn't say. |
 | SQLite, DuckDB, LanceDB, FAISS, Access, dBase | Files, not servers. |
 | kdb+, KX's images, SAP ASE (Sybase), SQL Anywhere, Teradata, Netezza, MaxDB, Db2 for i and z/OS, Ingres, Dameng, GBase 8s, Kingbase, EDB, Denodo, Yellowbrick, Ocient, SQream, NuoDB, Cloudera, Spark, Zen, NetSuite, Cache, VeloDB, TimechoDB, Timeplus, Fujitsu, Cloudberry, Greengage, H2, Arrow Flight SQL, Phoenix / Avatica, HelixDB | No public image with a stable name and port to recognize: they run from licensed or vendor-specific images, or from their own tools. An image of theirs on a port only one engine uses (5432, 3306…) is still recognized by that port, as the engine of that protocol. |
+
+## Costly queries
+
+The Monitor's [Costly queries](top-queries.md) view: SQL Server and Azure SQL;
+Oracle; PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB,
+Fujitsu, YugabyteDB, Greenplum, Cloudberry and Greengage; MySQL, Aurora MySQL,
+Cloud SQL for MySQL and MariaDB.
+
+**Tests:** SQL Server, PostgreSQL, MySQL, MariaDB and Oracle have tests against
+a real server (each driver's `tests/top_statements.rs`, skipped without the
+server's URL). Azure SQL, the rest of the PostgreSQL family, Aurora MySQL and
+Cloud SQL for MySQL follow the vendor's documentation.
+
+| Engine | What is missing | Reason |
+|---|---|---|
+| SQL Server, Azure SQL | Native periods, waits and plan forcing without Query Store or for the whole server | Query Store is per database. The plan cache (`sys.dm_exec_query_stats`) keeps totals per plan, without waits or a way to force one. |
+| SQL Server 2016 | Waits | Query Store records waits per query since SQL Server 2017. |
+| Oracle | Native periods | `V$SQLSTATS` keeps totals. The history is in AWR, which needs a paid pack. |
+| PostgreSQL family | Native periods, CPU time, kept plans, compiled values and plan forcing | `pg_stat_statements` keeps totals since its last reset, no CPU time and no plans; PostgreSQL has no call that pins a plan. |
+| PostgreSQL family | Waits other than disk | `pg_stat_statements` only times block reads and writes, with `track_io_timing` on. |
+| PostgreSQL before 16 | Plan of a statement with parameters | The text is kept without its values, and `EXPLAIN (GENERIC_PLAN)` appears in PostgreSQL 16. |
+| MySQL, MariaDB | Native periods, waits other than locks, compiled values and plan forcing | The statement summary keeps totals, with lock time as its only wait, and no plans; there is no call that pins a plan. |
+| MariaDB | 95th percentile and plans | Its statement summary has neither `QUANTILE_95` nor `QUERY_SAMPLE_TEXT`, so there is no statement with its values to estimate from. |

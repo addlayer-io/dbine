@@ -4,6 +4,8 @@ A connection's Monitor has a **Dashboard / Processes** selector. **Processes**
 is the list of what the server is doing right now: running sessions and
 statements, with the option to cancel a query or end a session.
 
+What the server's past statements cost is in [Costly queries](top-queries.md).
+
 ## What it shows
 
 - One row per process. What a "process" is depends on the engine: in most it
