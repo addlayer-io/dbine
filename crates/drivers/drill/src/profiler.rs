@@ -14,9 +14,9 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 /// Finished queries listed per poll (the newest first).
-const LIST: &str = "/profiles.json?max=500";
+const LISTED: usize = 500;
 /// Longest listed query text: longer ones are cut (then read from the profile).
-const LISTED_TEXT: usize = 150;
+pub(crate) const LISTED_TEXT: usize = 150;
 
 pub(crate) struct State {
     /// `startTime` (ms) read from: the oldest query still running, or the newest seen.
@@ -30,7 +30,7 @@ pub(crate) async fn start(
     opts: &ProfilerOptions,
 ) -> Result<(State, ProfilerStarted)> {
     let _ = opts;
-    let list = list(s).await?;
+    let list = list(s, LISTED).await?;
     // What's listed now ran (or started) before profiling: not reported.
     let mut state = State {
         after: 0,
@@ -52,10 +52,11 @@ pub(crate) async fn start(
 /// The list of profiles. Drill fails it (HTTP 500, "Failed to get completed
 /// profiles") for a moment while a finished query's profile is being
 /// written: tried again a few times.
-async fn list(s: &DrillSession) -> Result<Value> {
+pub(crate) async fn list(s: &DrillSession, max: usize) -> Result<Value> {
+    let path = format!("/profiles.json?max={max}");
     let mut tries = 0;
     loop {
-        match s.conn.get(LIST).await {
+        match s.conn.get(&path).await {
             Err(Error::Query(_)) if tries < 10 => {
                 tries += 1;
                 tokio::time::sleep(Duration::from_millis(100)).await;
@@ -65,20 +66,20 @@ async fn list(s: &DrillSession) -> Result<Value> {
     }
 }
 
-fn queries<'a>(list: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+pub(crate) fn queries<'a>(list: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     list.get(key)
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
 }
 
-fn start_ms(q: &Value) -> Option<i64> {
+pub(crate) fn start_ms(q: &Value) -> Option<i64> {
     q.get("startTime")
         .and_then(|v| v.as_i64().or_else(|| text(v).parse().ok()))
 }
 
 pub(crate) async fn poll(s: &DrillSession, state: &mut State) -> Result<Vec<ProfiledStatement>> {
-    let list = list(s).await?;
+    let list = list(s, LISTED).await?;
     let oldest_running = queries(&list, "runningQueries").filter_map(start_ms).min();
     let mut out = Vec::new();
     let mut newest = state.after;
