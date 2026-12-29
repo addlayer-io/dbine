@@ -3,7 +3,7 @@ import { computed, onUnmounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useTranslation } from 'i18next-vue';
 import { api, errorMessage } from '../api/client';
-import { topStatementsApi, type StatementPlan, type TopOrder, type TopStatement, type TopView, type UsedPlan } from '../api/topStatements';
+import { topStatementsApi, type StatementPlan, type WaitCategory, type TopOrder, type TopStatement, type TopView, type UsedPlan } from '../api/topStatements';
 import { newQuery } from '../composables/actions';
 import { vKeyActivate } from '../composables/keyActivate';
 import { locale } from '../i18n';
@@ -154,6 +154,17 @@ function worseLines(s: TopStatement): string[] {
 const keyOf = (s: TopStatement) => `${s.id}\u001f${s.database ?? ''}`;
 const selectedKey = ref<string | null>(null);
 const selected = computed(() => all.value.find((s) => keyOf(s) === selectedKey.value) ?? null);
+/** One line per category: an engine can have several waits of the same one. */
+const waits = computed(() => {
+  const by = new Map<string, { category: WaitCategory; ms: number; names: string[] }>();
+  for (const w of selected.value?.waits ?? []) {
+    const x = by.get(w.category) ?? { category: w.category, ms: 0, names: [] };
+    x.ms += w.ms;
+    x.names.push(w.name);
+    by.set(w.category, x);
+  }
+  return [...by.values()].sort((a, b) => b.ms - a.ms);
+});
 const waitTotal = computed(() => (selected.value?.waits ?? []).reduce((n, w) => n + w.ms, 0));
 
 function onKey(e: KeyboardEvent) {
@@ -294,10 +305,10 @@ defineExpose({ refresh });
           </template>
         </dl>
 
-        <template v-if="selected.waits.length">
+        <template v-if="waits.length">
           <h4>{{ $t('topStatements:waits') }}</h4>
           <div class="ts-waits">
-            <div v-for="w in selected.waits" :key="w.name" class="ts-wait" :title="w.name">
+            <div v-for="w in waits" :key="w.category" class="ts-wait" :title="w.names.join(', ')">
               <span>{{ $t(`topStatements:wait.${w.category}`) }}</span>
               <span class="ts-track"><span :class="`w-${w.category}`" :style="{ width: `${(w.ms / waitTotal) * 100}%` }" /></span>
               <span class="num">{{ ms(w.ms) }}</span>

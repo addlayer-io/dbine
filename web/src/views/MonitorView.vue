@@ -347,7 +347,7 @@ const ago = computed(() => {
     </header>
     <ConnectionState v-if="connBlocked" :connection-id="tab.connectionId" @retry="poll(true)" />
 
-    <div class="mv-body">
+    <div class="mv-body" :class="{ fill: showTop }">
       <ProcessesPanel
         v-if="showProcesses"
         ref="processesPanel"
@@ -518,6 +518,8 @@ const ago = computed(() => {
 .mv-ago { font-size: 11.5px; color: var(--nm-text-dim); display: inline-flex; align-items: center; gap: 4px; }
 
 .mv-body { flex: 1; overflow: auto; padding: 14px 16px 24px; }
+/* The list and the detail scroll on their own. */
+.mv-body.fill { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding-bottom: 14px; }
 .mv-alert { margin-bottom: 12px; }
 .mv-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
