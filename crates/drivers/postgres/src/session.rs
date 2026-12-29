@@ -240,6 +240,10 @@ impl PgSession {
 
     /// Rows of a text-protocol query.
     pub(crate) async fn text(&self, sql: &str) -> Result<Vec<SimpleQueryRow>> {
+        if let Some(message) = self.guard(sql) {
+            let msgs = self.client.simple_query(&message).await.map_err(err)?;
+            return Ok(statement_rows(msgs, crate::shield::GUARDED_ROWS));
+        }
         Ok(rows(self.client.simple_query(sql).await.map_err(err)?))
     }
 
@@ -315,9 +319,13 @@ impl PgSession {
         sql: &str,
         limit: std::time::Duration,
     ) -> Result<Vec<SimpleQueryRow>> {
-        let query = self.client.simple_query(sql);
+        let guarded = self.guard(sql);
+        let query = self.client.simple_query(guarded.as_deref().unwrap_or(sql));
         futures::pin_mut!(query);
         match tokio::time::timeout(limit, &mut query).await {
+            Ok(r) if guarded.is_some() => {
+                Ok(statement_rows(r.map_err(err)?, crate::shield::GUARDED_ROWS))
+            }
             Ok(r) => Ok(rows(r.map_err(err)?)),
             Err(_) => {
                 if let Err(e) = self
@@ -380,7 +388,7 @@ impl PgSession {
     /// Tables, views and materialized views from `pg_class`.
     async fn pg_relations(&self) -> Result<Vec<DbObject>> {
         let sql = self.pg_relations_sql();
-        if self.simple {
+        if self.simple || self.guards() {
             return Ok(self
                 .text(&sql)
                 .await?
@@ -434,7 +442,7 @@ impl PgSession {
     async fn pg_routines_and_triggers(&self) -> Vec<DbObject> {
         let mut out = Vec::new();
         for sql in [self.routines_sql(), self.triggers_sql()] {
-            if self.simple {
+            if self.simple || self.guards() {
                 match self.text(&sql).await {
                     Ok(rows) => out.extend(rows.iter().map(|r| DbObject {
                         kind: s_get(r, 0),
@@ -708,7 +716,7 @@ impl PgSession {
              ORDER BY a.attnum",
             regclass = self.regclass()
         );
-        if self.simple {
+        if self.simple || self.guards() {
             return Ok(self
                 .inlined(&sql, &[obj.schema().unwrap_or(""), &obj.name])
                 .await?
@@ -762,7 +770,7 @@ impl PgSession {
              WHERE c.oid = {regclass} AND c.relkind IN ('v', 'm')",
             regclass = self.regclass()
         );
-        let (relkind, nsp, def): (String, String, String) = if self.simple {
+        let (relkind, nsp, def): (String, String, String) = if self.simple || self.guards() {
             let rows = self
                 .inlined(&sql, &[obj.schema().unwrap_or(""), &obj.name])
                 .await?;
@@ -805,7 +813,7 @@ impl PgSession {
              ORDER BY p.oid",
             self.routine_filter()
         );
-        if self.simple {
+        if self.simple || self.guards() {
             return Ok(joined_text(
                 self.inlined(&sql, &[obj.schema().unwrap_or(""), &obj.name])
                     .await?,
@@ -825,7 +833,7 @@ impl PgSession {
              WHERE t.tgname = $2::text AND NOT t.tgisinternal
                AND (n.nspname = $1::text OR ($1::text = '' AND pg_table_is_visible(c.oid)))
              ORDER BY c.relname";
-        if self.simple {
+        if self.simple || self.guards() {
             return Ok(joined_text(
                 self.inlined(sql, &[obj.schema().unwrap_or(""), &obj.name])
                     .await?,
@@ -1360,7 +1368,7 @@ impl Session for PgSession {
 
     async fn list_databases(&mut self) -> Result<Vec<String>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<String>> = async {
             let mut queries = vec![
             "SELECT datname FROM pg_database WHERE NOT datistemplate AND datallowconn ORDER BY 1"
@@ -1393,7 +1401,7 @@ impl Session for PgSession {
 
     async fn list_objects(&mut self) -> Result<Vec<DbObject>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<DbObject>> = async {
             let mut out = match self.variant {
                 Variant::Redshift => self.redshift_objects().await?,
@@ -1446,7 +1454,7 @@ impl Session for PgSession {
     /// falls back or skips what's missing.
     async fn list_objects_page(&mut self, query: &ObjectQuery) -> Result<ObjectPage> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<ObjectPage> = async {
             let v = self.variant;
             let dialect = object_page::Dialect {
@@ -1464,7 +1472,7 @@ impl Session for PgSession {
             // explorer only speaks the simple one: the connection asked for it,
             // or the engine's catalog is read that way (H2 can't send these
             // columns in binary; Redshift's and Denodo's, as `list_objects`).
-            let rows = if self.simple || !v.has_pg_catalog() {
+            let rows = if (self.simple || self.guards()) || !v.has_pg_catalog() {
                 let params: Vec<&str> = p.params.iter().map(String::as_str).collect();
                 self.inlined(&p.sql, &params).await.map(|rows| {
                     rows.iter()
@@ -1495,7 +1503,7 @@ impl Session for PgSession {
     /// no schemas.
     async fn list_schemas(&mut self) -> Result<Option<Vec<dbine_driver::SchemaInfo>>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Option<Vec<dbine_driver::SchemaInfo>>> = async {
             let v = self.variant;
             if v == Variant::Denodo {
@@ -1533,7 +1541,7 @@ impl Session for PgSession {
         } else {
             obj
         };
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<ColumnInfo>> = async {
             match self.variant {
                 Variant::Redshift => self.info_schema_columns("svv_columns", obj).await,
@@ -1565,7 +1573,7 @@ impl Session for PgSession {
         } else {
             obj
         };
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Option<String>> = async {
             if crate::compare::KINDS.contains(&obj.kind.as_str()) {
                 return self.compare_definition(obj).await;
@@ -1616,7 +1624,7 @@ impl Session for PgSession {
     /// doesn't (see [`crate::functions`]).
     async fn function_catalog(&mut self) -> Result<Vec<dbine_driver::FunctionInfo>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::FunctionInfo>> =
             async { crate::functions::catalog(self).await }.await;
         self.leave_read(entered).await;
@@ -1631,7 +1639,7 @@ impl Session for PgSession {
         routine: &ObjectRef,
     ) -> Result<Vec<dbine_driver::RoutineSignature>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result = crate::functions::routines(self, routine).await;
         self.leave_read(entered).await;
         result
@@ -1898,7 +1906,7 @@ impl Session for PgSession {
 
     async fn database_schema(&mut self) -> Result<Vec<TableSchema>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<TableSchema>> = async {
             match self.schema_of_database().await {
                 Ok(t) => Ok(t),
@@ -1980,7 +1988,7 @@ impl Session for PgSession {
 
     async fn create_database_choices(&mut self) -> Result<Vec<dbine_driver::FieldChoices>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::FieldChoices>> =
             async { self.create_database_choices_impl().await }.await;
         self.leave_read(entered).await;
@@ -1992,7 +2000,7 @@ impl Session for PgSession {
         database: &str,
     ) -> Result<dbine_driver::DatabaseProperties> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::DatabaseProperties> =
             async { self.properties(database).await }.await;
         self.leave_read(entered).await;
@@ -2052,7 +2060,7 @@ impl Session for PgSession {
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::MonitorSnapshot> =
             async { Ok(crate::monitor::snapshot(self).await) }.await;
         self.leave_read(entered).await;
@@ -2064,7 +2072,7 @@ impl Session for PgSession {
 
     async fn blocking(&mut self) -> Result<Vec<dbine_driver::BlockedSession>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::BlockedSession>> =
             async { crate::blocking::blocking(self).await }.await;
         self.leave_read(entered).await;
@@ -2081,7 +2089,7 @@ impl Session for PgSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::ServerProcess>> =
             async { crate::processes::processes(self).await }.await;
         self.leave_read(entered).await;
@@ -2131,7 +2139,7 @@ impl Session for PgSession {
         database: Option<&str>,
     ) -> Result<dbine_driver::ServerSettings> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result = crate::settings::read(self, database).await;
         self.leave_read(entered).await;
         result
@@ -2139,7 +2147,7 @@ impl Session for PgSession {
 
     async fn jobs(&mut self) -> Result<dbine_driver::JobList> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::JobList> = async { crate::jobs::list(self).await }.await;
         self.leave_read(entered).await;
         result
@@ -2147,7 +2155,7 @@ impl Session for PgSession {
 
     async fn job_detail(&mut self, id: &str) -> Result<dbine_driver::JobDetail> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::JobDetail> =
             async { crate::jobs::detail(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2156,7 +2164,7 @@ impl Session for PgSession {
 
     async fn job_runs(&mut self, id: &str, limit: u32) -> Result<Vec<dbine_driver::JobRun>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::JobRun>> =
             async { crate::jobs::runs(self, id, limit).await }.await;
         self.leave_read(entered).await;
@@ -2189,7 +2197,7 @@ impl Session for PgSession {
 
     async fn job_script(&mut self, id: &str) -> Result<String> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<String> = async { crate::jobs::script(self, id).await }.await;
         self.leave_read(entered).await;
         result
@@ -2197,7 +2205,7 @@ impl Session for PgSession {
 
     async fn scheduler_info(&mut self) -> Result<dbine_driver::SchedulerInfo> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::SchedulerInfo> =
             async { crate::scheduler::info(self).await }.await;
         self.leave_read(entered).await;
@@ -2206,7 +2214,7 @@ impl Session for PgSession {
 
     async fn scheduler_items(&mut self, kind: &str) -> Result<dbine_driver::SchedulerList> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::SchedulerList> =
             async { crate::scheduler::items(self, kind).await }.await;
         self.leave_read(entered).await;
@@ -2219,7 +2227,7 @@ impl Session for PgSession {
         id: Option<&str>,
     ) -> Result<dbine_driver::ObjectForm> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::ObjectForm> =
             async { crate::scheduler::form(self, kind, id).await }.await;
         self.leave_read(entered).await;
@@ -2233,7 +2241,7 @@ impl Session for PgSession {
         values: &dbine_driver::FormValues,
     ) -> Result<String> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<String> =
             async { crate::scheduler::script(self, kind, id, values).await }.await;
         self.leave_read(entered).await;
@@ -2256,7 +2264,7 @@ impl Session for PgSession {
 
     async fn scheduler_delete_script(&mut self, kind: &str, id: &str) -> Result<String> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<String> =
             async { crate::scheduler::delete_script(self, kind, id).await }.await;
         self.leave_read(entered).await;
@@ -2279,7 +2287,7 @@ impl Session for PgSession {
         _values: &dbine_driver::FormValues,
     ) -> Result<String> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<String> =
             async { crate::scheduler::action_script(self, kind, id, action).await }.await;
         self.leave_read(entered).await;
@@ -2319,7 +2327,7 @@ impl Session for PgSession {
 
     async fn backups(&mut self, database: Option<&str>) -> Result<Vec<dbine_driver::BackupEntry>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::BackupEntry>> =
             async { crate::backup::history(self, database).await }.await;
         self.leave_read(entered).await;
@@ -2328,7 +2336,7 @@ impl Session for PgSession {
 
     async fn principals(&mut self) -> Result<Vec<dbine_driver::Principal>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::Principal>> =
             async { crate::security::principals(self).await }.await;
         self.leave_read(entered).await;
@@ -2337,7 +2345,7 @@ impl Session for PgSession {
 
     async fn grants(&mut self, principal: &str) -> Result<Vec<dbine_driver::Grant>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::Grant>> =
             async { crate::security::grants(self, principal).await }.await;
         self.leave_read(entered).await;
@@ -2346,7 +2354,7 @@ impl Session for PgSession {
 
     async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::Privilege>> =
             async { crate::security::grantable(self).await }.await;
         self.leave_read(entered).await;
@@ -2371,7 +2379,7 @@ impl Session for PgSession {
 
     async fn profiler_poll(&mut self) -> Result<Vec<dbine_driver::ProfiledStatement>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::ProfiledStatement>> = async {
             let mut state = self
                 .profiler
@@ -2600,7 +2608,7 @@ impl Session for PgSession {
     /// privileges (see `permissions`).
     async fn permissions(&mut self, database: Option<&str>) -> Result<dbine_driver::Permissions> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::Permissions> =
             async { crate::permissions::check(self, database).await }.await;
         self.leave_read(entered).await;
@@ -2619,7 +2627,7 @@ impl Session for PgSession {
         } else {
             table
         };
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Option<dbine_driver::IndexUsageReport>> = async {
             if !crate::index_usage::supported(self.variant) {
                 return Ok(None);
@@ -2637,7 +2645,7 @@ impl Session for PgSession {
         database: &str,
     ) -> Result<Vec<dbine_driver::health::HealthCheck>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::health::HealthCheck>> =
             async { self.health_checks_impl(database).await }.await;
         self.leave_read(entered).await;
@@ -2647,7 +2655,7 @@ impl Session for PgSession {
     /// Planner statistics, never a count (see `stats`).
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::stats::RowEstimate>> =
             async { self.row_estimates_impl().await }.await;
         self.leave_read(entered).await;
@@ -2657,7 +2665,7 @@ impl Session for PgSession {
     /// Comments on views, routines, triggers, sequences, types (see `stats`).
     async fn object_comments(&mut self) -> Result<Vec<dbine_driver::stats::ObjectComment>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Vec<dbine_driver::stats::ObjectComment>> =
             async { self.object_comments_impl().await }.await;
         self.leave_read(entered).await;
@@ -2683,7 +2691,7 @@ impl Session for PgSession {
         } else {
             target
         };
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::DependencyReport> =
             async { self.dependents_impl(target, scan).await }.await;
         self.leave_read(entered).await;
@@ -2708,7 +2716,7 @@ impl Session for PgSession {
         } else {
             target
         };
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::DependencyReport> =
             async { self.references_impl(target, scan).await }.await;
         self.leave_read(entered).await;
@@ -2724,7 +2732,7 @@ impl Session for PgSession {
         scan: &dbine_driver::DependencyScan,
     ) -> Result<dbine_driver::dependencies::LineageGraph> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<dbine_driver::dependencies::LineageGraph> =
             async { self.lineage_impl(database, scope, scan).await }.await;
         self.leave_read(entered).await;
@@ -2737,7 +2745,7 @@ impl Session for PgSession {
         query: &dbine_driver::search::CodeSearch,
     ) -> Result<Option<dbine_driver::search::CodeSearchReport>> {
         let risk = self.at_risk().await?;
-        let entered = self.enter_read(risk).await?;
+        let entered = self.enter_metadata(risk).await?;
         let result: Result<Option<dbine_driver::search::CodeSearchReport>> =
             async { self.search_code_impl(query).await }.await;
         self.leave_read(entered).await;
