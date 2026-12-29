@@ -713,6 +713,14 @@ impl Session for SqlSession {
         Ok(s)
     }
 
+    /// From `system.queries` (see [`crate::top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        crate::top_statements::read(self, opts).await
+    }
+
     async fn profiler_start(
         &mut self,
         opts: &dbine_driver::ProfilerOptions,
