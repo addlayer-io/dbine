@@ -1193,6 +1193,26 @@ impl Session for ReadOnlySession {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<crate::StatementStats>> {
         self.inner.statement_stats(sql).await
     }
+    // Reads of the engine's statistics; the script is only text.
+    async fn top_statements(
+        &mut self,
+        opts: &crate::TopStatementsOptions,
+    ) -> Result<crate::TopStatements> {
+        self.inner.top_statements(opts).await
+    }
+    async fn statement_plan(
+        &mut self,
+        which: &crate::StatementPlanRef,
+    ) -> Result<crate::StatementPlan> {
+        self.inner.statement_plan(which).await
+    }
+    async fn plan_force_script(
+        &mut self,
+        which: &crate::StatementPlanRef,
+        force: bool,
+    ) -> Result<String> {
+        self.inner.plan_force_script(which, force).await
+    }
 
     async fn server_settings(&mut self, database: Option<&str>) -> Result<crate::ServerSettings> {
         self.inner.server_settings(database).await

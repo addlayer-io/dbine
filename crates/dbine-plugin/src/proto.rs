@@ -483,6 +483,23 @@ pub enum Call {
         session: u64,
         sql: String,
     },
+    /// "Consultas costosas" (`Session::top_statements`), the plan of one of
+    /// them and the script that forces or releases it. A host published
+    /// before them answers `Unsupported`; the app only asks drivers whose
+    /// capabilities say `top_statements`.
+    TopStatements {
+        session: u64,
+        opts: dbine_driver::TopStatementsOptions,
+    },
+    StatementPlan {
+        session: u64,
+        which: dbine_driver::StatementPlanRef,
+    },
+    PlanForceScript {
+        session: u64,
+        which: dbine_driver::StatementPlanRef,
+        force: bool,
+    },
     /// The server's configuration for "Comparar configuración"
     /// (`Session::server_settings`). A host published before it answers
     /// `Unsupported`; the app only asks drivers whose capabilities say
@@ -919,6 +936,9 @@ pub enum Reply {
     OwnProcessId(Option<String>),
     StatementProgress(Option<dbine_driver::StatementProgress>),
     StatementStats(Option<dbine_driver::StatementStats>),
+    TopStatements(dbine_driver::TopStatements),
+    StatementPlan(Box<dbine_driver::StatementPlan>),
+    PlanForceScript(String),
     ServerSettings(dbine_driver::ServerSettings),
     Choices(Vec<dbine_driver::FieldChoices>),
     DatabaseProperties(dbine_driver::DatabaseProperties),
@@ -2522,6 +2542,31 @@ mod tests {
                 Call::EffectiveScriptDialect { session: 3 },
                 "EffectiveScriptDialect",
             ),
+            (
+                72,
+                Call::TopStatements {
+                    session: 3,
+                    opts: Default::default(),
+                },
+                "TopStatements",
+            ),
+            (
+                73,
+                Call::StatementPlan {
+                    session: 3,
+                    which: Default::default(),
+                },
+                "StatementPlan",
+            ),
+            (
+                74,
+                Call::PlanForceScript {
+                    session: 3,
+                    which: Default::default(),
+                    force: true,
+                },
+                "PlanForceScript",
+            ),
         ] {
             let body = rmp_serde::to_vec_named(&ToHost::Call { id, call }).unwrap();
             assert!(rmp_serde::from_slice::<OldToHost>(&body).is_err());
@@ -2539,6 +2584,61 @@ mod tests {
         .unwrap();
         let p: dbine_driver::Permissions = rmp_serde::from_slice(&body).unwrap();
         assert_eq!(p.create_schema, dbine_driver::Access::Unknown);
+    }
+
+    #[test]
+    fn top_statements_replies_round_trip() {
+        let top = dbine_driver::TopStatements {
+            source: "Query Store".into(),
+            since: Some(1_767_000_000_000),
+            statements: vec![dbine_driver::TopStatement {
+                id: "4".into(),
+                text: "SELECT 1".into(),
+                runs: 50,
+                total_ms: 1_755.5,
+                waits: vec![dbine_driver::StatementWait {
+                    category: dbine_driver::WaitCategory::Parallelism,
+                    name: "Parallelism".into(),
+                    ms: 448.0,
+                }],
+                plans: vec![dbine_driver::UsedPlan {
+                    id: "5".into(),
+                    runs: 20,
+                    forced: true,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let body = rmp_serde::to_vec_named(&Reply::TopStatements(top.clone())).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::TopStatements(back) => assert_eq!(back, top),
+            other => panic!("{other:?}"),
+        }
+        let params = vec![dbine_driver::CompiledParam {
+            name: "@k".into(),
+            data_type: Some("int".into()),
+            value: "(1)".into(),
+        }];
+        let plan = dbine_driver::StatementPlan {
+            compiled_params: params.clone(),
+            estimated_now: true,
+            ..Default::default()
+        };
+        let body = rmp_serde::to_vec_named(&Reply::StatementPlan(Box::new(plan))).unwrap();
+        match rmp_serde::from_slice::<Reply>(&body).unwrap() {
+            Reply::StatementPlan(back) => {
+                assert_eq!(back.compiled_params, params);
+                assert!(back.estimated_now);
+            }
+            other => panic!("{other:?}"),
+        }
+        // Capabilities of a host published before the call.
+        let mut old = serde_json::to_value(dbine_driver::Capabilities::default()).unwrap();
+        old.as_object_mut().unwrap().remove("top_statements");
+        let caps: dbine_driver::Capabilities = serde_json::from_value(old).unwrap();
+        assert_eq!(caps.top_statements, None);
     }
 
     #[test]

@@ -49,6 +49,7 @@ pub mod sort;
 pub mod sql;
 pub mod stats;
 pub mod syntax;
+pub mod top_statements;
 pub mod transfer;
 pub mod value_search;
 pub mod vector;
@@ -118,6 +119,10 @@ pub use schema::{
 pub use security::{
     Grant, Principal, PrincipalKind, Privilege, SchemaOwnerKinds, SchemaSpec, SecurityAction,
     SecuritySpec,
+};
+pub use top_statements::{
+    CompiledParam, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
+    TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, UsedPlan, WaitCategory,
 };
 pub use vector::{VectorElement, VectorIndex, VectorMeta};
 pub use vector_search::{
@@ -1513,6 +1518,37 @@ pub trait Session: Send {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<StatementStats>> {
         let _ = sql;
         Ok(None)
+    }
+
+    /// The statements that cost the server the most (see
+    /// [`top_statements`]), from the engine's own statistics. A read:
+    /// nothing is turned on to get it. Drivers that implement it set
+    /// `Capabilities::top_statements`.
+    async fn top_statements(&mut self, opts: &TopStatementsOptions) -> Result<TopStatements> {
+        let _ = opts;
+        Err(Error::Unsupported(
+            "este motor no informa sus consultas costosas".into(),
+        ))
+    }
+
+    /// A plan one of those statements ran with, or the one it would run with
+    /// now where the engine keeps none. Never runs the statement. Drivers
+    /// that implement it set `TopStatementsSupport::plans`.
+    async fn statement_plan(&mut self, which: &StatementPlanRef) -> Result<StatementPlan> {
+        let _ = which;
+        Err(Error::Unsupported(
+            "este motor no guarda los planes de las consultas".into(),
+        ))
+    }
+
+    /// The script that makes the statement always use that plan (`force`),
+    /// or that releases it. Only the text: nothing is run. Drivers that
+    /// implement it set `TopStatementsSupport::force_plan`.
+    async fn plan_force_script(&mut self, which: &StatementPlanRef, force: bool) -> Result<String> {
+        let _ = (which, force);
+        Err(Error::Unsupported(
+            "este motor no permite forzar un plan".into(),
+        ))
     }
 
     /// The server's configuration for "Comparar configuración" (see

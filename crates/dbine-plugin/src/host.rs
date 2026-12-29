@@ -451,6 +451,9 @@ impl Call {
             | OwnProcessId { session }
             | StatementProgress { session, .. }
             | StatementStats { session, .. }
+            | TopStatements { session, .. }
+            | StatementPlan { session, .. }
+            | PlanForceScript { session, .. }
             | ServerSettings { session, .. }
             | CheckSyntax { session, .. }
             | EffectiveScriptDialect { session }
@@ -1396,6 +1399,34 @@ impl State {
                     .lock()
                     .await
                     .statement_stats(&sql)
+                    .await?,
+            ),
+            Call::TopStatements { session, opts } => Reply::TopStatements(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .top_statements(&opts)
+                    .await?,
+            ),
+            Call::StatementPlan { session, which } => Reply::StatementPlan(Box::new(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .statement_plan(&which)
+                    .await?,
+            )),
+            Call::PlanForceScript {
+                session,
+                which,
+                force,
+            } => Reply::PlanForceScript(
+                self.slot(session)?
+                    .session
+                    .lock()
+                    .await
+                    .plan_force_script(&which, force)
                     .await?,
             ),
             Call::ServerSettings { session, database } => Reply::ServerSettings(
@@ -2539,6 +2570,9 @@ mod tests {
             json!({"ScanKeys": {"session": s, "scan": {"count": 10}}}),
             json!({"Permissions": {"session": s, "database": null}}),
             json!({"Processes": {"session": s}}),
+            json!({"TopStatements": {"session": s, "opts": {}}}),
+            json!({"StatementPlan": {"session": s, "which": {"statement": "1"}}}),
+            json!({"PlanForceScript": {"session": s, "which": {"statement": "1"}, "force": true}}),
             json!({"CreateDatabaseChoices": {"session": s}}),
             json!({"DatabaseProperties": {"session": s, "database": "x"}}),
             json!({"HealthChecks": {"session": s, "database": "x"}}),
