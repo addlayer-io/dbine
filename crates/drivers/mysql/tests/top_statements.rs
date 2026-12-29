@@ -1,9 +1,10 @@
-//! "Consultas costosas" against real MySQL and MariaDB servers, each skipped
-//! without its URL:
+//! "Consultas costosas" against real servers, each skipped without its URL:
 //!
 //! ```sh
 //! DBINE_TEST_MYSQL_URL=mysql://root:pw@localhost:25011 \
 //! DBINE_TEST_MARIADB_URL=mysql://root:pw@localhost:25012 \
+//! DBINE_TEST_TIDB_URL=mysql://root@localhost:25044 \
+//! DBINE_TEST_OCEANBASE_URL=mysql://root@test:pw@localhost:25035 \
 //!   cargo test -p dbine-driver-mysql --test top_statements -- --ignored
 //! ```
 //!
@@ -189,6 +190,163 @@ async fn mariadb_with_and_without_performance_schema() {
             Err(Error::Unsupported(_))
         ));
     }
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db}")).await;
+}
+
+/// The statement run six times on `db`, found with its runs and its plan.
+/// Returns it and a reference to that plan.
+async fn six_runs(s: &mut Box<dyn Session>, db: &str) -> (TopStatement, StatementPlanRef) {
+    run(s, SETUP).await;
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    for i in 1..=6 {
+        run(
+            s,
+            &format!("SELECT k FROM ventas WHERE k = 1 AND id < {i}00"),
+        )
+        .await;
+    }
+    let opts = TopStatementsOptions {
+        database: Some(db.into()),
+        from: Some(before - 60_000),
+        to: Some(before + 600_000),
+        ..Default::default()
+    };
+    let top = s.top_statements(&opts).await.unwrap();
+    assert_eq!(top.notes, Vec::<String>::new());
+    assert!(top.support.waits && top.support.plans && top.support.force_plan);
+    let now = top.read_at.unwrap();
+    assert!(top.since.unwrap() <= now);
+    let q = top
+        .statements
+        .iter()
+        .find(|t| t.text.to_lowercase().starts_with("select") && t.text.contains("ventas"))
+        .unwrap_or_else(|| panic!("not there: {top:?}"))
+        .clone();
+    assert!(!q.text.contains("00"), "{}", q.text);
+    assert_eq!((q.runs, q.database.as_deref()), (6, Some(db)));
+    assert_eq!(q.rows, Some(12.0));
+    assert!(q.total_ms > 0.0 && q.max_ms.unwrap() <= q.total_ms);
+    assert!((now - q.last_run.unwrap()).abs() < 60_000);
+    assert_eq!(q.plans.iter().map(|p| p.runs).sum::<u64>(), 6);
+    assert!(!q.plans[0].forced);
+    if top.support.window {
+        let past = TopStatementsOptions {
+            from: Some(before - 7_200_000),
+            to: Some(before - 3_600_000),
+            ..opts
+        };
+        assert!(s.top_statements(&past).await.unwrap().statements.is_empty());
+    }
+    let which = StatementPlanRef {
+        statement: q.id.clone(),
+        database: q.database.clone(),
+        plan: Some(q.plans[0].id.clone()),
+    };
+    let sp = s.statement_plan(&which).await.unwrap();
+    assert!(!sp.estimated_now && sp.plan.raw.contains("ventas"));
+    assert_eq!(sp.plan.statement, q.text);
+    (q, which)
+}
+
+/// The scripts run as they are: the plan ends up forced, and then released.
+async fn force_and_release(s: &mut Box<dyn Session>, db: &str, which: &StatementPlanRef) {
+    assert!(s.plan_force_script(which, false).await.is_err());
+    let force = s.plan_force_script(which, true).await.unwrap();
+    // A second plan of the statement can take the first one's place.
+    for _ in 0..2 {
+        run(s, &force).await;
+        run(s, "SELECT k FROM ventas WHERE k = 1 AND id < 700").await;
+    }
+    let opts = TopStatementsOptions {
+        database: Some(db.into()),
+        ..Default::default()
+    };
+    let forced = |top: &dbine_driver::TopStatements| {
+        top.statements
+            .iter()
+            .filter(|t| t.id == which.statement)
+            .flat_map(|t| &t.plans)
+            .any(|p| p.forced)
+    };
+    assert!(forced(&s.top_statements(&opts).await.unwrap()));
+    let release = s.plan_force_script(which, false).await.unwrap();
+    run(s, &release).await;
+    run(s, "SELECT k FROM ventas WHERE k = 1 AND id < 700").await;
+    assert!(!forced(&s.top_statements(&opts).await.unwrap()));
+}
+
+/// What a user with rights on its database only is told.
+async fn notes_of_a_plain_user(
+    d: &Arc<dyn Driver>,
+    cfg: &ConnectionConfig,
+    admin: &mut Box<dyn Session>,
+    db: &str,
+) -> Vec<String> {
+    run(admin, &format!("CREATE USER {db} IDENTIFIED BY 'pw'")).await;
+    run(admin, &format!("GRANT ALL ON {db}.* TO {db}")).await;
+    // OceanBase's users go with their tenant.
+    let tenant = cfg.username.as_deref().and_then(|u| u.split_once('@'));
+    let poor = ConnectionConfig {
+        username: Some(tenant.map_or(db.into(), |(_, t)| format!("{db}@{t}"))),
+        password: Some("pw".into()),
+        ..cfg.clone()
+    };
+    let mut s = d.connect(&poor, Some(db)).await.unwrap();
+    let top = s.top_statements(&TopStatementsOptions::default()).await;
+    drop(s);
+    run(admin, &format!("DROP USER {db}")).await;
+    top.unwrap().notes
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn tidb_statement_with_its_plan_forced_and_released() {
+    let Some(cfg) = cfg("tidb", "DBINE_TEST_TIDB_URL") else {
+        eprintln!("DBINE_TEST_TIDB_URL not set; skipping");
+        return;
+    };
+    let d = driver("tidb");
+    let db = tag();
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    let (_, which) = six_runs(&mut s, &db).await;
+    let plan = s.statement_plan(&which).await.unwrap().plan;
+    assert!(plan.actual && plan.root.actual_rows.is_some(), "{plan:?}");
+    force_and_release(&mut s, &db, &which).await;
+    let notes = notes_of_a_plain_user(&d, &cfg, &mut admin, &db).await;
+    assert!(notes.iter().any(|n| n.contains("PROCESS")), "{notes:?}");
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db}")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn oceanbase_statement_with_its_plan_forced_and_released() {
+    let Some(cfg) = cfg("oceanbase", "DBINE_TEST_OCEANBASE_URL") else {
+        eprintln!("DBINE_TEST_OCEANBASE_URL not set; skipping");
+        return;
+    };
+    let d = driver("oceanbase");
+    let db = tag();
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    let (q, which) = six_runs(&mut s, &db).await;
+    assert!(q.cpu_ms.unwrap() > 0.0);
+    let sp = s.statement_plan(&which).await.unwrap();
+    assert_eq!(sp.plan.root.object.as_deref(), Some("ventas"));
+    assert_eq!(sp.compiled_params.len(), 2, "{:?}", sp.compiled_params);
+    force_and_release(&mut s, &db, &which).await;
+    let notes = notes_of_a_plain_user(&d, &cfg, &mut admin, &db).await;
+    assert!(
+        notes.iter().any(|n| n.contains("permiso SELECT")),
+        "{notes:?}"
+    );
     drop(s);
     run(&mut admin, &format!("DROP DATABASE {db}")).await;
 }

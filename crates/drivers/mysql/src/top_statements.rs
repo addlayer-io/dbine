@@ -4,6 +4,12 @@
 //! MySQL 8 also keeps percentiles and a sample of each statement, which is
 //! only used to estimate its plan when the user asks: it has other users'
 //! values, so it's never given as the statement's text.
+//!
+//! The other engines have a source of their own, each in its module.
+
+mod oceanbase;
+mod singlestore;
+mod tidb;
 
 use crate::plan::{self, Flavor, StmtKind};
 use crate::session::{at, lit, MySqlSession};
@@ -21,23 +27,59 @@ const TABLE: &str = "performance_schema.events_statements_summary_by_digest";
 const MAX_TEXT: usize = 32_000;
 
 pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
-    let mysql = v.base() == Variant::MySql;
-    (mysql || v.base() == Variant::MariaDb).then_some(TopStatementsSupport {
-        window: false,
-        // Only the time it waited for locks.
-        waits: true,
-        plans: mysql,
-        force_plan: false,
-    })
+    match v.base() {
+        base @ (Variant::MySql | Variant::MariaDb) => Some(TopStatementsSupport {
+            window: false,
+            // Only the time it waited for locks.
+            waits: true,
+            plans: base == Variant::MySql,
+            force_plan: false,
+        }),
+        Variant::TiDb => Some(tidb::SUPPORT),
+        Variant::OceanBase => Some(oceanbase::SUPPORT),
+        Variant::SingleStore => Some(singlestore::SUPPORT),
+        _ => None,
+    }
 }
 
 fn num(r: &Row, i: usize) -> Option<f64> {
     at(r, i).and_then(|v| v.trim().parse().ok())
 }
 
+/// A time in units of which a millisecond has `per_ms`.
+fn ms_of(r: &Row, i: usize, per_ms: f64) -> Option<f64> {
+    num(r, i).map(|v| v / per_ms)
+}
+
 /// Picoseconds as milliseconds.
 fn ms(r: &Row, i: usize) -> Option<f64> {
-    num(r, i).map(|v| v / 1e9)
+    ms_of(r, i, 1e9)
+}
+
+/// A SHA-256 or an MD5, as the engines write them.
+fn is_digest(id: &str) -> bool {
+    matches!(id.len(), 32 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// `'a','b'`, each once.
+fn quoted_list<'a>(ids: impl Iterator<Item = &'a str>) -> String {
+    let once: std::collections::BTreeSet<&str> = ids.collect();
+    once.into_iter().map(lit).collect::<Vec<_>>().join(",")
+}
+
+/// A refused read is a note; a lost connection, an error.
+fn refused(
+    mut out: TopStatements,
+    e: Error,
+    note: impl FnOnce(String) -> String,
+) -> Result<TopStatements> {
+    match e {
+        Error::Query(e) => {
+            out.notes.push(note(e));
+            Ok(out)
+        }
+        e => Err(e),
+    }
 }
 
 fn top_sql(columns: &HashSet<String>, opts: &TopStatementsOptions) -> String {
@@ -101,6 +143,12 @@ pub(crate) async fn read(
             "este motor no informa sus consultas costosas".into(),
         ));
     };
+    match s.variant {
+        Variant::TiDb => return tidb::read(s, opts).await,
+        Variant::OceanBase => return oceanbase::read(s, opts).await,
+        Variant::SingleStore => return singlestore::read(s, opts).await,
+        _ => {}
+    }
     let mut out = TopStatements {
         source: "events_statements_summary_by_digest".into(),
         support,
@@ -176,10 +224,33 @@ pub(crate) async fn read(
     Ok(out)
 }
 
-/// The statement as the engine would plan it now, from its sample. Another
+pub(crate) async fn force_script(
+    s: &mut MySqlSession,
+    which: &StatementPlanRef,
+    force: bool,
+) -> Result<String> {
+    match s.variant {
+        Variant::TiDb => tidb::force_script(s, which, force).await,
+        Variant::OceanBase => oceanbase::force_script(s, which, force).await,
+        _ => Err(Error::Unsupported(
+            "este motor no permite forzar un plan".into(),
+        )),
+    }
+}
+
+pub(crate) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Result<StatementPlan> {
+    match s.variant {
+        Variant::TiDb => tidb::plan(s, which).await,
+        Variant::OceanBase => oceanbase::plan(s, which).await,
+        Variant::SingleStore => singlestore::plan(s, which).await,
+        _ => mysql_plan(s, which).await,
+    }
+}
+
+/// The statement as MySQL would plan it now, from its sample. Another
 /// user wrote it, so it takes one query or DML statement and goes in a
 /// read-only transaction that is rolled back.
-pub(crate) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Result<StatementPlan> {
+async fn mysql_plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Result<StatementPlan> {
     if !support(s.variant).is_some_and(|x| x.plans)
         || !columns(s).await?.contains("QUERY_SAMPLE_TEXT")
     {
@@ -248,7 +319,6 @@ mod tests {
     fn mysql_and_mariadb_report_only_mysql_plans() {
         assert!(support(Variant::MySql).unwrap().plans);
         assert!(!support(Variant::MariaDb).unwrap().plans);
-        assert!(support(Variant::TiDb).is_none());
     }
 
     #[test]

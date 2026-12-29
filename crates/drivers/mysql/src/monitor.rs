@@ -7,7 +7,7 @@
 //!   and statement digests, replica status; Aurora adds
 //!   `REPLICA_HOST_STATUS` (CPU and lag per instance).
 //! - TiDB: `CLUSTER_INFO`, `CLUSTER_LOAD`, `MEMORY_USAGE`,
-//!   `CLUSTER_PROCESSLIST`, `DATA_LOCK_WAITS`, `STATEMENTS_SUMMARY`.
+//!   `CLUSTER_PROCESSLIST`, `DATA_LOCK_WAITS`.
 //! - OceanBase: `GV$SYSSTAT`, `GV$OB_SERVERS`; SingleStore: `MV_NODES`.
 //! - StarRocks, Doris, VeloDB: `SHOW FRONTENDS` / `BACKENDS`, `SHOW PROC`.
 //! - Databend: `system.processes` / `clusters` / `tables`.
@@ -1326,7 +1326,7 @@ impl MySqlSession {
         }
     }
 
-    /// Top waits and statement digests since start.
+    /// Top waits since start.
     async fn performance_schema(&mut self, s: &mut MonitorSnapshot) {
         let waits = "SELECT EVENT_NAME AS evento, COUNT_STAR AS esperas,
                    ROUND(SUM_TIMER_WAIT / 1e12, 3) AS `tiempo total (s)`, ROUND(AVG_TIMER_WAIT / 1e9, 3) AS `promedio (ms)`
@@ -1339,20 +1339,6 @@ impl MySqlSession {
                 .push(g.table("waits", "Esperas principales (desde el arranque)")),
             Err(e) => s.notes.push(format!(
                 "No se pudieron leer las esperas de Performance Schema ({}).",
-                why(&e)
-            )),
-        }
-        let digests = "SELECT SCHEMA_NAME AS base, LEFT(DIGEST_TEXT, 2000) AS consulta, COUNT_STAR AS ejecuciones,
-                   ROUND(SUM_TIMER_WAIT / 1e12, 3) AS `tiempo total (s)`, ROUND(AVG_TIMER_WAIT / 1e9, 3) AS `promedio (ms)`,
-                   SUM_ROWS_EXAMINED AS `filas examinadas`, SUM_ROWS_SENT AS `filas enviadas`, SUM_ERRORS AS errores
-            FROM performance_schema.events_statements_summary_by_digest
-            ORDER BY SUM_TIMER_WAIT DESC LIMIT 20";
-        match self.grid(digests).await {
-            Ok(g) => s
-                .tables
-                .push(g.table("top_queries", "Consultas más costosas (acumulado)")),
-            Err(e) => s.notes.push(format!(
-                "No se pudo leer el resumen de sentencias ({}).",
                 why(&e)
             )),
         }
@@ -1903,21 +1889,6 @@ impl MySqlSession {
             .help("Deadlocks que guarda el historial de las instancias de TiDB (los últimos tidb_deadlock_history_capacity de cada una, 10 por omisión). No es un contador desde el arranque: muestra cuántos quedan en el historial.")
             .source("information_schema.CLUSTER_DEADLOCKS: COUNT(DISTINCT DEADLOCK_ID)"),
         );
-
-        // Statement summary of the current window.
-        match self
-            .grid(
-                "SELECT SCHEMA_NAME AS base, LEFT(DIGEST_TEXT, 2000) AS consulta, EXEC_COUNT AS ejecuciones,
-                        ROUND(SUM_LATENCY / 1e9, 3) AS `tiempo total (s)`, ROUND(AVG_LATENCY / 1e6, 3) AS `promedio (ms)`,
-                        AVG_PROCESSED_KEYS AS `claves procesadas (prom.)`, AVG_MEM AS `memoria (prom.)`, SUM_ERRORS AS errores
-                 FROM information_schema.CLUSTER_STATEMENTS_SUMMARY
-                 ORDER BY SUM_LATENCY DESC LIMIT 20",
-            )
-            .await
-        {
-            Ok(g) => s.tables.push(g.table("top_queries", "Consultas más costosas (ventana actual)")),
-            Err(e) => s.notes.push(format!("No se pudo leer STATEMENTS_SUMMARY ({}).", why(&e))),
-        }
 
         // Storage: TiKV stores' capacity as the ceiling.
         let stores = self
