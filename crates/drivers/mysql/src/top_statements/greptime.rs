@@ -14,6 +14,9 @@ const TABLE: &str = "greptime_private.slow_queries";
 
 /// Runs read at most, the latest first.
 const MAX_RUNS: usize = 20_000;
+/// Characters read of a statement at most: a load's values can take
+/// megabytes.
+const MAX_TEXT: usize = 4_000;
 
 pub(super) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -33,7 +36,7 @@ fn runs_sql(opts: &TopStatementsOptions) -> String {
         filter.push_str(&format!(" AND schema_name = {}", lit(db)));
     }
     format!(
-        "SELECT query, schema_name, cost, CAST(CAST(`timestamp` AS TIMESTAMP(3)) AS BIGINT)
+        "SELECT substr(query, 1, {MAX_TEXT}), schema_name, cost, CAST(CAST(`timestamp` AS TIMESTAMP(3)) AS BIGINT)
            FROM {TABLE}
           WHERE query <> ''{filter}
           ORDER BY `timestamp` DESC LIMIT {MAX_RUNS}"
@@ -129,6 +132,11 @@ pub(super) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Resu
         .into_iter()
         .find(|r| statement_id(&without_values(&r.text, &dialect)) == which.statement)
         .ok_or_else(|| Error::Query("el servidor ya no tiene esa consulta".into()))?;
+    if sample.text.chars().count() >= MAX_TEXT {
+        return Err(Error::Unsupported(
+            "la consulta es demasiado larga para estimar su plan".into(),
+        ));
+    }
     plan_of_sample(s, &sample.text, which.database.as_deref()).await
 }
 
@@ -145,5 +153,6 @@ mod tests {
         });
         assert!(sql.contains("`timestamp` >= to_timestamp_millis(1767000000999)"));
         assert!(sql.contains("schema_name = 'o''b'") && sql.contains("LIMIT 20000"));
+        assert!(sql.contains("substr(query, 1, 4000)"));
     }
 }

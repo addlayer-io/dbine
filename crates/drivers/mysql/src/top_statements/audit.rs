@@ -13,7 +13,7 @@ use dbine_driver::{
     Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
     TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, WaitCategory,
 };
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Characters of a statement that tell it from others: a load's values can
 /// take megabytes.
@@ -149,8 +149,28 @@ impl Audit {
     }
 }
 
-/// The table, or why there isn't one.
-async fn find(s: &mut MySqlSession) -> Result<std::result::Result<Audit, String>> {
+/// AuditLoader's own schema.
+const STARROCKS_DB: &str = "starrocks_audit_db__";
+
+/// The schema whose audit table is read, of those that have one, and what to
+/// say about it. Anyone who can create a table can make one with that name.
+fn choose(schemas: &BTreeSet<String>) -> Option<(&str, Option<String>)> {
+    if let Some(own) = schemas.get(STARROCKS_DB) {
+        return Some((own, None));
+    }
+    let first = schemas.first()?;
+    let note = (schemas.len() > 1).then(|| {
+        format!(
+            "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {STARROCKS_DB}: se leyó la de {first}."
+        )
+    });
+    Some((first, note))
+}
+
+/// The table and what to say about it, or why there isn't one.
+async fn find(
+    s: &mut MySqlSession,
+) -> Result<std::result::Result<(Audit, Option<String>), String>> {
     let doris = s.variant == Variant::Doris;
     let table = if doris {
         "TABLE_SCHEMA = '__internal_schema' AND TABLE_NAME = 'audit_log'"
@@ -162,7 +182,8 @@ async fn find(s: &mut MySqlSession) -> Result<std::result::Result<Audit, String>
             "SELECT TABLE_SCHEMA, COLUMN_NAME FROM information_schema.COLUMNS WHERE {table}"
         ))
         .await?;
-    let Some(schema) = rows.first().and_then(|r| at(r, 0)) else {
+    let schemas: BTreeSet<String> = rows.iter().filter_map(|r| at(r, 0)).collect();
+    let Some((schema, note)) = choose(&schemas) else {
         return Ok(Err(if doris {
             "No se encontró la tabla de auditoría __internal_schema.audit_log: hacen falta Doris 2.1 o posterior y el permiso SELECT sobre ella."
         } else {
@@ -172,15 +193,16 @@ async fn find(s: &mut MySqlSession) -> Result<std::result::Result<Audit, String>
     };
     let columns: HashSet<String> = rows
         .iter()
-        .filter(|r| at(r, 0).as_deref() == Some(schema.as_str()))
+        .filter(|r| at(r, 0).as_deref() == Some(schema))
         .filter_map(|r| at(r, 1))
         .map(|c| c.to_ascii_lowercase())
         .collect();
-    Ok(Ok(if doris {
+    let audit = if doris {
         Audit::doris(&columns)
     } else {
-        Audit::starrocks(&schema, &columns)
-    }))
+        Audit::starrocks(schema, &columns)
+    };
+    Ok(Ok((audit, note)))
 }
 
 pub(super) async fn read(
@@ -199,7 +221,10 @@ pub(super) async fn read(
         .and_then(|r| num(r, 0))
         .map(|n| (n * 1000.0) as i64);
     let audit = match find(s).await? {
-        Ok(a) => a,
+        Ok((audit, note)) => {
+            out.notes.extend(note);
+            audit
+        }
         Err(note) => {
             out.notes.push(note);
             return Ok(out);
@@ -291,7 +316,7 @@ pub(super) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Resu
             which.statement
         )));
     }
-    let audit = find(s).await?.map_err(Error::Query)?;
+    let (audit, _) = find(s).await?.map_err(Error::Query)?;
     let database = which.database.as_deref().filter(|d| !d.is_empty());
     let filter = audit.filter(&TopStatementsOptions {
         database: database.map(Into::into),
@@ -330,6 +355,18 @@ mod tests {
         assert!(sql.contains("`time` < FROM_UNIXTIME(1767003600)"));
         assert!(sql.contains("`db` = 'o''b'") && sql.contains("ORDER BY runs DESC"));
         assert!(!sql.contains("cpu_time_ms") && !sql.contains("is_internal"));
+    }
+
+    #[test]
+    fn a_table_planted_in_another_schema_is_not_read() {
+        let of = |l: &[&str]| -> BTreeSet<String> { l.iter().map(|s| s.to_string()).collect() };
+        let own = of(&["a_planted", STARROCKS_DB, "z"]);
+        assert_eq!(choose(&own), Some((STARROCKS_DB, None)));
+        assert_eq!(choose(&of(&["audit"])), Some(("audit", None)));
+        let several = of(&["b", "a"]);
+        let (schema, note) = choose(&several).unwrap();
+        assert!(schema == "a" && note.unwrap().ends_with("la de a."));
+        assert_eq!(choose(&of(&[])), None);
     }
 
     #[test]
