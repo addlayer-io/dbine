@@ -81,6 +81,10 @@ pub struct TopStatements {
     /// Where it comes from, in the engine's words ("Query Store",
     /// "pg_stat_statements", "V$SQLSTATS"…).
     pub source: String,
+    /// What this read has, which can be less than the driver's capability:
+    /// without Query Store, SQL Server has no periods.
+    #[serde(default)]
+    pub support: TopStatementsSupport,
     /// The oldest moment the figures cover, when the engine says it.
     #[serde(default)]
     pub since: Option<i64>,
