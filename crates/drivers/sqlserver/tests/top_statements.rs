@@ -10,13 +10,16 @@
 
 use dbine_driver::{
     ConnectionConfig, Driver, Error, QueryOutcome, Session, StatementPlanRef, TopStatement,
-    TopStatementsOptions,
+    TopStatementsOptions, TopStatementsOrder,
 };
 use std::sync::Arc;
 
 fn cfg() -> Option<ConnectionConfig> {
-    let url = std::env::var("DBINE_TEST_SQLSERVER_URL").ok()?;
-    let rest = url.split_once("://").map_or(url.as_str(), |(_, r)| r);
+    parse(&std::env::var("DBINE_TEST_SQLSERVER_URL").ok()?)
+}
+
+fn parse(url: &str) -> Option<ConnectionConfig> {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let (auth, hostport) = rest.rsplit_once('@')?;
     let (user, pass) = auth.split_once(':')?;
     let (host, port) = hostport.rsplit_once(':')?;
@@ -262,4 +265,80 @@ async fn the_plan_cache_when_query_store_is_off() {
     drop(s);
     drop_db(&mut admin, &db).await;
     run(&mut admin, &format!("DROP LOGIN [{db}]")).await;
+}
+
+/// Babelfish, with pg_stat_statements preloaded
+/// (`DBINE_TEST_BABELFISH_URL`): the extension is made here if it isn't
+/// there, and dropped then.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn babelfish_reads_pg_stat_statements() {
+    let Some(mut cfg) = std::env::var("DBINE_TEST_BABELFISH_URL")
+        .ok()
+        .and_then(|url| parse(&url))
+    else {
+        eprintln!("DBINE_TEST_BABELFISH_URL not set; skipping");
+        return;
+    };
+    cfg.driver = "babelfish".into();
+    let d = dbine_driver_sqlserver::drivers()
+        .into_iter()
+        .find(|d| d.info().id == "babelfish")
+        .unwrap();
+    let mut s = d.connect(&cfg, None).await.unwrap();
+    let opts = TopStatementsOptions::default();
+    let top = s.top_statements(&opts).await.unwrap();
+    let missing = top.notes.iter().any(|n| n.contains("CREATE EXTENSION"));
+    if missing {
+        assert!(top.statements.is_empty());
+        run(
+            &mut s,
+            "EXEC sp_execute_postgresql 'CREATE EXTENSION pg_stat_statements WITH SCHEMA sys'",
+        )
+        .await;
+    }
+    let t = tag();
+    run(&mut s, &format!("CREATE TABLE dbo.{t} (id int, k int)")).await;
+    run(
+        &mut s,
+        &format!("INSERT INTO dbo.{t} VALUES (1, 2), (3, 4)"),
+    )
+    .await;
+    for i in 0..6 {
+        run(&mut s, &format!("SELECT k FROM dbo.{t} WHERE id = {i}")).await;
+    }
+    for order_by in [
+        TopStatementsOrder::Total,
+        TopStatementsOrder::Mean,
+        TopStatementsOrder::Cpu,
+        TopStatementsOrder::Reads,
+        TopStatementsOrder::Runs,
+    ] {
+        let opts = TopStatementsOptions {
+            order_by,
+            limit: 500,
+            database: Some("master".into()),
+            ..Default::default()
+        };
+        let top = s.top_statements(&opts).await.unwrap();
+        // Its own user doesn't see the others' statements, which is noted too.
+        assert!(top.notes[0].contains("Babelfish"), "{:?}", top.notes);
+        let q = top
+            .statements
+            .iter()
+            .find(|q| q.text.contains(&t) && q.text.contains("WHERE id"))
+            .unwrap_or_else(|| panic!("{:?}", top.statements));
+        assert_eq!((q.runs, q.rows), (6, Some(2.0)), "{q:?}");
+        assert!(q.total_ms > 0.0 && q.max_ms.unwrap() <= q.total_ms);
+        assert!(q.text.contains("id = $1"), "{}", q.text);
+        assert!(top.counters_since.unwrap() <= top.read_at.unwrap());
+    }
+    run(&mut s, &format!("DROP TABLE dbo.{t}")).await;
+    if missing {
+        run(
+            &mut s,
+            "EXEC sp_execute_postgresql 'DROP EXTENSION pg_stat_statements'",
+        )
+        .await;
+    }
 }

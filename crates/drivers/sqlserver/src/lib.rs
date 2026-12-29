@@ -32,6 +32,7 @@ mod settings;
 mod stats;
 mod structure;
 mod syntax;
+mod top_history;
 mod top_statements;
 mod transfer;
 mod variant;

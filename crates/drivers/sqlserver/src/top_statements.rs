@@ -10,6 +10,10 @@
 //! Statements are Query Store's `query_id`, or the cache's `query_hash`
 //! (`0x…`), and plans its `plan_id` or `query_plan_hash`: the shape of the id
 //! says where it came from.
+//!
+//! Synapse's dedicated pool has Query Store too, without CPU, reads or rows
+//! (it stores zeros), and can't force a plan. The engines without either are
+//! in [`crate::top_history`].
 
 use crate::monitor::f;
 use crate::plan;
@@ -23,11 +27,20 @@ use std::collections::HashMap;
 use tiberius::Row;
 
 /// Characters of a statement's text read at most.
-const MAX_TEXT: usize = 32_000;
+pub(crate) const MAX_TEXT: usize = 32_000;
 
 pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
-    crate::eta::supported(v).then_some(QUERY_STORE)
+    Some(match v {
+        Variant::SqlServer | Variant::AzureSql => QUERY_STORE,
+        Variant::Fabric => crate::top_history::RUNS,
+        Variant::Babelfish => crate::top_history::TOTALS,
+    })
 }
+
+/// `EngineEdition` of Synapse's dedicated pool.
+const SYNAPSE: i64 = 6;
+/// Of its serverless pool, and of Fabric.
+const SERVERLESS: i64 = 11;
 
 const QUERY_STORE: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -43,24 +56,24 @@ const CACHE: TopStatementsSupport = TopStatementsSupport {
     force_plan: false,
 };
 
-fn text(r: &Row, i: usize) -> Option<String> {
+pub(crate) fn text(r: &Row, i: usize) -> Option<String> {
     r.try_get::<&str, _>(i).ok().flatten().map(str::to_string)
 }
 
-fn int(r: &Row, i: usize) -> Option<i64> {
+pub(crate) fn int(r: &Row, i: usize) -> Option<i64> {
     f(r, i).map(|v| v as i64)
 }
 
-fn count(r: &Row, i: usize) -> u64 {
+pub(crate) fn count(r: &Row, i: usize) -> u64 {
     f(r, i).unwrap_or(0.0).max(0.0) as u64
 }
 
-fn bracket(name: &str) -> String {
+pub(crate) fn bracket(name: &str) -> String {
     format!("[{}]", name.replace(']', "]]"))
 }
 
 /// A `datetimeoffset` or UTC `datetime` expression as epoch milliseconds.
-fn epoch(e: &str) -> String {
+pub(crate) fn epoch(e: &str) -> String {
     format!("CAST(DATEDIFF(second, '19700101', {e}) AS bigint) * 1000")
 }
 
@@ -74,7 +87,7 @@ fn instant(ms: i64) -> String {
 
 /// The error's text when the server refused the read; the rest (a lost
 /// connection) goes on.
-fn refused<T>(r: Result<T>) -> Result<std::result::Result<T, String>> {
+pub(crate) fn refused<T>(r: Result<T>) -> Result<std::result::Result<T, String>> {
     match r {
         Ok(v) => Ok(Ok(v)),
         Err(Error::Query(e)) => Ok(Err(e.to_string())),
@@ -86,25 +99,56 @@ pub(crate) async fn read(
     s: &mut SqlServerSession,
     opts: &TopStatementsOptions,
 ) -> Result<TopStatements> {
-    if support(s.variant).is_none() {
-        return Err(Error::Unsupported(
-            "este motor no informa sus consultas costosas".into(),
-        ));
+    match s.variant {
+        Variant::Fabric => return crate::top_history::fabric(s, opts).await,
+        Variant::Babelfish => return crate::top_history::babelfish(s, opts).await,
+        Variant::SqlServer | Variant::AzureSql => {}
     }
+    let edition = "SELECT CAST(SERVERPROPERTY('EngineEdition') AS int), DB_NAME()";
+    let rows = s.rows(edition, &[]).await?;
+    let edition = rows.first().and_then(|r| int(r, 0));
+    if edition == Some(SERVERLESS) {
+        return crate::top_history::serverless(s, opts).await;
+    }
+    let synapse = edition == Some(SYNAPSE);
+    // Synapse has no plan cache to read for the whole server.
+    let here = rows.first().and_then(|r| text(r, 1)).filter(|_| synapse);
+    let asked = opts.database.clone().filter(|d| !d.is_empty()).or(here);
     let mut notes = Vec::new();
-    if let Some(db) = opts.database.as_deref().filter(|d| !d.is_empty()) {
+    if let Some(db) = asked.as_deref() {
         let views = views_of(s, db).await?;
         let state =
             format!("SELECT CAST(actual_state AS int) FROM {views}database_query_store_options");
         match refused(s.rows(&state, &[]).await)? {
             Ok(rows) if rows.first().and_then(|r| int(r, 0)).is_some_and(|n| n == 1 || n == 2) => {
-                match refused(query_store(s, &views, db, opts).await)? {
-                    Ok(top) => return Ok(top),
+                let mut opts = opts.clone();
+                if synapse
+                    && matches!(
+                        opts.order_by,
+                        TopStatementsOrder::Cpu | TopStatementsOrder::Reads
+                    )
+                {
+                    opts.order_by = TopStatementsOrder::Total;
+                }
+                match refused(query_store(s, &views, db, &opts).await)? {
+                    Ok(mut top) => {
+                        if synapse {
+                            without_zeros(&mut top);
+                        }
+                        return Ok(top);
+                    }
                     Err(e) => notes.push(format!(
                         "No se pudo leer Query Store de «{db}» ({e}); hace falta el permiso VIEW DATABASE STATE."
                     )),
                 }
             }
+            Ok(_) if synapse => notes.push(format!(
+                "Query Store está apagado en «{db}». Se activa con ALTER DATABASE {} SET QUERY_STORE = ON.",
+                bracket(db)
+            )),
+            Err(e) if synapse => notes.push(format!(
+                "No se pudo leer Query Store de «{db}» ({e}); hace falta el permiso VIEW DATABASE STATE."
+            )),
             Ok(_) => notes.push(format!(
                 "Query Store está apagado en «{db}»: se muestra lo que queda en la caché de planes. Se activa con ALTER DATABASE {} SET QUERY_STORE = ON.",
                 bracket(db)
@@ -115,7 +159,35 @@ pub(crate) async fn read(
             )),
         }
     }
+    if synapse {
+        return Ok(TopStatements {
+            source: "Query Store".into(),
+            support: SYNAPSE_STORE,
+            notes,
+            ..Default::default()
+        });
+    }
     cache(s, opts, notes).await
+}
+
+const SYNAPSE_STORE: TopStatementsSupport = TopStatementsSupport {
+    force_plan: false,
+    ..QUERY_STORE
+};
+
+/// Synapse's Query Store has zeros for what it doesn't measure.
+fn without_zeros(top: &mut TopStatements) {
+    top.support = TopStatementsSupport {
+        waits: top.support.waits,
+        ..SYNAPSE_STORE
+    };
+    for t in &mut top.statements {
+        (t.cpu_ms, t.rows) = (None, None);
+        (t.logical_reads, t.physical_reads) = (None, None);
+        for p in &mut t.plans {
+            p.logical_reads = None;
+        }
+    }
 }
 
 /// The `sys.` prefix of a database's views: its own name only when it is
@@ -318,7 +390,13 @@ async fn query_store(
 // Plan cache
 
 /// One row per query and plan. `@P1`: the database, when `one_db`.
-fn cache_sql(opts: &TopStatementsOptions, one_db: bool) -> String {
+/// `total_rows` came with SQL Server 2008 R2.
+fn cache_sql(opts: &TopStatementsOptions, one_db: bool, total_rows: bool) -> String {
+    let total_rows = if total_rows {
+        "SUM(c.total_rows)"
+    } else {
+        "CAST(NULL AS float)"
+    };
     let order = match opts.order_by {
         TopStatementsOrder::Total => "SUM(total_elapsed_time)",
         TopStatementsOrder::Mean => "SUM(total_elapsed_time) / NULLIF(SUM(execution_count), 0)",
@@ -337,7 +415,7 @@ fn cache_sql(opts: &TopStatementsOptions, one_db: bool) -> String {
               t AS (SELECT TOP ({limit}) query_hash FROM c GROUP BY query_hash ORDER BY {order} DESC),
               p AS (SELECT c.query_hash, c.query_plan_hash, SUM(c.execution_count) AS runs,
                            SUM(c.total_elapsed_time) AS total_us, MAX(c.max_elapsed_time) AS max_us,
-                           SUM(c.total_worker_time) AS cpu_us, SUM(c.total_rows) AS row_count,
+                           SUM(c.total_worker_time) AS cpu_us, {total_rows} AS row_count,
                            SUM(c.total_logical_reads) AS reads, SUM(c.total_physical_reads) AS disk_reads,
                            MAX(c.last_execution_time) AS last_run
                       FROM c JOIN t ON t.query_hash = c.query_hash
@@ -393,7 +471,23 @@ async fn cache(
         ..Default::default()
     };
     let db = opts.database.as_deref().filter(|d| !d.is_empty());
-    let sql = cache_sql(opts, db.is_some());
+    let columns = "SELECT name FROM sys.all_columns
+                    WHERE object_id = OBJECT_ID('sys.dm_exec_query_stats') AND name IN ('query_hash', 'total_rows')";
+    let columns: Vec<String> = s
+        .rows(columns, &[])
+        .await?
+        .iter()
+        .filter_map(|r| text(r, 0))
+        .collect();
+    let has = |name: &str| columns.iter().any(|c| c == name);
+    if !has("query_hash") {
+        out.notes.push(
+            "La caché de planes identifica las consultas desde SQL Server 2008: este servidor es anterior."
+                .into(),
+        );
+        return Ok(out);
+    }
+    let sql = cache_sql(opts, db.is_some(), has("total_rows"));
     let params: Vec<&str> = db.into_iter().collect();
     let rows = match refused(s.rows(&sql, &params).await)? {
         Ok(rows) => rows,
@@ -549,14 +643,49 @@ mod tests {
     }
 
     #[test]
-    fn only_sql_server_and_azure_sql_report() {
+    fn each_engine_says_what_it_keeps() {
         for v in Variant::ALL {
-            assert_eq!(
-                support(v).is_some(),
-                matches!(v, Variant::SqlServer | Variant::AzureSql),
-                "{v:?}"
-            );
+            let s = support(v).unwrap();
+            let store = matches!(v, Variant::SqlServer | Variant::AzureSql);
+            assert_eq!((s.plans, s.force_plan, s.waits), (store, store, store));
+            assert_eq!(s.window, v != Variant::Babelfish, "{v:?}");
         }
+    }
+
+    #[test]
+    fn synapses_zeros_are_no_figures() {
+        let mut top = TopStatements {
+            support: QUERY_STORE,
+            statements: vec![TopStatement {
+                runs: 3,
+                total_ms: 9.0,
+                cpu_ms: Some(0.0),
+                rows: Some(0.0),
+                logical_reads: Some(0.0),
+                physical_reads: Some(0.0),
+                plans: vec![UsedPlan {
+                    logical_reads: Some(0.0),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        top.support.waits = false;
+        without_zeros(&mut top);
+        let t = &top.statements[0];
+        assert_eq!((t.runs, t.total_ms, t.cpu_ms, t.rows), (3, 9.0, None, None));
+        assert_eq!((t.logical_reads, t.plans[0].logical_reads), (None, None));
+        assert!(top.support.plans && !top.support.force_plan && !top.support.waits);
+    }
+
+    #[test]
+    fn sql_server_2008_counts_no_rows() {
+        assert!(
+            cache_sql(&Default::default(), false, true).contains("SUM(c.total_rows) AS row_count")
+        );
+        let old = cache_sql(&Default::default(), false, false);
+        assert!(!old.contains("total_rows") && old.contains("CAST(NULL AS float) AS row_count"));
     }
 
     #[test]
