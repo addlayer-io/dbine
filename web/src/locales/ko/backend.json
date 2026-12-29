@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "«{0}»은(는) plan_hash_value가 아닙니다",
   "«{0}» no es un queryid": "«{0}»은(는) queryid가 아닙니다",
   "«{0}» no es un sql_id": "«{0}»은(는) sql_id가 아닙니다",
-  "«{0}» no es una huella de consulta": "«{0}»은(는) 쿼리 지문이 아닙니다"
+  "«{0}» no es una huella de consulta": "«{0}»은(는) 쿼리 지문이 아닙니다",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "starrocks_audit_tbl__ 테이블이 둘 이상의 데이터베이스에 있지만 {0}인 것은 없어 {1}의 테이블을 읽었습니다.",
+  "Se leyeron solo las últimas {0} consultas.": "최근 {0}개의 쿼리만 읽었습니다.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "실행 계획을 추정하면 함수 «{0}»이(가) 실행될 수 있습니다. 쿼리에서 사용하는 함수이며 사용자의 것이 아닙니다. 먼저 편집기에서 열고 검토하세요",
+  "la consulta es demasiado larga para estimar su plan": "쿼리가 너무 길어 실행 계획을 추정할 수 없습니다",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "쿼리 안에 세미콜론이 있어 하나의 쿼리인지 확실하지 않습니다. 실행 계획을 보려면 편집기에서 여세요"
 }

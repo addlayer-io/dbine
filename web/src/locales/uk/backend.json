@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "«{0}» не є plan_hash_value",
   "«{0}» no es un queryid": "«{0}» не є queryid",
   "«{0}» no es un sql_id": "«{0}» не є sql_id",
-  "«{0}» no es una huella de consulta": "«{0}» не є відбитком запиту"
+  "«{0}» no es una huella de consulta": "«{0}» не є відбитком запиту",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "Таблиця starrocks_audit_tbl__ є більш ніж в одній базі, і жодна з них не {0}: прочитано таблицю з {1}.",
+  "Se leyeron solo las últimas {0} consultas.": "Прочитано лише останні запити: {0}.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "оцінювання плану може виконати функцію «{0}», яку використовує запит і яка не є вашою: спершу відкрийте його в редакторі та перевірте",
+  "la consulta es demasiado larga para estimar su plan": "запит задовгий, щоб оцінити його план",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "усередині запиту є крапка з комою, і немає певності, що це один запит: відкрийте його в редакторі, щоб побачити план"
 }

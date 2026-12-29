@@ -25137,6 +25137,9 @@
  "Hay un error más.": [
   "crates/drivers/weaviate/src/lib.rs"
  ],
+ "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
  "Hay una transacción abierta en esta sesión: confirmala (COMMIT) o deshacela (ROLLBACK) antes de cambiar el planificador.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
@@ -46579,6 +46582,9 @@
  "Se leyeron solo las últimas {0} consultas lentas del período.": [
   "crates/drivers/tdengine/src/top_statements.rs"
  ],
+ "Se leyeron solo las últimas {0} consultas.": [
+  "crates/drivers/iotdb/src/top_statements.rs"
+ ],
  "Se leyeron solo las últimas {0} ejecuciones del workgroup.": [
   "crates/drivers/athena/src/top_statements.rs"
  ],
@@ -64202,6 +64208,10 @@
  "este usuario no puede ver los watches (hace falta el privilegio monitor_watcher)": [
   "crates/drivers/elasticsearch/src/jobs.rs"
  ],
+ "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": [
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
  "estrategia de conflictos": [
   "crates/drivers/orientdb/src/properties.rs"
  ],
@@ -66708,6 +66718,9 @@
   "crates/drivers/mysql/src/top_statements.rs",
   "crates/drivers/postgres/src/top_statements.rs"
  ],
+ "la consulta es demasiado larga para estimar su plan": [
+  "crates/drivers/mysql/src/top_statements/greptime.rs"
+ ],
  "la consulta está vacía": [
   "src-tauri/src/cli/export.rs",
   "src-tauri/src/notebook/local.rs",
@@ -66744,6 +66757,10 @@
  ],
  "la consulta superó el límite de {0} s y se canceló": [
   "src-tauri/src/mcp/tools.rs"
+ ],
+ "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": [
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "la consulta usa START AT: el gráfico agrupa las filas en DBine": [
   "crates/drivers/powerbi/src/dax/aggregate.rs"

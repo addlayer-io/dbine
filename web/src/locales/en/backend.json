@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "“{0}” isn't a plan_hash_value",
   "«{0}» no es un queryid": "“{0}” isn't a queryid",
   "«{0}» no es un sql_id": "“{0}” isn't a sql_id",
-  "«{0}» no es una huella de consulta": "“{0}” isn't a query fingerprint"
+  "«{0}» no es una huella de consulta": "“{0}” isn't a query fingerprint",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "There is a starrocks_audit_tbl__ table in more than one database and none of them is {0}: the one in {1} was read.",
+  "Se leyeron solo las últimas {0} consultas.": "Only the last {0} queries were read.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "estimating the plan could run the function “{0}”, which the query uses and isn't yours: open it in the editor and review it first",
+  "la consulta es demasiado larga para estimar su plan": "the query is too long to estimate its plan",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "the query has a semicolon inside and it isn't certain that it's a single one: open it in the editor to see its plan"
 }

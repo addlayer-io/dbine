@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "“{0}” não é um plan_hash_value",
   "«{0}» no es un queryid": "“{0}” não é um queryid",
   "«{0}» no es un sql_id": "“{0}” não é um sql_id",
-  "«{0}» no es una huella de consulta": "“{0}” não é uma impressão digital de consulta"
+  "«{0}» no es una huella de consulta": "“{0}” não é uma impressão digital de consulta",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "Há uma tabela starrocks_audit_tbl__ em mais de um banco e nenhum deles é {0}: foi lida a de {1}.",
+  "Se leyeron solo las últimas {0} consultas.": "Foram lidas apenas as últimas {0} consultas.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "estimar o plano poderia executar a função “{0}”, que a consulta usa e não é sua: abra-a no editor e revise-a antes",
+  "la consulta es demasiado larga para estimar su plan": "a consulta é longa demais para estimar seu plano",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "a consulta tem um ponto e vírgula dentro e não é certo que seja uma só: abra-a no editor para ver seu plano"
 }

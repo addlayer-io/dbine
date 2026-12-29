@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "「{0}」はplan_hash_valueではありません",
   "«{0}» no es un queryid": "「{0}」はqueryidではありません",
   "«{0}» no es un sql_id": "「{0}」はsql_idではありません",
-  "«{0}» no es una huella de consulta": "「{0}」はクエリのフィンガープリントではありません"
+  "«{0}» no es una huella de consulta": "「{0}」はクエリのフィンガープリントではありません",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "starrocks_audit_tbl__テーブルは複数のデータベースにありますが、いずれも{0}ではないため、{1}のテーブルを読み取りました。",
+  "Se leyeron solo las últimas {0} consultas.": "直近の{0}件のクエリのみを読み取りました。",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "プランの推定で関数「{0}」が実行される可能性があります。この関数はクエリで使われていますが、あなたのものではありません。まずエディターで開いて確認してください",
+  "la consulta es demasiado larga para estimar su plan": "クエリが長すぎるため、プランを推定できません",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "クエリ内にセミコロンがあり、単一のクエリであるとは限りません。プランを見るにはエディターで開いてください"
 }

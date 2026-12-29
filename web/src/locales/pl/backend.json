@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "„{0}” nie jest wartością plan_hash_value",
   "«{0}» no es un queryid": "„{0}” nie jest queryid",
   "«{0}» no es un sql_id": "„{0}” nie jest sql_id",
-  "«{0}» no es una huella de consulta": "„{0}” nie jest odciskiem zapytania"
+  "«{0}» no es una huella de consulta": "„{0}” nie jest odciskiem zapytania",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "Tabela starrocks_audit_tbl__ istnieje w więcej niż jednej bazie i żadna z nich to nie {0}: odczytano tabelę z {1}.",
+  "Se leyeron solo las últimas {0} consultas.": "Odczytano tylko ostatnie zapytania: {0}.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "szacowanie planu mogłoby wykonać funkcję „{0}”, której używa zapytanie i która nie należy do Ciebie: najpierw otwórz je w edytorze i sprawdź",
+  "la consulta es demasiado larga para estimar su plan": "zapytanie jest zbyt długie, aby oszacować jego plan",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "zapytanie zawiera w środku średnik i nie ma pewności, że jest pojedyncze: otwórz je w edytorze, aby zobaczyć jego plan"
 }

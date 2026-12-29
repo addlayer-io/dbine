@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "«{0}» не является plan_hash_value",
   "«{0}» no es un queryid": "«{0}» не является queryid",
   "«{0}» no es un sql_id": "«{0}» не является sql_id",
-  "«{0}» no es una huella de consulta": "«{0}» не является отпечатком запроса"
+  "«{0}» no es una huella de consulta": "«{0}» не является отпечатком запроса",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "Таблица starrocks_audit_tbl__ есть более чем в одной базе, и ни одна из них не {0}: прочитана таблица из {1}.",
+  "Se leyeron solo las últimas {0} consultas.": "Прочитаны только последние запросы: {0}.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "оценка плана может выполнить функцию «{0}», которую использует запрос и которая не является вашей: сначала откройте его в редакторе и проверьте",
+  "la consulta es demasiado larga para estimar su plan": "запрос слишком длинный, чтобы оценить его план",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "внутри запроса есть точка с запятой, и нет уверенности, что это один запрос: откройте его в редакторе, чтобы увидеть план"
 }

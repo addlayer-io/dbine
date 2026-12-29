@@ -23655,5 +23655,10 @@
   "«{0}» no es un plan_hash_value": "„{0}“ ist kein plan_hash_value",
   "«{0}» no es un queryid": "„{0}“ ist keine queryid",
   "«{0}» no es un sql_id": "„{0}“ ist keine sql_id",
-  "«{0}» no es una huella de consulta": "„{0}“ ist kein Abfrage-Fingerabdruck"
+  "«{0}» no es una huella de consulta": "„{0}“ ist kein Abfrage-Fingerabdruck",
+  "Hay una tabla starrocks_audit_tbl__ en más de una base y ninguna es {0}: se leyó la de {1}.": "Eine Tabelle starrocks_audit_tbl__ gibt es in mehr als einer Datenbank und keine davon ist {0}: Gelesen wurde die in {1}.",
+  "Se leyeron solo las últimas {0} consultas.": "Es wurden nur die letzten {0} Abfragen gelesen.",
+  "estimar el plan podría ejecutar la función «{0}», que la consulta usa y no es tuya: abrila en el editor y revisala antes": "beim Schätzen des Plans könnte die Funktion „{0}“ ausgeführt werden, die die Abfrage verwendet und die nicht Ihre ist: Öffnen Sie sie im Editor und prüfen Sie sie zuerst",
+  "la consulta es demasiado larga para estimar su plan": "die Abfrage ist zu lang, um ihren Plan zu schätzen",
+  "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan": "die Abfrage enthält ein Semikolon und es ist nicht sicher, dass es nur eine ist: Öffnen Sie sie im Editor, um ihren Plan zu sehen"
 }
