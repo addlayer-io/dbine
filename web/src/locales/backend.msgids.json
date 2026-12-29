@@ -2808,6 +2808,9 @@
  "Altibase no guarda el historial de sus jobs: solo la última ejecución y su código de error": [
   "crates/drivers/odbc/src/jobs/altibase.rs"
  ],
+ "Altibase no guarda tiempos por sentencia: su caché de planes solo cuenta usos": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "Altibase no otorga privilegios del sistema con opción de otorgarlos a otros": [
   "crates/drivers/odbc/src/security/oracle_like.rs"
  ],
@@ -3445,6 +3448,9 @@
  ],
  "Athena solo renombra columnas de tablas Iceberg: «{0}» es una tabla externa ({1}) y en ella el cambio es solo de metadatos, así que en Parquet u ORC la columna dejaría de leer sus datos": [
   "crates/drivers/athena/src/rename.rs"
+ ],
+ "Athena ya no tiene el plan de esa consulta": [
+  "crates/drivers/athena/src/top_statements.rs"
  ],
  "Atomic": [
   "crates/drivers/clickhouse/src/create_db.rs",
@@ -4101,6 +4107,9 @@
  ],
  "Babelfish no corta las demás sesiones: si queda alguna conectada a «{0}», el cambio de nombre se niega.": [
   "crates/drivers/sqlserver/src/rename.rs"
+ ],
+ "Babelfish no dice de qué base es cada consulta: se muestran las de todas.": [
+  "crates/drivers/sqlserver/src/top_history.rs"
  ],
  "Babelfish no informa cuánto se usa cada índice. Se listan los índices sin estadísticas de uso.": [
   "crates/drivers/sqlserver/src/index_usage.rs"
@@ -5809,9 +5818,6 @@
  "Bytes procesados (últimos 15 min)": [
   "crates/drivers/bigquery/src/monitor.rs"
  ],
- "Bytes prom.": [
-  "crates/drivers/spanner/src/monitor.rs"
- ],
  "Bytes que InnoDB escribió en sus archivos.": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -6241,9 +6247,6 @@
  "CPU lógicas": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
- "CPU prom. (s)": [
-  "crates/drivers/spanner/src/monitor.rs"
- ],
  "CPU que usa el proceso de CockroachDB en el nodo de esta sesión, dividido por los núcleos que puede usar: 100 % es todo el nodo ocupado. Sostenido muy alto, las consultas se encolan y crece la latencia.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -6342,6 +6345,9 @@
  ],
  "CREATESTORE <almacén> QUERYMODEL all-minilm-l6-v2 INDEXMODEL all-minilm-l6-v2 PREDICATES (autor) STOREORIGINAL": [
   "driver ahnlich-ai"
+ ],
+ "CUBRID guarda sus consultas lentas en archivos del broker, no en vistas SQL": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "CUBRID muestra el plan estimado solo en csql (;plan): usá «Ejecutar con plan» para ver la traza real (SET TRACE ON).": [
   "crates/drivers/odbc/src/explain.rs"
@@ -8441,6 +8447,9 @@
  "ClickHouse no tiene índices únicos: queda un índice de salto de datos que no garantiza unicidad.": [
   "crates/dbine-schema/src/dialect/clickhouse.rs"
  ],
+ "ClickHouse solo da el plan de las consultas SELECT": [
+  "crates/drivers/clickhouse/src/top_statements.rs"
+ ],
  "ClickHouse solo renombra tablas, vistas, vistas materializadas, diccionarios, columnas y bases de datos": [
   "crates/drivers/clickhouse/src/rename.rs"
  ],
@@ -8680,6 +8689,9 @@
  "CockroachDB no ejecuta en el momento este tipo de schedule": [
   "crates/drivers/postgres/src/jobs/cockroach.rs",
   "crates/drivers/postgres/src/scheduler/crdb.rs"
+ ],
+ "CockroachDB no está guardando estadísticas de consultas: se activan con SET CLUSTER SETTING sql.metrics.statement_details.enabled = true.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "CockroachDB no le quita el cifrado a un backup programado: creá otro schedule sin cifrar.": [
   "crates/drivers/postgres/src/scheduler/crdb.rs"
@@ -9064,9 +9076,6 @@
  ],
  "Comandos de sistema": [
   "crates/drivers/kdb/src/settings.rs"
- ],
- "Comandos más usados": [
-  "crates/drivers/redis/src/monitor.rs"
  ],
  "Comandos por segundo según el propio servidor, promediados sobre el último segundo o dos. Reacciona antes que la tasa de Comandos, que se calcula entre dos lecturas del monitor.": [
   "crates/drivers/redis/src/monitor.rs"
@@ -10922,18 +10931,6 @@
  "Consultas lentas (SLOWLOG)": [
   "crates/drivers/redis/src/monitor.rs"
  ],
- "Consultas más costosas (acumulado)": [
-  "crates/drivers/mysql/src/monitor.rs"
- ],
- "Consultas más costosas (pg_stat_statements)": [
-  "crates/drivers/postgres/src/monitor.rs"
- ],
- "Consultas más costosas (ventana actual)": [
-  "crates/drivers/mysql/src/monitor.rs"
- ],
- "Consultas más costosas (último minuto)": [
-  "crates/drivers/spanner/src/monitor.rs"
- ],
  "Consultas openCypher aceptadas que todavía no terminaron: las que esperan en cola más las que se ejecutan.": [
   "crates/drivers/neo4j/src/monitor.rs"
  ],
@@ -11634,6 +11631,12 @@
  "Couchbase indexa vectores de hasta {0} dimensiones, y su columna tiene {1}": [
   "crates/dbine-schema/src/dialect/couchbase.rs"
  ],
+ "Couchbase no guarda las consultas terminadas (queryCompletedLimit es 0).": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
+ "Couchbase no guarda las consultas terminadas (queryCompletedThreshold es negativo).": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
  "Couchbase no renombra buckets, scopes ni colecciones": [
   "crates/drivers/couchbase/src/rename.rs"
  ],
@@ -11647,8 +11650,20 @@
   "crates/drivers/couchbase/src/backup/mod.rs",
   "crates/drivers/couchbase/src/lib.rs"
  ],
+ "Couchbase solo guarda las consultas de más de {0} ms (queryCompletedThreshold), las últimas {1} de cada nodo.": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
+ "Couchbase solo guarda las consultas de más de {0} ms (queryCompletedThreshold).": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
+ "Couchbase solo guarda las consultas que superan un tiempo (queryCompletedThreshold, 1000 ms por omisión).": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
  "Couchbase solo registra las consultas de más de {0} ms (queryCompletedThreshold).": [
   "crates/drivers/couchbase/src/profiler.rs"
+ ],
+ "Couchbase ya no guarda una ejecución de esa consulta con su plan": [
+  "crates/drivers/couchbase/src/top_statements.rs"
  ],
  "Couchbase: valueOnly o fullEviction. Efímero: noEviction o nruEviction.": [
   "crates/drivers/couchbase/src/properties.rs"
@@ -11692,6 +11707,9 @@
  ],
  "CrateDB no deshabilita usuarios: se les puede cambiar la contraseña o borrarlos": [
   "crates/drivers/postgres/src/security.rs"
+ ],
+ "CrateDB no está guardando las consultas terminadas: se activa con SET GLOBAL PERSISTENT stats.enabled = true.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "CrateDB no permite que un usuario otorgue a otros sus permisos (no hay WITH GRANT OPTION)": [
   "crates/drivers/postgres/src/security.rs"
@@ -13111,6 +13129,9 @@
  "Databricks SQL no deja cambiar «{0}» (solo los parámetros SQL documentados): quedó afuera.": [
   "crates/drivers/databricks/src/settings.rs"
  ],
+ "Databricks actualiza system.query.history con demora, a lo largo del día: las consultas más recientes pueden faltar. Tiene las de todos los workspaces de la región, sin decir de qué catálogo son.": [
+  "crates/drivers/databricks/src/top_statements.rs"
+ ],
  "Databricks anunció {0} filas del resultado y llegaron {1}: no se entrega incompleto.": [
   "crates/drivers/databricks/src/results.rs"
  ],
@@ -13153,7 +13174,8 @@
   "crates/drivers/databricks/src/monitor.rs"
  ],
  "Databricks no informa el catálogo de cada consulta: se ven las de todos los warehouses del workspace. Sin permisos de administrador (o CAN_MANAGE sobre el warehouse) solo se ven tus consultas.": [
-  "crates/drivers/databricks/src/profiler.rs"
+  "crates/drivers/databricks/src/profiler.rs",
+  "crates/drivers/databricks/src/top_statements.rs"
  ],
  "Databricks no renombra esquemas.": [
   "crates/drivers/databricks/src/rename.rs"
@@ -13421,6 +13443,9 @@
  "Db2 for i renombra tablas, vistas e índices, no columnas. Lo que usa el nombre viejo se borra y se vuelve a crear.": [
   "crates/drivers/odbc/src/rename.rs"
  ],
+ "Db2 for i solo entrega su caché de planes volcándola a una tabla (QSYS2.DUMP_PLAN_CACHE), y DBine no escribe en el servidor para esto": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "Db2 for z/OS no cambia el nombre ni el trabajo (procedimiento o JCL) de una tarea: con otro nombre se crea la tarea nueva y después se borra la anterior, en dos llamadas que el planificador no hace en una transacción (si la creación falla, la anterior queda como estaba). Su estado vuelve a empezar.": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
  ],
@@ -13444,6 +13469,9 @@
  ],
  "Db2 for z/OS rechaza renombrar una tabla que tiene triggers o que lee una vista: las vistas que se reescriben se borran antes y se vuelven a crear después; las demás hacen fallar el cambio.": [
   "crates/drivers/odbc/src/rename.rs"
+ ],
+ "Db2 for z/OS solo entrega su caché de sentencias con EXPLAIN STMTCACHE, que escribe en tablas del usuario y necesita la traza IFCID 318": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "Db2 for z/OS: los cambios de columnas pueden dejar el tablespace con REORG pendiente; corré el utilitario REORG después.": [
   "crates/drivers/odbc/src/sync.rs"
@@ -15015,6 +15043,9 @@
  "Doris no tiene un tipo binario para tablas: los bytes se guardan como STRING.": [
   "crates/dbine-schema/src/dialect/starrocks.rs"
  ],
+ "Doris pasa las consultas a su tabla de auditoría cada {0} segundos: las últimas pueden faltar.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
  "Doris solo aplica propiedades a un job continuo: en un job programado las acepta pero no las guarda ni las usa.": [
   "crates/drivers/mysql/src/scheduler/doris.rs"
  ],
@@ -15097,6 +15128,9 @@
  "Dremio no expone contadores acumulados por SQL: la actividad es la suma de los trabajos de los últimos 5 minutos (sys.jobs_recent; sys.jobs antes de Dremio 24).": [
   "crates/drivers/dremio/src/lib.rs"
  ],
+ "Dremio no guardó un plan de esa consulta": [
+  "crates/drivers/dremio/src/top_statements.rs"
+ ],
  "Dremio no informa la política de refresco de esta reflexión.": [
   "crates/drivers/dremio/src/jobs.rs"
  ],
@@ -15148,6 +15182,9 @@
  "Dremio tiene reflexiones y políticas de refresco de tablas y de orígenes": [
   "crates/drivers/dremio/src/scheduler/mod.rs"
  ],
+ "Dremio ya no tiene los trabajos de esa consulta": [
+  "crates/drivers/dremio/src/top_statements.rs"
+ ],
  "Dremio {0}": [
   "crates/drivers/dremio/src/lib.rs"
  ],
@@ -15160,8 +15197,14 @@
  "Drill guarda el perfil de cada consulta de todo el cluster (sin indicar el esquema) mientras no se borren del almacén de perfiles; cada consulta aparece al terminar.": [
   "crates/drivers/drill/src/profiler.rs"
  ],
+ "Drill guarda el perfil de cada consulta sin indicar el esquema: se suman los últimos {0} de todo el cluster.": [
+  "crates/drivers/drill/src/top_statements.rs"
+ ],
  "Drill no guarda datos propios: no hay espacio usado, caché ni bloqueos que informar; esos dependen de cada origen (archivos, Hive, JDBC…).": [
   "crates/drivers/drill/src/lib.rs"
+ ],
+ "Drill no guardó un plan de esa consulta": [
+  "crates/drivers/drill/src/top_statements.rs"
  ],
  "Drill no renombra columnas: salen de los archivos que lee": [
   "crates/drivers/drill/src/rename.rs"
@@ -15209,6 +15252,9 @@
  ],
  "Drill solo renombra vistas: la crea con el nombre nuevo en el mismo espacio de trabajo y borra la anterior. Las vistas que la usan no se actualizan solas: DBine las reescribe y las repone con CREATE OR REPLACE VIEW. Las sentencias no son transaccionales.": [
   "crates/drivers/drill/src/rename.rs"
+ ],
+ "Drill ya no tiene el perfil de esa consulta": [
+  "crates/drivers/drill/src/top_statements.rs"
  ],
  "Drillbits": [
   "crates/drivers/drill/src/lib.rs"
@@ -15745,8 +15791,7 @@
   "crates/drivers/orientdb/src/jobs.rs",
   "crates/drivers/orientdb/src/scheduler/mod.rs",
   "crates/drivers/postgres/src/jobs/scheduler.rs",
-  "crates/drivers/postgres/src/jobs/timescale.rs",
-  "crates/drivers/spanner/src/monitor.rs"
+  "crates/drivers/postgres/src/jobs/timescale.rs"
  ],
  "Ejecuciones a la vez (concurrency)": [
   "crates/drivers/influxdb/src/scheduler/task.rs"
@@ -15959,6 +16004,9 @@
  ],
  "El CPU y la memoria % son los que informa cada nodo en sys.nodes; Dremio no expone el disco ni la red por SQL.": [
   "crates/drivers/dremio/src/lib.rs"
+ ],
+ "El CPU y las esperas son una estimación: CockroachDB los mide en una muestra de las ejecuciones.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "El CPU, la memoria, el disco y la red salen de la base log que llena taosKeeper; este servidor no la tiene (monitor = 0 o sin taosKeeper).": [
   "crates/drivers/tdengine/src/lib.rs"
@@ -16422,6 +16470,9 @@
  "El coordinador guarda las últimas consultas (query.max-history, 100 por defecto): con más de 100 por segundo pueden perderse algunas. Solo se ven las que el control de acceso deja ver a este usuario.": [
   "crates/drivers/trino/src/profiler.rs"
  ],
+ "El coordinador solo guarda las últimas consultas (query.max-history, 100 por defecto) y las que el control de acceso deja ver a este usuario.": [
+  "crates/drivers/trino/src/top_statements.rs"
+ ],
  "El core": [
   "crates/drivers/solr/src/lib.rs"
  ],
@@ -16646,6 +16697,12 @@
  "El elemento {0} tiene la propiedad {1}, que apareció mientras se copiaba: la etiqueta cambió durante la copia. Volvé a copiarla.": [
   "crates/drivers/helixdb/src/transfer.rs"
  ],
+ "El emulador de BigQuery no tiene INFORMATION_SCHEMA.JOBS.": [
+  "crates/drivers/bigquery/src/top_statements.rs"
+ ],
+ "El emulador de Spanner no implementa SPANNER_SYS.": [
+  "crates/drivers/spanner/src/top_statements.rs"
+ ],
  "El emulador de Spanner no tiene backups ni programas de backup.": [
   "crates/drivers/spanner/src/jobs.rs"
  ],
@@ -16827,6 +16884,9 @@
  ],
  "El hash necesita al menos un campo con valor: Redis no guarda hashes vacíos.": [
   "crates/drivers/redis/src/ddl.rs"
+ ],
+ "El historial de SQL no tiene nada de este período: hace falta ENABLE_MONITOR = 1, y guarda las últimas SQL_HISTORY_CNT sentencias.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "El historial de actualizaciones necesita permiso de escritura en el modelo.": [
   "crates/drivers/powerbi/src/monitor.rs"
@@ -17523,6 +17583,15 @@
  "El perfil fija límites de recursos y de contraseña: puede cortar sesiones que los superen o hacer vencer la contraseña.": [
   "crates/drivers/oracle/src/properties.rs"
  ],
+ "El período tiene muchas ejecuciones: se cuentan las {0} más largas.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "El período tiene más de {0} consultas: se leyeron solo esas, repartidas en todo el período.": [
+  "crates/drivers/phoenix/src/top_statements.rs"
+ ],
+ "El período tiene más ejecuciones de las que se leen: son las últimas {0}.": [
+  "crates/drivers/mysql/src/top_statements/greptime.rs"
+ ],
  "El pipe": [
   "crates/drivers/iotdb/src/scheduler/pipe.rs"
  ],
@@ -17581,6 +17650,9 @@
  "El plugin": [
   "crates/drivers/iotdb/src/scheduler/plugin.rs"
  ],
+ "El plugin AuditLoader pasa las consultas a la tabla por tandas, cada un minuto si no se configuró otra cosa: las últimas pueden faltar.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
  "El plugin de OpenSearch no deja cambiar en el lugar los índices, la consulta, los grupos, las agregaciones ni «Continuo» de un transform, ni su id: para eso DBine lo borra y lo vuelve a crear, y se pierde su progreso (el índice de destino se conserva).": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
  ],
@@ -17620,8 +17692,14 @@
  "El proceso verifica las contraseñas (.z.pw)": [
   "crates/drivers/kdb/src/health.rs"
  ],
+ "El profiler está apagado en {0}: con db.setProfilingLevel(1) el servidor registra las operaciones lentas.": [
+  "crates/drivers/mongodb/src/top_statements.rs"
+ ],
  "El profiler lee el registro de pedidos lentos, que pide la clave de administración (service.api_key) o un JWT con access «m».": [
   "crates/drivers/qdrant/src/profiler.rs"
+ ],
+ "El profiler registra solo las operaciones que superan un tiempo: {0}.": [
+  "crates/drivers/mongodb/src/top_statements.rs"
  ],
  "El profiling de «{0}» está apagado y la conexión es de solo lectura: se muestran las operaciones en curso.": [
   "crates/drivers/mongodb/src/profiler.rs"
@@ -17724,6 +17802,9 @@
  "El que toman las tablas nuevas.": [
   "crates/drivers/mysql/src/properties.rs"
  ],
+ "El rastreo de SQL no tiene consultas de este período: se activa con SQLTRACE en el onconfig (o con la función task de sysadmin) y guarda solo las últimas.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "El reclustering automático consume créditos de servicio cada vez que la tabla cambia; en tablas de menos de 100 GB casi nunca se nota en las consultas. Suspendelo si no ves la diferencia (AUTOMATIC_CLUSTERING_HISTORY muestra lo que cuesta).": [
   "crates/drivers/snowflake/src/health.rs"
  ],
@@ -17734,14 +17815,29 @@
   "crates/drivers/mysql/src/scheduler/doris.rs",
   "crates/drivers/mysql/src/scheduler/starrocks.rs"
  ],
+ "El registro de consultas (DBQL) no tiene nada de este período: lo activa un administrador con BEGIN QUERY LOGGING.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "El registro de consultas (DBQL) se escribe cada diez minutos por defecto, y solo tiene a los usuarios para los que está activado.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "El registro de consultas lentas de TiDB solo guarda las de más de {0} ms y la conexión es de solo lectura: se muestrean las consultas en curso.": [
   "crates/drivers/mysql/src/profiler.rs"
+ ],
+ "El registro de consultas no tiene nada de este período: se activa con QueryLog en virtuoso.ini.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "El registro de consultas no tiene nada de este período: un administrador lo activa con CALL sys.querylog_enable().": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "El registro de escrituras no está listo: las escrituras fallan hasta que arranque.": [
   "crates/drivers/chroma/src/health.rs"
  ],
  "El registro son los últimos errores que ksqlDB guarda en memoria de cada consulta persistente (ksql.query.error.max.queue.size): se pierden al reiniciar el servidor.": [
   "crates/drivers/ksqldb/src/scheduler.rs"
+ ],
+ "El registro tiene muchas consultas en el período: se leyeron {0}.": [
+  "crates/drivers/cassandra/src/top_statements.rs"
  ],
  "El repositorio": [
   "crates/drivers/elasticsearch/src/scheduler/slm.rs",
@@ -17791,6 +17887,12 @@
  ],
  "El resultado tiene una columna de un tipo que el cliente de HANA que usa DBine no lee: pedila como texto con TO_NVARCHAR(columna).": [
   "crates/drivers/hana/src/vector.rs"
+ ],
+ "El resumen de sentencias está apagado, así que TiDB no guarda estadísticas de las consultas. Se activa con SET GLOBAL tidb_enable_stmt_summary = ON.": [
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
+ ],
+ "El resumen de sentencias se llenó y TiDB descartó algunas consultas: se agranda con tidb_stmt_summary_max_stmt_count.": [
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
  ],
  "El resumen de sentencias se llenó y hay consultas que el servidor suma juntas, sin mostrarlas: se agranda con performance_schema_digests_size.": [
   "crates/drivers/mysql/src/top_statements.rs"
@@ -17914,6 +18016,9 @@
  ],
  "El servidor donde corre. Vacío: este servidor.": [
   "crates/drivers/odbc/src/scheduler/ase.rs"
+ ],
+ "El servidor escribe este historial por tandas: las consultas de los últimos minutos pueden no estar.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "El servidor la rechazará: falta la clave de partición completa (usá la clave, un índice o ALLOW FILTERING)": [
   "crates/drivers/cassandra/src/plan.rs"
@@ -18101,11 +18206,20 @@
   "crates/drivers/iotdb/src/scheduler/mod.rs",
   "crates/drivers/tdengine/src/scheduler/mod.rs"
  ],
+ "El servidor registra una muestra del {0} % de las consultas ({1}): las cifras son de esa muestra.": [
+  "crates/drivers/mongodb/src/top_statements.rs"
+ ],
  "El servidor responde a PING en {0} ms": [
   "crates/drivers/ahnlich/src/health.rs"
  ],
  "El servidor sugiere índices: {0}": [
   "crates/drivers/cosmosdb/src/plan.rs"
+ ],
+ "El servidor suma estas estadísticas una vez por hora: lo último puede no estar.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "El servidor suma por comando, sin sus argumentos, desde que arrancó o desde el último CONFIG RESETSTAT.": [
+  "crates/drivers/redis/src/top_statements.rs"
  ],
  "El servidor tarda {0} ms en responder a PING": [
   "crates/drivers/ahnlich/src/health.rs"
@@ -18562,6 +18676,9 @@
  ],
  "El índice de la hipertabla por el que se reordenan los chunks.": [
   "crates/drivers/postgres/src/scheduler/timescale.rs"
+ ],
+ "El índice de sentencias SQL de este namespace no tiene estadísticas todavía: el servidor las junta una vez por hora.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "El índice de texto completo del documento está apagado: un where_document ($contains, $regex) sobre esas colecciones falla. No se vuelve a encender en la misma colección: hace falta una colección nueva con el índice y copiar los registros (Clonar tabla).": [
   "crates/drivers/chroma/src/health.rs"
@@ -19550,6 +19667,9 @@
  ],
  "En todas (sin AT)": [
   "crates/drivers/odbc/src/scheduler/sqla.rs"
+ ],
+ "En un cluster son las cifras del nodo al que está conectado DBine.": [
+  "crates/drivers/redis/src/top_statements.rs"
  ],
  "En un grupo de destinos de base de datos, LOCAL no lleva credencial: ahí los jobs se ejecutan en esta base, como su dueño.": [
   "crates/drivers/oracle/src/scheduler/destination.rs"
@@ -21051,6 +21171,9 @@
  "Esta versión de Neo4j no cuenta el uso de los índices (readCount llega en Neo4j 5): se listan sin contadores.": [
   "crates/drivers/neo4j/src/index_usage.rs"
  ],
+ "Esta versión de OpenSearch solo da la ventana en curso y la anterior (search.insights.top_queries.latency.window_size).": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
+ ],
  "Esta versión de SAP HANA no guarda comentarios de los scheduler jobs.": [
   "crates/drivers/hana/src/scheduler/mod.rs"
  ],
@@ -22159,6 +22282,9 @@
  "Fabric respondió con una dirección de seguimiento inesperada": [
   "crates/drivers/powerbi/src/http.rs"
  ],
+ "Fabric tarda hasta 15 minutos en sumar una consulta terminada, y guarda 30 días.": [
+  "crates/drivers/sqlserver/src/top_history.rs"
+ ],
  "Fabric {0}": [
   "crates/drivers/powerbi/src/catalog.rs",
   "crates/drivers/powerbi/src/monitor.rs"
@@ -22813,7 +22939,10 @@
  "Falta la expresión cron.": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
  ],
- "Falta la extensión pg_stat_statements en esta base. Se activa con shared_preload_libraries = 'pg_stat_statements' (pide reiniciar el servidor) y CREATE EXTENSION pg_stat_statements.": [
+ "Falta la extensión pg_stat_statements. Se activa con shared_preload_libraries (pide reiniciar el servidor) y EXEC sp_execute_postgresql 'CREATE EXTENSION pg_stat_statements WITH SCHEMA sys'.": [
+  "crates/drivers/sqlserver/src/top_history.rs"
+ ],
+ "Falta la extensión {0} en esta base. Se activa con shared_preload_libraries = '{1}' (pide reiniciar el servidor) y CREATE EXTENSION {2}.": [
   "crates/drivers/postgres/src/top_statements.rs"
  ],
  "Falta la función de filtro (diseño/nombre).": [
@@ -22953,6 +23082,9 @@
  ],
  "Faltan las agregaciones del pivot.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
+ ],
+ "Faltan las consultas que planifica GPORCA (optimizer = on, el valor de fábrica): pg_stat_statements solo cuenta las del otro optimizador y las sentencias de definición.": [
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "Faltan las entradas del monitor.": [
   "crates/drivers/elasticsearch/src/scheduler/monitor.rs"
@@ -23282,9 +23414,6 @@
   "crates/drivers/influxdb/src/properties.rs"
  ],
  "Filas escaneadas (último minuto)": [
-  "crates/drivers/spanner/src/monitor.rs"
- ],
- "Filas escaneadas prom.": [
   "crates/drivers/spanner/src/monitor.rs"
  ],
  "Filas escritas": [
@@ -24433,6 +24562,9 @@
  "GreptimeDB solo tiene índices INVERTED, FULLTEXT y SKIPPING (índice «{0}»)": [
   "crates/drivers/mysql/src/design.rs"
  ],
+ "GreptimeDB sólo guarda las consultas lentas: las que pasan el umbral slow_query.threshold de su configuración, 30 segundos si no se cambió.": [
+  "crates/drivers/mysql/src/top_statements/greptime.rs"
+ ],
  "GreptimeDB {0} un índice vectorial solo con la tabla: «{1}» en «{2}» pide recrear la tabla": [
   "crates/drivers/mysql/src/design.rs"
  ],
@@ -24606,6 +24738,9 @@
  "H2 crea la base al conectarse a un nombre nuevo (con -ifNotExists)": [
   "crates/drivers/postgres/src/create_db.rs",
   "crates/drivers/postgres/src/session.rs"
+ ],
+ "H2 cuenta las consultas solo con SET QUERY_STATISTICS TRUE, y las muestra a un usuario administrador.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "H2 embebido no está en DBine (solo H2 en modo servidor)": [
   "crates/dbine-core/src/conn_import/dbeaver.rs",
@@ -24926,7 +25061,8 @@
   "crates/drivers/neo4j/src/ddl.rs"
  ],
  "Hay consultas de otros usuarios que no se muestran: hace falta el rol pg_read_all_stats.": [
-  "crates/drivers/postgres/src/top_statements.rs"
+  "crates/drivers/postgres/src/top_statements.rs",
+  "crates/drivers/sqlserver/src/top_history.rs"
  ],
  "Hay dos excepciones con la misma fecha y hora: pgAgent guarda una sola por fecha y hora.": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
@@ -26304,6 +26440,9 @@
  "InfluxDB 3 guarda las últimas consultas de todo el servidor (1000 por omisión, --query-log-size) sin indicar la base, el usuario ni el cliente: se ven las de todas las bases.": [
   "crates/drivers/influxdb/src/profiler.rs"
  ],
+ "InfluxDB 3 guarda solo las últimas consultas de todo el servidor (1000 por omisión, --query-log-size), sin indicar la base.": [
+  "crates/drivers/influxdb/src/top_statements.rs"
+ ],
  "InfluxDB 3 no informa el uso de CPU; «CPU de los workers» es qué parte del tiempo están ocupados los workers de sus dos runtimes (100 % = todos; por defecto hay dos por núcleo, así que 50 % ya puede ser toda la CPU).": [
   "crates/drivers/influxdb/src/monitor.rs"
  ],
@@ -26835,6 +26974,9 @@
  ],
  "IoTDB guarda instantes: los valores sin zona se interpretan en la zona del cliente.": [
   "crates/dbine-schema/src/dialect/iotdb.rs"
+ ],
+ "IoTDB guarda las consultas terminadas solo durante los minutos que indica query_cost_stat_window (0, el valor por omisión, no guarda ninguna), sin indicar la base. Sin el privilegio SYSTEM se ven solo las propias.": [
+  "crates/drivers/iotdb/src/top_statements.rs"
  ],
  "IoTDB guarda milisegundos salvo que el servidor use timestamp_precision us o ns.": [
   "crates/dbine-schema/src/dialect/iotdb.rs"
@@ -27647,8 +27789,14 @@
  "La auditoría de ScyllaDB no registra las consultas de «{0}» y la conexión es de solo lectura.": [
   "crates/drivers/cassandra/src/profiler.rs"
  ],
+ "La auditoría está apagada, así que Doris no guarda las consultas nuevas. Se activa con SET GLOBAL enable_audit_plugin = true.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
  "La auditoría no registra las categorías {0}.": [
   "crates/drivers/cassandra/src/profiler.rs"
+ ],
+ "La auditoría no tiene consultas de este período: se activa en la configuración de la base (Auditing).": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "La autenticación IAM de AWS no se importa: usá usuario y contraseña.": [
   "crates/dbine-core/src/conn_import/dbgate.rs"
@@ -27787,6 +27935,15 @@
  ],
  "La caché de DirectQuery se actualiza sola según su programación: la API no la actualiza a pedido.": [
   "crates/drivers/powerbi/src/refresh/jobs.rs"
+ ],
+ "La caché de comandos está vacía: hace falta SharedSQL = YES.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "La caché de planes identifica las consultas desde SQL Server 2008: este servidor es anterior.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
+ "La caché de sentencias no tiene estadísticas: hacen falta «statement cache size», «enable monitoring» y «enable stmt cache monitoring» (sp_configure).": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "La caché y sus aciertos son de la conexión del monitor, no de las otras pestañas.": [
   "crates/drivers/sqlite/src/lib.rs"
@@ -29806,6 +29963,9 @@
  "Las consultas programadas que crea DBine corren según una programación o a pedido, no al llegar mensajes de Pub/Sub.": [
   "crates/drivers/bigquery/src/scheduler.rs"
  ],
+ "Las consultas que BigQuery respondió desde la caché y las que fallaron no se cuentan.": [
+  "crates/drivers/bigquery/src/top_statements.rs"
+ ],
  "Las consultas que lo nombran en FORCE INDEX, USE INDEX o IGNORE INDEX fallan mientras esté deshabilitado.": [
   "crates/drivers/mysql/src/index_usage.rs"
  ],
@@ -30584,9 +30744,6 @@
  ],
  "Liviano": [
   "crates/drivers/oracle/src/scheduler/job.rs"
- ],
- "Llamadas": [
-  "crates/drivers/postgres/src/monitor.rs"
  ],
  "Llamadas a fsync con las que CouchDB asegura en disco lo que escribe. Acompañan a las escrituras; con un disco lento, cada una demora los pedidos que escriben.": [
   "crates/drivers/couchdb/src/monitor.rs"
@@ -32006,8 +32163,14 @@
   "crates/drivers/postgres/src/references.rs",
   "crates/drivers/postgres/src/settings/materialize.rs"
  ],
+ "Materialize guarda una muestra de las ejecuciones de las últimas 24 horas: las veces y el total pueden ser mayores.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
  "Materialize no cuenta cuántas veces se usa cada índice. Se listan los índices sin estadísticas de uso.": [
   "crates/drivers/postgres/src/index_usage.rs"
+ ],
+ "Materialize no está guardando el historial de consultas: se activa con statement_logging_max_sample_rate y statement_logging_default_sample_rate.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "Materialize no está registrando consultas (statement logging en 0) y la conexión es de solo lectura": [
   "crates/drivers/postgres/src/profiler.rs"
@@ -34443,6 +34606,9 @@
  "Neo4j hace backups con neo4j-admin (Enterprise), fuera de Cypher": [
   "crates/drivers/neo4j/src/backup.rs"
  ],
+ "Neo4j no está registrando las consultas de {0}: se activa con CALL db.stats.collect('QUERIES').": [
+  "crates/drivers/neo4j/src/top_statements.rs"
+ ],
  "Neo4j no otorga permisos sobre objetos «{0}»": [
   "crates/drivers/neo4j/src/security.rs"
  ],
@@ -34460,6 +34626,9 @@
  ],
  "Neo4j y Memgraph no tienen la opción de otorgar a otros: para eso está el permiso de administrar permisos": [
   "crates/drivers/neo4j/src/security.rs"
+ ],
+ "Neo4j ya no guarda esa consulta con su plan": [
+  "crates/drivers/neo4j/src/top_statements.rs"
  ],
  "Neptune controla el acceso con IAM de AWS: los usuarios y permisos se administran en IAM, no en la base": [
   "crates/drivers/neo4j/src/security.rs"
@@ -34540,6 +34709,9 @@
  ],
  "Netezza admite hasta {0} caracteres Unicode; el origen tiene {1}.": [
   "crates/dbine-schema/src/dialect/netezza.rs"
+ ],
+ "Netezza guarda en _V_QRYHIST solo las últimas consultas, y muestra las de otros usuarios a quien tiene permiso sobre ellos.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "Netezza guarda hasta 64000 bytes por valor binario.": [
   "crates/dbine-schema/src/dialect/netezza.rs"
@@ -35302,6 +35474,12 @@
  "No se encontró la sentencia de este resultado.": [
   "src-tauri/src/commands/row_cap.rs"
  ],
+ "No se encontró la tabla de auditoría __internal_schema.audit_log: hacen falta Doris 2.1 o posterior y el permiso SELECT sobre ella.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
+ "No se encontró la tabla de auditoría: StarRocks guarda las consultas terminadas con el plugin AuditLoader instalado, en starrocks_audit_db__.starrocks_audit_tbl__. Si ya está, falta el permiso SELECT sobre esa tabla.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
  "No se encontró la tabla {0} en el keyspace {1}.": [
   "crates/drivers/cassandra/src/lib.rs"
  ],
@@ -35410,6 +35588,9 @@
  "No se pudieron leer las configuraciones con alcance de base de datos": [
   "crates/drivers/sqlserver/src/settings.rs"
  ],
+ "No se pudieron leer las consultas de {0} (db.stats.retrieve pide un administrador): {1}": [
+  "crates/drivers/neo4j/src/top_statements.rs"
+ ],
  "No se pudieron leer las consultas en curso (sys.jobs)": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -35447,11 +35628,17 @@
  "No se pudieron leer las estadísticas de SPANNER_SYS.TABLE_OPERATIONS_STATS_HOUR (hace falta el permiso spanner.databases.select y, con control de acceso detallado, el rol spanner_sys_reader; el emulador no las tiene): se listan los índices sin contadores.": [
   "crates/drivers/spanner/src/index_usage.rs"
  ],
+ "No se pudieron leer las estadísticas de consultas ({0}); hace falta el privilegio VIEWACTIVITY o VIEWACTIVITYREDACTED.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
  "No se pudieron leer las estadísticas de ejecución: {0}": [
   "crates/drivers/athena/src/lib.rs"
  ],
  "No se pudieron leer las estadísticas de las bases (pg_stat_database)": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "No se pudieron leer las estadísticas de las consultas: {0}": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "No se pudieron leer las estadísticas de operadores: {0}": [
   "crates/drivers/snowflake/src/lib.rs"
@@ -35461,6 +35648,9 @@
  ],
  "No se pudieron leer las estadísticas de {0}": [
   "crates/drivers/pinecone/src/monitor.rs"
+ ],
+ "No se pudieron leer las estadísticas del plan cache ({0}); hacen falta OceanBase 4 y el permiso SELECT sobre la base oceanbase.": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs"
  ],
  "No se pudieron leer las estadísticas del servicio de índices: {0}": [
   "crates/drivers/couchbase/src/index_usage.rs"
@@ -35730,6 +35920,9 @@
  "No se pudieron leer los parámetros del sistema: {0}": [
   "crates/drivers/postgres/src/settings/risingwave.rs"
  ],
+ "No se pudieron leer los perfiles de las consultas ({0}): con autenticación, cada usuario ve los suyos y un administrador los de todos.": [
+  "crates/drivers/drill/src/top_statements.rs"
+ ],
  "No se pudieron leer los permisos del job (hace falta CAN_MANAGE): se dejan como están.": [
   "crates/drivers/databricks/src/scheduler/form.rs"
  ],
@@ -35961,11 +36154,20 @@
  "No se pudo leer GV$OB_SERVERS ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "No se pudo leer INFO commandstats (hace falta el permiso sobre el comando INFO): {0}": [
+  "crates/drivers/redis/src/top_statements.rs"
+ ],
  "No se pudo leer INFO server: {0}": [
   "crates/drivers/redis/src/settings.rs"
  ],
  "No se pudo leer INFORMATION_SCHEMA.JOBS (hace falta el permiso bigquery.jobs.listAll, o bigquery.jobs.list para las consultas propias): se listan los índices sin contadores.": [
   "crates/drivers/bigquery/src/index_usage.rs"
+ ],
+ "No se pudo leer INFORMATION_SCHEMA.JOBS ({0}): hace falta el permiso bigquery.jobs.listAll, o bigquery.jobs.list para las consultas propias.": [
+  "crates/drivers/bigquery/src/top_statements.rs"
+ ],
+ "No se pudo leer INFORMATION_SCHEMA.QUERY_HISTORY (necesita un warehouse en marcha): {0}": [
+  "crates/drivers/snowflake/src/top_statements.rs"
  ],
  "No se pudo leer INFORMATION_SCHEMA.TABLE_STORAGE ({0}); los tamaños son solo los del dataset de la sesión (hasta 50 tablas).": [
   "crates/drivers/bigquery/src/monitor.rs"
@@ -35976,8 +36178,14 @@
  "No se pudo leer MV_NODES ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "No se pudo leer M_SQL_PLAN_CACHE (hace falta el privilegio CATALOG READ): {0}": [
+  "crates/drivers/hana/src/top_statements.rs"
+ ],
  "No se pudo leer QSYS2.SYSINDEXSTAT: se listan los índices sin contadores.": [
   "crates/drivers/odbc/src/index_usage.rs"
+ ],
+ "No se pudo leer Query Insights (hacen falta el plugin query-insights y el permiso cluster:admin/opensearch/insights/top_queries): {0}": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
  ],
  "No se pudo leer Query Store de «{0}» ({1}); hace falta el permiso VIEW DATABASE STATE.": [
   "crates/drivers/sqlserver/src/top_statements.rs"
@@ -35997,14 +36205,20 @@
  "No se pudo leer SLOWLOG: {0}": [
   "crates/drivers/redis/src/monitor.rs"
  ],
- "No se pudo leer STATEMENTS_SUMMARY ({0}).": [
-  "crates/drivers/mysql/src/monitor.rs"
+ "No se pudo leer SNOWFLAKE.ACCOUNT_USAGE.QUERY_HISTORY ({0}): hace falta el rol de base de datos SNOWFLAKE.GOVERNANCE_VIEWER o IMPORTED PRIVILEGES sobre la base SNOWFLAKE.": [
+  "crates/drivers/snowflake/src/top_statements.rs"
+ ],
+ "No se pudo leer SPANNER_SYS.{0} ({1}): hace falta el permiso spanner.databases.select, o el rol spanner_sys_reader si la base usa control de acceso detallado.": [
+  "crates/drivers/spanner/src/top_statements.rs"
  ],
  "No se pudo leer SYS.OBJECT_DEPENDENCIES ni SYS.REFERENTIAL_CONSTRAINTS: {0}": [
   "crates/drivers/hana/src/lineage.rs"
  ],
  "No se pudo leer SYSTEM.CATALOG: {0}": [
   "crates/drivers/phoenix/src/monitor.rs"
+ ],
+ "No se pudo leer SYSTEM.LOG ({0}): puede faltar permiso de lectura sobre esa tabla.": [
+  "crates/drivers/phoenix/src/top_statements.rs"
  ],
  "No se pudo leer SYSTEM.STATS: {0}": [
   "crates/drivers/phoenix/src/monitor.rs"
@@ -36026,6 +36240,9 @@
  ],
  "No se pudo leer cuántos núcleos tienen los hosts (M_HOST_INFORMATION): sin ese dato no se muestra el tiempo de CPU del host.": [
   "crates/drivers/hana/src/monitor.rs"
+ ],
+ "No se pudo leer dbe_perf.statement ({0}); hace falta el rol monadmin o sysadmin.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "No se pudo leer el CPU ni la memoria de los tservers (yb_servers_metrics)": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -36083,6 +36300,12 @@
  "No se pudo leer el historial de consultas (stl_query)": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
+ "No se pudo leer el historial de consultas ({0}); hace falta el rol mz_monitor o mz_monitor_redacted.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
+ "No se pudo leer el historial de consultas del workspace: {0}": [
+  "crates/drivers/databricks/src/top_statements.rs"
+ ],
  "No se pudo leer el historial de consultas: {0}": [
   "crates/drivers/databricks/src/monitor.rs"
  ],
@@ -36090,13 +36313,20 @@
   "crates/drivers/bigquery/src/lineage.rs"
  ],
  "No se pudo leer el historial de trabajos (sys.jobs_recent / sys.jobs): {0}": [
-  "crates/drivers/dremio/src/profiler.rs"
+  "crates/drivers/dremio/src/profiler.rs",
+  "crates/drivers/dremio/src/top_statements.rs"
  ],
  "No se pudo leer el historial del planificador: {0}": [
   "crates/drivers/snowflake/src/scheduler/logs.rs"
  ],
+ "No se pudo leer el historial del workgroup {0} ({1}): hacen falta los permisos athena:ListQueryExecutions y athena:BatchGetQueryExecution.": [
+  "crates/drivers/athena/src/top_statements.rs"
+ ],
  "No se pudo leer el nivel de servicio de la base": [
   "crates/drivers/sqlserver/src/settings.rs"
+ ],
+ "No se pudo leer el plan cache ({0}); hacen falta los permisos PROCESS y SHOW METADATA.": [
+  "crates/drivers/mysql/src/top_statements/singlestore.rs"
  ],
  "No se pudo leer el plan del trabajo {0}: {1}": [
   "crates/drivers/bigquery/src/lib.rs"
@@ -36113,11 +36343,11 @@
  "No se pudo leer el puerto de administración de Milvus ({0}): {1}": [
   "crates/drivers/milvus/src/admin.rs"
  ],
- "No se pudo leer el resumen de sentencias ({0}).": [
-  "crates/drivers/mysql/src/monitor.rs"
- ],
  "No se pudo leer el resumen de sentencias ({0}); hace falta el permiso SELECT sobre performance_schema.": [
   "crates/drivers/mysql/src/top_statements.rs"
+ ],
+ "No se pudo leer el resumen de sentencias ({0}); hace falta el privilegio PROCESS.": [
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
  ],
  "No se pudo leer el retraso de la réplica": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -36148,6 +36378,9 @@
  ],
  "No se pudo leer information_schema.cluster_info ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "No se pudo leer information_schema.current_queries ({0}): hace falta IoTDB 2.0.8 o posterior.": [
+  "crates/drivers/iotdb/src/top_statements.rs"
  ],
  "No se pudo leer la E/S (pg_stat_io)": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -36285,6 +36518,9 @@
  "No se pudo leer la lista de clústeres del workspace: su id se escribe a mano.": [
   "crates/drivers/databricks/src/scheduler/mod.rs"
  ],
+ "No se pudo leer la lista de consultas del coordinador (/v1/query): {0}. Hace falta que el control de acceso deje ver las consultas de otros usuarios.": [
+  "crates/drivers/trino/src/top_statements.rs"
+ ],
  "No se pudo leer la lista de destinos de notificación del workspace: sus ids se escriben a mano, uno por línea.": [
   "crates/drivers/databricks/src/scheduler/mod.rs"
  ],
@@ -36367,6 +36603,9 @@
  "No se pudo leer lo que el servidor dice de sí mismo (INFOSERVER): {0}": [
   "crates/drivers/ahnlich/src/settings.rs"
  ],
+ "No se pudo leer log.taos_slow_sql_detail ({0}): la escribe taosKeeper, con el parámetro monitor activado, y hace falta permiso de lectura sobre la base log.": [
+  "crates/drivers/tdengine/src/top_statements.rs"
+ ],
  "No se pudo leer ningún parámetro con GET SYSTEM PARAMETERS.": [
   "crates/drivers/odbc/src/settings/misc.rs"
  ],
@@ -36380,10 +36619,13 @@
   "crates/drivers/postgres/src/monitor.rs"
  ],
  "No se pudo leer pg_stat_statements ({0}).": [
-  "crates/drivers/postgres/src/top_statements.rs"
+  "crates/drivers/sqlserver/src/top_history.rs"
  ],
  "No se pudo leer process_list ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "No se pudo leer queryinsights.exec_requests_history ({0}); hace falta el rol Colaborador o superior en el área de trabajo.": [
+  "crates/drivers/sqlserver/src/top_history.rs"
  ],
  "No se pudo leer region_statistics ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -36396,6 +36638,9 @@
  ],
  "No se pudo leer sys.jobs ({0}): hace falta permiso de administrador para ver los trabajos de otros usuarios.": [
   "crates/drivers/dremio/src/lib.rs"
+ ],
+ "No se pudo leer sys.jobs_log ({0}); hace falta un superusuario o el privilegio AL.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "No se pudo leer sys.reflections (en Dremio Enterprise hace falta el privilegio VIEW REFLECTION): {0}": [
   "crates/drivers/dremio/src/lib.rs",
@@ -36438,11 +36683,23 @@
   "crates/drivers/clickhouse/src/monitor.rs",
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "No se pudo leer system.profile de {0} (hace falta el rol dbAdmin): {1}": [
+  "crates/drivers/mongodb/src/top_statements.rs"
+ ],
  "No se pudo leer system.queries ({0}).": [
   "crates/drivers/flightsql/src/lib.rs"
  ],
+ "No se pudo leer system.queries ({0}): hace falta un token de administrador o con acceso a las tablas de sistema.": [
+  "crates/drivers/influxdb/src/top_statements.rs"
+ ],
  "No se pudo leer system.queries: {0}": [
   "crates/drivers/influxdb/src/v3.rs"
+ ],
+ "No se pudo leer system.query.history ({0}): hacen falta USE CATALOG sobre system, y USE SCHEMA y SELECT sobre system.query. Se lee la API del historial de consultas.": [
+  "crates/drivers/databricks/src/top_statements.rs"
+ ],
+ "No se pudo leer system.query_log ({0}): hace falta el permiso SELECT sobre esa tabla, y que query_log esté en la configuración del servidor.": [
+  "crates/drivers/clickhouse/src/top_statements.rs"
  ],
  "No se pudo leer system.runtime.nodes: {0}": [
   "crates/drivers/trino/src/monitor.rs"
@@ -36450,11 +36707,27 @@
  "No se pudo leer system.runtime.queries: {0}": [
   "crates/drivers/trino/src/monitor.rs"
  ],
+ "No se pudo leer system:completed_requests (hace falta el rol Query System Catalog): {0}": [
+  "crates/drivers/couchbase/src/top_statements.rs"
+ ],
  "No se pudo leer system_schema: se muestra solo lo que encuentra la búsqueda en el código del objeto.": [
   "crates/drivers/cassandra/src/references.rs"
  ],
+ "No se pudo leer system_traces.node_slow_log (hace falta SELECT sobre system_traces): {0}": [
+  "crates/drivers/cassandra/src/top_statements.rs"
+ ],
  "No se pudo leer system_views.settings: {0}": [
   "crates/drivers/cassandra/src/settings.rs"
+ ],
+ "No se pudo leer {0} ({1}).": [
+  "crates/drivers/postgres/src/top_history.rs",
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
+ "No se pudo leer {0} ({1}). Databend Cloud la tiene siempre; en un servidor propio hacen falta [log.history] en la configuración y una licencia Enterprise. En los dos casos, el permiso SELECT sobre system_history.": [
+  "crates/drivers/mysql/src/top_statements/databend.rs"
+ ],
+ "No se pudo leer {0} ({1}): hace falta {2}.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "No se pudo leer {0} ({1}): {2}": [
   "crates/dbine-tls/src/lib.rs",
@@ -36468,6 +36741,15 @@
   "crates/drivers/orientdb/src/tls.rs",
   "crates/drivers/trino/src/tls.rs",
   "crates/drivers/weaviate/src/grpc/mod.rs"
+ ],
+ "No se pudo leer {0} ({1}); hace falta el permiso SELECT sobre esa tabla.": [
+  "crates/drivers/mysql/src/top_statements/audit.rs"
+ ],
+ "No se pudo leer {0} ({1}); hace falta el permiso VIEW SERVER STATE.": [
+  "crates/drivers/sqlserver/src/top_history.rs"
+ ],
+ "No se pudo leer {0} ({1}); hace falta permiso de lectura sobre esa tabla.": [
+  "crates/drivers/mysql/src/top_statements/greptime.rs"
  ],
  "No se pudo leer {0} de la base: {1}": [
   "crates/drivers/couchdb/src/settings.rs"
@@ -38471,6 +38753,9 @@
  "NuoDB respalda con la herramienta nuocmd (hot copy), no con SQL": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "NuoDB vacía estas estadísticas al empezar cada hora.": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "Núcleos": [
   "crates/drivers/influxdb/src/monitor.rs",
   "crates/drivers/kdb/src/monitor.rs",
@@ -38717,6 +39002,9 @@
  ],
  "OceanBase no expone el porcentaje de CPU por SQL; miralo en OCP (OceanBase Cloud Platform).": [
   "crates/drivers/mysql/src/monitor.rs"
+ ],
+ "OceanBase no guardó las indicaciones de ese plan": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs"
  ],
  "OceanBase no mueve un evento a otra base: crealo en la nueva y borrá este.": [
   "crates/drivers/mysql/src/scheduler/events.rs"
@@ -39830,6 +40118,9 @@
  "Para las suscripciones (TMQ); 0 o -1: sin límite.": [
   "crates/drivers/tdengine/src/properties.rs"
  ],
+ "Para leer $queryStats, que tiene los totales por consulta, hace falta el privilegio queryStatsRead.": [
+  "crates/drivers/mongodb/src/top_statements.rs"
+ ],
  "Para leer el historial del planificador hace falta una base de datos visible.": [
   "crates/drivers/snowflake/src/scheduler/logs.rs"
  ],
@@ -39864,7 +40155,7 @@
  "Para un procedimiento se compara su SQLCODE; para un JCL, el código de retorno más alto.": [
   "crates/drivers/odbc/src/scheduler/db2zos.rs"
  ],
- "Para ver consultas por segundo y las más costosas, instalá pg_stat_statements en esta base (shared_preload_libraries y CREATE EXTENSION pg_stat_statements).": [
+ "Para ver consultas por segundo, instalá pg_stat_statements en esta base (shared_preload_libraries y CREATE EXTENSION pg_stat_statements).": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
  "Para ver cuánto se usa cada índice el usuario necesita SELECT sobre DBA_INDEX_USAGE y V$SEGSTAT (los da el rol SELECT_CATALOG_ROLE).": [
@@ -40719,6 +41010,9 @@
  "Phoenix pasa a mayúsculas el esquema al otorgar permisos y no encontraría «{0}»: usá un nombre en mayúsculas": [
   "crates/drivers/phoenix/src/ddl.rs"
  ],
+ "Phoenix registra solo las consultas de los clientes que tienen phoenix.log.level en INFO o más (OFF por omisión), sin las que escriben datos ni las de tablas SYSTEM.": [
+  "crates/drivers/phoenix/src/top_statements.rs"
+ ],
  "Phoenix solo acepta NOT NULL en la clave primaria (o con IMMUTABLE_ROWS): {0}.{1} se agrega aceptando NULL.": [
   "crates/drivers/phoenix/src/sync.rs"
  ],
@@ -41079,7 +41373,8 @@
   "crates/drivers/dsql/src/plan.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/oracle/src/plan.rs",
-  "crates/drivers/postgres/src/plan.rs"
+  "crates/drivers/postgres/src/plan.rs",
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "Plan de ejecución: {0}": [
   "src-tauri/src/commands/optimizer.rs"
@@ -42224,7 +42519,6 @@
  ],
  "Promedio (ms)": [
   "crates/drivers/oracle/src/monitor.rs",
-  "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/sqlserver/src/monitor.rs",
   "crates/drivers/weaviate/src/monitor.rs"
  ],
@@ -43076,14 +43370,29 @@
  "Query DSL que filtra los documentos de origen; vacío: todos.": [
   "crates/drivers/elasticsearch/src/scheduler/es_transform.rs"
  ],
+ "Query Insights está apagado: con search.insights.top_queries.latency.enabled en true, OpenSearch guarda las búsquedas más costosas.": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
+ ],
  "Query Insights guarda las consultas terminadas con unos minutos de demora.": [
   "crates/drivers/sqlserver/src/monitor.rs"
+ ],
+ "Query Insights guarda solo las búsquedas más costosas de cada ventana (search.insights.top_queries.latency.top_n_size): las demás no están en los totales.": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
+ ],
+ "Query Insights no guarda las búsquedas por {0} (search.insights.top_queries.{1}.enabled): se muestran las de {2}.": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
  ],
  "Query Server": [
   "crates/drivers/phoenix/src/monitor.rs"
  ],
+ "Query Store está apagado en «{0}». Se activa con ALTER DATABASE {1} SET QUERY_STORE = ON.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
  "Query Store está apagado en «{0}»: se muestra lo que queda en la caché de planes. Se activa con ALTER DATABASE {1} SET QUERY_STORE = ON.": [
   "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
+ "Query insights": [
+  "crates/drivers/sqlserver/src/top_history.rs"
  ],
  "Questions": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -45358,6 +45667,9 @@
  "SQL Anywhere restaura copiando los archivos de la imagen con la base detenida, o con RESTORE DATABASE conectado a utility_db": [
   "crates/drivers/odbc/src/backup.rs"
  ],
+ "SQL Anywhere solo da estas estadísticas al perfilador (sp_top_k_statements, desde la versión 17)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "SQL SECURITY por defecto": [
   "crates/drivers/firebird/src/properties.rs"
  ],
@@ -45608,6 +45920,9 @@
  "SYSTEM.CATALOG: COUNT(DISTINCT TABLE_NAME) where TABLE_TYPE = 'u' (no tenant)": [
   "crates/drivers/phoenix/src/monitor.rs"
  ],
+ "SYSTEM.LOG no tiene el plan de esa consulta: Phoenix lo guarda con phoenix.log.level en DEBUG o TRACE": [
+  "crates/drivers/phoenix/src/top_statements.rs"
+ ],
  "SYSTEMDB no se restaura por SQL: se recupera con el sistema detenido (HANA cockpit o recoverSys.py)": [
   "crates/drivers/hana/src/backup.rs"
  ],
@@ -45795,6 +46110,9 @@
  ],
  "ScyllaDB publica el uso de CPU, el throughput y las latencias en su endpoint de Prometheus (puerto 9180); por CQL solo se leen memoria, caché, clientes, espacio y nodos.": [
   "crates/drivers/cassandra/src/monitor.rs"
+ ],
+ "ScyllaDB solo registra las consultas que superan un umbral, y solo si el registro de consultas lentas está activado en cada nodo (API REST: storage_service/slow_query?enable=true&threshold=<µs>).": [
+  "crates/drivers/cassandra/src/top_statements.rs"
  ],
  "ScyllaDB tiene vectores de hasta {0} dimensiones, y su columna tiene {1}": [
   "crates/dbine-schema/src/dialect/cassandra.rs"
@@ -46240,6 +46558,12 @@
  "Se ignoró la conexión indicada en {0} celdas %%sql: elegí en DBine dónde se ejecuta.": [
   "src-tauri/src/notebook.rs"
  ],
+ "Se leen como máximo {0} consultas del historial: solo se suman las últimas del período.": [
+  "crates/drivers/databricks/src/top_statements.rs"
+ ],
+ "Se leen como máximo {0} trabajos: solo se suman los últimos del período.": [
+  "crates/drivers/dremio/src/top_statements.rs"
+ ],
  "Se leen el uso y las particiones de los primeros {0} de {1} contenedores.": [
   "crates/drivers/cosmosdb/src/monitor.rs"
  ],
@@ -46251,6 +46575,12 @@
  ],
  "Se leyeron los mosaicos de los primeros 100 tableros: los demás pueden leer este modelo y no aparecen.": [
   "crates/drivers/powerbi/src/consumers.rs"
+ ],
+ "Se leyeron solo las últimas {0} consultas lentas del período.": [
+  "crates/drivers/tdengine/src/top_statements.rs"
+ ],
+ "Se leyeron solo las últimas {0} ejecuciones del workgroup.": [
+  "crates/drivers/athena/src/top_statements.rs"
  ],
  "Se leyó la configuración de las primeras {0} tablas de {1}.": [
   "crates/drivers/dynamodb/src/settings.rs"
@@ -46462,6 +46792,9 @@
   "crates/drivers/odbc/src/lib.rs",
   "driver odbc"
  ],
+ "Se ven las consultas del usuario actual, y las de todos en los warehouses donde el rol tiene MONITOR u OPERATE.": [
+  "crates/drivers/snowflake/src/top_statements.rs"
+ ],
  "Se ven las consultas del usuario actual, y las de todos en los warehouses donde el rol tiene MONITOR u OPERATE. Aparecen al terminar, con unos segundos de demora; leer el historial mantiene encendido el warehouse de la sesión.": [
   "crates/drivers/snowflake/src/profiler.rs"
  ],
@@ -46473,6 +46806,9 @@
  ],
  "Se ven los jobs de las primeras {0} tablas.": [
   "crates/drivers/lancedb/src/jobs.rs"
+ ],
+ "Se ven solo las consultas del workgroup {0}, que Athena guarda 45 días.": [
+  "crates/drivers/athena/src/top_statements.rs"
  ],
  "Se ven solo las tareas de las bases en las que este usuario tiene privilegios.": [
   "crates/drivers/mysql/src/jobs/starrocks.rs"
@@ -48174,6 +48510,9 @@
  "Sin el permiso {0} no se ven: {1}.": [
   "crates/drivers/sqlserver/src/monitor.rs"
  ],
+ "Sin el privilegio CATALOG READ solo se ven las consultas de tu propio usuario.": [
+  "crates/drivers/hana/src/top_statements.rs"
+ ],
  "Sin el privilegio MONITOR1 no se ve cómo terminaron las tareas.": [
   "crates/drivers/odbc/src/jobs/db2.rs"
  ],
@@ -48194,6 +48533,9 @@
  ],
  "Sin el rol SYSTEM.DBA, SYSTEM.CONNECTIONS muestra solo las conexiones propias.": [
   "crates/drivers/odbc/src/monitor.rs"
+ ],
+ "Sin el rol dbadmin o sysmonitor, Vertica solo muestra las consultas del usuario conectado.": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "Sin el rol monadmin o sysadmin no se ven el CPU ni la memoria (dbe_perf)": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -48334,6 +48676,9 @@
  "Sin permiso de administrador del workspace, el historial muestra solo tus consultas.": [
   "crates/drivers/databricks/src/monitor.rs"
  ],
+ "Sin permiso de administrador solo se ven los trabajos propios.": [
+  "crates/drivers/dremio/src/top_statements.rs"
+ ],
  "Sin permiso de escritura en el modelo no se ve el código M de las particiones: no se sabe de qué orígenes lee la tabla.": [
   "crates/drivers/powerbi/src/references/mod.rs"
  ],
@@ -48456,6 +48801,9 @@
  "Sin reval, el servidor no puede asegurar que una consulta solo lea: las conexiones de solo lectura de DBine, MCP y el asistente solo abren tablas y variables. kdb+ 3.6 o posterior tiene reval.": [
   "crates/drivers/kdb/src/health.rs"
  ],
+ "Sin ser superusuario, el servidor puede mostrar solo tus propias consultas.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
  "Sin ser superusuario, solo incluye tus sesiones.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -48491,6 +48839,18 @@
  ],
  "Sin un IDMap, el id de cada vector es su posición: borrar uno renumera los que siguen, y los datos de otro sistema no se pueden enlazar por id.": [
   "crates/drivers/faiss/src/ops.rs"
+ ],
+ "Sin un período se leen los últimos {0} días, porque cada lectura consume créditos del warehouse.": [
+  "crates/drivers/snowflake/src/top_statements.rs"
+ ],
+ "Sin un período se leen los últimos {0} días, porque cada lectura es una consulta facturada.": [
+  "crates/drivers/bigquery/src/top_statements.rs"
+ ],
+ "Sin un período se leen los últimos {0} días, porque la lectura usa el warehouse.": [
+  "crates/drivers/databricks/src/top_statements.rs"
+ ],
+ "Sin un superusuario o el privilegio AL, CrateDB muestra solo tus propias consultas.": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "Sin un warehouse en la conexión, solo se muestran los warehouses y los bloqueos.": [
   "crates/drivers/snowflake/src/monitor.rs"
@@ -48789,6 +49149,9 @@
  "Snowflake crea las tareas suspendidas; activa la reanuda al guardar y corre según su programación o su condición.": [
   "crates/drivers/snowflake/src/scheduler/task.rs"
  ],
+ "Snowflake da como máximo {0} consultas por lectura: solo se suman las últimas del período.": [
+  "crates/drivers/snowflake/src/top_statements.rs"
+ ],
  "Snowflake devolvió una programación que DBine no interpreta («{0}»): elegí una para guardar cambios.": [
   "crates/drivers/snowflake/src/scheduler/alert.rs"
  ],
@@ -48826,7 +49189,8 @@
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
  "Snowflake no devolvió la hora del servidor": [
-  "crates/drivers/snowflake/src/profiler.rs"
+  "crates/drivers/snowflake/src/profiler.rs",
+  "crates/drivers/snowflake/src/top_statements.rs"
  ],
  "Snowflake no dio estadísticas de operadores para: {0}": [
   "crates/drivers/snowflake/src/lib.rs"
@@ -48839,6 +49203,9 @@
  ],
  "Snowflake no guarda la zona horaria de una hora.": [
   "crates/dbine-schema/src/dialect/snowflake.rs"
+ ],
+ "Snowflake no guardó un plan de esa consulta": [
+  "crates/drivers/snowflake/src/top_statements.rs"
  ],
  "Snowflake no informó el id de la tarea raíz.": [
   "crates/drivers/snowflake/src/scheduler/logs.rs"
@@ -48894,6 +49261,9 @@
  "Snowflake no tiene índices: se omite {0}.{1}.": [
   "crates/drivers/snowflake/src/sync.rs"
  ],
+ "Snowflake publica este historial con hasta 45 minutos de demora: las consultas más recientes pueden faltar.": [
+  "crates/drivers/snowflake/src/top_statements.rs"
+ ],
  "Snowflake rechazó la instrucción {0} de {1}: {2}. Las anteriores quedaron aplicadas (Snowflake confirma cada instrucción de DDL por separado) y la tarea raíz quedó suspendida: no se pudo reanudar ({3}).": [
   "crates/drivers/snowflake/src/scheduler/mod.rs"
  ],
@@ -48911,6 +49281,9 @@
  ],
  "Snowflake stage": [
   "crates/drivers/snowflake/src/references.rs"
+ ],
+ "Snowflake ya no tiene el plan de esa consulta: los guarda {0} días": [
+  "crates/drivers/snowflake/src/top_statements.rs"
  ],
  "Snowflake {0}": [
   "crates/drivers/snowflake/src/lib.rs"
@@ -49018,7 +49391,8 @@
   "crates/drivers/influxdb/src/properties.rs"
  ],
  "Solo cuentan tus consultas: para ver las de todos hace falta el permiso bigquery.jobs.listAll en el proyecto.": [
-  "crates/drivers/bigquery/src/index_usage.rs"
+  "crates/drivers/bigquery/src/index_usage.rs",
+  "crates/drivers/bigquery/src/top_statements.rs"
  ],
  "Solo datos": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
@@ -49766,6 +50140,9 @@
  "Spanner guarda un backup entre 6 horas y 366 días ({0} a {1} segundos); se pidieron {2}.": [
   "crates/drivers/spanner/src/scheduler.rs"
  ],
+ "Spanner guardó la consulta cortada y no puede estimar su plan": [
+  "crates/drivers/spanner/src/top_statements.rs"
+ ],
  "Spanner lo borra al vencer. Entre 1 y 366 días.": [
   "crates/drivers/spanner/src/backup.rs"
  ],
@@ -49786,6 +50163,9 @@
  ],
  "Spanner no cambia la clave primaria de {0}: hay que crear otra tabla, copiar los datos y borrar esta.": [
   "crates/drivers/spanner/src/sync.rs"
+ ],
+ "Spanner no da un plan de este tipo de sentencia": [
+  "crates/drivers/spanner/src/top_statements.rs"
  ],
  "Spanner no devolvió el plan de la consulta.": [
   "crates/drivers/spanner/src/lib.rs"
@@ -49841,6 +50221,9 @@
  "Spanner no tiene versión de fila automática.": [
   "crates/dbine-schema/src/dialect/spanner.rs"
  ],
+ "Spanner solo guarda, de cada intervalo, las consultas que más CPU usaron.": [
+  "crates/drivers/spanner/src/top_statements.rs"
+ ],
  "Spanner solo muestra las consultas en curso; las que terminan entre dos muestras no se ven. No informa el usuario de cada consulta.": [
   "crates/drivers/spanner/src/profiler.rs"
  ],
@@ -49858,6 +50241,9 @@
  ],
  "Spark Thrift Server y Kyuubi no exponen sus sesiones por SQL: se ven en la interfaz web de Spark": [
   "crates/drivers/odbc/src/processes.rs"
+ ],
+ "Spark Thrift Server y Kyuubi no guardan sus consultas en vistas SQL: se ven en la interfaz web de Spark": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "Spark y Kyuubi no exponen métricas del servidor por SQL (se ven en la interfaz web de Spark).": [
   "crates/drivers/odbc/src/monitor.rs"
@@ -50019,6 +50405,7 @@
   "crates/drivers/mysql/src/backup.rs",
   "crates/drivers/mysql/src/jobs/doris.rs",
   "crates/drivers/mysql/src/settings/olap.rs",
+  "crates/drivers/mysql/src/top_statements/tidb.rs",
   "crates/drivers/odbc/src/jobs/iris.rs",
   "crates/drivers/odbc/src/monitor.rs",
   "crates/drivers/odbc/src/scheduler/iris.rs"
@@ -50238,6 +50625,9 @@
  "SuiteAnalytics Connect es un servicio de solo lectura de NetSuite: no informa carga, sesiones ni almacenamiento.": [
   "crates/drivers/odbc/src/monitor.rs"
  ],
+ "SuiteAnalytics Connect es un servicio de solo lectura de NetSuite: no informa estadísticas de las consultas": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "SuiteAnalytics Connect es un servicio de solo lectura de NetSuite: no informa sesiones": [
   "crates/drivers/odbc/src/processes.rs"
  ],
@@ -50449,6 +50839,9 @@
   "crates/drivers/duckdb/src/files.rs",
   "driver duckdb_files"
  ],
+ "Sólo se ven tus propias consultas: para ver las de todos hace falta el privilegio PROCESS.": [
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
+ ],
  "TABLE ACCESS FULL de tabla grande (~{0} filas)": [
   "crates/drivers/oracle/src/plan.rs"
  ],
@@ -50560,6 +50953,9 @@
  ],
  "TDengine publica las consultas en curso con el latido de cada cliente (cerca de 1 s): solo se ven las que duran más que eso, con el tiempo que llevaban en ese latido.": [
   "crates/drivers/tdengine/src/profiler.rs"
+ ],
+ "TDengine registra solo las consultas que superan slowLogThreshold (10 segundos por omisión), y solo de los tipos que indica slowLogScope.": [
+  "crates/drivers/tdengine/src/top_statements.rs"
  ],
  "TDengine renombra columnas de tablas comunes y tags de supertablas; no renombra tablas, supertablas, columnas de supertablas ni bases de datos. Los streams que usan el nombre se borran antes del cambio y se vuelven a crear después, reescritos, sobre la misma tabla de salida; lo que llegue mientras tanto no lo procesan.": [
   "crates/drivers/tdengine/src/rename.rs"
@@ -52246,7 +52642,6 @@
   "crates/drivers/athena/src/plan.rs",
   "crates/drivers/duckdb/src/plan.rs",
   "crates/drivers/odbc/src/monitor.rs",
-  "crates/drivers/postgres/src/monitor.rs",
   "crates/drivers/sqlserver/src/plan.rs"
  ],
  "Tiempo total (s)": [
@@ -52717,6 +53112,9 @@
  ],
  "Todas terminaron": [
   "crates/drivers/databricks/src/scheduler/form.rs"
+ ],
+ "Todavía no hay una tabla greptime_private.slow_queries: ninguna consulta pasó el umbral, o el registro de consultas lentas está apagado o va a un archivo.": [
+  "crates/drivers/mysql/src/top_statements/greptime.rs"
  ],
  "Todo el clúster": [
   "crates/drivers/postgres/src/backup.rs",
@@ -54814,6 +55212,9 @@
  ],
  "Unauthenticated": [
   "crates/drivers/flightsql/src/lib.rs"
+ ],
+ "Unauthorized": [
+  "crates/drivers/mongodb/src/top_statements.rs"
  ],
  "Unavailable": [
   "crates/drivers/flightsql/src/lib.rs"
@@ -58846,9 +59247,6 @@
  "con cosine, Qdrant guarda cada vector normalizado (de largo 1): la búsqueda da lo mismo, pero cambian los valores de los vectores que no tenían largo 1": [
   "crates/dbine-schema/src/dialect/qdrant.rs"
  ],
- "con error": [
-  "crates/drivers/redis/src/monitor.rs"
- ],
  "con filtro, el origen se lee por lotes en una transacción de solo lectura": [
   "crates/drivers/duckdb/src/transfer.rs"
  ],
@@ -60226,6 +60624,9 @@
  "el contexto necesita un nombre": [
   "src-tauri/src/commands/contexts.rs"
  ],
+ "el coordinador ya no tiene el plan de esa consulta": [
+  "crates/drivers/trino/src/top_statements.rs"
+ ],
  "el cuerpo HTML {0} no es un archivo": [
   "src-tauri/src/tasks/mail.rs"
  ],
@@ -60421,6 +60822,9 @@
  ],
  "el emulador de BigQuery no tiene el servicio de transferencia de datos, donde viven las consultas programadas": [
   "crates/drivers/bigquery/src/jobs.rs"
+ ],
+ "el emulador de Spanner no implementa SPANNER_SYS": [
+  "crates/drivers/spanner/src/top_statements.rs"
  ],
  "el emulador de Spanner no implementa SPANNER_SYS ni cancel_query: no hay consultas en curso que listar": [
   "crates/drivers/spanner/src/processes.rs"
@@ -61069,6 +61473,15 @@
  "el perfil no existe": [
   "src-tauri/src/enterprise/mod.rs"
  ],
+ "el permiso EXECUTE sobre MON_GET_PKG_CACHE_STMT (o la autoridad SQLADM, DBADM o DATAACCESS)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "el permiso SELECT ANY DICTIONARY": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "el permiso SELECT sobre DBC.QryLogV y DBC.QryLogSqlV": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "el permiso para «{0}» no tiene privilegios": [
   "src-tauri/src/commands/schemas.rs"
  ],
@@ -61132,6 +61545,9 @@
  "el preset ODBC genérico no conoce el planificador del motor: usá el preset del motor": [
   "crates/drivers/odbc/src/jobs.rs"
  ],
+ "el preset ODBC genérico no conoce las estadísticas del motor: usá el preset del motor": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "el preset ODBC genérico no conoce las vistas de sesiones del motor: usá el preset del motor": [
   "crates/drivers/odbc/src/processes.rs"
  ],
@@ -61169,6 +61585,9 @@
   "crates/drivers/tdengine/src/lib.rs",
   "crates/drivers/trino/src/lib.rs",
   "src-tauri/src/commands/profiler.rs"
+ ],
+ "el profiler ya no tiene un plan de esa consulta": [
+  "crates/drivers/mongodb/src/top_statements.rs"
  ],
  "el programa": [
   "crates/drivers/postgres/src/scheduler/dbms_scheduler.rs"
@@ -61288,6 +61707,9 @@
  ],
  "el rol actual no ve ninguna tarea: Snowflake muestra solo aquellas sobre las que tiene algún privilegio": [
   "crates/drivers/snowflake/src/jobs.rs"
+ ],
+ "el rol mon_role y la configuración «enable monitoring»": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "el rol «{0}»": [
   "crates/drivers/postgres/src/clone.rs"
@@ -61439,6 +61861,9 @@
  "el servidor guardó la consulta cortada y no puede estimar su plan: el largo lo fija performance_schema_max_sql_text_length": [
   "crates/drivers/mysql/src/top_statements.rs"
  ],
+ "el servidor guardó la consulta sin los valores de sus parámetros, y así no puede estimar un plan: abrila en el editor y ponele valores": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
  "el servidor guardó {0} filas de {1}": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
@@ -61572,12 +61997,32 @@
  "el servidor terminó la carga antes de tiempo": [
   "crates/drivers/clickhouse/src/transfer.rs"
  ],
+ "el servidor ya no guarda esa consulta o su plan": [
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
  "el servidor ya no guarda ese plan": [
   "crates/drivers/oracle/src/top_statements.rs",
   "crates/drivers/sqlserver/src/top_statements.rs"
  ],
  "el servidor ya no tiene esa consulta": [
-  "crates/drivers/mysql/src/top_statements.rs"
+  "crates/drivers/clickhouse/src/top_statements.rs",
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/mysql/src/top_statements/audit.rs",
+  "crates/drivers/mysql/src/top_statements/databend.rs",
+  "crates/drivers/mysql/src/top_statements/greptime.rs",
+  "crates/drivers/odbc/src/lib.rs",
+  "crates/drivers/spanner/src/top_statements.rs"
+ ],
+ "el servidor ya no tiene ese plan": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs",
+  "crates/drivers/mysql/src/top_statements/singlestore.rs",
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
+ ],
+ "el servidor ya no tiene ese plan en su caché": [
+  "crates/drivers/hana/src/top_statements.rs"
+ ],
+ "el servidor ya no tiene ese plan en su caché de paquetes": [
+  "crates/drivers/odbc/src/explain.rs"
  ],
  "el servidor {0} no respondió ({1} intentos de {2} s). Revisá que esté encendido y que la red, el firewall o la VPN permitan llegar a ese puerto": [
   "crates/drivers/sqlserver/src/lib.rs"
@@ -62585,6 +63030,9 @@
   "crates/drivers/neo4j/src/ddl.rs",
   "crates/drivers/spanner/src/structure.rs"
  ],
+ "es una base de archivos sin servidor: nadie guarda estadísticas de las consultas": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "es una base de archivos sin servidor: no tiene configuración de servidor": [
   "crates/drivers/odbc/src/settings/mod.rs"
  ],
@@ -62799,6 +63247,10 @@
  "ese contexto no existe en tu kubeconfig": [
   "src-tauri/src/forwards.rs"
  ],
+ "ese plan no está forzado": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs",
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
+ ],
  "ese puerto habla HTTP, no Bolt (el puerto Bolt suele ser 7687)": [
   "crates/drivers/neo4j/src/bolt.rs"
  ],
@@ -62975,6 +63427,9 @@
  ],
  "esta versión no incluye el driver de DuckDB": [
   "src-tauri/src/notebook/local.rs"
+ ],
+ "esta versión no suma la duración de cada consulta (DURATION_TOTAL)": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "esta versión no tiene una API que liste los transforms: no se muestran": [
   "crates/drivers/elasticsearch/src/jobs.rs"
@@ -63340,7 +63795,12 @@
  "este motor no guarda los planes de las consultas": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/odbc/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_history.rs",
   "crates/drivers/postgres/src/top_statements.rs"
+ ],
+ "este motor no guarda por SQL estadísticas de las consultas ya terminadas": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "este motor no informa bloqueos entre sesiones": [
   "crates/dbine-driver/src/lib.rs",
@@ -63363,8 +63823,7 @@
  "este motor no informa sus consultas costosas": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/mysql/src/top_statements.rs",
-  "crates/drivers/postgres/src/top_statements.rs",
-  "crates/drivers/sqlserver/src/top_statements.rs"
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "este motor no lee un valor por su clave": [
   "crates/dbine-driver/src/lib.rs"
@@ -63468,7 +63927,8 @@
   "crates/dbine-driver/src/lib.rs"
  ],
  "este motor no permite forzar un plan": [
-  "crates/dbine-driver/src/lib.rs"
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/top_statements.rs"
  ],
  "este motor no permite habilitar o deshabilitar sus jobs desde DBine": [
   "crates/dbine-driver/src/lib.rs"
@@ -63639,6 +64099,14 @@
  ],
  "este servidor libSQL no informa transacciones (necesita Hrana 3): usá BEGIN y COMMIT": [
   "crates/drivers/libsql/src/lib.rs"
+ ],
+ "este servidor no guarda un historial de búsquedas": [
+  "crates/drivers/elasticsearch/src/top_statements.rs"
+ ],
+ "este servidor no guarda un historial de consultas": [
+  "crates/drivers/cassandra/src/top_statements.rs",
+  "crates/drivers/mongodb/src/top_statements.rs",
+  "crates/drivers/neo4j/src/top_statements.rs"
  ],
  "este servidor no respeta SET PARSEONLY: no se verifica la sintaxis en el servidor": [
   "crates/drivers/sqlserver/src/syntax.rs"
@@ -64918,6 +65386,9 @@
  ],
  "identificador de clonado inválido": [
   "src-tauri/src/commands/clone_table.rs"
+ ],
+ "identificador de consulta inválido": [
+  "crates/drivers/phoenix/src/top_statements.rs"
  ],
  "identificador de copia inválido": [
   "src-tauri/src/commands/subset/mod.rs"
@@ -66261,6 +66732,9 @@
  ],
  "la consulta no devolvió un resultado con columnas": [
   "src-tauri/src/commands/data_compare_query.rs"
+ ],
+ "la consulta no salió del profiler: no hay un plan guardado": [
+  "crates/drivers/mongodb/src/top_statements.rs"
  ],
  "la consulta no tiene una expresión de tabla": [
   "crates/drivers/powerbi/src/dax/aggregate.rs"
@@ -67685,9 +68159,6 @@
  "listar «{0}» tardó demasiado": [
   "src-tauri/src/notebook/remote.rs"
  ],
- "llamadas": [
-  "crates/drivers/redis/src/monitor.rs"
- ],
  "llavero del sistema: {0}": [
   "src-tauri/src/error.rs"
  ],
@@ -67747,6 +68218,9 @@
  ],
  "log_mode ({0}) se cambia con la base montada: SHUTDOWN IMMEDIATE, STARTUP MOUNT, ALTER DATABASE {1}, ALTER DATABASE OPEN (como SYSDBA): quedó afuera.": [
   "crates/drivers/oracle/src/settings.rs"
+ ],
+ "log_queries está desactivado para este usuario: las consultas de los usuarios con ese perfil no se registran.": [
+  "crates/drivers/clickhouse/src/top_statements.rs"
  ],
  "longitud inválida": [
   "crates/drivers/clickhouse/src/transfer.rs"
@@ -68963,6 +69437,9 @@
  ],
  "no hay una celda «{0}» arriba de esta": [
   "src-tauri/src/notebook/write.rs"
+ ],
+ "no hay una ejecución de esa consulta en los últimos {0} días": [
+  "crates/drivers/bigquery/src/top_statements.rs"
  ],
  "no hay una entrada «{0}» en la base de KeePass": [
   "src-tauri/src/secret_sources/keepass.rs"
@@ -70718,6 +71195,12 @@
  "openGauss guarda las fechas de sus jobs en la hora local del servidor, sin zona horaria.": [
   "crates/drivers/postgres/src/scheduler/dbms_job.rs"
  ],
+ "openGauss llegó a las {0} consultas distintas que guarda y puede no contar las nuevas: el límite es instr_unique_sql_count.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
+ "openGauss no dice de qué base es cada consulta: se muestran las de todas.": [
+  "crates/drivers/postgres/src/top_history.rs"
+ ],
  "openGauss no guarda el historial de sus jobs: solo la última ejecución": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
@@ -70905,6 +71388,9 @@
  "para escribir por clave hace falta la columna «{0}»": [
   "crates/drivers/milvus/src/transfer.rs"
  ],
+ "para fijar un plan, la consulta tiene que ser de una base": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs"
+ ],
  "para forzar un plan, la base necesita Query Store activado": [
   "crates/drivers/sqlserver/src/top_statements.rs"
  ],
@@ -71040,6 +71526,33 @@
  "permiso de escritura sobre el archivo (la base está abierta en solo lectura)": [
   "crates/drivers/duckdb/src/permissions.rs"
  ],
+ "permiso para leer INFORMATION_SCHEMA.STATEMENTS": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer SYSTEM.QUERYPERFORMANCEMETRICS (NuoDB 4 o posterior)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer V$SQL_HISTORY": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer _V_QRYHIST": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer la base sysmaster": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer sys.completed_queries": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer sys.impala_query_log y arrancar Impala con --enable_workload_mgmt=true": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer sys.query_history y la opción hive.query.history.enabled = true (Hive 4.1 o posterior)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "permiso para leer v_monitor.query_requests": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "período de fsync": [
   "crates/drivers/tdengine/src/create_db.rs"
  ],
@@ -71112,9 +71625,6 @@
   "crates/drivers/postgres/src/jobs.rs"
  ],
  "pg_stat_statements guarda la consulta sin sus valores, y estimar un plan así necesita PostgreSQL 16 o posterior: abrila en el editor y ponele valores": [
-  "crates/drivers/postgres/src/top_statements.rs"
- ],
- "pg_stat_statements ya no tiene esa consulta": [
   "crates/drivers/postgres/src/top_statements.rs"
  ],
  "pgvector admite hasta {0} dimensiones en un vector: {1} no entra.": [
@@ -71446,9 +71956,6 @@
  ],
  "reanudando el warehouse": [
   "crates/drivers/snowflake/src/processes.rs"
- ],
- "rechazadas": [
-  "crates/drivers/redis/src/monitor.rs"
  ],
  "rechazado o sin respuesta en la computadora": [
   "src-tauri/src/link.rs"
@@ -72430,7 +72937,8 @@
   "crates/dbine-transfer/src/clone_table/pg.rs"
  ],
  "sin hora del servidor": [
-  "crates/drivers/clickhouse/src/profiler.rs"
+  "crates/drivers/clickhouse/src/profiler.rs",
+  "crates/drivers/spanner/src/top_statements.rs"
  ],
  "sin identidad": [
   "crates/dbine-transfer/src/clone_table/pg.rs"
@@ -72822,6 +73330,9 @@
  "símbolo de kdb+ sin terminar": [
   "crates/drivers/kdb/src/ipc.rs"
  ],
+ "sólo se estima el plan de las consultas de lectura": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "tabla": [
   "crates/drivers/cassandra/src/monitor.rs",
   "crates/drivers/dynamodb/src/monitor.rs",
@@ -73026,8 +73537,7 @@
  ],
  "tiempo total (ms)": [
   "crates/drivers/mongodb/src/monitor.rs",
-  "crates/drivers/orientdb/src/monitor.rs",
-  "crates/drivers/redis/src/monitor.rs"
+  "crates/drivers/orientdb/src/monitor.rs"
  ],
  "tiempo transcurrido (s)": [
   "crates/drivers/iotdb/src/monitor.rs"
@@ -73492,6 +74002,15 @@
  "un usuario": [
   "crates/drivers/etcd/src/security.rs"
  ],
+ "un usuario administrador (dba) y el registro de consultas activado (QueryLog en virtuoso.ini)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "un usuario administrador (sysadmin)": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
+ "un usuario administrador de la base y MaxDB 7.8 o posterior": [
+  "crates/drivers/odbc/src/top_statements.rs"
+ ],
  "un usuario y un rol": [
   "crates/drivers/etcd/src/security.rs"
  ],
@@ -73726,6 +74245,9 @@
  ],
  "una variable no tiene su llave de cierre: se escriben con $, el nombre y llaves alrededor del nombre": [
   "crates/dbine-session-setup/src/lib.rs"
+ ],
+ "una versión de Ignite 2 con DURATION_TOTAL en SYS.SQL_QUERIES_HISTORY": [
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "una vista materializada depende de su consulta: se copiaría su resultado, no la vista": [
   "crates/dbine-transfer/src/clone_table.rs"
@@ -74882,6 +75404,9 @@
  ],
  "{0} no da cifras reales en EXPLAIN: se muestran los planes estimados.": [
   "crates/drivers/postgres/src/session.rs"
+ ],
+ "{0} no da un plan de este tipo de sentencia": [
+  "crates/drivers/postgres/src/top_history.rs"
  ],
  "{0} no deja copiar el vencimiento (TTL) ni la hora de escritura (writetime) de cada fila: en el clon ninguna fila vence, aunque en el original tuviera TTL, y su hora de escritura es la de la copia": [
   "crates/dbine-transfer/src/clone_table/timeseries.rs"
@@ -78113,8 +78638,15 @@
  "«{0}» no es el e-mail de una cuenta de servicio.": [
   "crates/drivers/bigquery/src/scheduler.rs"
  ],
+ "«{0}» no es el id de un plan": [
+  "crates/drivers/hana/src/top_statements.rs"
+ ],
  "«{0}» no es el id de una base de Spanner.": [
   "crates/drivers/spanner/src/scheduler.rs"
+ ],
+ "«{0}» no es el id de una consulta": [
+  "crates/drivers/odbc/src/explain.rs",
+  "crates/drivers/odbc/src/top_statements.rs"
  ],
  "«{0}» no es el id de una plantilla de alertas (por ejemplo TASKS_ERROR_RATE).": [
   "crates/drivers/snowflake/src/scheduler/alert.rs"
@@ -78155,6 +78687,9 @@
  "«{0}» no es un JSON válido: {1}": [
   "crates/drivers/elasticsearch/src/scheduler/mod.rs",
   "crates/drivers/elasticsearch/src/transfer.rs"
+ ],
+ "«{0}» no es un SQL_ID": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs"
  ],
  "«{0}» no es un UUID": [
   "crates/drivers/firebird/src/transfer.rs",
@@ -78262,7 +78797,10 @@
   "crates/drivers/weaviate/src/backup.rs"
  ],
  "«{0}» no es un digest": [
-  "crates/drivers/mysql/src/top_statements.rs"
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/mysql/src/top_statements/audit.rs",
+  "crates/drivers/mysql/src/top_statements/databend.rs",
+  "crates/drivers/mysql/src/top_statements/tidb.rs"
  ],
  "«{0}» no es un disparador de streams de TDengine.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
@@ -78322,6 +78860,10 @@
  ],
  "«{0}» no es un grupo del planificador.": [
   "crates/drivers/odbc/src/scheduler/informix.rs"
+ ],
+ "«{0}» no es un hash de consulta": [
+  "crates/drivers/clickhouse/src/top_statements.rs",
+  "crates/drivers/snowflake/src/top_statements.rs"
  ],
  "«{0}» no es un horario HH:MM en punto o y media.": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
@@ -78983,6 +79525,10 @@
  "«{0}» no es un permiso válido": [
   "crates/drivers/odbc/src/security.rs"
  ],
+ "«{0}» no es un plan": [
+  "crates/drivers/mysql/src/top_statements/oceanbase.rs",
+  "crates/drivers/mysql/src/top_statements/singlestore.rs"
+ ],
  "«{0}» no es un plan_hash_value": [
   "crates/drivers/oracle/src/top_statements.rs"
  ],
@@ -79492,6 +80038,9 @@
  ],
  "«{0}» no es una hora válida para la tarea «{1}» (HH:MM, sin segundos).": [
   "crates/drivers/couchbase/src/backup/plan.rs"
+ ],
+ "«{0}» no es una huella de consulta": [
+  "crates/drivers/spanner/src/top_statements.rs"
  ],
  "«{0}» no es una lista": [
   "crates/drivers/flightsql/src/transfer.rs",
@@ -80942,9 +81491,6 @@
  ],
  "«{0}…» no tiene plan: LanceDB planifica las consultas (SELECT, WITH, VALUES) y los INSERT; no se ejecutó.": [
   "crates/drivers/lancedb/src/plan.rs"
- ],
- "µs por llamada": [
-  "crates/drivers/redis/src/monitor.rs"
  ],
  "¿hay conexión a internet? ({0})": [
   "crates/dbine-plugin/src/install.rs",
