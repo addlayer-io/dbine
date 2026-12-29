@@ -22,6 +22,7 @@ mod stats;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
+mod top_statements;
 mod transfer;
 
 use async_trait::async_trait;
@@ -191,6 +192,7 @@ impl Driver for PhoenixDriver {
             // Read only: no SQL changes HBase's or Avatica's configuration
             // (see `settings`).
             server_settings: true,
+            top_statements: (!self.generic).then_some(top_statements::SUPPORT),
             ..Capabilities::default()
         }
     }
@@ -1475,6 +1477,21 @@ impl Session for PhoenixSession {
 
     async fn row_estimates(&mut self) -> Result<Vec<dbine_driver::stats::RowEstimate>> {
         stats::row_estimates(self).await
+    }
+
+    /// From `SYSTEM.LOG` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn monitor(&mut self) -> Result<dbine_driver::MonitorSnapshot> {
