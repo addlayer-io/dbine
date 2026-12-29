@@ -9,10 +9,11 @@
 use crate::error::{CommandError, CommandResult};
 use crate::sealed_store::{self, Item, Slot};
 use crate::state::{AppState, SessionEntry};
+use dbine_core::catalog_reads::only_catalog;
 use dbine_core::top_statements::{rank, worse, Snapshots, Worse};
 use dbine_driver::{
-    Error, StatementPlan, StatementPlanRef, TopStatement, TopStatements, TopStatementsOptions,
-    TopStatementsOrder, TopStatementsSupport,
+    Driver, Error, Language, StatementPlan, StatementPlanRef, TopStatement, TopStatements,
+    TopStatementsOptions, TopStatementsOrder, TopStatementsSupport,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -103,6 +104,10 @@ pub struct TopArgs {
     pub period_ms: Option<i64>,
     #[serde(default)]
     pub order_by: TopStatementsOrder,
+    /// Leave out the statements that only read the server's catalog: DBine's
+    /// own, and other tools'.
+    #[serde(default)]
+    pub hide_catalog: bool,
 }
 
 #[derive(Serialize)]
@@ -128,6 +133,8 @@ pub struct TopView {
     pub compared: bool,
     /// Snapshots are kept on this machine, not only in memory.
     pub saved: bool,
+    /// How many statements left out only read the server's catalog.
+    pub hidden: usize,
     pub statements: Vec<TopItem>,
 }
 
@@ -167,6 +174,7 @@ fn view(top: TopStatements, statements: Vec<TopStatement>, before: &[TopStatemen
         totals: false,
         compared: !before.is_empty(),
         saved: true,
+        hidden: 0,
         statements: statements
             .into_iter()
             .enumerate()
@@ -178,11 +186,23 @@ fn view(top: TopStatements, statements: Vec<TopStatement>, before: &[TopStatemen
     }
 }
 
+/// Takes out the statements that only read the catalog, and says how many.
+fn without_catalog(list: &mut Vec<TopStatement>, d: &dyn Driver) -> usize {
+    let info = d.info();
+    if info.language != Language::Sql {
+        return 0;
+    }
+    let (all, dialect) = (list.len(), d.script_dialect());
+    list.retain(|t| !only_catalog(&t.text, info.dialect, &dialect));
+    all - list.len()
+}
+
 #[tauri::command(rename_all = "camelCase")]
 pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> CommandResult<TopView> {
     let database = args.database.filter(|d| !d.is_empty());
     let forgotten = FORGOTTEN.load(Ordering::SeqCst);
     let (key, entry) = entry(&state, &args.connection_id, database.as_deref()).await?;
+    let driver = super::schema::driver_of(&state, &args.connection_id).ok();
     let mut session = entry.session.lock().await;
     let now = chrono::Utc::now().timestamp_millis();
     let period = args.period_ms.filter(|p| *p > 0);
@@ -191,9 +211,21 @@ pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> Comman
         to: None,
         database: database.clone(),
         order_by: args.order_by,
-        limit: 0,
+        // Those left out would take the place of others.
+        limit: if args.hide_catalog {
+            TopStatementsOptions::MAX_LIMIT
+        } else {
+            0
+        },
     };
-    let top = checked(&state, &key, session.top_statements(&opts).await)?;
+    let limit = TopStatementsOptions::DEFAULT_LIMIT as usize;
+    let hide = |list: &mut Vec<TopStatement>| match &driver {
+        Some(d) if args.hide_catalog => without_catalog(list, d.as_ref()),
+        _ => 0,
+    };
+    let mut top = checked(&state, &key, session.top_statements(&opts).await)?;
+    let hidden = hide(&mut top.statements);
+    top.statements.truncate(limit);
     if top.support.window {
         let before = match (period, top.since) {
             (Some(p), Some(since)) if since < now - p => {
@@ -211,6 +243,7 @@ pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> Comman
         let statements = top.statements.clone();
         return Ok(TopView {
             from,
+            hidden,
             ..view(top, statements, &before)
         });
     }
@@ -234,15 +267,16 @@ pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> Comman
         (Some(_), None) => false,
         (None, _) => true,
     };
-    let limit = TopStatementsOptions::DEFAULT_LIMIT as usize;
     // What only the read on screen says: why it's this source.
     let notes = top.notes.clone();
     let mut out = match (period, found) {
         (Some(_), Some(p)) => {
             let mut statements: Vec<_> = p.statements.into_iter().filter(here).collect();
+            let hidden = hide(&mut statements);
             rank(&mut statements, args.order_by, limit);
             TopView {
                 from: Some(p.from),
+                hidden,
                 ..view(whole, statements, &p.before)
             }
         }
@@ -250,6 +284,7 @@ pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> Comman
             let statements = top.statements.clone();
             TopView {
                 totals: asked.is_some(),
+                hidden,
                 ..view(top, statements, &[])
             }
         }
@@ -339,6 +374,23 @@ mod tests {
             }],
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_catalogs_statements_are_left_out_and_counted() {
+        let of = |text: &str| TopStatement {
+            text: text.into(),
+            ..Default::default()
+        };
+        let mut list = vec![
+            of("SELECT relname FROM pg_catalog.pg_class"),
+            of("SELECT * FROM pedidos"),
+            of("SHOW server_version"),
+        ];
+        let d = dbine_drivers::find("postgres").unwrap();
+        assert_eq!(without_catalog(&mut list, d.as_ref()), 2);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].text, "SELECT * FROM pedidos");
     }
 
     /// Tests have no vault: the snapshots stay in memory, and say so.

@@ -16,7 +16,7 @@ export function sampleTopStatements(): TopView {
   return {
     source: 'Query Store',
     support: { window: true, waits: true, plans: true, force_plan: true },
-    notes: [], from: NOW - 86_400_000, to: NOW, totals: false, compared: true, saved: true,
+    notes: [], from: NOW - 86_400_000, to: NOW, totals: false, compared: true, saved: true, hidden: 12,
     statements: [
       st('42', "SELECT p.id, p.fecha, c.nombre, SUM(l.cantidad * l.precio) AS total\nFROM pedidos p\nJOIN clientes c ON c.id = p.cliente_id\nJOIN lineas l ON l.pedido_id = p.id\nWHERE p.estado = @estado\nGROUP BY p.id, p.fecha, c.nombre", 1840, 412, 106_366, {
         waits: [

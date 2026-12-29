@@ -18,6 +18,9 @@
     "runs": "Exécutions"
   },
   "onlyWorse": "Seulement celles qui se sont dégradées",
+  "showCatalog": "Afficher celles du catalogue",
+  "showCatalogOf": "Afficher celles du catalogue ({{n}})",
+  "showCatalogHint": "Les requêtes qui ne font que lire le catalogue du serveur : celles que DBine exécute pour vous montrer la base de données, et celles d'autres outils d'administration.",
   "covers": "{{source}} · depuis {{from}}",
   "totals": "Il n'y a pas encore de relevé antérieur pour constituer la période : les totaux affichés datent du début du comptage par le serveur. DBine enregistre un relevé toutes les 5 minutes tant que cette vue est ouverte.",
   "notSaved": "Cet ordinateur n'a pas de trousseau où conserver la clé : les relevés restent en mémoire et sont perdus à la fermeture de DBine.",

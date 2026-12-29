@@ -18,6 +18,9 @@
     "runs": "Eksekusi"
   },
   "onlyWorse": "Hanya yang memburuk",
+  "showCatalog": "Tampilkan kueri katalog",
+  "showCatalogOf": "Tampilkan kueri katalog ({{n}})",
+  "showCatalogHint": "Kueri yang hanya membaca katalog server: kueri yang dijalankan DBine untuk menampilkan basis data kepada Anda, dan kueri dari alat administrasi lain.",
   "covers": "{{source}} · sejak {{from}}",
   "totals": "Belum ada pembacaan sebelumnya untuk menyusun periode: yang ditampilkan adalah total sejak server mulai menghitung. DBine menyimpan pembacaan setiap 5 menit selama tampilan ini terbuka.",
   "notSaved": "Komputer ini tidak memiliki keychain untuk menyimpan kunci, sehingga pembacaan hanya ada di memori dan hilang saat DBine ditutup.",

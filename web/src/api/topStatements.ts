@@ -61,6 +61,8 @@ export interface TopView {
   compared: boolean;
   /** Snapshots are kept on this machine, not only in memory. */
   saved: boolean;
+  /** How many statements left out only read the server's catalog. */
+  hidden: number;
   statements: TopStatement[];
 }
 
@@ -78,9 +80,9 @@ export interface StatementPlan {
 }
 
 export const topStatementsApi = {
-  list: (connectionId: string, database: string, periodMs: number | null, orderBy: TopOrder) =>
+  list: (connectionId: string, database: string, periodMs: number | null, orderBy: TopOrder, hideCatalog: boolean) =>
     invoke<TopView>('top_statements', {
-      args: { connection_id: connectionId, database: database || null, period_ms: periodMs, order_by: orderBy },
+      args: { connection_id: connectionId, database: database || null, period_ms: periodMs, order_by: orderBy, hide_catalog: hideCatalog },
     }),
   plan: (connectionId: string, which: PlanRef) =>
     invoke<StatementPlan>('top_statement_plan', { args: { connection_id: connectionId, which } }),

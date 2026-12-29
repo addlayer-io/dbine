@@ -4,7 +4,7 @@
 
 ### New
 
-- **Costly queries:** the Monitor has a new "Costly queries" tab that ranks the statements that cost the server most in the last hour, day, week or month, by total time, mean time, CPU, reads or runs, and flags those that got worse or changed plan against the period before. Each one opens its text, its waits and its plans, with the values a plan was compiled for where the engine keeps them; on SQL Server, Oracle, TiDB and OceanBase it can open a script to force or release a plan, which DBine never runs. It covers most SQL engines and several others, each from its own history; where an engine only keeps running totals, DBine compares its own snapshots, taken when the tab reads them (figures only, encrypted, kept on this computer). It replaces the monitor's old "most costly queries" tables.
+- **Costly queries:** the Monitor has a new "Costly queries" tab that ranks the statements that cost the server most in the last hour, day, week or month, by total time, mean time, CPU, reads or runs, and flags those that got worse or changed plan against the period before. Each one opens its text, its waits and its plans, with the values a plan was compiled for where the engine keeps them; on SQL Server, Oracle, TiDB and OceanBase it can open a script to force or release a plan, which DBine never runs. It covers most SQL engines and several others, each from its own history; where an engine only keeps running totals, DBine compares its own snapshots, taken when the tab reads them (figures only, encrypted, kept on this computer). It replaces the monitor's old "most costly queries" tables. Statements that only read the server's catalog, such as DBine's own, are left out of the list, and a checkbox shows them.
 
 ## [1.11.0] - 2026-12-25
 
