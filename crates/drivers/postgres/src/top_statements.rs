@@ -14,6 +14,7 @@ use crate::catalog::{cell, lit};
 use crate::plan::{self, StmtKind};
 use crate::session::PgSession;
 use crate::Variant;
+use dbine_driver::sql::{name_tokens, without_values, ScriptDialect, TokenKind};
 use dbine_driver::{
     Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
     TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, WaitCategory,
@@ -207,7 +208,7 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
         let disk = num(r, "disk_ms").filter(|ms| support.waits && *ms > 0.0);
         out.statements.push(TopStatement {
             id,
-            text: own_text(&cell(r, "query").unwrap_or_default()).to_string(),
+            text: shown(&cell(r, "query").unwrap_or_default()),
             database: cell(r, "db"),
             runs: num(r, "runs").unwrap_or(0.0).max(0.0) as u64,
             total_ms: num(r, "total_ms").unwrap_or(0.0),
@@ -272,6 +273,122 @@ pub(crate) fn own_text(query: &str) -> &str {
     query.strip_prefix(mark).unwrap_or(query).trim_start()
 }
 
+/// The text to show. The extension replaces the values of queries and DML,
+/// but keeps other statements as they were written, passwords included.
+pub(crate) fn shown(query: &str) -> String {
+    let query = own_text(query);
+    let written = plan::classify(query) == StmtKind::Other
+        || name_tokens(query, &crate::script::DIALECT)
+            .iter()
+            .any(|t| t.kind == TokenKind::String);
+    if written {
+        without_values(query, &crate::script::DIALECT)
+    } else {
+        query.to_string()
+    }
+}
+
+/// Whether the server can only read `stmt` as one statement, whatever its
+/// lexer makes of the quotes and the comments.
+pub(crate) fn surely_one(stmt: &str) -> bool {
+    !stmt.contains(';')
+}
+
+/// The functions of other users that planning `stmt` could run, with the
+/// login of whoever asks for the plan: those it names, and those behind the
+/// views, types, operators, constraints, indexes and policies it uses. A
+/// superuser's or one's own are trusted. The server's functions that run a
+/// query handed to them count too.
+const FOREIGN_FUNCTIONS: &str = "
+WITH RECURSIVE obj(c, o) AS (
+  SELECT x.c, x.o FROM (
+    SELECT 'pg_catalog.pg_class'::pg_catalog.regclass::oid AS c, oid AS o
+      FROM pg_catalog.pg_class WHERE relname::text = ANY($1)
+    UNION ALL
+    SELECT 'pg_catalog.pg_type'::pg_catalog.regclass::oid, oid
+      FROM pg_catalog.pg_type WHERE typname::text = ANY($1)
+    UNION ALL
+    SELECT 'pg_catalog.pg_proc'::pg_catalog.regclass::oid, oid
+      FROM pg_catalog.pg_proc WHERE proname::text = ANY($1)
+    UNION ALL
+    SELECT 'pg_catalog.pg_operator'::pg_catalog.regclass::oid, oid
+      FROM pg_catalog.pg_operator
+     WHERE oid >= 16384 AND pg_catalog.strpos($2, oprname::text) > 0
+  ) x
+  UNION
+  SELECT n.c, n.o FROM obj, LATERAL (
+    SELECT d.refclassid AS c, d.refobjid AS o
+      FROM pg_catalog.pg_depend d
+     WHERE d.classid = obj.c AND d.objid = obj.o
+       AND d.refclassid IN ('pg_catalog.pg_class'::pg_catalog.regclass,
+                            'pg_catalog.pg_type'::pg_catalog.regclass,
+                            'pg_catalog.pg_proc'::pg_catalog.regclass,
+                            'pg_catalog.pg_operator'::pg_catalog.regclass)
+    UNION ALL
+    SELECT d.classid, d.objid
+      FROM pg_catalog.pg_depend d
+     WHERE d.refclassid = obj.c AND d.refobjid = obj.o
+       AND d.deptype NOT IN ('n', 'e', 'x')
+       AND d.classid IN ('pg_catalog.pg_class'::pg_catalog.regclass,
+                         'pg_catalog.pg_rewrite'::pg_catalog.regclass,
+                         'pg_catalog.pg_constraint'::pg_catalog.regclass,
+                         'pg_catalog.pg_attrdef'::pg_catalog.regclass,
+                         'pg_catalog.pg_policy'::pg_catalog.regclass,
+                         'pg_catalog.pg_statistic_ext'::pg_catalog.regclass)
+       AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k
+                        WHERE d.classid = 'pg_catalog.pg_constraint'::pg_catalog.regclass
+                          AND k.oid = d.objid AND k.contype = 'f')
+  ) n
+)
+SELECT p.proname::text
+  FROM obj
+  JOIN pg_catalog.pg_proc p ON p.oid = obj.o
+  JOIN pg_catalog.pg_roles r ON r.oid = p.proowner
+ WHERE obj.c = 'pg_catalog.pg_proc'::pg_catalog.regclass
+   AND ((NOT r.rolsuper AND r.rolname <> current_user)
+        OR p.proname::text ~ '^(table|query|cursor|schema|database)_to_xml')
+ LIMIT 1";
+
+/// The names a statement uses, as the catalog has them.
+fn names_in(stmt: &str, dialect: &ScriptDialect) -> Vec<String> {
+    let mut names: Vec<String> = name_tokens(stmt, dialect)
+        .iter()
+        .filter(|t| t.kind == TokenKind::Name)
+        .map(|t| {
+            let raw = &stmt[t.start..t.end];
+            match raw.strip_prefix('"') {
+                Some(quoted) => quoted
+                    .strip_suffix('"')
+                    .unwrap_or(quoted)
+                    .replace("\"\"", "\""),
+                None => raw.to_lowercase(),
+            }
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// Refuses a statement whose plan could run another user's function.
+async fn check_functions(s: &PgSession, stmt: &str) -> Result<()> {
+    let escaped = stmt.to_lowercase().contains("u&\"");
+    let names = names_in(stmt, &s.dialect());
+    let found = s
+        .client
+        .query(FOREIGN_FUNCTIONS, &[&names, &stmt])
+        .await
+        .map_err(crate::err)?;
+    let function = match found.first() {
+        Some(row) => row.get::<_, String>(0),
+        None if escaped => "U&\"…\"".into(),
+        None => return Ok(()),
+    };
+    Err(Error::Unsupported(format!(
+        "estimar el plan podría ejecutar la función «{function}», que la consulta usa y no es tuya: abrila en el editor y revisala antes"
+    )))
+}
+
 pub(crate) fn gone() -> Error {
     Error::Query("el servidor ya no guarda esa consulta o su plan".into())
 }
@@ -287,9 +404,11 @@ pub(crate) fn has_params(sql: &str) -> bool {
 }
 
 /// The statement as the engine would plan it now. Another user may have
-/// written it, and planning can call the functions it names, so this only
-/// runs when the user asks for the plan, takes one query or DML statement,
-/// and goes in a read-only transaction that is rolled back.
+/// written it, so this only runs when the user asks for the plan, takes one
+/// query or DML statement that calls nobody else's functions, and goes in a
+/// read-only transaction that is rolled back. The server says it's one:
+/// how it reads quotes and comments depends on its settings, and a second
+/// statement could end the transaction.
 pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<StatementPlan> {
     if crate::top_history::support(s.variant).is_some() {
         return crate::top_history::plan(s, which).await;
@@ -329,7 +448,7 @@ pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<Stat
         )));
     }
     let text = cell(row, "query").ok_or_else(gone)?;
-    let mut parts = dbine_driver::sql::split_script(&text, &crate::script::DIALECT).into_iter();
+    let mut parts = dbine_driver::sql::split_script(&text, &s.dialect()).into_iter();
     let stmt = match (parts.next(), parts.next()) {
         (Some(one), None) if plan::classify(&one.text) != StmtKind::Other => one.text,
         _ => {
@@ -350,8 +469,14 @@ pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<Stat
     } else {
         "FORMAT JSON"
     };
+    check_functions(s, &stmt).await?;
+    let explain = format!("EXPLAIN ({options}) {stmt}");
     s.text("BEGIN READ ONLY").await?;
-    let raw = s.text(&format!("EXPLAIN ({options}) {stmt}")).await;
+    // The extended protocol takes a single statement.
+    let raw = match s.client.prepare(&explain).await {
+        Ok(_) => s.text(&explain).await,
+        Err(e) => Err(crate::err(e)),
+    };
     s.text("ROLLBACK").await?;
     let raw = raw?
         .iter()
@@ -368,6 +493,32 @@ pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<Stat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_password_never_shows_and_a_query_stays_as_it_is() {
+        assert_eq!(
+            shown("CREATE ROLE ana PASSWORD 'secret'"),
+            "CREATE ROLE ana PASSWORD ?"
+        );
+        let query = "SELECT a\n  FROM t\n WHERE b = $1";
+        assert_eq!(shown(query), query);
+        // Kept as written when its entry was dropped halfway.
+        assert_eq!(
+            shown("SELECT a FROM t WHERE b = 'secret'"),
+            "SELECT a FROM t WHERE b = ?"
+        );
+    }
+
+    #[test]
+    fn the_names_are_the_catalogs() {
+        assert_eq!(
+            names_in(
+                "SELECT Evil(1), \"Odd \"\"One\" FROM t -- no",
+                &crate::script::DIALECT
+            ),
+            ["1", "Odd \"One", "evil", "from", "select", "t"]
+        );
+    }
 
     fn ext(columns: &[&str]) -> Extension {
         Extension {

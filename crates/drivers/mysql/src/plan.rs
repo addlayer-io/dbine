@@ -134,12 +134,16 @@ fn words(stmt: &str) -> Vec<String> {
 /// (`/*+ … */`) and MySQL's versioned comments (`/*! … */`) stay: they
 /// change the plan.
 pub(crate) fn split_keeping_hints(variant: Variant, sql: &str) -> Vec<String> {
-    let d = crate::script_dialect(variant);
-    dbine_driver::sql::split_script(sql, &d)
+    split_in(&crate::script_dialect(variant), sql)
+}
+
+/// [`split_keeping_hints`] in the session's own dialect.
+pub(crate) fn split_in(d: &dbine_driver::ScriptDialect, sql: &str) -> Vec<String> {
+    dbine_driver::sql::split_script(sql, d)
         .into_iter()
         .filter(|u| u.kind != dbine_driver::StatementKind::ClientCommand)
         .map(|u| {
-            dbine_driver::sql::strip_comments(&u.text, &d, true)
+            dbine_driver::sql::strip_comments(&u.text, d, true)
                 .trim()
                 .to_string()
         })

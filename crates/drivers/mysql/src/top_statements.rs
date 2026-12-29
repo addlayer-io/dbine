@@ -17,12 +17,12 @@ mod tidb;
 use crate::plan::{self, Flavor, StmtKind};
 use crate::session::{at, lit, MySqlSession};
 use crate::Variant;
-use dbine_driver::sql::without_values;
+use dbine_driver::sql::{expose_versioned, name_tokens, without_values, ScriptDialect, TokenKind};
 use dbine_driver::{
     Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
     TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, WaitCategory,
 };
-use mysql_async::Row;
+use mysql_async::{prelude::Queryable, Row};
 use std::collections::HashSet;
 
 const TABLE: &str = "performance_schema.events_statements_summary_by_digest";
@@ -261,6 +261,100 @@ pub(crate) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Resu
     }
 }
 
+/// The one statement of a kept text, `None` when it has another number of
+/// them. The connection takes several at once, and how the server reads
+/// quotes and comments depends on its settings, so a semicolon inside needs
+/// the server's word that it's one: preparing takes a single statement and
+/// doesn't run it. Only MySQL gives it for every query.
+async fn only_one(s: &mut MySqlSession, text: &str) -> Result<Option<String>> {
+    let mut parts = plan::split_in(&s.dialect().await, text).into_iter();
+    let (Some(one), None) = (parts.next(), parts.next()) else {
+        return Ok(None);
+    };
+    // `/*! ANALYZE */ DELETE …` after an EXPLAIN would run it.
+    if one.starts_with("/*") {
+        return Ok(None);
+    }
+    if !one.contains(';') {
+        return Ok(Some(one));
+    }
+    if s.variant == Variant::MySql {
+        if let Ok(stmt) = s.conn.prep(one.as_str()).await {
+            let _ = s.conn.close(stmt).await;
+            return Ok(Some(one));
+        }
+    }
+    Err(Error::Unsupported(
+        "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan"
+            .into(),
+    ))
+}
+
+/// Refuses a statement whose plan could run another user's function with the
+/// login of whoever asks: MySQL calls the deterministic ones when it plans.
+/// It looks at those the statement names and those its views use.
+async fn check_functions(s: &mut MySqlSession, stmt: &str) -> Result<()> {
+    let dialect = s.dialect().await;
+    let names = names_in(stmt, &dialect);
+    if names.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = names.iter().map(|n| lit(n)).collect();
+    let names = names.join(", ");
+    let rows = s
+        .rows(&format!(
+            "WITH RECURSIVE v (s, n) AS (
+               SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.VIEWS
+                WHERE TABLE_SCHEMA <> 'sys' AND TABLE_NAME IN ({names})
+               UNION
+               SELECT u.TABLE_SCHEMA, u.TABLE_NAME
+                 FROM v JOIN information_schema.VIEW_TABLE_USAGE u
+                   ON u.VIEW_SCHEMA = v.s AND u.VIEW_NAME = v.n
+             )
+             SELECT r.ROUTINE_NAME FROM information_schema.ROUTINES r
+              WHERE r.ROUTINE_TYPE = 'FUNCTION' AND r.ROUTINE_SCHEMA <> 'sys'
+                AND r.DEFINER <> CURRENT_USER()
+                AND (r.ROUTINE_NAME IN ({names})
+                     OR (r.ROUTINE_SCHEMA, r.SPECIFIC_NAME) IN (
+                          SELECT u.SPECIFIC_SCHEMA, u.SPECIFIC_NAME
+                            FROM v JOIN information_schema.VIEW_ROUTINE_USAGE u
+                              ON u.TABLE_SCHEMA = v.s AND u.TABLE_NAME = v.n))
+              LIMIT 1"
+        ))
+        .await?;
+    match rows.first().and_then(|r| at(r, 0)) {
+        None => Ok(()),
+        Some(function) => Err(Error::Unsupported(format!(
+            "estimar el plan podría ejecutar la función «{function}», que la consulta usa y no es tuya: abrila en el editor y revisala antes"
+        ))),
+    }
+}
+
+/// The names a statement uses, versioned comments included.
+fn names_in(stmt: &str, dialect: &ScriptDialect) -> Vec<String> {
+    let text = expose_versioned(stmt, dialect);
+    let mut names: Vec<String> = name_tokens(&text, dialect)
+        .iter()
+        .filter(|t| t.kind == TokenKind::Name)
+        .map(|t| {
+            let raw = &text[t.start..t.end];
+            match raw.chars().next() {
+                Some(q @ ('`' | '"')) => {
+                    let inner = &raw[1..];
+                    inner
+                        .strip_suffix(q)
+                        .unwrap_or(inner)
+                        .replace(&format!("{q}{q}"), &q.to_string())
+                }
+                _ => raw.to_string(),
+            }
+        })
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
 /// The plan a kept run of a statement would have now. Another user may have
 /// written it, so it takes one query that only reads, and says where it's
 /// from when the session is on another database.
@@ -275,9 +369,8 @@ async fn plan_of_sample(
             "la consulta es de la base «{db}»: su plan se pide desde ahí"
         )));
     }
-    let mut parts = plan::split_keeping_hints(s.variant, sample).into_iter();
-    let stmt = match (parts.next(), parts.next()) {
-        (Some(one), None) if plan::classify(&one) == StmtKind::Read => one,
+    let stmt = match only_one(s, sample).await? {
+        Some(one) if plan::classify(&one) == StmtKind::Read => one,
         _ => {
             return Err(Error::Unsupported(
                 "sólo se estima el plan de las consultas de lectura".into(),
@@ -336,9 +429,8 @@ async fn mysql_plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Result<St
                 .into(),
         ));
     }
-    let mut parts = plan::split_keeping_hints(s.variant, &sample).into_iter();
-    let stmt = match (parts.next(), parts.next()) {
-        (Some(one), None) if plan::classify(&one) != StmtKind::Other => one,
+    let stmt = match only_one(s, &sample).await? {
+        Some(one) if plan::classify(&one) != StmtKind::Other => one,
         _ => {
             return Err(Error::Unsupported(
                 "MySQL no da un plan de este tipo de sentencia".into(),
@@ -346,6 +438,7 @@ async fn mysql_plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Result<St
         }
     };
     let flavor = Flavor::detect(s.variant, &at(row, 4).unwrap_or_default());
+    check_functions(s, &stmt).await?;
     s.rows("START TRANSACTION READ ONLY").await?;
     let plan = s.plan_of(flavor, &stmt, false).await;
     s.rows("ROLLBACK").await?;

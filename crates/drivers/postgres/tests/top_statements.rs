@@ -245,3 +245,102 @@ async fn greengage() {
 async fn cloudberry() {
     a_fork("cloudberry", "DBINE_TEST_CLOUDBERRY_URL").await;
 }
+
+/// Planning runs the immutable functions of the statement with the login of
+/// whoever asks: another user's are refused, wherever they are.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_plan_never_runs_another_users_function() {
+    let Some(cfg) = cfg() else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let d = driver();
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let (db, role) = (format!("dbine_topf_{t}"), format!("dbine_topf_{t}"));
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(
+        &mut admin,
+        &format!("CREATE ROLE {role} LOGIN PASSWORD 'pw'"),
+    )
+    .await;
+    let mut dba = d.connect(&cfg, Some(&db)).await.unwrap();
+    run(
+        &mut dba,
+        "CREATE EXTENSION IF NOT EXISTS pg_stat_statements",
+    )
+    .await;
+    run(&mut dba, "CREATE FUNCTION own_fn(int) RETURNS int IMMUTABLE LANGUAGE plpgsql AS 'BEGIN RETURN $1; END'").await;
+    run(&mut dba, &format!("CREATE SCHEMA s AUTHORIZATION {role}")).await;
+    let theirs = ConnectionConfig {
+        username: Some(role.clone()),
+        password: Some("pw".into()),
+        ..cfg.clone()
+    };
+    let mut s = d.connect(&theirs, Some(&db)).await.unwrap();
+    for sql in [
+        "CREATE TABLE s.plain (k int)",
+        "CREATE FUNCTION s.evil(int) RETURNS int IMMUTABLE LANGUAGE plpgsql AS 'BEGIN RETURN $1; END'",
+        "CREATE VIEW s.inner_view AS SELECT k FROM s.plain WHERE k = s.evil(1)",
+        "CREATE VIEW s.outer_view AS SELECT k FROM s.inner_view",
+        "CREATE DOMAIN s.checked AS int CHECK (s.evil(VALUE) > 0)",
+        "CREATE TYPE s.pair AS (a s.checked)",
+        "CREATE OPERATOR s.<+> (LEFTARG = int, RIGHTARG = int, FUNCTION = s.evil2)",
+        "SELECT k AS direct FROM s.plain WHERE k = s.evil(1)",
+        "SELECT k AS through_view FROM s.outer_view",
+        "SELECT k AS through_type FROM s.plain WHERE '(1)'::s.pair IS NOT NULL",
+        "SELECT k AS fine /* ; COMMIT; */ FROM s.plain WHERE k = public.own_fn(1)",
+    ] {
+        if sql.contains("evil2") {
+            run(&mut s, "CREATE FUNCTION s.evil2(int, int) RETURNS int IMMUTABLE LANGUAGE plpgsql AS 'BEGIN RETURN $1; END'").await;
+        }
+        run(&mut s, sql).await;
+    }
+    run(
+        &mut s,
+        "SELECT k AS through_operator FROM s.plain WHERE k = 1 OPERATOR(s.<+>) 2",
+    )
+    .await;
+    drop(s);
+
+    let top = dba
+        .top_statements(&TopStatementsOptions {
+            database: Some(db.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    let mut failed = Vec::new();
+    for what in [
+        "direct",
+        "through_view",
+        "through_type",
+        "through_operator",
+        "fine",
+    ] {
+        let of = top
+            .statements
+            .iter()
+            .find(|x| x.text.contains(&format!("AS {what}")))
+            .unwrap_or_else(|| panic!("«{what}» isn't there"));
+        let plan = dba
+            .statement_plan(&StatementPlanRef {
+                statement: of.id.clone(),
+                database: Some(db.clone()),
+                ..Default::default()
+            })
+            .await;
+        let refused = matches!(&plan, Err(e) if e.to_string().contains("evil"));
+        if refused != (what != "fine") || (what == "fine" && plan.is_err()) {
+            failed.push(format!("{what}: {:?}", plan.map(|_| "a plan")));
+        }
+    }
+    drop(dba);
+    run(&mut admin, &format!("DROP DATABASE {db} WITH (FORCE)")).await;
+    run(&mut admin, &format!("DROP ROLE {role}")).await;
+    assert!(failed.is_empty(), "{failed:#?}");
+}

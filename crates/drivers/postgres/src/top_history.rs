@@ -400,6 +400,8 @@ fn statement(v: Variant, r: &SimpleQueryRow) -> Option<TopStatement> {
         Variant::Redshift | Variant::Yellowbrick | Variant::CrateDb | Variant::H2
     ) {
         query = shown(v, &query);
+    } else {
+        query = crate::top_statements::shown(&query);
     }
     let mut waits: Vec<StatementWait> = waits(v)
         .iter()
@@ -786,10 +788,17 @@ async fn estimate(s: &PgSession, which: &StatementPlanRef) -> Result<StatementPl
         .first()
         .and_then(|r| cell(r, "query"))
         .ok_or_else(gone)?;
-    let mut parts = dbine_driver::sql::split_script(&text, &crate::script::DIALECT).into_iter();
+    let mut parts = dbine_driver::sql::split_script(&text, &s.dialect()).into_iter();
     let (Some(stmt), None) = (parts.next().map(|p| p.text), parts.next()) else {
         return Err(gone());
     };
+    // Neither has a read-only transaction, and H2 runs a list of statements.
+    if !crate::top_statements::surely_one(&stmt) {
+        return Err(Error::Unsupported(
+            "la consulta tiene un punto y coma adentro y no es seguro que sea una sola: abrila en el editor para ver su plan"
+                .into(),
+        ));
+    }
     let kind = plan::classify(&stmt);
     if kind == StmtKind::Other || (kind == StmtKind::Write && !v.explains_writes()) {
         return Err(Error::Unsupported(format!(
@@ -874,7 +883,7 @@ mod tests {
                 Variant::Redshift,
                 r#"SELECT t1.a, "c 2"\nFROM t1 -- ana's\nWHERE n = 'O''Hara\'s 5' AND x IN (1.5, 2e3) AND y=$1"#
             ),
-            r#"SELECT t1.a, "c 2" FROM t1 WHERE n = ? AND x IN (?) AND y=$?"#
+            r#"SELECT t1.a, "c 2" FROM t1 WHERE n = ? AND x IN (?) AND y=$1"#
         );
         // Cut in the middle of a value.
         assert_eq!(shown(Variant::H2, "SELECT 'secr"), "SELECT ?");

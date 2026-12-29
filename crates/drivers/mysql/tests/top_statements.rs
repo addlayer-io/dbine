@@ -553,3 +553,95 @@ async fn greptimedb_statement_from_its_slow_queries() {
     drop(s);
     run(&mut admin, &format!("DROP DATABASE {db}")).await;
 }
+
+/// Another user wrote the sample: a session that reads its quotes in another
+/// way doesn't run what it hides, and its functions aren't called.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn mysql_never_runs_what_a_sample_hides() {
+    let Some(cfg) = cfg("mysql", "DBINE_TEST_MYSQL_URL") else {
+        eprintln!("DBINE_TEST_MYSQL_URL not set; skipping");
+        return;
+    };
+    let d = driver("mysql");
+    let db = tag().replace("top", "topf");
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE USER {db} IDENTIFIED BY 'pw'")).await;
+    run(&mut admin, &format!("GRANT ALL ON {db}.* TO {db}")).await;
+    run(
+        &mut admin,
+        "SET @before = @@GLOBAL.log_bin_trust_function_creators",
+    )
+    .await;
+    run(&mut admin, "SET GLOBAL log_bin_trust_function_creators = 1").await;
+    let theirs = ConnectionConfig {
+        username: Some(db.clone()),
+        password: Some("pw".into()),
+        ..cfg.clone()
+    };
+    let mut s = d.connect(&theirs, Some(&db)).await.unwrap();
+    run(&mut s, "CREATE TABLE ventas (id INT PRIMARY KEY, k INT)").await;
+    run(
+        &mut s,
+        "CREATE FUNCTION evil(a INT) RETURNS INT DETERMINISTIC RETURN a",
+    )
+    .await;
+    run(
+        &mut s,
+        "CREATE VIEW inner_view AS SELECT k FROM ventas WHERE k = evil(1)",
+    )
+    .await;
+    run(&mut s, "CREATE VIEW outer_view AS SELECT k FROM inner_view").await;
+    run(&mut s, "SELECT k AS direct FROM ventas WHERE k = evil(1)").await;
+    run(&mut s, "SELECT k AS through_view FROM outer_view").await;
+    run(&mut s, "SELECT k AS fine FROM ventas WHERE k <> ';'").await;
+    run(
+        &mut s,
+        "SELECT k AS hidden FROM ventas WHERE k <> '\\'; CREATE TABLE planted (a INT); -- '",
+    )
+    .await;
+    drop(s);
+    run(
+        &mut admin,
+        "SET GLOBAL log_bin_trust_function_creators = @before",
+    )
+    .await;
+
+    let mut dba = d.connect(&cfg, Some(&db)).await.unwrap();
+    let top = dba
+        .top_statements(&TopStatementsOptions {
+            database: Some(db.clone()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    run(&mut dba, "SET SESSION sql_mode = 'NO_BACKSLASH_ESCAPES'").await;
+    let mut failed = Vec::new();
+    for what in ["direct", "through_view", "hidden", "fine"] {
+        let of = find(&top.statements, &format!("AS `{what}`"));
+        let plan = dba
+            .statement_plan(&StatementPlanRef {
+                statement: of.id.clone(),
+                database: Some(db.clone()),
+                ..Default::default()
+            })
+            .await;
+        if plan.is_ok() != (what == "fine") {
+            failed.push(format!("{what}: {:?}", plan.map(|_| "a plan")));
+        } else if let (Err(e), true) = (&plan, what != "hidden") {
+            if !e.to_string().contains("evil") {
+                failed.push(format!("{what}: {e}"));
+            }
+        }
+    }
+    let planted = dba
+        .list_objects()
+        .await
+        .map(|l| format!("{l:?}").contains("planted"));
+    drop(dba);
+    run(&mut admin, &format!("DROP DATABASE {db}")).await;
+    run(&mut admin, &format!("DROP USER {db}")).await;
+    assert!(failed.is_empty(), "{failed:#?}");
+    assert!(!planted.unwrap());
+}
