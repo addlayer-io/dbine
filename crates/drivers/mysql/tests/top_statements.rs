@@ -5,11 +5,17 @@
 //! DBINE_TEST_MARIADB_URL=mysql://root:pw@localhost:25012 \
 //! DBINE_TEST_TIDB_URL=mysql://root@localhost:25044 \
 //! DBINE_TEST_OCEANBASE_URL=mysql://root@test:pw@localhost:25035 \
+//! DBINE_TEST_DORIS_URL=mysql://root@localhost:25031 \
+//! DBINE_TEST_STARROCKS_URL=mysql://root@localhost:25030 \
+//! DBINE_TEST_GREPTIMEDB_SLOW_URL=mysql://root@localhost:25097 \
 //!   cargo test -p dbine-driver-mysql --test top_statements -- --ignored
 //! ```
 //!
 //! MariaDB is read as it comes, with performance_schema off, and with it on
-//! when the server has it. Each test drops the database and user it makes.
+//! when the server has it. Doris takes up to a minute to write its audit
+//! table; StarRocks, without its audit plugin, gets the table the plugin
+//! documents with rows of the test's own; GreptimeDB only keeps slow queries,
+//! so its server needs `[slow_query] threshold = "0ms"`. Each test drops the database and user it makes.
 
 use dbine_driver::{
     ConnectionConfig, Driver, Error, QueryOutcome, Session, StatementPlanRef, TopStatement,
@@ -347,6 +353,203 @@ async fn oceanbase_statement_with_its_plan_forced_and_released() {
         notes.iter().any(|n| n.contains("permiso SELECT")),
         "{notes:?}"
     );
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db}")).await;
+}
+
+const AUDITED: &str = "CREATE TABLE ventas (id INT, k INT) DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) BUCKETS 1 PROPERTIES ('replication_num' = '1')";
+
+/// The six runs of an audit table's statement, and the plan it would have.
+async fn audited(s: &mut Box<dyn Session>, db: &str, q: &TopStatement) {
+    assert_eq!(q.text, "SELECT k FROM ventas WHERE k = ? AND id < ?");
+    assert_eq!((q.runs, q.database.as_deref()), (6, Some(db)));
+    assert_eq!(q.rows, Some(12.0));
+    assert!(q.total_ms > 0.0 && q.max_ms.unwrap() <= q.total_ms);
+    assert!(q.p95_ms.unwrap() <= q.max_ms.unwrap());
+    assert!(q.plans.is_empty());
+    let which = StatementPlanRef {
+        statement: q.id.clone(),
+        database: q.database.clone(),
+        plan: None,
+    };
+    let sp = s.statement_plan(&which).await.unwrap();
+    assert!(sp.estimated_now && sp.plan.raw.contains("ventas"));
+    assert_eq!(sp.plan.statement, q.text);
+    let bad = StatementPlanRef {
+        statement: "' OR '1' = '1".into(),
+        ..which
+    };
+    assert!(s.statement_plan(&bad).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn doris_statement_from_its_audit_table() {
+    let Some(cfg) = cfg("doris", "DBINE_TEST_DORIS_URL") else {
+        eprintln!("DBINE_TEST_DORIS_URL not set; skipping");
+        return;
+    };
+    let d = driver("doris");
+    let db = tag();
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    run(&mut s, AUDITED).await;
+    run(
+        &mut s,
+        "INSERT INTO ventas VALUES (1, 1), (2, 2), (3, 1), (4, 2)",
+    )
+    .await;
+    for i in 1..=6 {
+        run(
+            &mut s,
+            &format!("SELECT k FROM ventas WHERE k = 1 AND id < {i}00"),
+        )
+        .await;
+    }
+    let opts = TopStatementsOptions {
+        database: Some(db.clone()),
+        ..Default::default()
+    };
+    let mut top = s.top_statements(&opts).await.unwrap();
+    for _ in 0..30 {
+        if top.statements.iter().any(|t| t.text.contains("WHERE k")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        top = s.top_statements(&opts).await.unwrap();
+    }
+    assert!(top.support.window && !top.support.waits);
+    assert_eq!(top.notes.len(), 1, "{:?}", top.notes);
+    let q = find(&top.statements, "WHERE k").clone();
+    assert!((top.read_at.unwrap() - q.last_run.unwrap()).abs() < 300_000);
+    audited(&mut s, &db, &q).await;
+    let past = TopStatementsOptions {
+        to: Some(q.last_run.unwrap() - 3_600_000),
+        ..opts
+    };
+    assert!(s.top_statements(&past).await.unwrap().statements.is_empty());
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db} FORCE")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn starrocks_statement_from_its_audit_table() {
+    let Some(cfg) = cfg("starrocks", "DBINE_TEST_STARROCKS_URL") else {
+        eprintln!("DBINE_TEST_STARROCKS_URL not set; skipping");
+        return;
+    };
+    let d = driver("starrocks");
+    let db = tag();
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    run(&mut s, AUDITED).await;
+    let opts = TopStatementsOptions {
+        database: Some(db.clone()),
+        ..Default::default()
+    };
+    run(&mut s, "INSERT INTO ventas VALUES (1, 1), (2, 2)").await;
+    let none = s.top_statements(&opts).await.unwrap();
+    assert!(none.statements.is_empty());
+    assert!(none.notes[0].contains("AuditLoader"), "{:?}", none.notes);
+    run(
+        &mut s,
+        "CREATE TABLE starrocks_audit_tbl__ (
+           `queryId` VARCHAR(64), `timestamp` DATETIME NOT NULL, `queryType` VARCHAR(12), `db` VARCHAR(96),
+           `state` VARCHAR(8), `queryTime` BIGINT, `scanBytes` BIGINT, `scanRows` BIGINT, `returnRows` BIGINT,
+           `cpuCostNs` BIGINT, `isQuery` TINYINT, `stmt` VARCHAR(1048576), `digest` VARCHAR(32), `pendingTimeMs` BIGINT
+         ) DUPLICATE KEY (`queryId`, `timestamp`, `queryType`)
+         PARTITION BY date_trunc('day', `timestamp`) PROPERTIES ('replication_num' = '1')",
+    )
+    .await;
+    // A slow run has a digest, and one the engine didn't measure has -1.
+    let rows: Vec<String> = (1..=6)
+        .map(|i| {
+            format!(
+                "('q{i}', NOW(), 'query', '{db}', 'EOF', {i}0, 30, 4, 2, {cpu}, 1, 'SELECT k FROM ventas WHERE k = 1 AND id < {i}00', '{digest}', 5)",
+                cpu = if i == 1 { -1 } else { 2_000_000 },
+                digest = if i == 6 { "0cc175b9c0f1b6a831c399e269772661" } else { "" },
+            )
+        })
+        .collect();
+    run(
+        &mut s,
+        &format!(
+            "INSERT INTO starrocks_audit_tbl__ VALUES {}",
+            rows.join(", ")
+        ),
+    )
+    .await;
+    let top = s.top_statements(&opts).await.unwrap();
+    assert!(top.support.window && top.support.waits);
+    assert_eq!(top.source, format!("{db}.starrocks_audit_tbl__"));
+    assert_eq!(top.statements.len(), 1, "{top:?}");
+    let q = top.statements[0].clone();
+    assert_eq!(
+        (q.total_ms, q.max_ms, q.cpu_ms),
+        (210.0, Some(60.0), Some(10.0))
+    );
+    assert_eq!((q.rows_examined, q.waits[0].ms), (Some(24.0), 30.0));
+    assert!((top.read_at.unwrap() - q.last_run.unwrap()).abs() < 300_000);
+    audited(&mut s, &db, &q).await;
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db} FORCE")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn greptimedb_statement_from_its_slow_queries() {
+    let Some(cfg) = cfg("greptimedb", "DBINE_TEST_GREPTIMEDB_SLOW_URL") else {
+        eprintln!("DBINE_TEST_GREPTIMEDB_SLOW_URL not set; skipping");
+        return;
+    };
+    let d = driver("greptimedb");
+    let db = tag();
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    run(
+        &mut s,
+        "CREATE TABLE ventas (ts TIMESTAMP TIME INDEX, k INT)",
+    )
+    .await;
+    for i in 1..=6 {
+        run(
+            &mut s,
+            &format!("SELECT k FROM ventas WHERE k = 1 AND ts < {i}00"),
+        )
+        .await;
+    }
+    let opts = TopStatementsOptions {
+        database: Some(db.clone()),
+        ..Default::default()
+    };
+    let mut top = s.top_statements(&opts).await.unwrap();
+    for _ in 0..20 {
+        if top.statements.iter().any(|t| t.text.contains("WHERE k")) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        top = s.top_statements(&opts).await.unwrap();
+    }
+    let q = find(&top.statements, "WHERE k").clone();
+    assert_eq!(q.text, "SELECT k FROM ventas WHERE k = ? AND ts < ?");
+    assert_eq!((q.runs, q.database.as_deref()), (6, Some(db.as_str())));
+    assert!((top.read_at.unwrap() - q.last_run.unwrap()).abs() < 60_000);
+    let which = StatementPlanRef {
+        statement: q.id.clone(),
+        database: q.database.clone(),
+        plan: None,
+    };
+    let sp = s.statement_plan(&which).await.unwrap();
+    assert!(sp.estimated_now && sp.plan.raw.contains("ventas"));
+    let past = TopStatementsOptions {
+        to: Some(q.last_run.unwrap() - 3_600_000),
+        ..opts
+    };
+    assert!(s.top_statements(&past).await.unwrap().statements.is_empty());
     drop(s);
     run(&mut admin, &format!("DROP DATABASE {db}")).await;
 }

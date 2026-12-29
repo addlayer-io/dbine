@@ -7,6 +7,9 @@
 //!
 //! The other engines have a source of their own, each in its module.
 
+mod audit;
+mod databend;
+mod greptime;
 mod oceanbase;
 mod singlestore;
 mod tidb;
@@ -14,6 +17,7 @@ mod tidb;
 use crate::plan::{self, Flavor, StmtKind};
 use crate::session::{at, lit, MySqlSession};
 use crate::Variant;
+use dbine_driver::sql::without_values;
 use dbine_driver::{
     Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
     TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, WaitCategory,
@@ -38,6 +42,10 @@ pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
         Variant::TiDb => Some(tidb::SUPPORT),
         Variant::OceanBase => Some(oceanbase::SUPPORT),
         Variant::SingleStore => Some(singlestore::SUPPORT),
+        Variant::Databend => Some(databend::SUPPORT),
+        Variant::GreptimeDb => Some(greptime::SUPPORT),
+        base @ (Variant::StarRocks | Variant::Doris) => Some(audit::support(base)),
+        // Manticore only shows what runs now, and its log is a file.
         _ => None,
     }
 }
@@ -147,6 +155,9 @@ pub(crate) async fn read(
         Variant::TiDb => return tidb::read(s, opts).await,
         Variant::OceanBase => return oceanbase::read(s, opts).await,
         Variant::SingleStore => return singlestore::read(s, opts).await,
+        Variant::Databend => return databend::read(s, opts).await,
+        Variant::GreptimeDb => return greptime::read(s, opts).await,
+        Variant::StarRocks | Variant::Doris => return audit::read(s, opts).await,
         _ => {}
     }
     let mut out = TopStatements {
@@ -243,8 +254,44 @@ pub(crate) async fn plan(s: &mut MySqlSession, which: &StatementPlanRef) -> Resu
         Variant::TiDb => tidb::plan(s, which).await,
         Variant::OceanBase => oceanbase::plan(s, which).await,
         Variant::SingleStore => singlestore::plan(s, which).await,
+        Variant::Databend => databend::plan(s, which).await,
+        Variant::GreptimeDb => greptime::plan(s, which).await,
+        Variant::StarRocks | Variant::Doris => audit::plan(s, which).await,
         _ => mysql_plan(s, which).await,
     }
+}
+
+/// The plan a kept run of a statement would have now. Another user may have
+/// written it, so it takes one query that only reads, and says where it's
+/// from when the session is on another database.
+async fn plan_of_sample(
+    s: &mut MySqlSession,
+    sample: &str,
+    database: Option<&str>,
+) -> Result<StatementPlan> {
+    let here = s.current_database().await;
+    if let Some(db) = database.filter(|d| !d.is_empty() && here.as_deref() != Some(d)) {
+        return Err(Error::Query(format!(
+            "la consulta es de la base «{db}»: su plan se pide desde ahí"
+        )));
+    }
+    let mut parts = plan::split_keeping_hints(s.variant, sample).into_iter();
+    let stmt = match (parts.next(), parts.next()) {
+        (Some(one), None) if plan::classify(&one) == StmtKind::Read => one,
+        _ => {
+            return Err(Error::Unsupported(
+                "sólo se estima el plan de las consultas de lectura".into(),
+            ))
+        }
+    };
+    let mut plan = s.plan_of(Flavor::Plain, &stmt, false).await?;
+    let dialect = s.dialect().await;
+    plan.statement = without_values(sample, &dialect);
+    Ok(StatementPlan {
+        plan,
+        compiled_params: vec![],
+        estimated_now: true,
+    })
 }
 
 /// The statement as MySQL would plan it now, from its sample. Another
@@ -319,6 +366,14 @@ mod tests {
     fn mysql_and_mariadb_report_only_mysql_plans() {
         assert!(support(Variant::MySql).unwrap().plans);
         assert!(!support(Variant::MariaDb).unwrap().plans);
+    }
+
+    #[test]
+    fn every_engine_but_manticore_reports() {
+        for v in Variant::ALL {
+            assert_eq!(support(v).is_none(), v == Variant::Manticore, "{v:?}");
+        }
+        assert_eq!(support(Variant::VeloDb), support(Variant::Doris));
     }
 
     #[test]
