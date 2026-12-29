@@ -16,6 +16,7 @@ use dbine_driver::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::State;
 
@@ -31,9 +32,14 @@ fn with_kept<T>(f: impl FnOnce(&mut HashMap<String, Snapshots>) -> T) -> T {
     f(g.get_or_insert_with(HashMap::new))
 }
 
+/// Goes up with each purge: a read that began before one keeps nothing, so
+/// what was deleted doesn't come back.
+static FORGOTTEN: AtomicU64 = AtomicU64::new(0);
+
 /// A connection's snapshots, gone.
 pub(crate) fn forget(connection_id: &str) {
     with_kept(|k| {
+        FORGOTTEN.fetch_add(1, Ordering::SeqCst);
         k.remove(connection_id);
         if let Some(i) = item(connection_id) {
             sealed_store::delete(&i);
@@ -45,6 +51,7 @@ pub(crate) fn forget(connection_id: &str) {
 pub(crate) fn forget_company() {
     let prefix = dbine_core::purge::COMPANY_PREFIX;
     with_kept(|k| {
+        FORGOTTEN.fetch_add(1, Ordering::SeqCst);
         k.retain(|id, _| !id.starts_with(prefix));
         sealed_store::delete_prefix(Slot::TopStatements, prefix);
     });
@@ -56,9 +63,13 @@ fn compare(
     connection_id: &str,
     top: &TopStatements,
     from: Option<i64>,
+    forgotten: u64,
 ) -> (Option<dbine_core::top_statements::Period>, bool) {
     // The lock is held all along: a purge waits, and then removes the file.
     with_kept(|k| {
+        if FORGOTTEN.load(Ordering::SeqCst) != forgotten {
+            return (None, true);
+        }
         let item = item(connection_id);
         let list = k.entry(connection_id.to_string()).or_insert_with(|| {
             item.as_ref()
@@ -170,6 +181,7 @@ fn view(top: TopStatements, statements: Vec<TopStatement>, before: &[TopStatemen
 #[tauri::command(rename_all = "camelCase")]
 pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> CommandResult<TopView> {
     let database = args.database.filter(|d| !d.is_empty());
+    let forgotten = FORGOTTEN.load(Ordering::SeqCst);
     let (key, entry) = entry(&state, &args.connection_id, database.as_deref()).await?;
     let mut session = entry.session.lock().await;
     let now = chrono::Utc::now().timestamp_millis();
@@ -212,7 +224,7 @@ pub async fn top_statements(state: State<'_, AppState>, args: TopArgs) -> Comman
     drop(session);
     let id = args.connection_id.clone();
     let (whole, (found, saved)) = tokio::task::spawn_blocking(move || {
-        let r = compare(&id, &whole, period.map(|p| now - p));
+        let r = compare(&id, &whole, period.map(|p| now - p), forgotten);
         (whole, r)
     })
     .await
@@ -293,6 +305,29 @@ pub async fn top_statement_script(
 mod tests {
     use super::*;
 
+    /// The purges' count is the process's, so these tests take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn compare(
+        id: &str,
+        t: &TopStatements,
+        from: Option<i64>,
+    ) -> (Option<dbine_core::top_statements::Period>, bool) {
+        super::compare(id, t, from, FORGOTTEN.load(Ordering::SeqCst))
+    }
+
+    #[test]
+    fn a_read_that_began_before_a_purge_keeps_nothing() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let id = "test-top-late";
+        let before = FORGOTTEN.load(Ordering::SeqCst);
+        forget(id);
+        super::compare(id, &top(1_000_000, 3), Some(0), before);
+        let (p, _) = compare(id, &top(2_000_000, 10), Some(0));
+        assert!(p.is_none());
+        forget(id);
+    }
+
     fn top(at: i64, runs: u64) -> TopStatements {
         TopStatements {
             read_at: Some(at),
@@ -309,6 +344,7 @@ mod tests {
     /// Tests have no vault: the snapshots stay in memory, and say so.
     #[test]
     fn a_second_read_is_compared_with_the_first_until_forgotten() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let id = "test-top-statements";
         let (p, _) = compare(id, &top(1_000_000, 3), Some(0));
         assert!(p.is_none());
@@ -322,6 +358,7 @@ mod tests {
 
     #[test]
     fn losing_the_companys_access_leaves_the_users_own() {
+        let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
         let (own, ent) = ("test-top-own", "ent-test-top");
         for id in [own, ent] {
             compare(id, &top(1_000_000, 3), None);
