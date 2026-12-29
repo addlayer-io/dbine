@@ -79,11 +79,11 @@ impl Seen {
     }
 }
 
-fn quote(name: &str) -> String {
+pub(crate) fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn lit(s: &str) -> String {
+pub(crate) fn lit(s: &str) -> String {
     format!("'{}'", s.replace('\\', "\\\\").replace('\'', "''"))
 }
 
@@ -109,7 +109,7 @@ fn history_sql(database: &str, from: i64) -> String {
     )
 }
 
-fn get<'a>(set: &'a Set, row: &'a [Option<String>], name: &str) -> Option<&'a str> {
+pub(crate) fn get<'a>(set: &'a Set, row: &'a [Option<String>], name: &str) -> Option<&'a str> {
     let i = set.cols.iter().position(|c| c == name)?;
     row.get(i)?
         .as_deref()
