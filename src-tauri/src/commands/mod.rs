@@ -80,6 +80,7 @@ pub mod settings;
 pub mod ssh_profiles;
 pub mod subset;
 pub mod sync;
+pub mod top_statements;
 pub(crate) mod typed_scripts;
 pub mod updates;
 pub mod value_search;

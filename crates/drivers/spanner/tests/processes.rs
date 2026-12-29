@@ -56,4 +56,9 @@ async fn emulator() {
         s.cancel_query("1') --").await.is_err(),
         "the id is validated"
     );
+
+    // "Consultas costosas" has the same source: a note says it isn't there.
+    let top = s.top_statements(&Default::default()).await.unwrap();
+    assert!(top.statements.is_empty() && top.read_at.is_some());
+    assert!(top.notes[0].contains("SPANNER_SYS"), "{:?}", top.notes);
 }

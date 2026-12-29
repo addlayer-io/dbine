@@ -32,6 +32,8 @@ mod settings;
 mod stats;
 mod structure;
 mod syntax;
+mod top_history;
+mod top_statements;
 mod transfer;
 mod variant;
 mod vector;
@@ -399,6 +401,7 @@ impl Driver for SqlServerDriver {
             // sys.dm_exec_requests and sys.dm_exec_query_stats (see `eta`).
             statement_progress: eta::supported(self.variant),
             statement_stats: eta::supported(self.variant),
+            top_statements: top_statements::support(self.variant),
             // sp_configure, trace flags and SERVERPROPERTY; the database's
             // scoped configurations and options; Babelfish's pg_settings
             // (see `settings`).
@@ -2152,6 +2155,25 @@ impl Session for SqlServerSession {
         eta::progress(self, id).await
     }
 
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
+    }
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        top_statements::plan(self, which).await
+    }
+    async fn plan_force_script(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+        force: bool,
+    ) -> Result<String> {
+        top_statements::force_script(which, force)
+    }
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         eta::stats(self, sql).await
     }

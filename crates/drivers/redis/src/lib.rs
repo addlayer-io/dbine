@@ -23,6 +23,7 @@ mod settings;
 mod shape;
 mod stats;
 mod steps;
+mod top_statements;
 mod transfer;
 mod value_search;
 mod vector_search;
@@ -266,6 +267,7 @@ impl Driver for RedisDriver {
             drop_database: false,
             foreign_keys: false,
             monitor: true,
+            top_statements: Some(top_statements::SUPPORT),
             kill_session: true,
             processes: true,
             cancel_query: self.info.id != "dragonfly",
@@ -1370,6 +1372,13 @@ impl Session for RedisSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         RedisSession::processes(self).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {

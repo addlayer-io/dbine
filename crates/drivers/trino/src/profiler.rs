@@ -21,7 +21,7 @@ pub(crate) struct State {
     seen: HashSet<String>,
 }
 
-fn finished(q: &Value) -> bool {
+pub(crate) fn finished(q: &Value) -> bool {
     matches!(q["state"].as_str(), Some("FINISHED" | "FAILED"))
 }
 
@@ -97,7 +97,7 @@ fn id(q: &Value) -> Option<String> {
     q["queryId"].as_str().map(str::to_string)
 }
 
-fn in_catalog(q: &Value, catalog: &str) -> bool {
+pub(crate) fn in_catalog(q: &Value, catalog: &str) -> bool {
     if catalog.is_empty() {
         return true;
     }

@@ -22,7 +22,7 @@ const OVERLAP_MS: i64 = 30_000;
 /// How often the history is read (the API allows a few calls a second).
 const EVERY: Duration = Duration::from_secs(3);
 /// Ids per page (the batch call's limit) and pages per read.
-const PAGE: i32 = 50;
+pub(crate) const PAGE: i32 = 50;
 const PAGES: usize = 10;
 
 pub(crate) struct State {
@@ -115,11 +115,11 @@ fn utc(ms: i64) -> String {
     )
 }
 
-fn submitted(q: &QueryExecution) -> Option<i64> {
+pub(crate) fn submitted(q: &QueryExecution) -> Option<i64> {
     q.status().and_then(|s| s.submission_date_time()).map(ms)
 }
 
-fn done(q: &QueryExecution) -> bool {
+pub(crate) fn done(q: &QueryExecution) -> bool {
     matches!(
         q.status().and_then(|s| s.state()),
         Some(
@@ -131,7 +131,7 @@ fn done(q: &QueryExecution) -> bool {
 }
 
 /// Ran in `database` of `catalog` (or with no context database).
-fn belongs(q: &QueryExecution, catalog: &str, database: &str) -> bool {
+pub(crate) fn belongs(q: &QueryExecution, catalog: &str, database: &str) -> bool {
     let ctx = q.query_execution_context();
     let db = ctx.and_then(|c| c.database()).unwrap_or("");
     let cat = ctx.and_then(|c| c.catalog()).unwrap_or("");

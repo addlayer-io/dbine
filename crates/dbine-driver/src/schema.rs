@@ -433,6 +433,10 @@ pub struct Capabilities {
     /// record of how long a statement takes).
     #[serde(default)]
     pub statement_stats: bool,
+    /// Its sessions implement `Session::top_statements` ("Consultas
+    /// costosas"), and what the engine reports there.
+    #[serde(default)]
+    pub top_statements: Option<crate::TopStatementsSupport>,
     /// Its sessions implement `Session::server_settings` ("Comparar
     /// configuración").
     #[serde(default)]

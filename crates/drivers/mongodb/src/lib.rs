@@ -87,6 +87,7 @@ mod shell;
 mod stats;
 mod steps;
 mod sync;
+mod top_statements;
 mod transfer;
 mod value_search;
 mod vector;
@@ -591,6 +592,7 @@ impl Driver for MongoDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            top_statements: top_statements::support(self.flavor),
             // buildInfo, getParameter, getCmdLineOpts, the profiler and the
             // cluster parameters (see `settings`).
             server_settings: true,
@@ -1514,6 +1516,20 @@ impl Session for MongoSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         processes::processes(&self.client, self.flavor, &self.tag).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        top_statements::statement_plan(self, which).await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {

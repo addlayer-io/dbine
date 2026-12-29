@@ -22,6 +22,7 @@ mod rename;
 mod settings;
 mod stats;
 mod tls;
+mod top_statements;
 mod transfer;
 
 use base64::Engine as _;
@@ -194,6 +195,7 @@ impl Driver for DrillDriver {
             cancel_query: true,
             // `sys.options`, `sys.boot`, storage plugins (see `settings`).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -1298,6 +1300,21 @@ impl Session for DrillSession {
             }
         }
         Ok(())
+    }
+
+    /// From Drill's profile store (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(

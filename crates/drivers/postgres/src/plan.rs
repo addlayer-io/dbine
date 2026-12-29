@@ -528,7 +528,7 @@ pub(crate) fn pg_text(statement: &str, raw: &str, actual: bool) -> Plan {
     }
 }
 
-fn split_prop(t: &str) -> (String, String) {
+pub(crate) fn split_prop(t: &str) -> (String, String) {
     match t.split_once(": ") {
         Some((k, v)) => (k.trim().to_string(), v.trim().to_string()),
         None => (String::new(), t.to_string()),
@@ -536,7 +536,7 @@ fn split_prop(t: &str) -> (String, String) {
 }
 
 /// `Index Scan using a_pkey on a  (cost=0.42..8.44 rows=1 width=8) (actual time=… rows=… loops=…)`.
-fn pg_text_node(header: &str) -> PlanNode {
+pub(crate) fn pg_text_node(header: &str) -> PlanNode {
     let (name, figures) = match header.find("  (") {
         Some(i) => (&header[..i], &header[i..]),
         None => match header.find(" (cost=") {

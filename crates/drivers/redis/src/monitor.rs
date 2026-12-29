@@ -24,7 +24,7 @@ pub(crate) fn parse_info(text: &str) -> HashMap<String, String> {
 }
 
 /// `k1=v1,k2=v2` (keyspace lines, replica lines, commandstats).
-fn pairs(s: &str) -> HashMap<&str, &str> {
+pub(crate) fn pairs(s: &str) -> HashMap<&str, &str> {
     s.split(',').filter_map(|p| p.split_once('=')).collect()
 }
 
@@ -496,47 +496,6 @@ pub(crate) fn from_info(
         .source("INFO server: uptime_in_seconds"),
     );
 
-    // Command statistics, busiest first.
-    let mut stats: Vec<(f64, Vec<J>)> = info
-        .iter()
-        .filter_map(|(k, v)| {
-            let name = k.strip_prefix("cmdstat_")?;
-            let p = pairs(v);
-            let calls = p.get("calls").and_then(|x| num(x))?;
-            Some((
-                calls,
-                vec![
-                    J::String(name.to_string()),
-                    json!(calls),
-                    p.get("usec")
-                        .and_then(|x| num(x))
-                        .map(|u| json!(u / 1000.0))
-                        .unwrap_or(J::Null),
-                    cell(p.get("usec_per_call").copied()),
-                    cell(p.get("failed_calls").copied()),
-                    cell(p.get("rejected_calls").copied()),
-                ],
-            ))
-        })
-        .collect();
-    if !stats.is_empty() {
-        stats.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut t = MonitorTable::new(
-            "top_commands",
-            "Comandos más usados",
-            &[
-                "comando",
-                "llamadas",
-                "tiempo total (ms)",
-                "µs por llamada",
-                "con error",
-                "rechazadas",
-            ],
-        );
-        t.rows = stats.into_iter().take(20).map(|(_, r)| r).collect();
-        s.tables.push(t);
-    }
-
     // Info.
     let version = info
         .get("dragonfly_version")
@@ -862,7 +821,7 @@ instantaneous_ops_per_sec:4\r\nexpired_keys:1\r\nrdb_changes_since_last_save:6\r
         assert_eq!(m("replication_lag").value, Some(2.0));
         let t = |k: &str| s.tables.iter().find(|t| t.key == k).unwrap();
         assert_eq!(t("databases").rows.len(), 2);
-        assert_eq!(t("top_commands").rows[0][0], json!("set"));
+        assert!(!s.tables.iter().any(|t| t.key == "top_commands"));
         assert_eq!(t("replication").rows[0][0], json!("10.0.0.2:6380"));
     }
 

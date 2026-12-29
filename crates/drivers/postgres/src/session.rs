@@ -1163,7 +1163,7 @@ impl PgSession {
     }
 
     /// One statement's plan; `actual` runs it under EXPLAIN ANALYZE.
-    async fn plan_of(&self, stmt: &str, actual: bool) -> Result<Plan> {
+    pub(crate) async fn plan_of(&self, stmt: &str, actual: bool) -> Result<Plan> {
         match self.variant {
             Variant::Cockroach => {
                 let q = if actual {
@@ -1214,7 +1214,7 @@ impl PgSession {
     }
 
     /// The first cell of every row, one per line (EXPLAIN's output).
-    async fn lines(&self, sql: &str) -> Result<String> {
+    pub(crate) async fn lines(&self, sql: &str) -> Result<String> {
         let rows = self.text(sql).await?;
         Ok(rows
             .iter()
@@ -2110,6 +2110,20 @@ impl Session for PgSession {
 
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         crate::eta::stats(self, sql).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        crate::top_statements::read(self, opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        crate::top_statements::plan(self, which).await
     }
 
     async fn server_settings(

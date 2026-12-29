@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 
 /// The profiler's requests' `client_context_id` starts with it.
-const OWN: &str = "dbine-profiler-";
+pub(crate) const OWN: &str = "dbine-profiler-";
 
 pub(crate) struct State {
     /// Server time (ms) when profiling began.
@@ -32,7 +32,7 @@ pub(crate) struct State {
     restore: Option<i64>,
 }
 
-async fn post(s: &CbSession, stmt: &str, args: Value) -> Result<Vec<Value>> {
+pub(crate) async fn post(s: &CbSession, stmt: &str, args: Value) -> Result<Vec<Value>> {
     let mut body =
         json!({ "statement": stmt, "client_context_id": format!("{OWN}{}", context_id()) });
     for (k, v) in args.as_object().into_iter().flatten() {
@@ -237,7 +237,7 @@ fn statement(r: &Value) -> ProfiledStatement {
 }
 
 /// A Go duration (`1m2.5s`, `307.666µs`, `12ms`) in ms.
-fn go_duration(s: &str) -> Option<f64> {
+pub(crate) fn go_duration(s: &str) -> Option<f64> {
     let mut total = 0.0;
     let mut rest = s.trim();
     if rest.is_empty() {

@@ -335,3 +335,6 @@ connection.json:onConnect.inputs.warehouse
 connection.json:onConnect.inputs.dataset
 connection.json:onConnect.inputs.keyspace
 logs.json:sources.ui
+topStatements.json:col.total
+backend:Query insights
+backend:Unauthorized

@@ -69,6 +69,7 @@ mod settings;
 mod stats;
 mod steps;
 mod sync;
+mod top_statements;
 mod transfer;
 mod value;
 
@@ -392,6 +393,7 @@ impl Driver for GraphDriver {
             vectors: self.flavor != Flavor::Neptune,
             statement_progress: false,
             statement_stats: false,
+            top_statements: top_statements::support(self.flavor),
             // SHOW SETTINGS, SHOW CONFIG, Neptune's /status (see `settings`).
             server_settings: true,
             billed_metadata: false,
@@ -2770,6 +2772,20 @@ impl Session for GraphSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         processes::processes(self).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        top_statements::statement_plan(self, which).await
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {

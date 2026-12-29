@@ -529,3 +529,6 @@ connection.json:onConnect.inputs.warehouse
 connection.json:onConnect.inputs.name
 connection.json:onConnect.inputs.dataset
 connection.json:onConnect.inputs.keyspace
+topStatements.json:plan
+backend:Query insights
+backend:Unauthorized

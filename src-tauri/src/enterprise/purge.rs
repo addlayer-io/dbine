@@ -158,6 +158,7 @@ pub fn purge_stores(store: &StateStore, cache: Option<&ExplorerCache>) -> Vec<St
             let _ = cache.forget_connection(id);
         }
     }
+    crate::commands::top_statements::forget_company();
     ids.sort();
     ids
 }
@@ -280,6 +281,7 @@ pub fn losses_from_catalogs(before: &Reach, after: &Reach, leftovers: &[String])
 pub fn purge_loss_stores(store: &StateStore, cache: Option<&ExplorerCache>, loss: &Loss) {
     match loss {
         Loss::Whole(id) => {
+            crate::commands::top_statements::forget(id);
             if let Err(e) = store.purge_connection_data(id) {
                 tracing::warn!("purging {id}: {e}");
             }
@@ -292,6 +294,8 @@ pub fn purge_loss_stores(store: &StateStore, cache: Option<&ExplorerCache>, loss
             named,
             keep,
         } => {
+            // One file for all its databases.
+            crate::commands::top_statements::forget(connection_id);
             if !named.is_empty() {
                 if let Err(e) = store.purge_database_data(connection_id, Databases::Named(named)) {
                     tracing::warn!("purging databases of {connection_id}: {e}");

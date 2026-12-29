@@ -2641,6 +2641,56 @@ impl Session for RemoteSession {
             Ok(_) => Err(unexpected()),
         }
     }
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        match self
+            .host
+            .call(Call::TopStatements {
+                session: self.id,
+                opts: opts.clone(),
+            })
+            .await?
+        {
+            Reply::TopStatements(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        match self
+            .host
+            .call(Call::StatementPlan {
+                session: self.id,
+                which: which.clone(),
+            })
+            .await?
+        {
+            Reply::StatementPlan(v) => Ok(*v),
+            _ => Err(unexpected()),
+        }
+    }
+    async fn plan_force_script(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+        force: bool,
+    ) -> Result<String> {
+        match self
+            .host
+            .call(Call::PlanForceScript {
+                session: self.id,
+                which: which.clone(),
+                force,
+            })
+            .await?
+        {
+            Reply::PlanForceScript(v) => Ok(v),
+            _ => Err(unexpected()),
+        }
+    }
     async fn profiler_start(&mut self, opts: &ProfilerOptions) -> Result<ProfilerStarted> {
         match self
             .host
@@ -3290,6 +3340,11 @@ mod tests {
         assert_eq!(s.own_process_id().await.unwrap(), None);
         assert_eq!(s.statement_progress("53").await.unwrap(), None);
         assert_eq!(s.statement_stats("SELECT 1").await.unwrap(), None);
+        // "Consultas costosas" has no default to fall back on.
+        assert!(matches!(
+            s.top_statements(&Default::default()).await,
+            Err(Error::Unsupported(_))
+        ));
         // How the session reads a script: the driver's dialect, as before.
         assert_eq!(s.effective_script_dialect().await.unwrap(), None);
         // A routine's parameters: the call reaches the host, and its refusal

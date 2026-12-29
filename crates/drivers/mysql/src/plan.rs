@@ -134,12 +134,16 @@ fn words(stmt: &str) -> Vec<String> {
 /// (`/*+ … */`) and MySQL's versioned comments (`/*! … */`) stay: they
 /// change the plan.
 pub(crate) fn split_keeping_hints(variant: Variant, sql: &str) -> Vec<String> {
-    let d = crate::script_dialect(variant);
-    dbine_driver::sql::split_script(sql, &d)
+    split_in(&crate::script_dialect(variant), sql)
+}
+
+/// [`split_keeping_hints`] in the session's own dialect.
+pub(crate) fn split_in(d: &dbine_driver::ScriptDialect, sql: &str) -> Vec<String> {
+    dbine_driver::sql::split_script(sql, d)
         .into_iter()
         .filter(|u| u.kind != dbine_driver::StatementKind::ClientCommand)
         .map(|u| {
-            dbine_driver::sql::strip_comments(&u.text, &d, true)
+            dbine_driver::sql::strip_comments(&u.text, d, true)
                 .trim()
                 .to_string()
         })
@@ -685,6 +689,40 @@ fn duration_ms(v: &str) -> Option<f64> {
             _ => return None,
         },
     )
+}
+
+/// The rows of OceanBase's `GV$OB_SQL_PLAN`, one per operator.
+pub(crate) fn oceanbase(statement: &str, header: &[String], rows: &[Vec<String>]) -> Plan {
+    let mut items = Vec::new();
+    for r in rows {
+        let text = |name| {
+            col(header, r, &[name])
+                .map(str::trim)
+                .filter(|v| !v.is_empty() && *v != "NULL")
+        };
+        let number = |name| text(name).and_then(|v| v.parse::<f64>().ok());
+        items.push((
+            number("DEPTH").unwrap_or(0.0) as usize,
+            PlanNode {
+                op: text("OPERATOR").unwrap_or("?").into(),
+                detail: text("FILTER_PREDICATES").unwrap_or_default().into(),
+                object: text("OBJECT_NAME").map(Into::into),
+                est_rows: number("CARDINALITY"),
+                total_cost: number("COST"),
+                props: header
+                    .iter()
+                    .filter(|h| !matches!(h.as_str(), "ID" | "DEPTH" | "OPERATOR"))
+                    .filter_map(|h| Some((h.clone(), text(h)?.to_string())))
+                    .collect(),
+                ..Default::default()
+            },
+        ));
+    }
+    let root = build_tree(items).unwrap_or_else(|| PlanNode {
+        op: "Query".into(),
+        ..Default::default()
+    });
+    plan(statement, root, false, "text", &tsv(header, rows))
 }
 
 /// A one-column text plan (StarRocks, Doris, OceanBase…): each line a

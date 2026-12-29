@@ -30,6 +30,7 @@ mod stats;
 mod steps;
 mod sync;
 mod tls;
+mod top_statements;
 mod transfer;
 mod value_search;
 mod vector;
@@ -250,6 +251,7 @@ impl Driver for CouchbaseDriver {
             drop_database: true,
             foreign_keys: false,
             monitor: true,
+            top_statements: Some(top_statements::SUPPORT),
             processes: true,
             cancel_query: true,
             database_properties: true,
@@ -2085,6 +2087,20 @@ impl Session for CbSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         processes::processes(self).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        top_statements::statement_plan(self, which).await
     }
 
     /// Requests are all the Query service knows: cancelling one deletes it

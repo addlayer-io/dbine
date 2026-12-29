@@ -30,6 +30,7 @@ mod security;
 mod settings;
 mod stats;
 mod sync;
+mod top_statements;
 mod transfer;
 mod vector_search;
 
@@ -345,6 +346,7 @@ impl Driver for BigQueryDriver {
             billed_metadata: true,
             // Project options, reservations and the dataset (see `settings`).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -1714,6 +1716,21 @@ impl Session for BigQuerySession {
     /// Deletes the scheduled query's finished runs.
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
         scheduler::clear_history(self, id).await
+    }
+
+    /// From `INFORMATION_SCHEMA.JOBS` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(

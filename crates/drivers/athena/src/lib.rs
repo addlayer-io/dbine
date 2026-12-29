@@ -21,6 +21,7 @@ mod script;
 mod settings;
 mod stats;
 mod sync;
+mod top_statements;
 mod transfer;
 
 use aws_sdk_athena::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
@@ -178,6 +179,7 @@ impl Driver for AthenaDriver {
             // The workgroup, the data catalogs and the database's
             // parameters (see `settings`).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -853,6 +855,21 @@ impl Session for AthenaSession {
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
         self.cancel_running(id).await
+    }
+
+    /// From the workgroup's query history (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(

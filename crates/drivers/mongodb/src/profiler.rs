@@ -290,7 +290,7 @@ pub(crate) async fn stop(state: State) -> Result<()> {
 }
 
 /// The server's clock, in ms.
-async fn server_now(db: &Database) -> Result<i64> {
+pub(crate) async fn server_now(db: &Database) -> Result<i64> {
     let r = db.run_command(doc! { "hello": 1 }).await.map_err(err)?;
     Ok(r.get_datetime("localTime")
         .map(|t| t.timestamp_millis())
@@ -468,7 +468,7 @@ fn coll_ref(name: &str) -> String {
 
 /// The command as it would be written in the shell (`db.c.find({…})`), or
 /// `db.runCommand({…})` for the rest.
-fn shell_text(cmd: &Document, coll: &str) -> String {
+pub(crate) fn shell_text(cmd: &Document, coll: &str) -> String {
     let mut cmd = cmd.clone();
     for k in NOISE {
         cmd.remove(k);

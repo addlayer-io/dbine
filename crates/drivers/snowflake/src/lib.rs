@@ -34,6 +34,7 @@ mod security;
 mod settings;
 mod stats;
 mod sync;
+mod top_statements;
 mod transfer;
 mod vector_search;
 
@@ -425,6 +426,8 @@ impl Driver for SnowflakeDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            // `QUERY_HISTORY` (see `top_statements`).
+            top_statements: Some(top_statements::SUPPORT),
             // `SHOW PARAMETERS IN ACCOUNT / DATABASE` (see `settings`).
             server_settings: true,
             billed_metadata: false,
@@ -711,6 +714,32 @@ struct ResultSet {
     more: bool,
     /// Rows a DML statement inserted, updated and deleted (`stats`).
     affected: Option<u64>,
+}
+
+impl ResultSet {
+    /// The rows by lowercase column name.
+    fn named(&self) -> Vec<serde_json::Map<String, Json>> {
+        let names: Vec<String> = self
+            .row_type
+            .iter()
+            .map(|c| {
+                c.get("name")
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+            })
+            .collect();
+        self.rows
+            .iter()
+            .map(|r| {
+                names
+                    .iter()
+                    .cloned()
+                    .zip(r.as_array().cloned().unwrap_or_default())
+                    .collect()
+            })
+            .collect()
+    }
 }
 
 impl SnowflakeSession {
@@ -1795,36 +1824,13 @@ impl Session for SnowflakeSession {
                 "SELECT * FROM TABLE(GET_QUERY_OPERATOR_STATS(?)) ORDER BY step_id, operator_id";
             let bindings = json!({ "1": { "type": "TEXT", "value": id } });
             match self.statement(q, Some(bindings), 100_000).await {
-                Ok(rs) => {
-                    let names: Vec<String> = rs
-                        .row_type
-                        .iter()
-                        .map(|c| {
-                            c.get("name")
-                                .and_then(Json::as_str)
-                                .unwrap_or("")
-                                .to_ascii_lowercase()
-                        })
-                        .collect();
-                    let rows: Vec<serde_json::Map<String, Json>> = rs
-                        .rows
-                        .iter()
-                        .map(|r| {
-                            names
-                                .iter()
-                                .cloned()
-                                .zip(r.as_array().cloned().unwrap_or_default())
-                                .collect()
-                        })
-                        .collect();
-                    match plan::operator_stats(stmt, &id, &rows) {
-                        Some(p) => out.plans.push(p),
-                        None => out.messages.push(format!(
-                            "Snowflake no dio estadísticas de operadores para: {}",
-                            plan::short(stmt)
-                        )),
-                    }
-                }
+                Ok(rs) => match plan::operator_stats(stmt, &id, &rs.named()) {
+                    Some(p) => out.plans.push(p),
+                    None => out.messages.push(format!(
+                        "Snowflake no dio estadísticas de operadores para: {}",
+                        plan::short(stmt)
+                    )),
+                },
                 Err(e) => out.messages.push(format!(
                     "No se pudieron leer las estadísticas de operadores: {e}"
                 )),
@@ -2069,6 +2075,21 @@ impl Session for SnowflakeSession {
     /// running warehouse.
     async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
         scheduler::logs(&*self).await
+    }
+
+    /// From `QUERY_HISTORY` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(

@@ -579,3 +579,5 @@ connection.json:onConnect.inputs.label
 connection.json:onConnect.inputs.path
 connection.json:onConnect.inputs.dataset
 connection.json:onConnect.inputs.keyspace
+topStatements.json:col.total
+topStatements.json:wait.disk

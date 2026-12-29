@@ -12,7 +12,7 @@
 
 use dbine_driver::plan::own_times_to_inclusive;
 use dbine_driver::sql::{qualified_name, Quote};
-use dbine_driver::{Plan, PlanNode, SyncScript};
+use dbine_driver::{CompiledParam, Plan, PlanNode, SyncScript};
 use roxmltree::{Document, Node};
 
 /// Column name of the result set carrying a showplan.
@@ -101,6 +101,38 @@ pub fn parse_showplan(xml: &str, actual: bool) -> Result<Vec<Plan>, String> {
         });
     }
     Ok(plans)
+}
+
+/// The parameters a plan was compiled with: name, type and value.
+pub fn compiled_params(xml: &str) -> Vec<CompiledParam> {
+    let Ok(doc) = Document::parse(xml) else {
+        return vec![];
+    };
+    let mut out: Vec<CompiledParam> = Vec::new();
+    for c in doc
+        .descendants()
+        .filter(|n| n.tag_name().name() == "ParameterList")
+        .flat_map(|l| l.children())
+    {
+        let (Some(name), Some(value)) =
+            (c.attribute("Column"), c.attribute("ParameterCompiledValue"))
+        else {
+            continue;
+        };
+        // Written in parentheses when it is a number: `(1)`.
+        let value = value
+            .strip_prefix('(')
+            .and_then(|v| v.strip_suffix(')'))
+            .unwrap_or(value);
+        if !out.iter().any(|p| p.name == name) {
+            out.push(CompiledParam {
+                name: name.into(),
+                data_type: c.attribute("ParameterDataType").map(Into::into),
+                value: value.into(),
+            });
+        }
+    }
+    out
 }
 
 fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {

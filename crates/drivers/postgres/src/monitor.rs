@@ -773,11 +773,6 @@ async fn postgres(m: &mut Mon<'_>) {
     if v == Variant::OpenGauss {
         opengauss(m).await;
     } else if has_ext("pg_stat_statements") {
-        let (total, mean) = if ver >= 130000 {
-            ("total_exec_time", "mean_exec_time")
-        } else {
-            ("total_time", "mean_time")
-        };
         if let Some(r) = m
             .row(
                 "SELECT sum(calls) AS calls FROM pg_stat_statements",
@@ -802,26 +797,9 @@ async fn postgres(m: &mut Mon<'_>) {
                 .source("pg_stat_statements: sum(calls)"),
             );
         }
-        if let Some(rows) = m
-            .quiet(&format!(
-                "SELECT left(query, {MAX_TEXT}) AS query, calls, round({total}::numeric, 1) AS total_ms,
-                        round({mean}::numeric, 2) AS mean_ms, rows,
-                        round(100.0 * shared_blks_hit / nullif(shared_blks_hit + shared_blks_read, 0), 1) AS hit
-                 FROM pg_stat_statements ORDER BY {total} DESC LIMIT 20"
-            ))
-            .await
-        {
-            m.table(
-                "top_statements",
-                "Consultas más costosas (pg_stat_statements)",
-                &["Consulta", "Llamadas", "Tiempo total (ms)", "Promedio (ms)", "Filas", "Aciertos de caché (%)"],
-                &rows,
-                &[],
-            );
-        }
     } else {
         m.note(
-            "Para ver consultas por segundo y las más costosas, instalá pg_stat_statements en esta base \
+            "Para ver consultas por segundo, instalá pg_stat_statements en esta base \
              (shared_preload_libraries y CREATE EXTENSION pg_stat_statements).",
         );
     }

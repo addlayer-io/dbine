@@ -130,6 +130,11 @@ and queries are organized inside each database.
 - **Processes**, in the Monitor: the live list of sessions and running
   queries, with filters, highlighted locks, and the option to cancel a query
   or terminate a session. Details: [`docs/processes.md`](docs/processes.md).
+- **Costly queries**, in the Monitor: the statements that cost the server the
+  most, with their waits and plans where the engine keeps them, and which ones
+  got worse. On relational, document, key-value, graph, analytics and
+  time-series engines that keep these statistics. Details:
+  [`docs/top-queries.md`](docs/top-queries.md).
 - **Profiler**, by right-clicking a database: a tab with all the queries any
   client runs on that database, live, like SQL Server's Profiler. For each one
   it shows the time, the duration, the text, the database, the user, the

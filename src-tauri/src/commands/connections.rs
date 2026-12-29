@@ -621,6 +621,7 @@ pub async fn delete_connection(state: State<'_, AppState>, args: IdArgs) -> Comm
     state.keychain_cache.remove(&args.id);
     secrets::delete(&args.id)?;
     state.cache_forget(&args.id);
+    super::top_statements::forget(&args.id);
     Ok(state.store.delete_connection(&args.id)?)
 }
 

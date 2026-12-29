@@ -536,8 +536,9 @@ fn sqlserver(
 
 // ----------------------------------------------------------------- Db2
 
-fn db2(c: &Conn, slot: &StmtSlot, stmt: &str) -> Result<Plan> {
-    let schema = collect(
+/// The schema of the explain tables.
+fn db2_tables(c: &Conn, slot: &StmtSlot) -> Result<String> {
+    collect(
         c,
         slot,
         "SELECT RTRIM(TABSCHEMA) FROM SYSCAT.TABLES WHERE TABNAME = 'EXPLAIN_OPERATOR' \
@@ -551,8 +552,70 @@ fn db2(c: &Conn, slot: &StmtSlot, stmt: &str) -> Result<Plan> {
              Crealas una vez con: CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), CAST(NULL AS VARCHAR(128)))"
                 .into(),
         )
-    })?;
+    })
+}
+
+fn db2(c: &Conn, slot: &StmtSlot, stmt: &str) -> Result<Plan> {
+    let schema = db2_tables(c, slot)?;
     set(c, slot, &format!("EXPLAIN PLAN FOR {stmt}"))?;
+    db2_last(c, slot, &schema, stmt)
+}
+
+/// The plan of a statement of the package cache, from its compiled section:
+/// the one that ran, not a new estimate. What it writes in the explain
+/// tables is rolled back, up to a savepoint in a transaction the user has
+/// open (`manual`).
+pub fn db2_cached(
+    c: &Conn,
+    slot: &StmtSlot,
+    manual: bool,
+    executable: &str,
+    stmt: &str,
+) -> Result<Plan> {
+    if executable.is_empty() || !executable.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Error::Query(format!(
+            "«{executable}» no es el id de una consulta"
+        )));
+    }
+    let schema = db2_tables(c, slot)?;
+    if !manual {
+        c.set_autocommit(false)?;
+    }
+    let plan = (|| {
+        set(c, slot, "SAVEPOINT DBINE_PLAN ON ROLLBACK RETAIN CURSORS")?;
+        let plan = set(
+            c,
+            slot,
+            &format!(
+                "BEGIN
+  DECLARE SCH, REQ, NAME, SRC, VER VARCHAR(128);
+  DECLARE AT TIMESTAMP;
+  SET SCH = '{}';
+  CALL EXPLAIN_FROM_SECTION(X'{executable}', 'M', NULL, -1, SCH, REQ, AT, NAME, SRC, VER);
+END",
+                schema.replace('\'', "''")
+            ),
+        )
+        .and_then(|()| db2_last(c, slot, &schema, stmt));
+        let undone = set(c, slot, "ROLLBACK TO SAVEPOINT DBINE_PLAN")
+            .and_then(|()| set(c, slot, "RELEASE SAVEPOINT DBINE_PLAN"));
+        match plan {
+            Err(Error::Query(e)) if e.contains("SQL20501") => Err(Error::Query(
+                "el servidor ya no tiene ese plan en su caché de paquetes".into(),
+            )),
+            plan => plan.and_then(|p| undone.map(|()| p)),
+        }
+    })();
+    if !manual {
+        let ended = c.end_tran(false);
+        c.set_autocommit(true)?;
+        ended?;
+    }
+    plan
+}
+
+/// The last plan this user left in the explain tables.
+fn db2_last(c: &Conn, slot: &StmtSlot, schema: &str, stmt: &str) -> Result<Plan> {
     let q = |t: &str| format!("\"{}\".{t}", schema.replace('"', "\"\""));
     let filter = format!(
         "EXPLAIN_REQUESTER IN (CURRENT USER, SESSION_USER) AND EXPLAIN_TIME = \

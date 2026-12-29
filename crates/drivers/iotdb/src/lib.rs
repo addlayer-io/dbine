@@ -64,6 +64,7 @@ mod settings;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
+mod top_statements;
 mod transfer;
 
 /// Apache IoTDB and TimechoDB (Timecho's commercial IoTDB: same REST API,
@@ -187,6 +188,7 @@ impl Driver for IotDbDriver {
             jobs: true,
             scheduler: true,
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -642,9 +644,13 @@ fn status(v: &J) -> Option<(i64, String)> {
 
 impl IotDbSession {
     async fn post(&self, path: &str, body: J) -> Result<J> {
+        self.post_at(&format!("/rest/v2/{path}"), body).await
+    }
+
+    async fn post_at(&self, path: &str, body: J) -> Result<J> {
         let resp = self
             .http
-            .post(format!("{}/rest/v2/{path}", self.base))
+            .post(format!("{}{path}", self.base))
             .basic_auth(&self.username, Some(&self.password))
             .json(&body)
             .send()
@@ -1337,6 +1343,14 @@ impl Session for IotDbSession {
 
     async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
         security::grantable(self).await
+    }
+
+    /// From `information_schema.current_queries` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
     }
 
     async fn profiler_start(

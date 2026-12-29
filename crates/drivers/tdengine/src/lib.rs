@@ -30,6 +30,7 @@ mod settings;
 mod sync;
 #[path = "../../influxdb/src/tls_http.rs"]
 mod tls_http;
+mod top_statements;
 mod transfer;
 
 use dbine_driver::plan::tree_from_indented_text;
@@ -183,6 +184,7 @@ impl Driver for TdDriver {
             jobs: true,
             scheduler: true,
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -1288,6 +1290,14 @@ impl Session for TdSession {
 
     async fn privileges(&mut self) -> Result<Vec<dbine_driver::Privilege>> {
         Ok(security::grantable())
+    }
+
+    /// From TDengine's slow query log (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
     }
 
     async fn profiler_start(

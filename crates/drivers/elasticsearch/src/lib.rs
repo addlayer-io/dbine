@@ -31,6 +31,7 @@ mod stats;
 pub mod steps;
 mod sync;
 pub mod tls;
+mod top_statements;
 mod transfer;
 mod value_search;
 mod vector_search;
@@ -531,6 +532,7 @@ impl Driver for Es {
     /// create or drop, and no foreign keys.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            top_statements: top_statements::support(self.flavor),
             monitor: true,
             processes: true,
             cancel_query: true,
@@ -2089,6 +2091,13 @@ impl Session for EsSession {
         let tasks = J::parse(&body)
             .map_err(|e| Error::Query(format!("Respuesta inesperada del servidor: {e}")))?;
         Ok(processes::rows(&tasks, &self.opaque_id))
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, opts).await
     }
 
     /// Requests are tasks: cancelling one is `POST _tasks/<id>/_cancel`.

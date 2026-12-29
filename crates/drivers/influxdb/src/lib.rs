@@ -22,6 +22,7 @@ mod scheduler;
 mod security;
 mod settings;
 mod tls_http;
+mod top_statements;
 mod transfer;
 mod v1;
 mod v2;
@@ -163,6 +164,8 @@ impl Driver for InfluxDriver {
             // The same, managed whole; see `scheduler`.
             scheduler: true,
             server_settings: true,
+            // Only 3.x keeps its past queries; see `top_statements`.
+            top_statements: matches!(self.api, Api::Sql).then_some(top_statements::SUPPORT),
             ..Default::default()
         }
     }

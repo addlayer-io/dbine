@@ -4,6 +4,7 @@
 use crate::model::ColumnInfo;
 
 mod script;
+mod values;
 pub(crate) use script::statement_segments;
 pub use script::{
     code_tokens, destructive_statements, expose_versioned, leading_keyword, name_tokens,
@@ -11,6 +12,7 @@ pub use script::{
     ScriptDefaults, ScriptDialect, ScriptMode, ScriptStatement, StatementKind, TokenKind,
     UnsafeStatement, GO_COUNT_ERROR,
 };
+pub use values::without_values;
 
 /// How a dialect quotes identifiers.
 ///

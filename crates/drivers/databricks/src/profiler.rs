@@ -22,8 +22,8 @@ const OVERLAP_MS: i64 = 30_000;
 /// How often the history is read.
 const EVERY: Duration = Duration::from_secs(3);
 /// Queries per page (the API's most) and pages per read.
-const PAGE: usize = 1000;
-const PAGES: usize = 5;
+pub(crate) const PAGE: usize = 1000;
+pub(crate) const PAGES: usize = 5;
 
 pub(crate) struct State {
     seen: Seen,
@@ -81,7 +81,7 @@ impl Seen {
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -109,14 +109,14 @@ fn utc(ms: i64) -> String {
     )
 }
 
-fn text<'a>(v: &'a Json, key: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(v: &'a Json, key: &str) -> Option<&'a str> {
     v.get(key)
         .and_then(Json::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
 }
 
-fn num(v: &Json, key: &str) -> Option<f64> {
+pub(crate) fn num(v: &Json, key: &str) -> Option<f64> {
     match v.get(key)? {
         Json::String(s) => s.parse().ok(),
         x => x.as_f64(),
@@ -203,12 +203,26 @@ fn take(res: &[Json], from: i64, seen: &mut Seen) -> Vec<ProfiledStatement> {
 impl DatabricksSession {
     /// The queries started from `from` (epoch ms) on.
     async fn started_since(&self, from: i64, max: usize, pages: usize) -> Result<Vec<Json>> {
+        self.started_between(from, None, max, pages).await
+    }
+
+    /// The queries started from `from` to `to`, newest first.
+    pub(crate) async fn started_between(
+        &self,
+        from: i64,
+        to: Option<i64>,
+        max: usize,
+        pages: usize,
+    ) -> Result<Vec<Json>> {
         let mut out = Vec::new();
         // The metrics (task time, bytes read and written) come in the same
         // response when asked for.
         let mut path = format!(
             "/api/2.0/sql/history/queries?max_results={max}&include_metrics=true&filter_by.query_start_time_range.start_time_ms={from}"
         );
+        if let Some(to) = to {
+            path += &format!("&filter_by.query_start_time_range.end_time_ms={to}");
+        }
         for _ in 0..pages {
             let r = self.api.get(&path).await?;
             out.extend(

@@ -104,7 +104,7 @@ pub(crate) async fn v1_poll(
     Ok(out)
 }
 
-fn text(v: &J) -> String {
+pub(crate) fn text(v: &J) -> String {
     match v {
         J::String(s) => s.clone(),
         J::Null => String::new(),
@@ -223,7 +223,11 @@ pub(crate) async fn v3_start(
 }
 
 /// A query through `db`, whatever the session's database is.
-async fn v3_sql(s: &mut SqlSession, db: &str, q: &str) -> Result<(Vec<String>, Vec<Vec<J>>)> {
+pub(crate) async fn v3_sql(
+    s: &mut SqlSession,
+    db: &str,
+    q: &str,
+) -> Result<(Vec<String>, Vec<Vec<J>>)> {
     let saved = s.db.replace(db.to_string());
     let r = s.sql(q).await;
     s.db = saved;
@@ -330,7 +334,7 @@ fn millis(t: &str) -> String {
 
 /// An Arrow interval as text: ISO 8601 (`PT0.0019S`) or DataFusion's
 /// (`0 days 0 hours 0 mins 0.001905855 secs`), in ms.
-fn iso_duration_ms(s: &str) -> Option<f64> {
+pub(crate) fn iso_duration_ms(s: &str) -> Option<f64> {
     if let Some(t) = s.strip_prefix("PT") {
         let mut total = 0.0;
         let mut n = String::new();

@@ -32,6 +32,7 @@ mod settings;
 mod stats;
 mod sync;
 mod tls;
+mod top_statements;
 mod transfer;
 mod vector;
 
@@ -295,6 +296,7 @@ impl Driver for ClickHouseDriver {
             vectors: true,
             // `system.settings`, `system.server_settings`, `system.merge_tree_settings`.
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -1672,6 +1674,21 @@ impl Session for ClickHouseSession {
 
     async fn scheduler_logs(&mut self) -> Result<Vec<dbine_driver::MonitorTable>> {
         self.sched_logs().await
+    }
+
+    /// From `system.query_log` (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(

@@ -30,6 +30,7 @@ mod settings;
 mod stats;
 mod sync;
 mod tls;
+mod top_statements;
 mod transfer;
 
 use base64::Engine as _;
@@ -198,6 +199,7 @@ impl Driver for DremioDriver {
             scheduler: true,
             // `sys.options`, `sys.boot`, sources (see `settings`).
             server_settings: true,
+            top_statements: Some(top_statements::SUPPORT),
             ..Default::default()
         }
     }
@@ -741,6 +743,17 @@ impl DremioSession {
         Ok((columns, rows))
     }
 
+    /// What a finished job kept: its plan and each operator's figures.
+    pub(crate) async fn job_profile(&self, id: &str) -> Result<Value> {
+        self.cancel
+            .run(self.conn.send(
+                reqwest::Method::GET,
+                &format!("/apiv2/profiles/{id}.json?attempt=0"),
+                None,
+            ))
+            .await
+    }
+
     async fn strings(&self, sql: &str) -> Result<Vec<Vec<String>>> {
         let (id, st) = self.job(sql).await?;
         let total = st.get("rowCount").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -1170,25 +1183,8 @@ impl Session for DremioSession {
             if !can || id.is_empty() {
                 continue;
             }
-            let profile = self
-                .cancel
-                .run(self.conn.send(
-                    reqwest::Method::GET,
-                    &format!("/apiv2/profiles/{id}.json?attempt=0"),
-                    None,
-                ))
-                .await;
-            let raw = profile.as_ref().ok().and_then(|p| {
-                p.get("planPhases")?
-                    .as_array()?
-                    .iter()
-                    .find(|ph| {
-                        ph.get("phaseName").and_then(Value::as_str)
-                            == Some("Final Physical Transformation")
-                    })?
-                    .get("plan")
-                    .map(text)
-            });
+            let profile = self.job_profile(&id).await;
+            let raw = profile.as_ref().ok().and_then(plan::physical_text);
             match (profile, raw) {
                 (Ok(p), Some(raw)) => out.plans.push(plan::actual(&stmt, &raw, &p)),
                 (p, _) => {
@@ -1224,6 +1220,21 @@ impl Session for DremioSession {
             .ok()
             .and_then(|v| security::release(&v));
         Ok(security::privileges(release))
+    }
+
+    /// From the job history (see [`top_statements`]).
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        self.read_top_statements(opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        self.read_statement_plan(which).await
     }
 
     async fn profiler_start(
