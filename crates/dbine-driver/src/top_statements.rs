@@ -126,6 +126,10 @@ pub struct TopStatement {
     pub logical_reads: Option<f64>,
     #[serde(default)]
     pub physical_reads: Option<f64>,
+    /// Rows or documents read to answer, where the engine counts those
+    /// instead of pages.
+    #[serde(default)]
+    pub rows_examined: Option<f64>,
     #[serde(default)]
     pub last_run: Option<i64>,
     /// Longest first.

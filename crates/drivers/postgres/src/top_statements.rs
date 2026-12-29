@@ -1,0 +1,363 @@
+//! "Consultas costosas" from pg_stat_statements: totals since its counters
+//! were last reset, for every database of the server. It keeps no plans: one
+//! is estimated when asked, with the statement's values still as `$1`, which
+//! `EXPLAIN (GENERIC_PLAN)` takes since PostgreSQL 16.
+//!
+//! The extension has to be in the database the session is on; nothing here
+//! creates it. Reading other users' statements takes `pg_read_all_stats`.
+
+use crate::catalog::{cell, lit};
+use crate::plan::{self, StmtKind};
+use crate::session::PgSession;
+use crate::Variant;
+use dbine_driver::{
+    Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement, TopStatements,
+    TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, WaitCategory,
+};
+use std::collections::HashSet;
+use tokio_postgres::SimpleQueryRow;
+
+/// Characters of a statement's text read at most.
+const MAX_TEXT: usize = 32_000;
+
+pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
+    crate::eta::supported(v).then_some(TopStatementsSupport {
+        window: false,
+        // Only the disk, and only with track_io_timing on.
+        waits: true,
+        plans: true,
+        force_plan: false,
+    })
+}
+
+fn num(r: &SimpleQueryRow, name: &str) -> Option<f64> {
+    cell(r, name)?.trim().parse().ok()
+}
+
+fn quoted(name: &str) -> String {
+    format!("\"{}\"", name.replace('"', "\"\""))
+}
+
+/// The extension's schema in this database, and its relations' columns.
+struct Extension {
+    schema: String,
+    columns: HashSet<String>,
+    has_info: bool,
+}
+
+impl Extension {
+    /// The first of `names` this version has.
+    fn first<'a>(&self, names: &[&'a str]) -> Option<&'a str> {
+        names.iter().copied().find(|n| self.columns.contains(*n))
+    }
+
+    /// The sum over a statement's rows of the columns it has.
+    fn sum(&self, columns: &[&str]) -> String {
+        let has: Vec<&str> = columns
+            .iter()
+            .copied()
+            .filter(|c| self.columns.contains(*c))
+            .collect();
+        if has.is_empty() {
+            "NULL".into()
+        } else {
+            format!("sum({})", has.join(" + "))
+        }
+    }
+}
+
+async fn extension(s: &PgSession) -> Result<Option<Extension>> {
+    let rows = s
+        .catalog_text(
+            "SELECT n.nspname::text AS schema, c.relname::text AS relation, a.attname::text AS name
+               FROM pg_catalog.pg_extension e
+               JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+               JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid
+                AND c.relname IN ('pg_stat_statements', 'pg_stat_statements_info')
+               JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
+              WHERE e.extname = 'pg_stat_statements'",
+        )
+        .await?;
+    let Some(schema) = rows.first().and_then(|r| cell(r, "schema")) else {
+        return Ok(None);
+    };
+    let of = |relation: &str| -> HashSet<String> {
+        rows.iter()
+            .filter(|r| cell(r, "relation").as_deref() == Some(relation))
+            .filter_map(|r| cell(r, "name"))
+            .collect()
+    };
+    Ok(Some(Extension {
+        schema,
+        columns: of("pg_stat_statements"),
+        has_info: of("pg_stat_statements_info").contains("stats_reset"),
+    }))
+}
+
+fn top_sql(v: Variant, x: &Extension, opts: &TopStatementsOptions) -> String {
+    let total = x
+        .first(&["total_exec_time", "total_time"])
+        .unwrap_or("total_time");
+    let max = x
+        .first(&["max_exec_time", "max_time"])
+        .map_or("NULL".into(), |c| format!("max({c})"));
+    let disk = x.sum(&[
+        "blk_read_time",
+        "blk_write_time",
+        "shared_blk_read_time",
+        "shared_blk_write_time",
+        "local_blk_read_time",
+        "local_blk_write_time",
+        "temp_blk_read_time",
+        "temp_blk_write_time",
+    ]);
+    let order = match opts.order_by {
+        // It keeps no CPU time: the total is the closest.
+        TopStatementsOrder::Total | TopStatementsOrder::Cpu => "total_ms",
+        TopStatementsOrder::Mean => "total_ms / nullif(runs, 0)",
+        TopStatementsOrder::Reads => "reads",
+        TopStatementsOrder::Runs => "runs",
+    };
+    let filter = opts
+        .database
+        .as_deref()
+        .filter(|d| !d.is_empty())
+        .map(|d| format!(" AND d.datname = {}", lit(v, d)))
+        .unwrap_or_default();
+    format!(
+        "SELECT t.id::text AS id, t.db::text AS db, left(t.query, {MAX_TEXT}) AS query, t.runs::text AS runs,
+                t.total_ms::text AS total_ms, t.max_ms::text AS max_ms, t.row_count::text AS row_count,
+                t.reads::text AS reads, t.disk_reads::text AS disk_reads, t.disk_ms::text AS disk_ms
+           FROM (SELECT s.queryid AS id, d.datname AS db, min(s.query) AS query, sum(s.calls) AS runs,
+                        sum({total}) AS total_ms, {max} AS max_ms, sum(s.rows) AS row_count,
+                        {reads} AS reads, {disk_reads} AS disk_reads, {disk} AS disk_ms
+                   FROM {schema}.pg_stat_statements s
+                   JOIN pg_catalog.pg_database d ON d.oid = s.dbid
+                  WHERE s.queryid IS NOT NULL AND s.calls > 0{filter}
+                  GROUP BY s.queryid, d.datname) t
+          ORDER BY {order} DESC NULLS LAST
+          LIMIT {limit}",
+        reads = x.sum(&["shared_blks_hit", "shared_blks_read"]),
+        disk_reads = x.sum(&["shared_blks_read"]),
+        schema = quoted(&x.schema),
+        limit = opts.limit(),
+    )
+}
+
+pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<TopStatements> {
+    let Some(mut support) = support(s.variant) else {
+        return Err(Error::Unsupported(
+            "este motor no informa sus consultas costosas".into(),
+        ));
+    };
+    let mut out = TopStatements {
+        source: "pg_stat_statements".into(),
+        ..Default::default()
+    };
+    let clock = s
+        .catalog_text(
+            "SELECT floor(extract(epoch FROM now()) * 1000)::bigint::text AS now,
+                    current_setting('track_io_timing') AS timing",
+        )
+        .await?;
+    let clock = clock.first();
+    out.read_at = clock.and_then(|r| num(r, "now")).map(|n| n as i64);
+    support.waits = clock.and_then(|r| cell(r, "timing")).as_deref() == Some("on");
+    out.support = support;
+    let Some(x) = extension(s).await? else {
+        out.notes.push(
+            "Falta la extensión pg_stat_statements en esta base. Se activa con shared_preload_libraries = 'pg_stat_statements' (pide reiniciar el servidor) y CREATE EXTENSION pg_stat_statements."
+                .into(),
+        );
+        return Ok(out);
+    };
+    let schema = quoted(&x.schema);
+    let rows = match s.catalog_text(&top_sql(s.variant, &x, opts)).await {
+        Ok(rows) => rows,
+        // Created but not preloaded, or no permission on the view.
+        Err(Error::Query(e)) => {
+            out.notes
+                .push(format!("No se pudo leer pg_stat_statements ({e})."));
+            return Ok(out);
+        }
+        Err(e) => return Err(e),
+    };
+    for r in &rows {
+        let Some(id) = cell(r, "id") else { continue };
+        let disk = num(r, "disk_ms").filter(|ms| support.waits && *ms > 0.0);
+        out.statements.push(TopStatement {
+            id,
+            text: cell(r, "query").unwrap_or_default().trim().to_string(),
+            database: cell(r, "db"),
+            runs: num(r, "runs").unwrap_or(0.0).max(0.0) as u64,
+            total_ms: num(r, "total_ms").unwrap_or(0.0),
+            max_ms: num(r, "max_ms"),
+            rows: num(r, "row_count"),
+            logical_reads: num(r, "reads"),
+            physical_reads: num(r, "disk_reads"),
+            waits: disk
+                .map(|ms| StatementWait {
+                    category: WaitCategory::Disk,
+                    name: "track_io_timing".into(),
+                    ms,
+                })
+                .into_iter()
+                .collect(),
+            ..Default::default()
+        });
+    }
+    // Others' statements come without id nor text.
+    let hidden = format!(
+        "SELECT count(*)::text AS n FROM {schema}.pg_stat_statements WHERE queryid IS NULL"
+    );
+    if let Ok(rows) = s.catalog_text(&hidden).await {
+        if rows.first().and_then(|r| num(r, "n")).unwrap_or(0.0) > 0.0 {
+            out.notes.push(
+                "Hay consultas de otros usuarios que no se muestran: hace falta el rol pg_read_all_stats."
+                    .into(),
+            );
+        }
+    }
+    if x.has_info {
+        let reset = format!(
+            "SELECT floor(extract(epoch FROM stats_reset) * 1000)::bigint::text AS at FROM {schema}.pg_stat_statements_info"
+        );
+        if let Ok(rows) = s.catalog_text(&reset).await {
+            out.counters_since = rows.first().and_then(|r| num(r, "at")).map(|n| n as i64);
+            out.since = out.counters_since;
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the statement still has a value replaced by `$n`.
+fn has_params(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    (1..b.len()).any(|i| {
+        b[i - 1] == b'$'
+            && b[i].is_ascii_digit()
+            && (i < 2 || !(b[i - 2].is_ascii_alphanumeric() || matches!(b[i - 2], b'_' | b'$')))
+    })
+}
+
+/// The statement as the engine would plan it now. Another user may have
+/// written it, and planning can call the functions it names, so this only
+/// runs when the user asks for the plan, takes one query or DML statement,
+/// and goes in a read-only transaction that is rolled back.
+pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<StatementPlan> {
+    if support(s.variant).is_none() {
+        return Err(Error::Unsupported(
+            "este motor no guarda los planes de las consultas".into(),
+        ));
+    }
+    let id: i64 = which
+        .statement
+        .parse()
+        .map_err(|_| Error::Query(format!("«{}» no es un queryid", which.statement)))?;
+    let gone = || Error::Query("pg_stat_statements ya no tiene esa consulta".into());
+    let x = extension(s).await?.ok_or_else(gone)?;
+    let rows = s
+        .catalog_text(&format!(
+            "SELECT s.query AS query, d.datname::text AS db, current_database()::text AS here
+               FROM {}.pg_stat_statements s
+               JOIN pg_catalog.pg_database d ON d.oid = s.dbid
+              WHERE s.queryid = {id}{}
+              LIMIT 1",
+            quoted(&x.schema),
+            which
+                .database
+                .as_deref()
+                .map(|d| format!(" AND d.datname = {}", lit(s.variant, d)))
+                .unwrap_or_default(),
+        ))
+        .await?;
+    let row = rows.first().ok_or_else(gone)?;
+    let (db, here) = (cell(row, "db"), cell(row, "here"));
+    if db != here {
+        return Err(Error::Query(format!(
+            "la consulta es de la base «{}»: su plan se pide desde ahí",
+            db.unwrap_or_default()
+        )));
+    }
+    let text = cell(row, "query").ok_or_else(gone)?;
+    let mut parts = dbine_driver::sql::split_script(&text, &crate::script::DIALECT).into_iter();
+    let stmt = match (parts.next(), parts.next()) {
+        (Some(one), None) if plan::classify(&one.text) != StmtKind::Other => one.text,
+        _ => {
+            return Err(Error::Unsupported(
+                "PostgreSQL no da un plan de este tipo de sentencia".into(),
+            ))
+        }
+    };
+    let generic = has_params(&stmt);
+    if generic && s.version < 160_000 {
+        return Err(Error::Unsupported(
+            "pg_stat_statements guarda la consulta sin sus valores, y estimar un plan así necesita PostgreSQL 16 o posterior: abrila en el editor y ponele valores"
+                .into(),
+        ));
+    }
+    let options = if generic {
+        "GENERIC_PLAN, FORMAT JSON"
+    } else {
+        "FORMAT JSON"
+    };
+    s.text("BEGIN READ ONLY").await?;
+    let raw = s.text(&format!("EXPLAIN ({options}) {stmt}")).await;
+    s.text("ROLLBACK").await?;
+    let raw = raw?
+        .iter()
+        .filter_map(|r| r.get(0))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(StatementPlan {
+        plan: plan::pg_json(&stmt, &raw, false).map_err(Error::Query)?,
+        compiled_params: vec![],
+        estimated_now: true,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ext(columns: &[&str]) -> Extension {
+        Extension {
+            schema: "ex\"t".into(),
+            columns: columns.iter().map(|c| c.to_string()).collect(),
+            has_info: false,
+        }
+    }
+
+    #[test]
+    fn the_query_uses_the_columns_the_version_has() {
+        let opts = TopStatementsOptions {
+            database: Some("o'b".into()),
+            ..Default::default()
+        };
+        let new = top_sql(
+            Variant::Postgres,
+            &ext(&["total_exec_time", "max_exec_time", "shared_blk_read_time"]),
+            &opts,
+        );
+        assert!(new.contains("sum(total_exec_time)") && new.contains("max(max_exec_time)"));
+        assert!(new.contains("sum(shared_blk_read_time) AS disk_ms"));
+        assert!(new.contains("\"ex\"\"t\".pg_stat_statements"));
+        assert!(new.contains("d.datname = E'o''b'"));
+        let old = top_sql(
+            Variant::Postgres,
+            &ext(&["total_time"]),
+            &Default::default(),
+        );
+        assert!(old.contains("sum(total_time)") && old.contains("NULL AS max_ms"));
+        assert!(!old.contains("datname ="));
+    }
+
+    #[test]
+    fn parameters_are_told_from_dollar_quotes() {
+        assert!(has_params("SELECT * FROM t WHERE a = $1"));
+        assert!(has_params("$2"));
+        for no in ["SELECT 1", "SELECT $$x$$", "SELECT a$1 FROM t", "$"] {
+            assert!(!has_params(no), "{no}");
+        }
+    }
+}

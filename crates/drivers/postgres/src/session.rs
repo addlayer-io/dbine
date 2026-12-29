@@ -2112,6 +2112,20 @@ impl Session for PgSession {
         crate::eta::stats(self, sql).await
     }
 
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        crate::top_statements::read(self, opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        crate::top_statements::plan(self, which).await
+    }
+
     async fn server_settings(
         &mut self,
         database: Option<&str>,

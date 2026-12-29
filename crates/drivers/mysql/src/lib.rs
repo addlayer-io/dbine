@@ -39,6 +39,7 @@ mod settings;
 mod sql_mode;
 mod stats;
 mod structure;
+mod top_statements;
 mod transfer;
 mod vectors;
 

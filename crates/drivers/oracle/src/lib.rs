@@ -45,6 +45,7 @@ mod settings;
 mod spatial;
 mod stats;
 mod structure;
+mod top_statements;
 mod transfer;
 mod vector;
 mod vector_search;
@@ -769,6 +770,7 @@ impl Driver for OracleDriver {
             // V$SESSION_LONGOPS and V$SQL (see `eta`).
             statement_progress: true,
             statement_stats: true,
+            top_statements: Some(top_statements::SUPPORT),
             // V$SYSTEM_PARAMETER, V$OPTION, DBA_REGISTRY (see `settings`).
             server_settings: true,
             billed_metadata: false,
@@ -1896,6 +1898,30 @@ impl Session for OracleSession {
     async fn statement_stats(&mut self, sql: &str) -> Result<Option<dbine_driver::StatementStats>> {
         let sql = sql.to_string();
         self.run(move |c| eta::stats(c, &sql)).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        let opts = opts.clone();
+        self.run(move |c| top_statements::read(c, &opts)).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        let which = which.clone();
+        self.run(move |c| top_statements::plan(c, &which)).await
+    }
+
+    async fn plan_force_script(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+        force: bool,
+    ) -> Result<String> {
+        top_statements::force_script(which, force)
     }
 
     async fn server_settings(

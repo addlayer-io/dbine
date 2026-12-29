@@ -1,0 +1,146 @@
+//! "Consultas costosas" against a real PostgreSQL
+//! (`DBINE_TEST_POSTGRES_URL`, a superuser, `shared_preload_libraries =
+//! pg_stat_statements`); skipped without it:
+//!
+//! ```sh
+//! DBINE_TEST_POSTGRES_URL=postgres://postgres:pw@localhost:25010/postgres \
+//!   cargo test -p dbine-driver-postgres --test top_statements -- --ignored
+//! ```
+//!
+//! It makes its own database and role, and drops them.
+
+use dbine_driver::{
+    ConnectionConfig, Driver, Error, QueryOutcome, Session, StatementPlanRef, TopStatementsOptions,
+};
+use std::sync::Arc;
+
+fn cfg() -> Option<ConnectionConfig> {
+    let url = std::env::var("DBINE_TEST_POSTGRES_URL").ok()?;
+    let (auth, hostpart) = url.split_once("://")?.1.rsplit_once('@')?;
+    let (user, pass) = auth.split_once(':')?;
+    let (hostport, db) = hostpart.split_once('/').unwrap_or((hostpart, ""));
+    let (host, port) = hostport.rsplit_once(':')?;
+    Some(ConnectionConfig {
+        driver: "postgres".into(),
+        host: host.into(),
+        port: port.parse().ok()?,
+        database: db.into(),
+        username: Some(user.into()),
+        password: Some(pass.into()),
+        ..Default::default()
+    })
+}
+
+fn driver() -> Arc<dyn Driver> {
+    dbine_driver_postgres::drivers()
+        .into_iter()
+        .find(|d| d.info().id == "postgres")
+        .unwrap()
+}
+
+async fn run(s: &mut Box<dyn Session>, sql: &str) {
+    s.execute(sql, 100, &mut QueryOutcome::default())
+        .await
+        .unwrap_or_else(|e| panic!("{e}\n{sql}"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn a_statement_with_its_runs_and_its_plan() {
+    let Some(cfg) = cfg() else {
+        eprintln!("DBINE_TEST_POSTGRES_URL not set; skipping");
+        return;
+    };
+    let d = driver();
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let db = format!("dbine_top_{t}_{}", std::process::id());
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    run(&mut admin, &format!("CREATE ROLE {db} LOGIN PASSWORD 'pw'")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+
+    let opts = TopStatementsOptions {
+        database: Some(db.clone()),
+        ..Default::default()
+    };
+    let top = s.top_statements(&opts).await.unwrap();
+    assert!(top.statements.is_empty());
+    assert!(top.notes[0].contains("CREATE EXTENSION"), "{:?}", top.notes);
+
+    run(&mut s, "CREATE SCHEMA \"Ex t\"; CREATE EXTENSION pg_stat_statements SCHEMA \"Ex t\"; CREATE TABLE ventas AS SELECT g AS id, g % 7 AS k FROM generate_series(1, 5000) g; CREATE INDEX ON ventas (id)").await;
+    for i in 0..6 {
+        run(&mut s, &format!("SELECT k FROM ventas WHERE id = {i}")).await;
+    }
+    let top = s.top_statements(&opts).await.unwrap();
+    assert!(top.notes.is_empty(), "{:?}", top.notes);
+    assert!(!top.support.window && !top.support.force_plan);
+    assert!(top.counters_since.unwrap() <= top.read_at.unwrap());
+    let q = top
+        .statements
+        .iter()
+        .find(|q| q.text.contains("WHERE id = $1"))
+        .unwrap()
+        .clone();
+    assert_eq!((q.runs, q.database.as_deref()), (6, Some(db.as_str())));
+    assert!(q.total_ms > 0.0 && q.max_ms.unwrap() <= q.total_ms);
+    assert!(q.logical_reads.unwrap() > 0.0);
+    assert_eq!(q.rows, Some(5.0));
+
+    let which = StatementPlanRef {
+        statement: q.id.clone(),
+        database: q.database.clone(),
+        plan: None,
+    };
+    let sp = s.statement_plan(&which).await.unwrap();
+    assert!(sp.estimated_now);
+    assert!(sp.plan.raw.contains("ventas"));
+    // The session is left out of any transaction, and able to write.
+    run(&mut s, "INSERT INTO ventas VALUES (-1, -1)").await;
+    let ddl = top
+        .statements
+        .iter()
+        .find(|q| q.text.starts_with("CREATE TABLE ventas"))
+        .unwrap();
+    let ddl = StatementPlanRef {
+        statement: ddl.id.clone(),
+        ..which.clone()
+    };
+    assert!(matches!(
+        s.statement_plan(&ddl).await,
+        Err(Error::Unsupported(_))
+    ));
+    assert!(s
+        .statement_plan(&StatementPlanRef {
+            statement: "1; DROP TABLE ventas".into(),
+            ..which.clone()
+        })
+        .await
+        .is_err());
+
+    run(&mut s, &format!("GRANT USAGE ON SCHEMA \"Ex t\" TO {db}")).await;
+    let mut poor = d
+        .connect(
+            &ConnectionConfig {
+                username: Some(db.clone()),
+                password: Some("pw".into()),
+                ..cfg.clone()
+            },
+            Some(&db),
+        )
+        .await
+        .unwrap();
+    let top = poor.top_statements(&opts).await.unwrap();
+    assert!(!top.statements.iter().any(|q| q.text.contains("ventas")));
+    assert!(
+        top.notes.iter().any(|n| n.contains("pg_read_all_stats")),
+        "{:?}",
+        top.notes
+    );
+    drop(poor);
+    drop(s);
+    run(&mut admin, &format!("DROP DATABASE {db} WITH (FORCE)")).await;
+    run(&mut admin, &format!("DROP ROLE {db}")).await;
+}
