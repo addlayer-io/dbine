@@ -9,7 +9,7 @@ use crate::monitor::duration_secs;
 use crate::profiler::{finished, in_catalog};
 use crate::{plan, script_dialect, TrinoSession};
 use dbine_driver::sql::without_values;
-use dbine_driver::statement_runs::{epoch_ms, statement_id, top_of_runs, StatementRun};
+use dbine_driver::statement_runs::{epoch_ms, last_run_of, top_of_runs, StatementRun};
 use dbine_driver::{
     Error, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatements,
     TopStatementsOptions, TopStatementsSupport, WaitCategory,
@@ -40,6 +40,7 @@ fn run(q: &Value) -> Option<StatementRun> {
             .map(|s| (s * 1e6).round() / 1000.0)
     };
     Some(StatementRun {
+        id: q["queryId"].as_str()?.to_string(),
         text: q["query"].as_str()?.to_string(),
         database: catalog(q),
         started: created(q),
@@ -136,26 +137,21 @@ impl TrinoSession {
         let gone = || Error::Query("el coordinador ya no tiene el plan de esa consulta".into());
         let d = script_dialect();
         let list = self.get_json("/v1/query").await?;
-        let last = list
+        let runs = list
             .as_array()
             .into_iter()
             .flatten()
-            .filter(|q| finished(q) && catalog(q) == which.database)
-            .filter_map(|q| {
-                let text = without_values(q["query"].as_str()?, &d);
-                (statement_id(&text) == which.statement).then_some((created(q), q, text))
-            })
-            .max_by_key(|(at, ..)| *at);
-        let (_, q, text) = last.ok_or_else(gone)?;
-        let id = q["queryId"].as_str().ok_or_else(gone)?;
-        let info = self.get_json(&format!("/v1/query/{id}")).await?;
+            .filter(|q| finished(q))
+            .filter_map(run);
+        let last = last_run_of(which, runs, &d).ok_or_else(gone)?;
+        let info = self.get_json(&format!("/v1/query/{}", last.id)).await?;
         let trees = fragments(&info);
         if trees.is_empty() {
             return Err(gone());
         }
         let raw = serde_json::to_string_pretty(&trees)?;
         Ok(StatementPlan {
-            plan: plan::plan_json(&text, &raw).map_err(Error::Query)?,
+            plan: plan::plan_json(&without_values(&last.text, &d), &raw).map_err(Error::Query)?,
             ..Default::default()
         })
     }

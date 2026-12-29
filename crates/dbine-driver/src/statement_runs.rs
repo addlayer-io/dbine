@@ -4,7 +4,7 @@
 
 use crate::sql::{without_values, ScriptDialect};
 use crate::top_statements::{
-    StatementWait, TopStatement, TopStatementsOptions, TopStatementsOrder,
+    StatementPlanRef, StatementWait, TopStatement, TopStatementsOptions, TopStatementsOrder,
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -12,6 +12,8 @@ use std::collections::HashMap;
 /// One finished run of a statement.
 #[derive(Debug, Clone, Default)]
 pub struct StatementRun {
+    /// The engine's id of the run, to ask for its plan. Empty: none.
+    pub id: String,
     /// As it was written.
     pub text: String,
     pub database: Option<String>,
@@ -30,6 +32,20 @@ pub fn statement_id(text: &str) -> String {
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+/// The latest of `runs` that belongs to a statement [`top_of_runs`] gave.
+pub fn last_run_of(
+    which: &StatementPlanRef,
+    runs: impl IntoIterator<Item = StatementRun>,
+    dialect: &ScriptDialect,
+) -> Option<StatementRun> {
+    runs.into_iter()
+        .filter(|r| {
+            r.database == which.database
+                && statement_id(&without_values(&r.text, dialect)) == which.statement
+        })
+        .max_by_key(|r| r.started)
 }
 
 /// A UTC timestamp as the servers write it (`2024-01-31T10:00:00.123456Z`,
@@ -167,7 +183,12 @@ mod tests {
         assert_eq!((t.runs, t.total_ms, t.max_ms), (3, 70.0, Some(30.0)));
         assert_eq!((t.cpu_ms, t.rows, t.last_run), (Some(8.0), None, Some(9)));
         assert_eq!((t.waits.len(), t.waits[0].ms), (1, 4.0));
-        assert_eq!(t.id, statement_id(&t.text));
+        let which = StatementPlanRef {
+            statement: t.id.clone(),
+            ..Default::default()
+        };
+        let last = last_run_of(&which, runs.clone(), &d).unwrap();
+        assert_eq!(last.started, Some(9));
 
         let mean = TopStatementsOptions {
             order_by: TopStatementsOrder::Mean,
