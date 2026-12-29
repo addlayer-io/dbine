@@ -18,6 +18,9 @@
     "runs": "Execuções"
   },
   "onlyWorse": "Só as que pioraram",
+  "showCatalog": "Mostrar as do catálogo",
+  "showCatalogOf": "Mostrar as do catálogo ({{n}})",
+  "showCatalogHint": "As consultas que só leem o catálogo do servidor: as que o DBine faz para mostrar o banco de dados, e as de outras ferramentas de administração.",
   "covers": "{{source}} · desde {{from}}",
   "totals": "Ainda não há uma leitura anterior para montar o período: são exibidos os totais desde que o servidor começou a contar. O DBine salva uma leitura a cada 5 minutos enquanto esta visualização está aberta.",
   "notSaved": "Este computador não tem um chaveiro onde guardar a chave, por isso as leituras ficam na memória e são perdidas ao fechar o DBine.",

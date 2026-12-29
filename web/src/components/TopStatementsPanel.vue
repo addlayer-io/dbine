@@ -37,6 +37,8 @@ const order = ref<TopOrder>('total');
 const database = ref(conns.byId(props.connectionId)?.config.database ?? '');
 const databases = ref<string[]>([]);
 const onlyWorse = ref(false);
+/** Also those that only read the server's catalog: DBine's own, and other tools'. */
+const showCatalog = ref(false);
 const search = ref('');
 
 const view = ref<TopView | null>(null);
@@ -48,7 +50,7 @@ async function refresh() {
   const n = ++asked;
   emit('loading', true);
   try {
-    const v = await topStatementsApi.list(props.connectionId, database.value, PERIODS[period.value], order.value);
+    const v = await topStatementsApi.list(props.connectionId, database.value, PERIODS[period.value], order.value, !showCatalog.value);
     if (n !== asked) return;
     view.value = v;
     error.value = null;
@@ -78,7 +80,7 @@ watch(
   },
   { immediate: true },
 );
-watch([period, order, database], () => refresh());
+watch([period, order, database, showCatalog], () => refresh());
 onUnmounted(() => {
   asked++;
   clearInterval(timer);
@@ -239,6 +241,9 @@ defineExpose({ refresh });
         </el-select>
       </label>
       <el-checkbox v-if="view?.compared" v-model="onlyWorse" size="small" :disabled="!anyWorse && !onlyWorse">{{ $t('topStatements:onlyWorse') }}</el-checkbox>
+      <el-checkbox v-if="view?.hidden || showCatalog" v-model="showCatalog" size="small" :title="$t('topStatements:showCatalogHint')">
+        {{ view?.hidden && !showCatalog ? $t('topStatements:showCatalogOf', { n: view.hidden }) : $t('topStatements:showCatalog') }}
+      </el-checkbox>
       <div class="ts-spacer" />
       <span v-if="view?.from" class="ts-covers">{{ $t('topStatements:covers', { source: view.source, from: when(view.from) }) }}</span>
       <el-input v-model="search" size="small" :placeholder="$t('monitor:filter')" clearable style="width: 180px">

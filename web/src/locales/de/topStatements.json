@@ -18,6 +18,9 @@
     "runs": "Ausführungen"
   },
   "onlyWorse": "Nur verschlechterte",
+  "showCatalog": "Katalogabfragen anzeigen",
+  "showCatalogOf": "Katalogabfragen anzeigen ({{n}})",
+  "showCatalogHint": "Abfragen, die nur den Katalog des Servers lesen: die, die DBine ausführt, um Ihnen die Datenbank anzuzeigen, und die anderer Verwaltungstools.",
   "covers": "{{source}} · seit {{from}}",
   "totals": "Es gibt noch keine frühere Messung, um den Zeitraum zu bilden: Angezeigt werden die Summen, seit der Server zu zählen begonnen hat. DBine speichert alle 5 Minuten eine Messung, solange diese Ansicht geöffnet ist.",
   "notSaved": "Dieser Computer hat keinen Schlüsselbund, um den Schlüssel zu speichern. Die Messungen bleiben daher im Arbeitsspeicher und gehen beim Schließen von DBine verloren.",

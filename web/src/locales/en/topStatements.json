@@ -18,6 +18,9 @@
     "runs": "Runs"
   },
   "onlyWorse": "Only those that got worse",
+  "showCatalog": "Show catalog queries",
+  "showCatalogOf": "Show catalog queries ({{n}})",
+  "showCatalogHint": "Queries that only read the server's catalog: the ones DBine runs to show you the database, and those of other administration tools.",
   "covers": "{{source}} · since {{from}}",
   "totals": "There's no earlier reading yet to build the period: these are the totals since the server started counting. DBine saves a reading every 5 minutes while this view is open.",
   "notSaved": "This computer has no keychain to store the key in, so the readings stay in memory and are lost when DBine closes.",

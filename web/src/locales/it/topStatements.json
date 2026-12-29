@@ -18,6 +18,9 @@
     "runs": "Esecuzioni"
   },
   "onlyWorse": "Solo quelle peggiorate",
+  "showCatalog": "Mostra quelle del catalogo",
+  "showCatalogOf": "Mostra quelle del catalogo ({{n}})",
+  "showCatalogHint": "Le query che leggono solo il catalogo del server: quelle che DBine esegue per mostrarti il database e quelle di altri strumenti di amministrazione.",
   "covers": "{{source}} · dal {{from}}",
   "totals": "Non c'è ancora una lettura precedente per costruire il periodo: vengono mostrati i totali da quando il server ha iniziato a contare. DBine salva una lettura ogni 5 minuti mentre questa vista è aperta.",
   "notSaved": "Questo computer non ha un portachiavi in cui conservare la chiave, quindi le letture restano in memoria e vanno perse alla chiusura di DBine.",

@@ -23,6 +23,11 @@ permission), a notice says what it is.
   maximum, CPU, reads, disk reads, rows examined, rows, last run and database.
   A column the engine doesn't report isn't shown; it is never a zero.
 - **Text search** over the statements and their ids.
+- **Show the catalog's**: statements that only read the server's catalog are
+  left out, and the checkbox says how many. They are the ones DBine sends to
+  fill its explorer and its Monitor, and those of other administration tools:
+  most engines don't record who sent a statement. One that also reads a table
+  of yours is always listed. SQL engines only.
 
 Selecting a statement opens its detail:
 

@@ -2,6 +2,7 @@
 //! keychain secrets. Drivers live in their own crates (see `dbine-driver`).
 
 pub mod cache;
+pub mod catalog_reads;
 pub mod conn_import;
 pub mod export;
 pub mod file_grants;
