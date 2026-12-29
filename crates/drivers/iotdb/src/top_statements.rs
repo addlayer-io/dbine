@@ -6,13 +6,16 @@
 //! their text without values, and no database.
 
 use crate::{status, IotDbSession, Precision};
-use dbine_driver::sql::ScriptDialect;
+use dbine_driver::sql::{name_tokens, ScriptDialect};
 use dbine_driver::statement_runs::{top_of_runs, StatementRun};
 use dbine_driver::{Error, Result, TopStatements, TopStatementsOptions, TopStatementsSupport};
 use serde_json::{json, Value as J};
 
-const QUERIES: &str = "SELECT start_time, cost_time, statement \
-    FROM information_schema.current_queries WHERE state = 'FINISHED'";
+const QUERIES: &str = "SELECT start_time, cost_time, substring(statement, 1, 4000) AS statement \
+    FROM information_schema.current_queries WHERE state = 'FINISHED' \
+    ORDER BY start_time DESC LIMIT 10000";
+/// The limit of [`QUERIES`].
+const RUNS: usize = 10_000;
 
 pub(crate) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -20,6 +23,22 @@ pub(crate) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     plans: false,
     force_plan: false,
 };
+
+/// The tree model takes `"…"` as a string and the table model as a name,
+/// and the row doesn't say which it was: none of them is shown.
+fn without_quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut end = 0;
+    for t in name_tokens(text, &ScriptDialect::generic()) {
+        if text[t.start..].starts_with('"') {
+            out.push_str(&text[end..t.start]);
+            out.push('?');
+            end = t.end;
+        }
+    }
+    out.push_str(&text[end..]);
+    out
+}
 
 /// The table model's answer: rows of [`QUERIES`]' columns. `cost_time` is in
 /// seconds.
@@ -35,7 +54,7 @@ fn runs(v: &J, precision: Precision) -> Vec<StatementRun> {
         .flatten()
         .filter_map(|r| {
             Some(StatementRun {
-                text: r.get(2)?.as_str()?.to_string(),
+                text: without_quoted(r.get(2)?.as_str()?),
                 started: r.get(0)?.as_i64().map(|t| t.div_euclid(per_ms)),
                 ms: r.get(1)?.as_f64()? * 1000.0,
                 ..Default::default()
@@ -78,6 +97,10 @@ impl IotDbSession {
         );
         let runs: Vec<StatementRun> = runs(&v, self.precision);
         out.since = runs.iter().filter_map(|r| r.started).min();
+        if runs.len() == RUNS {
+            out.notes
+                .push(format!("Se leyeron solo las últimas {RUNS} consultas."));
+        }
         let inside = runs.into_iter().filter(|r| {
             let at = r.started.unwrap_or(0);
             opts.from.is_none_or(|f| at >= f) && opts.to.is_none_or(|t| at < t)
@@ -111,5 +134,45 @@ mod tests {
             },
         );
         assert_eq!(top[0].text, "select * from root.a.** where s1 > ?");
+    }
+
+    #[test]
+    fn both_kinds_of_quotes_hide_their_values() {
+        let shown = |q: &str| {
+            let run = StatementRun {
+                text: without_quoted(q),
+                ..Default::default()
+            };
+            let d = ScriptDialect::generic();
+            top_of_runs([run], &d, &Default::default())[0].text.clone()
+        };
+        for (q, t) in [
+            (
+                r#"select s1 from root.`a"b`.d where s1 = "it's" and s2 = 'say "x"'"#,
+                r#"select s1 from root.`a"b`.d where s1 = ? and s2 = ?"#,
+            ),
+            // A backslash escapes nothing here.
+            (
+                r#"select 1 where a = "x\" and b = "secret""#,
+                "select ? where a = ? and b = ?",
+            ),
+            (
+                r#"select 1 where a = "x""y" and b = 'p'"#,
+                "select ? where a = ? and b = ?",
+            ),
+            // Cut inside a string.
+            (
+                r#"select s1 from root.a where s1 = "it's sec"#,
+                "select s1 from root.a where s1 = ?",
+            ),
+        ] {
+            assert_eq!(shown(q), t);
+        }
+    }
+
+    #[test]
+    fn the_read_is_bounded() {
+        assert!(QUERIES.contains("substring(statement, 1, 4000)"));
+        assert!(QUERIES.ends_with(&format!("LIMIT {RUNS}")));
     }
 }
