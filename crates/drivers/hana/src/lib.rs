@@ -31,6 +31,9 @@ mod settings;
 mod stats;
 mod steps;
 mod structure;
+#[path = "../../odbc/src/tally.rs"]
+mod tally;
+mod top_statements;
 mod transfer;
 mod vector;
 mod vector_search;
@@ -565,7 +568,7 @@ impl Driver for HanaDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
-            top_statements: None,
+            top_statements: Some(top_statements::SUPPORT),
             // M_INIFILE_CONTENTS and CONFIGURATION_PARAMETER_PROPERTIES
             // (see `settings`).
             server_settings: true,
@@ -966,6 +969,45 @@ impl HanaSession {
             })
             .collect();
         Some((format!("SELECT {}{rest}", list.join(", ")), known))
+    }
+
+    /// The operators `EXPLAIN PLAN … FOR {what}` gives: it only compiles,
+    /// and its rows are removed right after reading them.
+    async fn plan_of(&mut self, name: &str, what: &str) -> Result<Vec<plan::Op>> {
+        self.conn
+            .exec(format!(
+                "EXPLAIN PLAN SET STATEMENT_NAME = '{name}' FOR {what}"
+            ))
+            .await
+            .map_err(err)?;
+        let rows = self.rows(EXPLAIN_ROWS, &[name]).await;
+        if let Err(e) = self
+            .conn
+            .exec(format!(
+                "DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = '{name}'"
+            ))
+            .await
+        {
+            tracing::debug!("hana: EXPLAIN_PLAN_TABLE cleanup: {}", message(&e));
+        }
+        Ok(rows?
+            .iter()
+            .map(|r| {
+                let t = |i: usize| r.get(i).and_then(text).unwrap_or_default();
+                plan::Op {
+                    id: r.first().and_then(int).unwrap_or_default(),
+                    parent: r.get(1).and_then(int),
+                    name: t(2),
+                    details: t(3),
+                    schema: t(4),
+                    table: t(5),
+                    table_type: t(6),
+                    output_size: r.get(7).and_then(num),
+                    subtree_cost: r.get(8).and_then(num),
+                    engine: t(9),
+                }
+            })
+            .collect())
     }
 
     /// One statement of a script; its error is placed in the statement.
@@ -1371,43 +1413,9 @@ impl Session for HanaSession {
         let mut noted = false;
         for (i, stmt) in script::split(script).into_iter().enumerate() {
             if plannable(&stmt) {
-                // EXPLAIN PLAN only compiles the statement; its rows are
-                // removed right after reading them.
-                let name = format!("DBINE_{}_{}", self.id, i);
-                self.conn
-                    .exec(format!(
-                        "EXPLAIN PLAN SET STATEMENT_NAME = '{name}' FOR {stmt}"
-                    ))
-                    .await
-                    .map_err(err)?;
-                let rows = self.rows(EXPLAIN_ROWS, &[&name]).await;
-                if let Err(e) = self
-                    .conn
-                    .exec(format!(
-                        "DELETE FROM EXPLAIN_PLAN_TABLE WHERE STATEMENT_NAME = '{name}'"
-                    ))
-                    .await
-                {
-                    tracing::debug!("hana: EXPLAIN_PLAN_TABLE cleanup: {}", message(&e));
-                }
-                let ops: Vec<plan::Op> = rows?
-                    .iter()
-                    .map(|r| {
-                        let t = |i: usize| r.get(i).and_then(text).unwrap_or_default();
-                        plan::Op {
-                            id: r.first().and_then(int).unwrap_or_default(),
-                            parent: r.get(1).and_then(int),
-                            name: t(2),
-                            details: t(3),
-                            schema: t(4),
-                            table: t(5),
-                            table_type: t(6),
-                            output_size: r.get(7).and_then(num),
-                            subtree_cost: r.get(8).and_then(num),
-                            engine: t(9),
-                        }
-                    })
-                    .collect();
+                let ops = self
+                    .plan_of(&format!("DBINE_{}_{}", self.id, i), &stmt)
+                    .await?;
                 out.plans.push(Plan {
                     statement: stmt.clone(),
                     root: plan::tree(&ops),
@@ -1643,6 +1651,34 @@ impl Session for HanaSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         processes::processes(&self.conn).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::collect(&self.conn, &dialect(), opts).await
+    }
+
+    async fn statement_plan(
+        &mut self,
+        which: &dbine_driver::StatementPlanRef,
+    ) -> Result<dbine_driver::StatementPlan> {
+        let (id, statement) = top_statements::cached_plan(&self.conn, &dialect(), which).await?;
+        let name = format!("DBINE_{}_TOP", self.id);
+        let ops = self
+            .plan_of(&name, &format!("SQL PLAN CACHE ENTRY {id}"))
+            .await?;
+        Ok(dbine_driver::StatementPlan {
+            plan: Plan {
+                statement,
+                root: plan::tree(&ops),
+                actual: false,
+                raw_format: "text".into(),
+                raw: plan::raw(&ops),
+            },
+            ..Default::default()
+        })
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
