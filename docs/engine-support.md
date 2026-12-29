@@ -8684,23 +8684,141 @@ variables each one's login comes from). These engines aren't detected:
 
 ## Costly queries
 
-The Monitor's [Costly queries](top-queries.md) view: SQL Server and Azure SQL;
-Oracle; PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB,
-Fujitsu, YugabyteDB, Greenplum, Cloudberry and Greengage; MySQL, Aurora MySQL,
-Cloud SQL for MySQL and MariaDB.
+The Monitor's [Costly queries](top-queries.md) view:
 
-**Tests:** SQL Server, PostgreSQL, MySQL, MariaDB and Oracle have tests against
-a real server (each driver's `tests/top_statements.rs`, skipped without the
-server's URL). Azure SQL, the rest of the PostgreSQL family, Aurora MySQL and
-Cloud SQL for MySQL follow the vendor's documentation.
+- **SQL Server family:** SQL Server (also the legacy-TLS driver), Azure SQL,
+  Synapse, Fabric and Babelfish.
+- **PostgreSQL family:** PostgreSQL, TimescaleDB, AlloyDB, Cloud SQL, Aurora
+  PostgreSQL, EDB, Fujitsu, YugabyteDB, Greenplum, Cloudberry, Greengage,
+  KingbaseES, CockroachDB, Redshift, Yellowbrick, CrateDB, Materialize,
+  openGauss and H2.
+- **MySQL family:** MySQL, Aurora MySQL, Cloud SQL for MySQL, MariaDB, TiDB,
+  OceanBase, SingleStore, Doris, VeloDB, StarRocks, Databend and GreptimeDB.
+- **ODBC and SQL:** Oracle, Db2 LUW, SAP HANA, Sybase ASE, IRIS, Caché, NuoDB,
+  MaxDB, Ignite 2, Informix, GBase 8s, Teradata, Vertica, Exasol, Netezza,
+  Dameng, Ocient, MonetDB, Virtuoso, Impala, Hive and Cloudera.
+- **Documents, key-value and graph:** MongoDB, Couchbase, OpenSearch, Neo4j,
+  ScyllaDB, Redis, Valkey and Dragonfly.
+- **Analytics, cloud and time series:** ClickHouse, Timeplus Proton, Snowflake,
+  BigQuery, Databricks, Azure Databricks, Trino, Presto, Starburst, Spanner,
+  Athena, Dremio, Drill, InfluxDB 3, TDengine, Phoenix, IoTDB and TimechoDB.
+
+**Tried on a live server:** SQL Server 2022 (also with the legacy-TLS driver),
+PostgreSQL, TimescaleDB, YugabyteDB, Greengage, Cloudberry, CockroachDB,
+CrateDB, Materialize, openGauss, H2, Babelfish, MySQL, MariaDB, TiDB (8.5.3 and
+7.5.1), OceanBase 4.4.2, Doris 4.1.3, GreptimeDB 1.2.1, Oracle, Db2 LUW 12.1.5,
+MongoDB (`$queryStats` on 9.0.8, profiler on 7.0), Couchbase 8.0, OpenSearch
+2.17, Neo4j 5.26, ScyllaDB, Redis, Valkey, Dragonfly, ClickHouse, Timeplus
+Proton, Trino, Presto, Dremio, Drill, InfluxDB 3 and Phoenix.
+
+**Tried only in part:**
+
+- StarRocks: against a hand-made table with the AuditLoader plugin's documented
+  columns.
+- Databend: the SQL, against a copy of the table.
+- TDengine: the read, over rows the test inserted.
+- IoTDB: only the notice about the setting.
+
+**Only against the vendor's documentation:** Azure SQL, Synapse (both pools),
+Fabric, AlloyDB, Cloud SQL, Aurora PostgreSQL, EDB, Fujitsu, Greenplum,
+KingbaseES, Redshift, Yellowbrick, Aurora MySQL, Cloud SQL for MySQL, VeloDB,
+SingleStore, SAP HANA, Sybase ASE, IRIS, Caché, NuoDB, MaxDB, Ignite 2,
+Informix, GBase 8s, Teradata, Vertica, Exasol, Netezza, Dameng, Ocient, MonetDB,
+Virtuoso, Impala, Hive, Cloudera, Snowflake, BigQuery, Databricks, Azure
+Databricks, Starburst, Spanner, Athena and TimechoDB.
+
+Plan forcing: SQL Server and Azure SQL with Query Store, Oracle, TiDB 6.6+ and
+OceanBase.
 
 | Engine | What is missing | Reason |
 |---|---|---|
 | SQL Server, Azure SQL | Native periods, waits and plan forcing without Query Store or for the whole server | Query Store is per database. The plan cache (`sys.dm_exec_query_stats`) keeps totals per plan, without waits or a way to force one. |
 | SQL Server 2016 | Waits | Query Store records waits per query since SQL Server 2017. |
+| Synapse dedicated pool | CPU, reads, rows and plan forcing | Its Query Store stores zeros for them and can't force a plan. |
+| Synapse serverless pool, Fabric | Waits, plans and plan forcing | `sys.dm_exec_requests_history` and `queryinsights.exec_requests_history` keep runs, with neither waits nor plans. |
+| Babelfish | Native periods, waits, plans, plan forcing and the database of each statement | `pg_stat_statements` keeps totals for all T-SQL databases together, without plans. Estimating a plan is pending. |
 | Oracle | Native periods | `V$SQLSTATS` keeps totals. The history is in AWR, which needs a paid pack. |
-| PostgreSQL family | Native periods, CPU time, kept plans, compiled values and plan forcing | `pg_stat_statements` keeps totals since its last reset, no CPU time and no plans; PostgreSQL has no call that pins a plan. |
-| PostgreSQL family | Waits other than disk | `pg_stat_statements` only times block reads and writes, with `track_io_timing` on. |
-| PostgreSQL before 16 | Plan of a statement with parameters | The text is kept without its values, and `EXPLAIN (GENERIC_PLAN)` appears in PostgreSQL 16. |
+| PostgreSQL family with `pg_stat_statements` or `sys_stat_statements` | Native periods, CPU time, kept plans, compiled values and plan forcing | The view keeps totals since its last reset, no CPU time and no plans; PostgreSQL has no call that pins a plan. |
+| PostgreSQL family with `pg_stat_statements` | Waits other than disk | It only times block reads and writes, with `track_io_timing` on. |
+| PostgreSQL before 16 and engines based on it | Plan of a statement with parameters | The text is kept without its values, and `EXPLAIN (GENERIC_PLAN)` appears in PostgreSQL 16. |
+| Greenplum, Cloudberry, Greengage | Queries planned by GPORCA | `pg_stat_statements` doesn't count them; it has the other optimizer's and definition statements. |
+| CockroachDB, Redshift, Yellowbrick | Plan forcing | The plans are read from their histories. A force script is pending. |
+| CrateDB | Waits, kept plans, plan forcing | `sys.jobs_log` keeps times per run; the plan is estimated now. |
+| Materialize | Waits, plans, plan forcing, every run | The activity log is a sample, redacted (no values to estimate a plan from). |
+| openGauss | Native periods, plans, plan forcing, the database of each statement | `dbe_perf.statement` keeps totals without values, plans or database. |
+| H2 | Native periods, waits, kept plans, plan forcing | `INFORMATION_SCHEMA.QUERY_STATISTICS` keeps totals; the plan is estimated now. |
 | MySQL, MariaDB | Native periods, waits other than locks, compiled values and plan forcing | The statement summary keeps totals, with lock time as its only wait, and no plans; there is no call that pins a plan. |
 | MariaDB | 95th percentile and plans | Its statement summary has neither `QUANTILE_95` nor `QUERY_SAMPLE_TEXT`, so there is no statement with its values to estimate from. |
+| TiDB before 6.6 | Plan forcing | `CREATE GLOBAL BINDING FROM HISTORY` appears in 6.6. |
+| OceanBase, SingleStore | Native periods | The plan cache keeps totals since each plan got in. |
+| SingleStore | Plan forcing | A force script is pending. |
+| Doris, VeloDB | Waits, kept plans, plan forcing | The audit log has a row per run without them; the plan is estimated now. |
+| StarRocks | Waits other than queue, kept plans, plan forcing | Same, and the log needs the AuditLoader plugin. |
+| Databend | Waits other than queue, kept plans, plan forcing; self-hosted without a license | `system_history` needs `[log.history]` and an Enterprise license outside Databend Cloud. |
+| GreptimeDB | Runs under the threshold, waits, kept plans, plan forcing | `greptime_private.slow_queries` only has runs over `slow_query.threshold`. |
+| Db2 LUW | Native periods, plan forcing | `MON_GET_PKG_CACHE_STMT` keeps totals. A force script is pending. |
+| SAP HANA | Native periods, waits other than locks, plan forcing | `M_SQL_PLAN_CACHE` keeps totals per cached plan. A force script is pending. |
+| Sybase ASE | Native periods, plans, plan forcing | `monCachedStatement` keeps totals and waits; DBine reads no plan from it. |
+| IRIS, Caché | Native periods, waits, plan forcing | `INFORMATION_SCHEMA.STATEMENTS` keeps totals and the plan's text. |
+| NuoDB, MaxDB, Ignite 2 | Native periods, waits, plans, plan forcing | `QUERYPERFORMANCEMETRICS` (current hour only), `COMMANDSTATISTICS` and `SQL_QUERIES_HISTORY` keep totals only. |
+| Informix, GBase 8s | Plans, plan forcing | `syssqltrace` has runs and waits; DBine reads no plan from it. |
+| Teradata, Vertica, Exasol, Netezza, Dameng, Ocient, MonetDB, Virtuoso, Impala, Hive, Cloudera | Waits, plans, plan forcing | DBine reads their query logs, which give runs and times. Plans from these engines in this view are pending. |
+| MongoDB with `$queryStats` | Native periods, plans | It keeps totals per query shape since the server started. |
+| MongoDB with the profiler, Couchbase, Neo4j | Waits, plan forcing | Their records have times and plans, not waits. A force script is pending. |
+| Couchbase | Requests faster than the threshold | `system:completed_requests` only keeps those over `queryCompletedThreshold`. |
+| OpenSearch | Anything but the slowest searches, waits, plans | Query Insights keeps only top searches per window. |
+| ScyllaDB | Waits, plans, runs under the threshold | `node_slow_log` has one row per slow request. |
+| Redis, Valkey, Dragonfly | Statements (commands only), native periods, waits, plans | `INFO commandstats` counts calls and time per command. `SLOWLOG` lists single slow calls, so it stays in the Monitor. |
+| ClickHouse, Timeplus Proton | Kept plans, other nodes' queries, plan forcing | `system.query_log` is local to each node and keeps no plan. |
+| Snowflake, BigQuery, Athena, Trino, Presto, Starburst, Spanner, Dremio, Drill, Phoenix | Plan forcing | These engines' histories offer no call to pin a plan. |
+| BigQuery, Spanner, Dremio, Drill, Phoenix | Waits | The history DBine reads reports none. |
+| Trino, Presto, Starburst | Older history | The coordinator lists only its last `query.max-history` queries; more takes an event listener. |
+| Spanner | Queries outside the top CPU ones of each interval | `QUERY_STATS_TOP_*` keeps only those. |
+| Databricks, Azure Databricks | Plans, plan forcing, the catalog of each query | The query history has no plan and doesn't say the catalog. |
+| InfluxDB 3 | Plans, plan forcing, the database of each query | `system.queries` has neither. |
+| TDengine, IoTDB, TimechoDB | Waits, plans, plan forcing | The slow query log and `current_queries` keep runs and times only. |
+| IoTDB, TimechoDB before 2.0.8 | The whole view | `current_queries` appears in 2.0.8. |
+
+Engines without the view:
+
+| Engine | What is missing | Reason |
+|---|---|---|
+| Denodo | The view | Its history is in Denodo Monitor, which VQL can't read. |
+| RisingWave | The view | It keeps no history of finished statements. |
+| Aurora DSQL | The view | Statement statistics are only in CloudWatch, not reachable by SQL. |
+| Manticore | The view | Finished queries go only to a log file on the server. |
+| Elasticsearch, Open Distro | The view | Slow logs are only in server files. |
+| FerretDB | The view | It has no profiler and no `$queryStats`. |
+| Amazon DocumentDB | The view | Its profiler writes to CloudWatch Logs. |
+| Memgraph | The view | It keeps no query history. |
+| Neptune | The view | The slow query log is in CloudWatch. |
+| Cassandra | The view | Its slow, audit and full query logs go to files. |
+| Amazon Keyspaces | The view | It only sends per-table metrics to CloudWatch. |
+| CouchDB, HelixDB, etcd | The view | They keep no statement history. |
+| OrientDB | The view | The community edition has no per-command statistics. |
+| Solr | The view | It has metrics per handler; slow queries go to a log file. |
+| DynamoDB | The view | CloudWatch reports consumption by table and key, not by statement. |
+| Cosmos DB | The view | Query statistics go to Azure Monitor. |
+| Firebird | The view | `MON$` tables show only what is running, and trace keeps no table. |
+| Qdrant | The view | It keeps only the slowest run of each group, without totals. |
+| Milvus | The view | It keeps only the last few slow queries in memory. |
+| Weaviate | The view | Slow queries are in the server log. |
+| Chroma, Pinecone, LanceDB, FAISS, Ahnlich | The view | They keep no query history. |
+| Db2 for i | The view | Its plan cache is only readable by dumping it into a table (`QSYS2.DUMP_PLAN_CACHE`), and DBine writes nothing for this. |
+| Db2 for z/OS | The view | `EXPLAIN STMTCACHE` writes into user tables and needs the IFCID 318 trace. |
+| SQL Anywhere | The view | These statistics are only for its profiler. |
+| Spark, Kyuubi | The view | Queries are only in Spark's web UI, not in SQL views. |
+| Altibase | The view | Its plan cache counts uses, not times. |
+| CUBRID | The view | Slow queries are in the broker's files. |
+| Access, dBase | The view | They are files without a server that could keep statistics. |
+| NetSuite | The view | SuiteAnalytics Connect is a read-only service without query statistics. |
+| Ingres, Mimer, OpenEdge, Zen, SQream, HeavyDB, Machbase, Ignite 3 | The view | No statistics of finished statements are available through SQL. |
+| Generic ODBC preset | The view | It doesn't know the engine's statistics: use the engine's preset. |
+| DuckDB | The view | There is no server history; its log is per process and off. |
+| SQLite | The view | It is embedded, with no server history. |
+| libSQL | The view | Statistics are only in the platform's API. |
+| Flight SQL | The view | The protocol has no call for history. |
+| kdb+ | The view | It has no built-in query log. |
+| ksqlDB | The view | It only lists persistent queries. |
+| Power BI | The view | Its views show only each session's last command. |
+| InfluxDB 1.x, 2.x | The view | 1.x shows only running queries; 2.x writes its log to the server's own log. |
