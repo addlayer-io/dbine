@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-29",
-      "revision": "d44f3e4ba555",
+      "revision": "2951e97f003e",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 4
+      "found": 3
     },
     {
       "source": "trivy",
       "date": "2026-12-29",
-      "revision": "d44f3e4ba555",
+      "revision": "2951e97f003e",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -36,8 +36,8 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-28",
-      "revision": "a84b695825fa",
+      "date": "2026-12-29",
+      "revision": "d44f3e4ba555",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 8
@@ -4566,18 +4566,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-67xj-gfww-g738-postcss-selector-parser-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "postcss-selector-parser 7.1.7: postcss-selector-parser: Quadratic complexity in selector parsing allows CPU exhaustion",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-67xj-gfww-g738",
-      "fixed_version": "6.1.6, 7.1.8",
-      "found": "2026-12-22",
-      "status": "open"
-    },
-    {
       "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -4664,7 +4652,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 1/10 — 2 out of 12 merged PRs checked by a CI test -- score normalized to 1",
+      "title": "CI-Tests: 3/10 — 4 out of 13 merged PRs checked by a CI test -- score normalized to 3",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-26",
@@ -4686,7 +4674,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/12 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/11 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
