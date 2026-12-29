@@ -300,6 +300,35 @@ fn ids_from_outside_are_checked() {
     assert!(iris.is_err());
     assert!(plan_text_sql(preset("iris"), &which("aB+/9=", None)).is_ok());
     assert!(plan_text_sql(preset("iris"), &which("a' OR '1", None)).is_err());
-    assert!(plan_text_sql(preset("virtuoso"), &which("x", Some("12; DROP"))).is_err());
+    assert!(plan_text_sql(preset("virtuoso"), &which("x", Some("12"))).is_err());
     assert!(plan_text_sql(preset("teradata"), &which("x", None)).is_err());
+}
+
+#[test]
+fn no_text_keeps_a_value() {
+    for p in PRESETS.iter().filter(|p| support(p).is_some()) {
+        let d = crate::script_dialect(p);
+        for sql in [
+            "SELECT a FROM t WHERE b = 'ana'",
+            "SELECT a FROM t -- it's the note\n WHERE b = 'ana'",
+            "SELECT a FROM t /* it's */ WHERE b = 'an''a ana' AND c = 'ana'",
+            "SELECT a FROM t WHERE b = \"ana\"",
+            // Cut by the driver in the middle of a value.
+            "SELECT a FROM t WHERE b = 'ana",
+        ] {
+            let set = Set::new(
+                &["TXT", "RUNS", "MS"],
+                vec![vec![Some(sql), Some("1"), Some("1")]],
+            );
+            let l = entries(p, &d, &set, Clock::new(None, NOW));
+            let text = &crate::tally::top(l, &d, true, &Default::default())[0].text;
+            let name = sql.contains('"') && !double_quotes_are_strings(p) && !d.backslash_escapes;
+            assert_eq!(text.contains("ana"), name, "{}: {text}", p.id);
+        }
+    }
+    let d = crate::script_dialect(preset("iris"));
+    assert_eq!(
+        without_strings("<plan>\n  Read T, k = 'ana'\n</plan>", &d, false),
+        "<plan>\n  Read T, k = ?\n</plan>"
+    );
 }

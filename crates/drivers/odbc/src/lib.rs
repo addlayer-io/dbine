@@ -2248,7 +2248,9 @@ impl Session for OdbcSession {
             } else {
                 let sql = top_statements::plan_text_sql(preset, &which)?;
                 let s = monitor::Source::query(&mut src, &sql)?;
-                dbine_driver::plan::plan_from_text("", s.at(0, 0).ok_or_else(gone)?, false)
+                let text = s.at(0, 0).ok_or_else(gone)?;
+                let text = top_statements::without_strings(text, &script_dialect(preset), false);
+                dbine_driver::plan::plan_from_text("", &text, false)
             };
             Ok(dbine_driver::StatementPlan {
                 plan,

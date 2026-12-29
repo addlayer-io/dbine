@@ -17,7 +17,7 @@
 //! | Dameng | `V$SQL_HISTORY` | yes | — |
 //! | Ocient | `sys.completed_queries` | yes | — |
 //! | MonetDB | `sys.querylog_calls` | yes | — |
-//! | Virtuoso | `DB.DBA.SYS_QUERY_LOG` | yes | the run's |
+//! | Virtuoso | `DB.DBA.SYS_QUERY_LOG` | yes | |
 //! | Impala | `sys.impala_query_log` | yes | — |
 //! | Hive, Cloudera | `sys.query_history` | yes | — |
 //!
@@ -29,7 +29,7 @@ use crate::design::{eng, Eng};
 use crate::monitor::{parse, Set, Source};
 use crate::presets::Preset;
 use crate::tally::{self, Entry};
-use dbine_driver::sql::ScriptDialect;
+use dbine_driver::sql::{name_tokens, ScriptDialect, TokenKind};
 use dbine_driver::{
     Error, Result, StatementPlanRef, StatementWait, TopStatements, TopStatementsOptions,
     TopStatementsOrder, TopStatementsSupport, WaitCategory,
@@ -77,7 +77,7 @@ pub fn support(p: &Preset) -> Option<TopStatementsSupport> {
             Eng::Db2 | Eng::Ase | Eng::Iris | Eng::NuoDb | Eng::MaxDb | Eng::Ignite
         ),
         waits: matches!(e, Eng::Db2 | Eng::Ase | Eng::Informix),
-        plans: matches!(e, Eng::Db2 | Eng::Iris | Eng::Virtuoso),
+        plans: matches!(e, Eng::Db2 | Eng::Iris),
         force_plan: false,
     })
 }
@@ -688,7 +688,34 @@ fn log(p: &Preset, src: &mut dyn Source, opts: &TopStatementsOptions, clock: Clo
     })
 }
 
-fn entries(s: &Set, clock: Clock) -> Vec<Entry> {
+/// ASE's and Informix's default: `"…"` is a string, which the dialect reads
+/// as a name.
+fn double_quotes_are_strings(p: &Preset) -> bool {
+    matches!(eng(p), Eng::Ase | Eng::Informix)
+}
+
+/// `text` with its strings as `?` and the rest as it is: a stored plan, or
+/// a statement whose `"…"` are strings.
+pub fn without_strings(text: &str, dialect: &ScriptDialect, double: bool) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut end = 0;
+    for t in name_tokens(text, dialect) {
+        let raw = &text[t.start..t.end];
+        if t.kind == TokenKind::String || (double && raw.starts_with('"')) {
+            out.push_str(&text[end..t.start]);
+            out.push('?');
+            end = t.end;
+        }
+    }
+    out.push_str(&text[end..]);
+    out
+}
+
+fn entries(p: &Preset, dialect: &ScriptDialect, s: &Set, clock: Clock) -> Vec<Entry> {
+    let as_written = |t: String| match double_quotes_are_strings(p) {
+        true => without_strings(&t, dialect, true),
+        false => t,
+    };
     (0..s.rows.len())
         .map(|r| {
             let num = |c: &str| s.get(r, c).and_then(parse);
@@ -702,7 +729,7 @@ fn entries(s: &Set, clock: Clock) -> Vec<Entry> {
             };
             Entry {
                 id: text("ID"),
-                text: text("TXT").unwrap_or_default(),
+                text: text("TXT").map(as_written).unwrap_or_default(),
                 database: text("DB"),
                 runs: if s.has("RUNS") {
                     num("RUNS").unwrap_or(0.0).max(0.0) as u64
@@ -799,7 +826,7 @@ fn collect_at(
     };
     let cut = log.runs && set.rows.len() >= MAX_RUNS;
     let empty = set.rows.is_empty();
-    out.statements = tally::top(entries(&set, clock), dialect, !cut, opts);
+    out.statements = tally::top(entries(p, dialect, &set, clock), dialect, !cut, opts);
     if cut {
         out.notes.push(format!(
             "El período tiene muchas ejecuciones: se cuentan las {MAX_RUNS} más largas."
@@ -832,7 +859,7 @@ fn number_id(id: &str) -> Result<i64> {
         .map_err(|_| Error::Query(format!("«{id}» no es el id de una consulta")))
 }
 
-/// The query for the plan's text, one column (IRIS, Virtuoso).
+/// The query for the plan's text, one column (IRIS).
 pub fn plan_text_sql(p: &Preset, which: &StatementPlanRef) -> Result<String> {
     Ok(match eng(p) {
         Eng::Iris => {
@@ -846,10 +873,6 @@ pub fn plan_text_sql(p: &Preset, which: &StatementPlanRef) -> Result<String> {
             }
             format!("SELECT Plan FROM INFORMATION_SCHEMA.STATEMENTS WHERE Hash = '{id}'")
         }
-        Eng::Virtuoso => format!(
-            "SELECT TOP 1 ql_plan FROM DB.DBA.SYS_QUERY_LOG WHERE ql_plan_hash = {} ORDER BY ql_start_dt DESC",
-            number_id(which.plan.as_deref().unwrap_or_default())?
-        ),
         _ => {
             return Err(Error::Unsupported(
                 "este motor no guarda los planes de las consultas".into(),

@@ -226,7 +226,12 @@ fn text(r: &J, indices: &str) -> String {
         .and_then(J::as_str)
         .filter(|q| !q.is_empty())
     {
-        return without_values(q, &ScriptDialect::generic());
+        // Both languages also take "…" as a string.
+        let dialect = ScriptDialect {
+            backslash_escapes: true,
+            ..ScriptDialect::generic()
+        };
+        return without_values(q, &dialect);
     }
     let head = if indices.is_empty() {
         "GET /_search".to_string()
@@ -375,6 +380,8 @@ mod tests {
         assert_eq!(text(&cut, "v"), "GET /v/_search");
         let sql = J::parse(r#"{"query_text":"SELECT a FROM t WHERE k = 'ana'"}"#).unwrap();
         assert_eq!(text(&sql, "t"), "SELECT a FROM t WHERE k = ?");
+        let ppl = J::parse(r#"{"query_text":"source=t | where k = \"ana\""}"#).unwrap();
+        assert_eq!(text(&ppl, "t"), "source=t | where k = ?");
     }
 
     #[test]

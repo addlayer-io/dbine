@@ -1666,9 +1666,13 @@ impl Session for HanaSession {
     ) -> Result<dbine_driver::StatementPlan> {
         let (id, statement) = top_statements::cached_plan(&self.conn, &dialect(), which).await?;
         let name = format!("DBINE_{}_TOP", self.id);
-        let ops = self
+        let mut ops = self
             .plan_of(&name, &format!("SQL PLAN CACHE ENTRY {id}"))
             .await?;
+        // The details have the filters, with the values of whoever ran it.
+        for op in &mut ops {
+            op.details = dbine_driver::sql::without_values(&op.details, &dialect());
+        }
         Ok(dbine_driver::StatementPlan {
             plan: Plan {
                 statement,
