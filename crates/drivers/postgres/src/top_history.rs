@@ -22,6 +22,7 @@ use crate::plan::{self, StmtKind};
 use crate::session::PgSession;
 use crate::top_statements::{gone, has_params, num, own_text, MAX_TEXT};
 use crate::Variant;
+use dbine_driver::sql::{without_values, ScriptDialect};
 use dbine_driver::{
     Error, Plan, PlanNode, Result, StatementPlan, StatementPlanRef, StatementWait, TopStatement,
     TopStatements, TopStatementsOptions, TopStatementsOrder, TopStatementsSupport, UsedPlan,
@@ -82,8 +83,10 @@ fn waits(v: Variant) -> &'static [(&'static str, WaitCategory, &'static str)] {
     }
 }
 
-/// `column` with its strings and numbers replaced by `?`.
-fn without_values(v: Variant, column: &str) -> String {
+/// `column` with its strings and numbers replaced by `?`, to group the runs on
+/// the server. Never to show: an apostrophe in a comment is enough to leave a
+/// value in, so the text shown goes through [`shown`].
+fn grouping_text(v: Variant, column: &str) -> String {
     let number = match v {
         // PostgreSQL's expressions have no `\b`.
         Variant::Yellowbrick => r"\m[0-9]+(\.[0-9]+)?\M",
@@ -189,7 +192,7 @@ fn grouped(v: Variant, opts: &TopStatementsOptions) -> String {
             db = db("trim(database_name)"),
         ),
         Variant::Yellowbrick => format!(
-            "SELECT {id} AS id, x AS query, database_name AS db, count(*) AS runs, sum(total_ms) AS total_ms,
+            "SELECT {id} AS id, min(query_text) AS query, database_name AS db, count(*) AS runs, sum(total_ms) AS total_ms,
                     max(total_ms) AS max_ms, sum(rows_returned) AS row_count,
                     max(floor(extract(epoch FROM done_time) * 1000)) AS last_run, sum(wait_lock_ms) AS w_lock,
                     sum(wait_run_cpu_ms) AS w_cpu, sum(wait_run_io_ms) AS w_disk
@@ -197,17 +200,17 @@ fn grouped(v: Variant, opts: &TopStatementsOptions) -> String {
                       WHERE query_text IS NOT NULL{period}{db}) t
               GROUP BY x, database_name",
             id = text_id(v, "x"),
-            text = without_values(v, "query_text"),
+            text = grouping_text(v, "query_text"),
             db = db("database_name"),
         ),
         Variant::CrateDb => format!(
-            "SELECT {id} AS id, x AS query, count(*) AS runs, sum(ms)::double AS total_ms, max(ms) AS max_ms,
+            "SELECT {id} AS id, min(stmt) AS query, count(*) AS runs, sum(ms)::double AS total_ms, max(ms) AS max_ms,
                     percentile(ms, 0.95) AS p95_ms, max(ended_ms) AS last_run
-               FROM (SELECT {text} AS x, ended::bigint - started::bigint AS ms, ended::bigint AS ended_ms
+               FROM (SELECT {text} AS x, stmt, ended::bigint - started::bigint AS ms, ended::bigint AS ended_ms
                        FROM sys.jobs_log WHERE stmt <> ''{period}) t
               GROUP BY x",
             id = text_id(v, "x"),
-            text = without_values(v, "stmt"),
+            text = grouping_text(v, "stmt"),
         ),
         // A SUBSCRIBE lasts as long as its client wants.
         Variant::Materialize => format!(
@@ -235,12 +238,12 @@ fn grouped(v: Variant, opts: &TopStatementsOptions) -> String {
               GROUP BY unique_sql_id"
             .into(),
         _ => format!(
-            "SELECT {id} AS id, x AS query, sum(execution_count) AS runs, sum(cumulative_execution_time) AS total_ms,
+            "SELECT {id} AS id, min(sql_statement) AS query, sum(execution_count) AS runs, sum(cumulative_execution_time) AS total_ms,
                     max(max_execution_time) AS max_ms, sum(cumulative_row_count) AS row_count
                FROM (SELECT {text} AS x, s.* FROM information_schema.query_statistics s) t
               GROUP BY x",
             id = text_id(v, "x"),
-            text = without_values(v, "sql_statement"),
+            text = grouping_text(v, "sql_statement"),
         ),
     }
 }
@@ -392,8 +395,11 @@ fn statement(v: Variant, r: &SimpleQueryRow) -> Option<TopStatement> {
     // `None` too for a column this engine's query doesn't have.
     let get = |name: &str| num(r, name);
     let mut query = cell(r, "query").unwrap_or_default();
-    if v == Variant::Redshift {
-        query = masked(&query.replace("\\r", "").replace("\\n", "\n"));
+    if matches!(
+        v,
+        Variant::Redshift | Variant::Yellowbrick | Variant::CrateDb | Variant::H2
+    ) {
+        query = shown(v, &query);
     }
     let mut waits: Vec<StatementWait> = waits(v)
         .iter()
@@ -426,45 +432,18 @@ fn statement(v: Variant, r: &SimpleQueryRow) -> Option<TopStatement> {
     })
 }
 
-/// Redshift's text without its values: it has a hash of the statement's
-/// shape, but only the text of each run.
-fn masked(sql: &str) -> String {
-    let mut out = String::with_capacity(sql.len());
-    let mut chars = sql.chars().peekable();
-    let mut word = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => {
-                while let Some(q) = chars.next() {
-                    if q == '\\' {
-                        chars.next();
-                    } else if q == '\'' && chars.next_if_eq(&'\'').is_none() {
-                        break;
-                    }
-                }
-                out.push('?');
-            }
-            '"' => {
-                out.push(c);
-                for q in chars.by_ref() {
-                    out.push(q);
-                    if q == '"' {
-                        break;
-                    }
-                }
-            }
-            '0'..='9' if !word => {
-                while chars
-                    .next_if(|n| n.is_ascii_alphanumeric() || *n == '.')
-                    .is_some()
-                {}
-                out.push('?');
-            }
-            _ => out.push(c),
-        }
-        word = c.is_alphanumeric() || matches!(c, '_' | '$' | '"');
+/// The text of a run without its values, where the engine keeps no other.
+fn shown(v: Variant, query: &str) -> String {
+    if v != Variant::Redshift {
+        return without_values(query, &ScriptDialect::postgres());
     }
-    out
+    // It writes the line breaks as `\n`, and its strings take backslashes.
+    let dialect = ScriptDialect {
+        backslash_escapes: true,
+        dquote_idents: true,
+        ..ScriptDialect::postgres()
+    };
+    without_values(&query.replace("\\r", "").replace("\\n", "\n"), &dialect)
 }
 
 /// The plans of the statements read, most used first.
@@ -498,7 +477,7 @@ async fn used_plans(
               GROUP BY x, database_name, plan_id
               ORDER BY count(*) DESC",
             id = text_id(v, "x"),
-            text = without_values(v, "query_text"),
+            text = grouping_text(v, "query_text"),
         )
     };
     let rows = match s.catalog_text(&sql).await {
@@ -696,7 +675,7 @@ async fn redshift_plan(s: &PgSession, which: &StatementPlanRef) -> Result<Plan> 
         })
         .collect();
     let query = rows.first().and_then(|r| cell(r, "query"));
-    tree(&masked(&query.unwrap_or_default()), nodes).ok_or_else(gone)
+    tree(&shown(v, &query.unwrap_or_default()), nodes).ok_or_else(gone)
 }
 
 async fn yellowbrick_plan(s: &PgSession, which: &StatementPlanRef) -> Result<Plan> {
@@ -799,7 +778,7 @@ async fn estimate(s: &PgSession, which: &StatementPlanRef) -> Result<StatementPl
     let rows = s
         .catalog_text(&format!(
             "SELECT {column} AS query FROM {from} WHERE {} = {}{latest} LIMIT 1",
-            text_id(v, &without_values(v, column)),
+            text_id(v, &grouping_text(v, column)),
             lit(v, &which.statement)
         ))
         .await?;
@@ -889,15 +868,25 @@ mod tests {
     }
 
     #[test]
-    fn redshift_texts_lose_their_values() {
+    fn texts_lose_their_values() {
         assert_eq!(
-            masked(
-                r#"SELECT t1.a, "c 2" FROM t1 WHERE n = 'O''Hara\'s 5' AND x IN (1.5, 2e3) AND y=$1"#
+            shown(
+                Variant::Redshift,
+                r#"SELECT t1.a, "c 2"\nFROM t1 -- ana's\nWHERE n = 'O''Hara\'s 5' AND x IN (1.5, 2e3) AND y=$1"#
             ),
-            r#"SELECT t1.a, "c 2" FROM t1 WHERE n = ? AND x IN (?, ?) AND y=$1"#
+            r#"SELECT t1.a, "c 2" FROM t1 WHERE n = ? AND x IN (?) AND y=$?"#
         );
         // Cut in the middle of a value.
-        assert_eq!(masked("SELECT 'secr"), "SELECT ?");
+        assert_eq!(shown(Variant::H2, "SELECT 'secr"), "SELECT ?");
+        // The server's own replacement only groups: what's read to show is the
+        // text of a run.
+        for (v, raw) in [
+            (Variant::Yellowbrick, "min(query_text) AS query"),
+            (Variant::CrateDb, "min(stmt) AS query"),
+            (Variant::H2, "min(sql_statement) AS query"),
+        ] {
+            assert!(top_sql(v, &Default::default()).contains(raw), "{v:?}");
+        }
     }
 
     #[test]

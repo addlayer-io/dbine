@@ -79,6 +79,30 @@ mod tests {
     }
 
     #[test]
+    fn an_apostrophe_in_a_comment_leaves_no_value_in() {
+        for d in [
+            ScriptDialect::tsql(),
+            ScriptDialect::postgres(),
+            ScriptDialect::generic(),
+        ] {
+            assert_eq!(
+                without_values(
+                    "SELECT a -- ana's\nFROM t /* it's */ WHERE b = 'secret'",
+                    &d
+                ),
+                "SELECT a FROM t WHERE b = ?"
+            );
+        }
+        assert_eq!(
+            without_values(
+                "SELECT [o'c 1] FROM t2 WHERE n = N'O''Hara 5' AND x > 1.5e3 AND y = @p1",
+                &ScriptDialect::tsql()
+            ),
+            "SELECT [o'c 1] FROM t2 WHERE n = N? AND x > ? AND y = @p1"
+        );
+    }
+
+    #[test]
     fn a_text_cut_inside_a_string_shows_none_of_it() {
         assert_eq!(
             generic("SELECT a FROM t WHERE b = 'secre"),

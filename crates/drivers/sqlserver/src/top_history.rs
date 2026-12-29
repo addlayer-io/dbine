@@ -14,6 +14,7 @@
 use crate::monitor::f;
 use crate::top_statements::{bracket, count, epoch, int, refused, text, MAX_TEXT};
 use crate::SqlServerSession;
+use dbine_driver::sql::{without_values, ScriptDialect};
 use dbine_driver::{
     Result, TopStatement, TopStatements, TopStatementsOptions, TopStatementsOrder,
     TopStatementsSupport,
@@ -131,7 +132,7 @@ async fn read_runs(
         let Some(id) = text(r, 0) else { continue };
         out.statements.push(TopStatement {
             id,
-            text: masked(text(r, 7).unwrap_or_default().trim()),
+            text: without_values(&text(r, 7).unwrap_or_default(), &ScriptDialect::tsql()),
             database: database.map(str::to_string),
             runs: count(r, 1),
             total_ms: f(r, 2).unwrap_or(0.0),
@@ -315,45 +316,6 @@ pub(crate) async fn babelfish(
     Ok(out)
 }
 
-/// The text of one run without its values.
-fn masked(sql: &str) -> String {
-    let mut out = String::with_capacity(sql.len());
-    let mut chars = sql.chars().peekable();
-    let mut word = false;
-    while let Some(c) = chars.next() {
-        match c {
-            '\'' => {
-                while let Some(q) = chars.next() {
-                    if q == '\'' && chars.next_if_eq(&'\'').is_none() {
-                        break;
-                    }
-                }
-                out.push('?');
-            }
-            '"' | '[' => {
-                let close = if c == '[' { ']' } else { '"' };
-                out.push(c);
-                for q in chars.by_ref() {
-                    out.push(q);
-                    if q == close {
-                        break;
-                    }
-                }
-            }
-            '0'..='9' if !word => {
-                while chars
-                    .next_if(|n| n.is_ascii_alphanumeric() || *n == '.')
-                    .is_some()
-                {}
-                out.push('?');
-            }
-            _ => out.push(c),
-        }
-        word = c.is_alphanumeric() || matches!(c, '_' | '@' | '#' | '$');
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,14 +348,5 @@ mod tests {
         assert!(sql.ends_with("ORDER BY SUM(CAST(total_elapsed_time_ms AS float)) DESC"));
         assert!(sql.contains("CAST(NULL AS float), CAST(NULL AS float)"));
         assert!(sql.contains("MAX(LEFT(query_text, 8000))"));
-    }
-
-    #[test]
-    fn texts_lose_their_values() {
-        assert_eq!(
-            masked("SELECT [c 1], t2.a FROM t2 WHERE n = N'O''Hara 5' AND x > 1.5e3 AND y = @p1"),
-            "SELECT [c 1], t2.a FROM t2 WHERE n = N? AND x > ? AND y = @p1"
-        );
-        assert_eq!(masked("SELECT 'secr"), "SELECT ?");
     }
 }
