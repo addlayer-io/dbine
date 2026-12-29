@@ -72,8 +72,10 @@ fn runs_sql(
         // It counts megabytes, not pages: the total is the closest.
         _ => total.into(),
     };
+    // Style 1: hexadecimal if the hash is binary, and nothing changes if it's
+    // text (the serverless view's types aren't documented).
     format!(
-        "SELECT TOP ({limit}) CAST(query_hash AS varchar(200)), CAST(COUNT_BIG(*) AS float), {total},
+        "SELECT TOP ({limit}) CONVERT(varchar(200), query_hash, 1), CAST(COUNT_BIG(*) AS float), {total},
                 CAST(MAX(total_elapsed_time_ms) AS float), {cpu}, {rows}, {last}, MAX(LEFT({query}, 8000))
            FROM {from}
           WHERE query_hash IS NOT NULL AND end_time IS NOT NULL{period}
