@@ -57,6 +57,7 @@ mod settings;
 mod shield;
 mod stats;
 mod structure;
+mod top_history;
 mod top_statements;
 mod transfer;
 mod vectors;

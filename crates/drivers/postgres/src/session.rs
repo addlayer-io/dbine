@@ -1163,7 +1163,7 @@ impl PgSession {
     }
 
     /// One statement's plan; `actual` runs it under EXPLAIN ANALYZE.
-    async fn plan_of(&self, stmt: &str, actual: bool) -> Result<Plan> {
+    pub(crate) async fn plan_of(&self, stmt: &str, actual: bool) -> Result<Plan> {
         match self.variant {
             Variant::Cockroach => {
                 let q = if actual {
@@ -1214,7 +1214,7 @@ impl PgSession {
     }
 
     /// The first cell of every row, one per line (EXPLAIN's output).
-    async fn lines(&self, sql: &str) -> Result<String> {
+    pub(crate) async fn lines(&self, sql: &str) -> Result<String> {
         let rows = self.text(sql).await?;
         Ok(rows
             .iter()

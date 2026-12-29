@@ -5,6 +5,10 @@
 //!
 //! The extension has to be in the database the session is on; nothing here
 //! creates it. Reading other users' statements takes `pg_read_all_stats`.
+//! KingbaseES calls it sys_stat_statements.
+//!
+//! The engines of the family with a record of their own are in
+//! [`crate::top_history`].
 
 use crate::catalog::{cell, lit};
 use crate::plan::{self, StmtKind};
@@ -18,10 +22,13 @@ use std::collections::HashSet;
 use tokio_postgres::SimpleQueryRow;
 
 /// Characters of a statement's text read at most.
-const MAX_TEXT: usize = 32_000;
+pub(crate) const MAX_TEXT: usize = 32_000;
 
 pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
-    crate::eta::supported(v).then_some(TopStatementsSupport {
+    if !crate::eta::supported(v) && v != Variant::Kingbase {
+        return crate::top_history::support(v);
+    }
+    Some(TopStatementsSupport {
         window: false,
         // Only the disk, and only with track_io_timing on.
         waits: true,
@@ -30,7 +37,15 @@ pub(crate) fn support(v: Variant) -> Option<TopStatementsSupport> {
     })
 }
 
-fn num(r: &SimpleQueryRow, name: &str) -> Option<f64> {
+/// The extension, and its view.
+fn name(v: Variant) -> &'static str {
+    match v {
+        Variant::Kingbase => "sys_stat_statements",
+        _ => "pg_stat_statements",
+    }
+}
+
+pub(crate) fn num(r: &SimpleQueryRow, name: &str) -> Option<f64> {
     cell(r, name)?.trim().parse().ok()
 }
 
@@ -67,16 +82,18 @@ impl Extension {
 }
 
 async fn extension(s: &PgSession) -> Result<Option<Extension>> {
+    let name = name(s.variant);
+    let info = format!("{name}_info");
     let rows = s
-        .catalog_text(
+        .catalog_text(&format!(
             "SELECT n.nspname::text AS schema, c.relname::text AS relation, a.attname::text AS name
                FROM pg_catalog.pg_extension e
                JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
                JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid
-                AND c.relname IN ('pg_stat_statements', 'pg_stat_statements_info')
+                AND c.relname IN ('{name}', '{info}')
                JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
-              WHERE e.extname = 'pg_stat_statements'",
-        )
+              WHERE e.extname = '{name}'",
+        ))
         .await?;
     let Some(schema) = rows.first().and_then(|r| cell(r, "schema")) else {
         return Ok(None);
@@ -89,8 +106,8 @@ async fn extension(s: &PgSession) -> Result<Option<Extension>> {
     };
     Ok(Some(Extension {
         schema,
-        columns: of("pg_stat_statements"),
-        has_info: of("pg_stat_statements_info").contains("stats_reset"),
+        columns: of(name),
+        has_info: of(&info).contains("stats_reset"),
     }))
 }
 
@@ -131,7 +148,7 @@ fn top_sql(v: Variant, x: &Extension, opts: &TopStatementsOptions) -> String {
            FROM (SELECT s.queryid AS id, d.datname AS db, min(s.query) AS query, sum(s.calls) AS runs,
                         sum({total}) AS total_ms, {max} AS max_ms, sum(s.rows) AS row_count,
                         {reads} AS reads, {disk_reads} AS disk_reads, {disk} AS disk_ms
-                   FROM {schema}.pg_stat_statements s
+                   FROM {schema}.{name} s
                    JOIN pg_catalog.pg_database d ON d.oid = s.dbid
                   WHERE s.queryid IS NOT NULL AND s.calls > 0{filter}
                   GROUP BY s.queryid, d.datname) t
@@ -140,18 +157,22 @@ fn top_sql(v: Variant, x: &Extension, opts: &TopStatementsOptions) -> String {
         reads = x.sum(&["shared_blks_hit", "shared_blks_read"]),
         disk_reads = x.sum(&["shared_blks_read"]),
         schema = quoted(&x.schema),
+        name = name(v),
         limit = opts.limit(),
     )
 }
 
 pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<TopStatements> {
+    if let Some(support) = crate::top_history::support(s.variant) {
+        return crate::top_history::read(s, support, opts).await;
+    }
     let Some(mut support) = support(s.variant) else {
         return Err(Error::Unsupported(
             "este motor no informa sus consultas costosas".into(),
         ));
     };
     let mut out = TopStatements {
-        source: "pg_stat_statements".into(),
+        source: name(s.variant).into(),
         ..Default::default()
     };
     let clock = s
@@ -164,11 +185,11 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
     out.read_at = clock.and_then(|r| num(r, "now")).map(|n| n as i64);
     support.waits = clock.and_then(|r| cell(r, "timing")).as_deref() == Some("on");
     out.support = support;
+    let name = name(s.variant);
     let Some(x) = extension(s).await? else {
-        out.notes.push(
-            "Falta la extensión pg_stat_statements en esta base. Se activa con shared_preload_libraries = 'pg_stat_statements' (pide reiniciar el servidor) y CREATE EXTENSION pg_stat_statements."
-                .into(),
-        );
+        out.notes.push(format!(
+            "Falta la extensión {name} en esta base. Se activa con shared_preload_libraries = '{name}' (pide reiniciar el servidor) y CREATE EXTENSION {name}."
+        ));
         return Ok(out);
     };
     let schema = quoted(&x.schema);
@@ -176,8 +197,7 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
         Ok(rows) => rows,
         // Created but not preloaded, or no permission on the view.
         Err(Error::Query(e)) => {
-            out.notes
-                .push(format!("No se pudo leer pg_stat_statements ({e})."));
+            out.notes.push(format!("No se pudo leer {name} ({e})."));
             return Ok(out);
         }
         Err(e) => return Err(e),
@@ -187,7 +207,7 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
         let disk = num(r, "disk_ms").filter(|ms| support.waits && *ms > 0.0);
         out.statements.push(TopStatement {
             id,
-            text: cell(r, "query").unwrap_or_default().trim().to_string(),
+            text: own_text(&cell(r, "query").unwrap_or_default()).to_string(),
             database: cell(r, "db"),
             runs: num(r, "runs").unwrap_or(0.0).max(0.0) as u64,
             total_ms: num(r, "total_ms").unwrap_or(0.0),
@@ -207,9 +227,7 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
         });
     }
     // Others' statements come without id nor text.
-    let hidden = format!(
-        "SELECT count(*)::text AS n FROM {schema}.pg_stat_statements WHERE queryid IS NULL"
-    );
+    let hidden = format!("SELECT count(*)::text AS n FROM {schema}.{name} WHERE queryid IS NULL");
     if let Ok(rows) = s.catalog_text(&hidden).await {
         if rows.first().and_then(|r| num(r, "n")).unwrap_or(0.0) > 0.0 {
             out.notes.push(
@@ -218,9 +236,25 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
             );
         }
     }
+    // Their other optimizer, on by default, hands over plans without the
+    // queryid, and the extension skips those.
+    if matches!(
+        s.variant,
+        Variant::Greenplum | Variant::Greengage | Variant::Cloudberry
+    ) {
+        let orca = "SELECT pg_catalog.current_setting('optimizer') AS optimizer";
+        if let Ok(rows) = s.catalog_text(orca).await {
+            if rows.first().and_then(|r| cell(r, "optimizer")).as_deref() == Some("on") {
+                out.notes.push(
+                    "Faltan las consultas que planifica GPORCA (optimizer = on, el valor de fábrica): pg_stat_statements solo cuenta las del otro optimizador y las sentencias de definición."
+                        .into(),
+                );
+            }
+        }
+    }
     if x.has_info {
         let reset = format!(
-            "SELECT floor(extract(epoch FROM stats_reset) * 1000)::bigint::text AS at FROM {schema}.pg_stat_statements_info"
+            "SELECT floor(extract(epoch FROM stats_reset) * 1000)::bigint::text AS at FROM {schema}.{name}_info"
         );
         if let Ok(rows) = s.catalog_text(&reset).await {
             out.counters_since = rows.first().and_then(|r| num(r, "at")).map(|n| n as i64);
@@ -230,8 +264,20 @@ pub(crate) async fn read(s: &PgSession, opts: &TopStatementsOptions) -> Result<T
     Ok(out)
 }
 
+/// A statement without the mark DBine puts on the read of its columns: the
+/// engine counts both as one and may keep the marked text.
+pub(crate) fn own_text(query: &str) -> &str {
+    let mark = crate::script::DESCRIBE.trim_end();
+    let query = query.trim();
+    query.strip_prefix(mark).unwrap_or(query).trim_start()
+}
+
+pub(crate) fn gone() -> Error {
+    Error::Query("el servidor ya no guarda esa consulta o su plan".into())
+}
+
 /// Whether the statement still has a value replaced by `$n`.
-fn has_params(sql: &str) -> bool {
+pub(crate) fn has_params(sql: &str) -> bool {
     let b = sql.as_bytes();
     (1..b.len()).any(|i| {
         b[i - 1] == b'$'
@@ -245,6 +291,9 @@ fn has_params(sql: &str) -> bool {
 /// runs when the user asks for the plan, takes one query or DML statement,
 /// and goes in a read-only transaction that is rolled back.
 pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<StatementPlan> {
+    if crate::top_history::support(s.variant).is_some() {
+        return crate::top_history::plan(s, which).await;
+    }
     if support(s.variant).is_none() {
         return Err(Error::Unsupported(
             "este motor no guarda los planes de las consultas".into(),
@@ -254,16 +303,16 @@ pub(crate) async fn plan(s: &PgSession, which: &StatementPlanRef) -> Result<Stat
         .statement
         .parse()
         .map_err(|_| Error::Query(format!("«{}» no es un queryid", which.statement)))?;
-    let gone = || Error::Query("pg_stat_statements ya no tiene esa consulta".into());
     let x = extension(s).await?.ok_or_else(gone)?;
     let rows = s
         .catalog_text(&format!(
             "SELECT s.query AS query, d.datname::text AS db, current_database()::text AS here
-               FROM {}.pg_stat_statements s
+               FROM {}.{} s
                JOIN pg_catalog.pg_database d ON d.oid = s.dbid
               WHERE s.queryid = {id}{}
               LIMIT 1",
             quoted(&x.schema),
+            name(s.variant),
             which
                 .database
                 .as_deref()

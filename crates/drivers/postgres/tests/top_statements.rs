@@ -7,7 +7,9 @@
 //!   cargo test -p dbine-driver-postgres --test top_statements -- --ignored
 //! ```
 //!
-//! It makes its own database and role, and drops them.
+//! It makes its own database and role, and drops them. The forks go the same
+//! way with `DBINE_TEST_YUGABYTE_URL`, `DBINE_TEST_TIMESCALEDB_URL`,
+//! `DBINE_TEST_GREENGAGE_URL` and `DBINE_TEST_CLOUDBERRY_URL`.
 
 use dbine_driver::{
     ConnectionConfig, Driver, Error, QueryOutcome, Session, StatementPlanRef, TopStatementsOptions,
@@ -15,7 +17,10 @@ use dbine_driver::{
 use std::sync::Arc;
 
 fn cfg() -> Option<ConnectionConfig> {
-    let url = std::env::var("DBINE_TEST_POSTGRES_URL").ok()?;
+    parse(&std::env::var("DBINE_TEST_POSTGRES_URL").ok()?)
+}
+
+fn parse(url: &str) -> Option<ConnectionConfig> {
     let (auth, hostpart) = url.split_once("://")?.1.rsplit_once('@')?;
     let (user, pass) = auth.split_once(':')?;
     let (hostport, db) = hostpart.split_once('/').unwrap_or((hostpart, ""));
@@ -143,4 +148,100 @@ async fn a_statement_with_its_runs_and_its_plan() {
     drop(s);
     run(&mut admin, &format!("DROP DATABASE {db} WITH (FORCE)")).await;
     run(&mut admin, &format!("DROP ROLE {db}")).await;
+}
+
+/// The forks with pg_stat_statements: `id`'s server, its database its own.
+async fn a_fork(id: &str, var: &str) {
+    let Ok(url) = std::env::var(var) else {
+        eprintln!("{var} not set; skipping");
+        return;
+    };
+    let mut cfg = parse(&url).unwrap();
+    cfg.driver = id.into();
+    let d = dbine_driver_postgres::drivers()
+        .into_iter()
+        .find(|d| d.info().id == id)
+        .unwrap();
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    let db = format!("dbine_top_{t}_{}", std::process::id());
+    let mut admin = d.connect(&cfg, None).await.unwrap();
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let mut s = d.connect(&cfg, Some(&db)).await.unwrap();
+    // YugabyteDB makes it in every new database.
+    run(&mut s, "CREATE EXTENSION IF NOT EXISTS pg_stat_statements").await;
+    run(
+        &mut s,
+        "CREATE TABLE ventas AS SELECT g AS id, g % 7 AS k FROM generate_series(1, 5000) g",
+    )
+    .await;
+    // What their default optimizer plans isn't recorded, and the note says so.
+    if matches!(id, "greengage" | "cloudberry") {
+        let top = s.top_statements(&Default::default()).await.unwrap();
+        assert!(
+            top.notes.iter().any(|n| n.contains("GPORCA")),
+            "{:?}",
+            top.notes
+        );
+        run(&mut s, "SET optimizer = off").await;
+    }
+    for i in 0..6 {
+        run(&mut s, &format!("SELECT k FROM ventas WHERE id = {i}")).await;
+    }
+    let opts = TopStatementsOptions {
+        database: Some(db.clone()),
+        ..Default::default()
+    };
+    let top = s.top_statements(&opts).await.unwrap();
+    let q = top
+        .statements
+        .iter()
+        .find(|q| q.text.starts_with("SELECT k") && q.text.contains("WHERE id = $1"))
+        .unwrap_or_else(|| panic!("{:?} {:?}", top.notes, top.statements));
+    assert_eq!((q.runs, q.database.as_deref()), (6, Some(db.as_str())));
+    // Cloudberry times in whole milliseconds: a short one adds nothing.
+    assert!(q.total_ms > 0.0 || id == "cloudberry");
+    assert!(q.max_ms.unwrap() <= q.total_ms);
+    let which = StatementPlanRef {
+        statement: q.id.clone(),
+        database: q.database.clone(),
+        plan: None,
+    };
+    match s.statement_plan(&which).await {
+        Ok(sp) => assert!(sp.estimated_now && sp.plan.raw.contains("ventas")),
+        // Only since PostgreSQL 16 without the values.
+        Err(Error::Unsupported(e)) => eprintln!("{id}: {e}"),
+        Err(e) => panic!("{e}"),
+    }
+    run(&mut s, "INSERT INTO ventas VALUES (-1, -1)").await;
+    drop(s);
+    // The server ends the session a moment after it's closed.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    run(&mut admin, &format!("DROP DATABASE {db}")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn yugabyte() {
+    a_fork("yugabytedb", "DBINE_TEST_YUGABYTE_URL").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn timescale() {
+    a_fork("timescaledb", "DBINE_TEST_TIMESCALEDB_URL").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn greengage() {
+    a_fork("greengage", "DBINE_TEST_GREENGAGE_URL").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn cloudberry() {
+    a_fork("cloudberry", "DBINE_TEST_CLOUDBERRY_URL").await;
 }
