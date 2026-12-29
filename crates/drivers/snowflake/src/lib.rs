@@ -425,6 +425,7 @@ impl Driver for SnowflakeDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            top_statements: None,
             // `SHOW PARAMETERS IN ACCOUNT / DATABASE` (see `settings`).
             server_settings: true,
             billed_metadata: false,

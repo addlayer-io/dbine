@@ -16,6 +16,7 @@ import { readJson, writeJson } from '../stores/storage';
 const MetricChartDialog = defineAsyncComponent(() => import('../components/MetricChartDialog.vue'));
 import BlockingPanel from '../components/BlockingPanel.vue';
 import ProcessesPanel from '../components/ProcessesPanel.vue';
+import TopStatementsPanel from '../components/TopStatementsPanel.vue';
 import { locksApi, type BlockedSession } from '../api/locks';
 import { useConnectionsStore } from '../stores/connections';
 import type { MonitorTab } from '../stores/tabs';
@@ -64,24 +65,31 @@ async function pollBlocking() {
 /** The process list (docs/processes.md): the dashboard or the processes. */
 const canProcesses = computed(() => !!driver.value?.capabilities.processes);
 const canCancel = computed(() => !!driver.value?.capabilities.cancel_query && !conn.value?.config.read_only);
-const view = ref<'dashboard' | 'processes'>('dashboard');
+/** "Consultas costosas" (docs/top-queries.md). */
+const canTop = computed(() => !!driver.value?.capabilities.top_statements);
+const view = ref<'dashboard' | 'processes' | 'top'>('dashboard');
+const topPanel = ref<InstanceType<typeof TopStatementsPanel> | null>(null);
 const processesPanel = ref<InstanceType<typeof ProcessesPanel> | null>(null);
-/** The connection is open for the process list (it polls on its own). */
-const processesReady = ref(false);
-const processesLoading = ref(false);
+/** The connection is open for the panels that poll on their own. */
+const panelReady = ref(false);
+const panelLoading = ref(false);
 const showProcesses = computed(() => view.value === 'processes' && canProcesses.value);
+const showTop = computed(() => view.value === 'top' && canTop.value);
+const showPanel = computed(() => showProcesses.value || showTop.value);
+watch(view, () => (panelLoading.value = false));
 watch(
-  () => [props.active, showProcesses.value] as const,
+  () => [props.active, showPanel.value] as const,
   async ([active, shown]) => {
-    if (!active || !shown || processesReady.value) return;
+    if (!active || !shown || panelReady.value) return;
     if (!(await ensureConnection())) return;
     if (canKill.value || canCancel.value) conns.loadPermissions(props.tab.connectionId, '');
-    processesReady.value = true;
+    panelReady.value = true;
   },
   { immediate: true },
 );
 function refreshNow() {
   if (showProcesses.value) processesPanel.value?.refresh();
+  else if (showTop.value) topPanel.value?.refresh();
   else poll();
 }
 /** The driver doesn't report a snapshot (known before connecting). */
@@ -139,13 +147,13 @@ let clock: ReturnType<typeof setInterval> | undefined;
 function schedule() {
   clearInterval(timer);
   timer = undefined;
-  if (!props.active || paused.value || unsupported.value || showProcesses.value) return;
+  if (!props.active || paused.value || unsupported.value || showPanel.value) return;
   timer = setInterval(poll, every.value * 1000);
 }
 watch(
-  () => [props.active, paused.value, every.value, showProcesses.value] as const,
-  ([active, , , processes]) => {
-    if (active && !processes && !paused.value && !unsupported.value && (!lastAt.value || Date.now() - lastAt.value > every.value * 1000)) poll();
+  () => [props.active, paused.value, every.value, showPanel.value] as const,
+  ([active, , , panel]) => {
+    if (active && !panel && !paused.value && !unsupported.value && (!lastAt.value || Date.now() - lastAt.value > every.value * 1000)) poll();
     schedule();
   },
   { immediate: true },
@@ -295,15 +303,16 @@ const ago = computed(() => {
         <span class="mv-sub">{{ driver?.name }} · Monitor</span>
       </div>
       <div class="mv-spacer" />
-      <div v-if="canProcesses" class="mv-views" role="tablist">
+      <div v-if="canProcesses || canTop" class="mv-views" role="tablist">
         <button role="tab" :aria-selected="view === 'dashboard'" :class="{ active: view === 'dashboard' }" @click="view = 'dashboard'">{{ $t('processes:dashboard') }}</button>
-        <button role="tab" :aria-selected="view === 'processes'" :class="{ active: view === 'processes' }" @click="view = 'processes'">{{ $t('processes:tab') }}</button>
+        <button v-if="canProcesses" role="tab" :aria-selected="view === 'processes'" :class="{ active: view === 'processes' }" @click="view = 'processes'">{{ $t('processes:tab') }}</button>
+        <button v-if="canTop" role="tab" :aria-selected="view === 'top'" :class="{ active: view === 'top' }" @click="view = 'top'">{{ $t('topStatements:tab') }}</button>
       </div>
-      <span class="mv-ago" :class="{ busy: loading || processesLoading }">
-        <el-icon v-if="loading || processesLoading" class="is-loading"><ei-loading /></el-icon>
+      <span class="mv-ago" :class="{ busy: loading || panelLoading }">
+        <el-icon v-if="loading || panelLoading" class="is-loading"><ei-loading /></el-icon>
         {{ paused ? $t('monitor:paused') : ago }}
       </span>
-      <el-popover v-if="!showProcesses && snap" placement="bottom-end" :width="300" trigger="click">
+      <el-popover v-if="!showPanel && snap" placement="bottom-end" :width="300" trigger="click">
         <template #reference>
           <el-button size="small">
             <el-icon><ei-operation /></el-icon><span>{{ $t('monitor:pick.button') }}</span>
@@ -324,14 +333,14 @@ const ago = computed(() => {
           </div>
         </div>
       </el-popover>
-      <el-select v-model="every" size="small" style="width: 92px" :disabled="unsupported && !showProcesses">
+      <el-select v-if="!showTop" v-model="every" size="small" style="width: 92px" :disabled="unsupported && !showPanel">
         <el-option v-for="s in INTERVALS" :key="s" :label="$t('monitor:every', { s })" :value="s" />
       </el-select>
-      <el-button size="small" :disabled="unsupported && !showProcesses" @click="paused = !paused">
+      <el-button size="small" :disabled="unsupported && !showPanel" @click="paused = !paused">
         <el-icon><ei-video-play v-if="paused" /><ei-video-pause v-else /></el-icon>
         <span>{{ paused ? $t('monitor:resume') : $t('monitor:pause') }}</span>
       </el-button>
-      <el-button size="small" :disabled="loading || processesLoading || (unsupported && !showProcesses)" @click="refreshNow">
+      <el-button size="small" :disabled="loading || panelLoading || (unsupported && !showPanel)" @click="refreshNow">
         <el-icon><ei-refresh /></el-icon><span>{{ $t('monitor:refresh') }}</span>
       </el-button>
     </header>
@@ -342,12 +351,20 @@ const ago = computed(() => {
         v-if="showProcesses"
         ref="processesPanel"
         :connection-id="tab.connectionId"
-        :polling="active && !paused && processesReady"
+        :polling="active && !paused && panelReady"
         :every="every"
         :can-kill="canKill"
         :can-cancel="canCancel"
         :kill-denied="killDenied"
-        @loading="(b: boolean) => (processesLoading = b)"
+        @loading="(b: boolean) => (panelLoading = b)"
+        @polled="(at: number) => (lastAt = at)"
+      />
+      <TopStatementsPanel
+        v-else-if="showTop"
+        ref="topPanel"
+        :connection-id="tab.connectionId"
+        :polling="active && !paused && panelReady"
+        @loading="(b: boolean) => (panelLoading = b)"
         @polled="(at: number) => (lastAt = at)"
       />
       <div v-else-if="unsupported" class="mv-empty">

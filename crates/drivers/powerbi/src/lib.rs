@@ -309,6 +309,7 @@ impl Driver for PowerBiDriver {
             vectors: false,
             statement_progress: false,
             statement_stats: false,
+            top_statements: None,
             // The workspace, its capacity and the model (see `settings`).
             server_settings: true,
             billed_metadata: false,

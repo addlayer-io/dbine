@@ -17792,6 +17792,9 @@
  "El resultado tiene una columna de un tipo que el cliente de HANA que usa DBine no lee: pedila como texto con TO_NVARCHAR(columna).": [
   "crates/drivers/hana/src/vector.rs"
  ],
+ "El resumen de sentencias se llenó y hay consultas que el servidor suma juntas, sin mostrarlas: se agranda con performance_schema_digests_size.": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "El rol actual no puede listar usuarios (SHOW USERS): se ve solo el propio": [
   "crates/drivers/snowflake/src/security.rs"
  ],
@@ -22810,6 +22813,9 @@
  "Falta la expresión cron.": [
   "crates/drivers/elasticsearch/src/scheduler/os_transform.rs"
  ],
+ "Falta la extensión pg_stat_statements en esta base. Se activa con shared_preload_libraries = 'pg_stat_statements' (pide reiniciar el servidor) y CREATE EXTENSION pg_stat_statements.": [
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
  "Falta la función de filtro (diseño/nombre).": [
   "crates/drivers/couchdb/src/replication/doc.rs"
  ],
@@ -24918,6 +24924,9 @@
  ],
  "Haversine": [
   "crates/drivers/neo4j/src/ddl.rs"
+ ],
+ "Hay consultas de otros usuarios que no se muestran: hace falta el rol pg_read_all_stats.": [
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "Hay dos excepciones con la misma fecha y hora: pgAgent guarda una sola por fecha y hora.": [
   "crates/drivers/postgres/src/scheduler/pgagent.rs"
@@ -34020,6 +34029,9 @@
  "MySQL no borra clonaciones por SQL: se borra la carpeta en el servidor": [
   "crates/drivers/mysql/src/backup.rs"
  ],
+ "MySQL no da un plan de este tipo de sentencia": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "MySQL no expone el uso de CPU del servidor por SQL; miralo en el sistema operativo o en la consola del proveedor.": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -35967,6 +35979,12 @@
  "No se pudo leer QSYS2.SYSINDEXSTAT: se listan los índices sin contadores.": [
   "crates/drivers/odbc/src/index_usage.rs"
  ],
+ "No se pudo leer Query Store de «{0}» ({1}); hace falta el permiso VIEW DATABASE STATE.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
+ "No se pudo leer Query Store de «{0}» ({1}); se muestra lo que queda en la caché de planes.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
  "No se pudo leer REPLICA_HOST_STATUS de Aurora ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
@@ -35990,6 +36008,9 @@
  ],
  "No se pudo leer SYSTEM.STATS: {0}": [
   "crates/drivers/phoenix/src/monitor.rs"
+ ],
+ "No se pudo leer V$SQLSTATS ({0}); hace falta el rol SELECT_CATALOG_ROLE.": [
+  "crates/drivers/oracle/src/top_statements.rs"
  ],
  "No se pudo leer _Sql_Qplan: {0}": [
   "crates/drivers/odbc/src/explain.rs"
@@ -36095,6 +36116,9 @@
  "No se pudo leer el resumen de sentencias ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
  ],
+ "No se pudo leer el resumen de sentencias ({0}); hace falta el permiso SELECT sobre performance_schema.": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "No se pudo leer el retraso de la réplica": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -36142,6 +36166,9 @@
  ],
  "No se pudo leer la base: {0}": [
   "crates/drivers/couchdb/src/settings.rs"
+ ],
+ "No se pudo leer la caché de planes ({0}); hace falta el permiso VIEW SERVER STATE.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
  ],
  "No se pudo leer la cantidad de sentencias (gs_sql_count)": [
   "crates/drivers/postgres/src/monitor.rs"
@@ -36351,6 +36378,9 @@
  ],
  "No se pudo leer pg_stat_statements": [
   "crates/drivers/postgres/src/monitor.rs"
+ ],
+ "No se pudo leer pg_stat_statements ({0}).": [
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "No se pudo leer process_list ({0}).": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -41536,6 +41566,9 @@
  "PostgreSQL no acumula tiempos de espera: la tabla de esperas muestra las sesiones que esperan ahora.": [
   "crates/drivers/sqlserver/src/babelfish.rs"
  ],
+ "PostgreSQL no da un plan de este tipo de sentencia": [
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
  "PostgreSQL no expone por SQL el uso de CPU ni de memoria del servidor: se ven en el sistema operativo o con la extensión pg_proctab.": [
   "crates/drivers/postgres/src/monitor.rs"
  ],
@@ -43048,6 +43081,9 @@
  ],
  "Query Server": [
   "crates/drivers/phoenix/src/monitor.rs"
+ ],
+ "Query Store está apagado en «{0}»: se muestra lo que queda en la caché de planes. Se activa con ALTER DATABASE {1} SET QUERY_STORE = ON.": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
  ],
  "Questions": [
   "crates/drivers/mysql/src/monitor.rs"
@@ -61400,6 +61436,9 @@
  "el servidor está corriendo pero no hay modelos cargados": [
   "crates/dbine-ai/src/detect.rs"
  ],
+ "el servidor guardó la consulta cortada y no puede estimar su plan: el largo lo fija performance_schema_max_sql_text_length": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "el servidor guardó {0} filas de {1}": [
   "crates/drivers/flightsql/src/transfer.rs"
  ],
@@ -61532,6 +61571,13 @@
  ],
  "el servidor terminó la carga antes de tiempo": [
   "crates/drivers/clickhouse/src/transfer.rs"
+ ],
+ "el servidor ya no guarda ese plan": [
+  "crates/drivers/oracle/src/top_statements.rs",
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
+ "el servidor ya no tiene esa consulta": [
+  "crates/drivers/mysql/src/top_statements.rs"
  ],
  "el servidor {0} no respondió ({1} intentos de {2} s). Revisá que esté encendido y que la red, el firewall o la VPN permitan llegar a ese puerto": [
   "crates/drivers/sqlserver/src/lib.rs"
@@ -63291,6 +63337,11 @@
  "este motor no guarda el historial de sus jobs": [
   "crates/dbine-driver/src/lib.rs"
  ],
+ "este motor no guarda los planes de las consultas": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
  "este motor no informa bloqueos entre sesiones": [
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/mysql/src/session.rs",
@@ -63308,6 +63359,12 @@
   "crates/dbine-driver/src/lib.rs",
   "crates/drivers/neo4j/src/settings.rs",
   "crates/drivers/postgres/src/settings.rs"
+ ],
+ "este motor no informa sus consultas costosas": [
+  "crates/dbine-driver/src/lib.rs",
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_statements.rs",
+  "crates/drivers/sqlserver/src/top_statements.rs"
  ],
  "este motor no lee un valor por su clave": [
   "crates/dbine-driver/src/lib.rs"
@@ -63408,6 +63465,9 @@
   "src-tauri/src/commands/schema.rs"
  ],
  "este motor no permite empezar un job en un paso": [
+  "crates/dbine-driver/src/lib.rs"
+ ],
+ "este motor no permite forzar un plan": [
   "crates/dbine-driver/src/lib.rs"
  ],
  "este motor no permite habilitar o deshabilitar sus jobs desde DBine": [
@@ -66172,6 +66232,10 @@
  ],
  "la consulta devuelve más de una columna sin nombre: poneles un alias": [
   "src-tauri/src/commands/data_compare_whole.rs"
+ ],
+ "la consulta es de la base «{0}»: su plan se pide desde ahí": [
+  "crates/drivers/mysql/src/top_statements.rs",
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "la consulta está vacía": [
   "src-tauri/src/cli/export.rs",
@@ -70841,6 +70905,9 @@
  "para escribir por clave hace falta la columna «{0}»": [
   "crates/drivers/milvus/src/transfer.rs"
  ],
+ "para forzar un plan, la base necesita Query Store activado": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
+ ],
  "para renombrar una clase de aristas hace falta leer su definición (sus índices)": [
   "crates/drivers/orientdb/src/rename.rs"
  ],
@@ -70958,6 +71025,9 @@
  "performance_schema cuenta filas leídas por cada índice sin separar búsquedas de recorridos: «seeks» son esas filas, «scans» de la clave primaria las leídas recorriendo la tabla (InnoDB) y «updates», las filas escritas en la tabla.": [
   "crates/drivers/mysql/src/index_usage.rs"
  ],
+ "performance_schema está apagado, así que el servidor no guarda estadísticas de las consultas. Se activa con performance_schema = ON en su configuración y un reinicio.": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "performance_schema está desactivado en el servidor (performance_schema = OFF; se activa en la configuración y requiere reiniciar). Se listan los índices sin estadísticas de uso.": [
   "crates/drivers/mysql/src/index_usage.rs"
  ],
@@ -71040,6 +71110,12 @@
  ],
  "pg_cron no permite detener un job en ejecución": [
   "crates/drivers/postgres/src/jobs.rs"
+ ],
+ "pg_stat_statements guarda la consulta sin sus valores, y estimar un plan así necesita PostgreSQL 16 o posterior: abrila en el editor y ponele valores": [
+  "crates/drivers/postgres/src/top_statements.rs"
+ ],
+ "pg_stat_statements ya no tiene esa consulta": [
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "pgvector admite hasta {0} dimensiones en un vector: {1} no entra.": [
   "crates/dbine-schema/src/dialect/postgres.rs"
@@ -78185,6 +78261,9 @@
  "«{0}» no es un destino de backups de Weaviate: filesystem, s3, gcs o azure.": [
   "crates/drivers/weaviate/src/backup.rs"
  ],
+ "«{0}» no es un digest": [
+  "crates/drivers/mysql/src/top_statements.rs"
+ ],
  "«{0}» no es un disparador de streams de TDengine.": [
   "crates/drivers/tdengine/src/scheduler/stream.rs"
  ],
@@ -78246,6 +78325,9 @@
  ],
  "«{0}» no es un horario HH:MM en punto o y media.": [
   "crates/drivers/powerbi/src/refresh/scheduler.rs"
+ ],
+ "«{0}» no es un id de Query Store": [
+  "crates/drivers/sqlserver/src/top_statements.rs"
  ],
  "«{0}» no es un id de Weaviate: tiene que ser un UUID o un entero desde 0.": [
   "crates/drivers/weaviate/src/edit.rs"
@@ -78901,6 +78983,9 @@
  "«{0}» no es un permiso válido": [
   "crates/drivers/odbc/src/security.rs"
  ],
+ "«{0}» no es un plan_hash_value": [
+  "crates/drivers/oracle/src/top_statements.rs"
+ ],
  "«{0}» no es un planificador en el que se pueda crear un job aquí.": [
   "crates/drivers/postgres/src/scheduler/mod.rs"
  ],
@@ -78924,6 +79009,9 @@
  ],
  "«{0}» no es un punto de restauración (archivo#id)": [
   "crates/drivers/odbc/src/backup.rs"
+ ],
+ "«{0}» no es un queryid": [
+  "crates/drivers/postgres/src/top_statements.rs"
  ],
  "«{0}» no es un recurso de Cassandra": [
   "crates/drivers/cassandra/src/security.rs"
@@ -78951,6 +79039,9 @@
  ],
  "«{0}» no es un snapshot de Milvus: tiene que ser <colección>/<snapshot>.": [
   "crates/drivers/milvus/src/backup.rs"
+ ],
+ "«{0}» no es un sql_id": [
+  "crates/drivers/oracle/src/top_statements.rs"
  ],
  "«{0}» no es un tema de Pub/Sub (projects/<proyecto>/topics/<tema>).": [
   "crates/drivers/bigquery/src/scheduler.rs"

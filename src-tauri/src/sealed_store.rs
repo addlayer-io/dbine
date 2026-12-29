@@ -45,6 +45,10 @@ pub enum Slot {
     NotebookDraft,
     /// "Comparar configuración"'s saved snapshots of servers' settings.
     ConfigSnapshots,
+    /// "Consultas costosas"' snapshots of a server's counters: one per
+    /// connection, written by the backend only.
+    #[serde(skip)]
+    TopStatements,
 }
 
 impl Slot {
@@ -54,12 +58,13 @@ impl Slot {
             Slot::AiHistory => "ai-history",
             Slot::NotebookDraft => "notebook-draft",
             Slot::ConfigSnapshots => "config-snapshots",
+            Slot::TopStatements => "top-statements",
         }
     }
 
-    /// One file per tab (the item carries the tab's id).
+    /// One file per tab or connection (the item carries its id).
     fn per_tab(self) -> bool {
-        matches!(self, Slot::NotebookDraft)
+        matches!(self, Slot::NotebookDraft | Slot::TopStatements)
     }
 }
 
@@ -346,6 +351,27 @@ pub fn prune(slot: Slot, keep: &[String]) {
     let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(dir) = dir() {
         prune_in(&dir, slot, keep);
+    }
+}
+
+/// Delete the files of `slot` whose id starts with `prefix`.
+pub fn delete_prefix(slot: Slot, prefix: &str) {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(dir) = dir() {
+        delete_prefix_in(&dir, slot, prefix);
+    }
+}
+
+fn delete_prefix_in(dir: &Path, slot: Slot, prefix: &str) {
+    let start = format!("{}-{prefix}", slot.name());
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        if name
+            .to_str()
+            .is_some_and(|n| n.starts_with(&start) && n.ends_with(".sealed"))
+        {
+            remove(&e.path());
+        }
     }
 }
 

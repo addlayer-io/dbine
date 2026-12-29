@@ -1127,7 +1127,7 @@ async function onContext(e: MouseEvent, n: TNode) {
         // Failed or still connecting: let go of whatever it holds.
         if (conns.live[cid!]) items.push({ label: t('common:disconnect'), action: () => disconnect(cid!) });
       }
-      if (d?.capabilities.monitor) items.push({ label: t('explorer:menu.monitor'), action: () => tabs.openMonitor(cid!) });
+      if (d?.capabilities.monitor || d?.capabilities.top_statements) items.push({ label: t('explorer:menu.monitor'), action: () => tabs.openMonitor(cid!) });
       if (d?.capabilities.server_settings) items.push({ label: t('configCompare:menu'), action: () => tabs.openConfigCompare(cid!, '') });
       if (d?.capabilities.jobs) items.push({ label: t('explorer:menu.serverJobs'), action: () => useServerJobsStore().reveal(cid!) });
       // Backups of the whole server (Redis, a snapshot of every index…).

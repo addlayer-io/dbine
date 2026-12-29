@@ -162,6 +162,8 @@ export interface Capabilities {
   processes?: boolean;
   /** Its sessions stop another session's statement. */
   cancel_query?: boolean;
+  /** "Consultas costosas" (api/topStatements.ts). */
+  top_statements?: import('./topStatements').TopStatementsSupport | null;
   /** It reports the progress of a running statement (the editor's clock: `query-engine-progress`). */
   statement_progress?: boolean;
   /** It records how long statements take (the estimate's fallback when DBine never ran one). */

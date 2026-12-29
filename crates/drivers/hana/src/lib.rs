@@ -565,6 +565,7 @@ impl Driver for HanaDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            top_statements: None,
             // M_INIFILE_CONTENTS and CONFIGURATION_PARAMETER_PROPERTIES
             // (see `settings`).
             server_settings: true,

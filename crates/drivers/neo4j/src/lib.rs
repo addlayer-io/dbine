@@ -392,6 +392,7 @@ impl Driver for GraphDriver {
             vectors: self.flavor != Flavor::Neptune,
             statement_progress: false,
             statement_stats: false,
+            top_statements: None,
             // SHOW SETTINGS, SHOW CONFIG, Neptune's /status (see `settings`).
             server_settings: true,
             billed_metadata: false,

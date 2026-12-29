@@ -17,6 +17,7 @@ pub mod ssh_profiles;
 pub mod state;
 pub mod statement_times;
 pub mod tasks;
+pub mod top_statements;
 
 pub use cache::ExplorerCache;
 pub use dbine_driver::{Error, Result};

@@ -591,6 +591,7 @@ impl Driver for MongoDriver {
             vectors: true,
             statement_progress: false,
             statement_stats: false,
+            top_statements: None,
             // buildInfo, getParameter, getCmdLineOpts, the profiler and the
             // cluster parameters (see `settings`).
             server_settings: true,

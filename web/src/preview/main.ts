@@ -80,6 +80,7 @@ import { compareMock } from './compare-samples';
 import { matchesLocal, type FilterState } from '../composables/gridFilter';
 import { sortRows, type SortKey } from '../composables/gridSort';
 import ExportDialog from '../components/ExportDialog.vue';
+import { sampleStatementPlan, sampleTopStatements } from './top-statements-samples';
 import { samplePlans, sampleResult, parallelFkSchema } from './samples';
 import DatabaseDiagram from '../components/DatabaseDiagram.vue';
 import ConnectionView from '../views/ConnectionView.vue';
@@ -749,7 +750,7 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
   conns.drivers = view === 'compare' ? sampleDrivers.map((d) => ({ ...d, supports_index_usage: true, supports_dependencies: true }))
     : view === 'query' ? sampleDrivers.map((d) => ({ ...d, supports_manual_transactions: true }))
       // The monitor's "Procesos" with ending and cancelling.
-      : view === 'monitor' ? sampleDrivers.map((d) => ({ ...d, capabilities: { ...d.capabilities, processes: true, kill_session: true, cancel_query: true } }))
+      : view === 'monitor' ? sampleDrivers.map((d) => ({ ...d, capabilities: { ...d.capabilities, processes: true, kill_session: true, cancel_query: true, top_statements: sampleTopStatements().support } }))
         : view === 'configcompare' ? sampleDrivers.map((d) => ({ ...d, supports_settings_script: true, capabilities: { ...d.capabilities, server_settings: true } }))
           : sampleDrivers;
   conns.list = [{
@@ -777,6 +778,8 @@ if (view === 'connection' || view === 'monitor' || view === 'profiler' || view =
         const r = configCompareMock(cmd, a);
         if (r !== undefined) return r;
       }
+      if (cmd === 'top_statements') return sampleTopStatements();
+      if (cmd === 'top_statement_plan') return sampleStatementPlan();
       // view=monitor: 30 sessions, so the list scrolls (the selected one's panel stays in view).
       if (cmd === 'monitor_processes') {
         return Array.from({ length: 30 }, (_, i) => ({

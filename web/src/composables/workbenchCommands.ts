@@ -208,7 +208,7 @@ function actions(layout: WorkbenchLayout): Action[] {
     onConnection('connection.disconnect', (cid) => {
       void confirmDisconnect(cid).then((ok) => { if (ok) return conns.disconnect(cid); });
     }, (_d, c) => !!conns.live[c.id]),
-    onConnection('connection.monitor', (cid) => tabs.openMonitor(cid), (d) => !!d.capabilities.monitor),
+    onConnection('connection.monitor', (cid) => tabs.openMonitor(cid), (d) => !!d.capabilities.monitor || !!d.capabilities.top_statements),
     onConnection('connection.compareConfig', (cid) => tabs.openConfigCompare(cid, ''), (d) => !!d.capabilities.server_settings),
     onConnection('connection.serverJobs', (cid) => useServerJobsStore().reveal(cid), (d) => !!d.capabilities.jobs),
     onConnection('connection.serverBackups', (cid) => tabs.openBackups(cid, ''), (d, c) => connected(c) && !!d.backup?.server_wide && hasDatabases(d)),
