@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-28",
-      "revision": "a84b695825fa",
+      "date": "2026-12-29",
+      "revision": "d44f3e4ba555",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
       "found": 4
     },
     {
       "source": "trivy",
-      "date": "2026-12-28",
-      "revision": "a84b695825fa",
+      "date": "2026-12-29",
+      "revision": "d44f3e4ba555",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-28",
+      "date": "2026-12-29",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",

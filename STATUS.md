@@ -2,7 +2,7 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-28._
+_Updated 2026-12-29._
 
 ## Open findings
 
@@ -28,10 +28,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-28 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-28 | every lockfile (Cargo, npm) at [`a84b69582`](https://github.com/addlayer-io/dbine/commit/a84b695825fa) | 4 open | — |
+| codeql | 2026-12-29 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-29 | every lockfile (Cargo, npm) at [`d44f3e4ba`](https://github.com/addlayer-io/dbine/commit/d44f3e4ba555) | 4 open | — |
 | scorecard | 2026-12-28 | repository settings and workflows at [`a84b69582`](https://github.com/addlayer-io/dbine/commit/a84b695825fa) | score 8/10 | — |
-| trivy | 2026-12-28 | whole repository at [`a84b69582`](https://github.com/addlayer-io/dbine/commit/a84b695825fa) | 0 open | — |
+| trivy | 2026-12-29 | whole repository at [`d44f3e4ba`](https://github.com/addlayer-io/dbine/commit/d44f3e4ba555) | 0 open | — |
 
 ## Not counted, and why
 
