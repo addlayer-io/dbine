@@ -12,6 +12,9 @@ use serde_json::{Map, Value};
 
 /// Runs read, the newest first.
 const RUNS: usize = 10_000;
+/// Characters read of a statement at most: a load's values can take
+/// megabytes.
+const MAX_TEXT: usize = 4_000;
 
 pub(crate) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -32,7 +35,7 @@ fn query(opts: &TopStatementsOptions) -> String {
         cond += &format!(" AND db = {}", lit(db));
     }
     format!(
-        "SELECT start_ts, query_time, rows_num, `sql`, db FROM log.taos_slow_sql_detail \
+        "SELECT start_ts, query_time, rows_num, SUBSTR(`sql`, 1, {MAX_TEXT}) AS `sql`, db FROM log.taos_slow_sql_detail \
          WHERE {cond} ORDER BY start_ts DESC LIMIT {RUNS}"
     )
 }
@@ -105,7 +108,9 @@ mod tests {
             "{q}"
         );
         assert!(!q.contains("'a'b'"), "{q}");
-        assert!(!query(&Default::default()).contains("db ="));
+        let all = query(&Default::default());
+        assert!(!all.contains("db ="));
+        assert!(all.contains("SUBSTR(`sql`, 1, 4000)") && all.ends_with("LIMIT 10000"));
     }
 
     #[test]

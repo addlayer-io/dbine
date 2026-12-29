@@ -17,6 +17,9 @@ use serde_json::{Map, Value};
 const OWN: &str = "/* dbine top statements */";
 /// Jobs read, the newest first.
 const JOBS: usize = 10_000;
+/// Characters read of a statement at most: a load's values can take
+/// megabytes.
+const MAX_TEXT: usize = 4_000;
 
 pub(crate) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -40,7 +43,7 @@ fn jobs_sql(table: &str, from: Option<i64>, to: Option<i64>) -> String {
         .unwrap_or_default();
     format!(
         "{OWN} SELECT job_id, queried_datasets, {context}, submitted_epoch_millis, final_state_epoch_millis, \
-                rows_returned, rows_scanned, execution_cpu_time_millis, query \
+                rows_returned, rows_scanned, execution_cpu_time_millis, SUBSTR(query, 1, {MAX_TEXT}) AS query \
          FROM {table} \
          WHERE status IN ('COMPLETED', 'FAILED', 'CANCELED', 'CANCELLED') AND query NOT LIKE '{OWN}%'{from}{to} \
          ORDER BY submitted_epoch_millis DESC LIMIT {JOBS}"
@@ -159,6 +162,7 @@ mod tests {
         let sql = jobs_sql("sys.jobs", Some(5), Some(9));
         assert!(sql.contains("submitted_epoch_millis >= 5 AND submitted_epoch_millis < 9"));
         assert!(sql.contains("'' AS context"));
+        assert!(sql.contains("SUBSTR(query, 1, 4000) AS query"));
         assert!(!jobs_sql("sys.jobs_recent", None, None).contains("millis >="));
     }
 

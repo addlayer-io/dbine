@@ -25,8 +25,9 @@ pub(crate) fn support(f: Flavor) -> Option<TopStatementsSupport> {
     })
 }
 
-/// The collector keeps fewer runs than these.
-const RETRIEVE: &str = "CALL db.stats.retrieve('QUERIES', {maxInvocations: 100000}) YIELD data RETURN data.query, data.invocations";
+/// The collector keeps fewer runs than these. The text is cut: a load's
+/// values can take megabytes.
+const RETRIEVE: &str = "CALL db.stats.retrieve('QUERIES', {maxInvocations: 100000}) YIELD data RETURN left(data.query, 4000), data.invocations";
 
 /// Cypher's strings and comments. `--` is a relationship here.
 fn dialect() -> ScriptDialect {
@@ -39,17 +40,21 @@ fn dialect() -> ScriptDialect {
 }
 
 /// The runs of a query the collector gave; `n` is its place in the reply.
-fn runs_of(n: usize, row: &[Value], database: &str) -> Vec<StatementRun> {
-    let Some(text) = row.first().and_then(Value::as_str) else {
-        return Vec::new();
-    };
-    if text.contains("db.stats.") {
-        return Vec::new();
-    }
-    let runs = row.get(1).and_then(Value::as_array);
-    runs.into_iter()
-        .flatten()
-        .filter_map(|r| {
+/// Made one at a time, so that its text isn't held once per run.
+fn runs_of<'a>(
+    n: usize,
+    row: &'a [Value],
+    database: &'a str,
+) -> impl Iterator<Item = StatementRun> + 'a {
+    row.first()
+        .and_then(Value::as_str)
+        .filter(|text| !text.contains("db.stats."))
+        .into_iter()
+        .flat_map(|text| {
+            let runs = row.get(1).and_then(Value::as_array);
+            runs.into_iter().flatten().map(move |r| (text, r))
+        })
+        .filter_map(move |(text, r)| {
             Some(StatementRun {
                 id: n.to_string(),
                 text: text.to_string(),
@@ -59,16 +64,6 @@ fn runs_of(n: usize, row: &[Value], database: &str) -> Vec<StatementRun> {
                 ..Default::default()
             })
         })
-        .collect()
-}
-
-async fn runs(s: &mut GraphSession, db: &str) -> Result<Vec<StatementRun>> {
-    let (_, rows) = s.query_on(RETRIEVE, Some(db)).await?;
-    Ok(rows
-        .iter()
-        .enumerate()
-        .flat_map(|(n, r)| runs_of(n, r, db))
-        .collect())
 }
 
 pub(crate) async fn read(
@@ -94,8 +89,8 @@ pub(crate) async fn read(
     let (mut all, mut idle, mut refused) = (Vec::new(), Vec::new(), Vec::new());
     let mut refusal = String::new();
     for db in dbs {
-        match runs(s, &db).await {
-            Ok(l) => all.extend(l),
+        match s.query_on(RETRIEVE, Some(&db)).await {
+            Ok((_, rows)) => all.push((db.clone(), rows)),
             Err(e) if e.is_query() => {
                 refusal = e.to_string();
                 refused.push(db);
@@ -112,12 +107,18 @@ pub(crate) async fn read(
             }
         }
     }
-    out.since = all.iter().filter_map(|r| r.started).min();
-    all.retain(|r| {
+    let runs = || {
+        all.iter().flat_map(|(db, rows)| {
+            let rows = rows.iter().enumerate();
+            rows.flat_map(move |(n, r)| runs_of(n, r, db))
+        })
+    };
+    out.since = runs().filter_map(|r| r.started).min();
+    let inside = runs().filter(|r| {
         let at = r.started.unwrap_or(0);
         opts.from.is_none_or(|f| at >= f) && opts.to.is_none_or(|t| at <= t)
     });
-    out.statements = top_of_runs(all, &dialect(), opts);
+    out.statements = top_of_runs(inside, &dialect(), opts);
     if !idle.is_empty() {
         out.notes.push(format!(
             "Neo4j no está registrando las consultas de {}: se activa con CALL db.stats.collect('QUERIES').",
@@ -141,7 +142,7 @@ pub(crate) async fn statement_plan(
     let gone = || Error::Query("Neo4j ya no guarda esa consulta con su plan".into());
     let db = which.database.as_deref().ok_or_else(gone)?;
     let q = "CALL db.stats.retrieve('QUERIES', {maxInvocations: 100000}) YIELD data \
-             RETURN data.query, data.invocations, data.queryExecutionPlan, data.estimatedRows";
+             RETURN left(data.query, 4000), data.invocations, data.queryExecutionPlan, data.estimatedRows";
     let (_, rows) = s.query_on(q, Some(db)).await?;
     let all = rows.iter().enumerate().flat_map(|(n, r)| runs_of(n, r, db));
     let run = last_run_of(which, all, &dialect()).ok_or_else(gone)?;
@@ -198,30 +199,31 @@ mod tests {
             t("MATCH (`it's` {k: 'ana'}) RETURN 1"),
             "MATCH (`it's` {k: ?}) RETURN ?"
         );
+        // Cut inside a string, as a long one is read.
+        assert_eq!(t("CREATE (a {k: \"it's sec"), "CREATE (a {k: ?");
+    }
+
+    #[test]
+    fn the_text_is_cut_by_the_server() {
+        assert!(RETRIEVE.contains("left(data.query, 4000)"));
     }
 
     #[test]
     fn each_invocation_is_a_run() {
         let run = |at: i64, us: i64| json!({ "startTimestampMillis": at, "elapsedExecutionTimeInUs": us });
         let row = |q: &str, l: Vec<Value>| vec![json!(q), json!(l)];
-        let mut all = runs_of(
-            0,
-            &row(
+        let rows = [
+            row(
                 "MATCH (n {k: 'ana'}) RETURN n",
                 vec![run(1, 2000), run(5, 4000)],
             ),
-            "neo4j",
-        );
-        all.extend(runs_of(
-            1,
-            &row("MATCH (n {k: 'eva'}) RETURN n", vec![run(9, 1000)]),
-            "neo4j",
-        ));
-        all.extend(runs_of(
-            2,
-            &row("CALL db.stats.status()", vec![run(9, 1000)]),
-            "neo4j",
-        ));
+            row("MATCH (n {k: 'eva'}) RETURN n", vec![run(9, 1000)]),
+            row("CALL db.stats.status()", vec![run(9, 1000)]),
+        ];
+        let all = rows
+            .iter()
+            .enumerate()
+            .flat_map(|(n, r)| runs_of(n, r, "neo4j"));
         let l = top_of_runs(all, &dialect(), &Default::default());
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].runs, l[0].total_ms, l[0].max_ms), (3, 7.0, Some(4.0)));

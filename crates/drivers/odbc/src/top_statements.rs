@@ -197,6 +197,8 @@ struct Log {
     /// When what's read twice fails: the same without what older versions
     /// lack.
     older: Option<String>,
+    /// The rows `older` is limited to, when they aren't those of `sql`.
+    older_max: Option<usize>,
     /// One timestamp: the oldest the engine keeps.
     since: Option<String>,
     /// One timestamp: when its counters started.
@@ -372,22 +374,29 @@ fn iris(src: &mut dyn Source) -> Result<Log> {
 fn nuodb() -> Log {
     Log {
         source: "SYSTEM.QUERYPERFORMANCEMETRICS",
-        sql: "SELECT STATEMENT AS TXT, \"COUNT\" AS RUNS, TOTALEXECTIME / 1000.0 AS MS, MAXEXECTIME / 1000.0 AS MAXMS
-  FROM SYSTEM.QUERYPERFORMANCEMETRICS"
-            .into(),
+        sql: format!(
+            "SELECT SUBSTR(STATEMENT, 1, {MAX_TEXT}) AS TXT, \"COUNT\" AS RUNS, TOTALEXECTIME / 1000.0 AS MS, MAXEXECTIME / 1000.0 AS MAXMS
+  FROM SYSTEM.QUERYPERFORMANCEMETRICS ORDER BY TOTALEXECTIME DESC LIMIT {MAX_ENTRIES}"
+        ),
         needs: "permiso para leer SYSTEM.QUERYPERFORMANCEMETRICS (NuoDB 4 o posterior)",
         note: Some("NuoDB vacía estas estadísticas al empezar cada hora."),
         ..Default::default()
     }
 }
 
+/// `STATEMENT` is a LONG, which no function takes: it's cut on arrival.
 fn maxdb() -> Log {
+    let sql = |rest: &str| {
+        format!(
+            "SELECT STATEMENT AS TXT, EXECUTECOUNT AS RUNS, EXECUTETIME / 1000 AS MS, MAXEXECUTETIME / 1000 AS MAXMS,
+       FETCHROWCOUNT AS NROWS, READROWCOUNT AS EXAMINED, VIRTUALREADCOUNT AS LREADS, PHYSICALREADCOUNT AS PREADS
+  FROM SYSINFO.COMMANDSTATISTICS WHERE INTERNAL = 'NO' AND EXECUTECOUNT > 0 {rest}"
+        )
+    };
     Log {
         source: "SYSINFO.COMMANDSTATISTICS",
-        sql: "SELECT STATEMENT AS TXT, EXECUTECOUNT AS RUNS, EXECUTETIME / 1000 AS MS, MAXEXECUTETIME / 1000 AS MAXMS,
-       FETCHROWCOUNT AS NROWS, READROWCOUNT AS EXAMINED, VIRTUALREADCOUNT AS LREADS, PHYSICALREADCOUNT AS PREADS
-  FROM SYSINFO.COMMANDSTATISTICS WHERE INTERNAL = 'NO' AND EXECUTECOUNT > 0"
-            .into(),
+        sql: sql(&format!("ORDER BY EXECUTETIME DESC LIMIT {MAX_ENTRIES}")),
+        older: Some(sql(&format!("AND ROWNO <= {MAX_ENTRIES}"))),
         needs: "un usuario administrador de la base y MaxDB 7.8 o posterior",
         empty: Some("La caché de comandos está vacía: hace falta SharedSQL = YES."),
         ..Default::default()
@@ -586,7 +595,7 @@ fn monetdb(w: &Period, clock: Clock) -> Log {
     Log {
         source: "sys.querylog_calls",
         sql: format!(
-            "SELECT q.query AS TXT, c.run / 1000.0 AS MS, c.tuples AS NROWS, c.\"start\" AS STARTED
+            "SELECT SUBSTRING(q.query, 1, {MAX_TEXT}) AS TXT, c.run / 1000.0 AS MS, c.tuples AS NROWS, c.\"start\" AS STARTED
   FROM sys.querylog_calls c JOIN sys.querylog_catalog q ON q.id = c.id
  WHERE c.run IS NOT NULL{t} ORDER BY c.run DESC LIMIT {MAX_RUNS}",
             t = w.filter("c.\"start\"", |t| format!("CAST('{}' AS TIMESTAMP)", clock.local(t))),
@@ -610,13 +619,19 @@ fn virtuoso(w: &Period, clock: Clock) -> Log {
             ));
         }
     }
-    Log {
-        source: "DB.DBA.SYS_QUERY_LOG",
-        sql: format!(
-            "SELECT TOP {MAX_RUNS} ql_plan_hash AS PLANID, ql_text AS TXT, ql_rt_msec AS MS, ql_rows_affected AS NROWS,
+    let sql = |max: usize, text: &str| {
+        format!(
+            "SELECT TOP {max} ql_plan_hash AS PLANID, {text} AS TXT, ql_rt_msec AS MS, ql_rows_affected AS NROWS,
        ql_rnd_rows + ql_seq_rows AS EXAMINED, ql_disk_reads AS PREADS, ql_start_dt AS STARTED
   FROM DB.DBA.SYS_QUERY_LOG WHERE ql_text IS NOT NULL{t} ORDER BY ql_rt_msec DESC"
-        ),
+        )
+    };
+    Log {
+        source: "DB.DBA.SYS_QUERY_LOG",
+        sql: sql(MAX_RUNS, &format!("SUBSTRING(ql_text, 1, {MAX_TEXT})")),
+        // Where the text is a LONG that can't be cut: fewer runs.
+        older: Some(sql(MAX_ENTRIES, "ql_text")),
+        older_max: Some(MAX_ENTRIES),
         runs: true,
         needs: "un usuario administrador (dba) y el registro de consultas activado (QueryLog en virtuoso.ini)",
         empty: Some("El registro de consultas no tiene nada de este período: se activa con QueryLog en virtuoso.ini."),
@@ -712,9 +727,15 @@ pub fn without_strings(text: &str, dialect: &ScriptDialect, double: bool) -> Str
 }
 
 fn entries(p: &Preset, dialect: &ScriptDialect, s: &Set, clock: Clock) -> Vec<Entry> {
-    let as_written = |t: String| match double_quotes_are_strings(p) {
-        true => without_strings(&t, dialect, true),
-        false => t,
+    let as_written = |mut t: String| {
+        // Not every engine can cut it in the query.
+        if let Some((end, _)) = t.char_indices().nth(MAX_TEXT) {
+            t.truncate(end);
+        }
+        match double_quotes_are_strings(p) {
+            true => without_strings(&t, dialect, true),
+            false => t,
+        }
     };
     (0..s.rows.len())
         .map(|r| {
@@ -807,10 +828,12 @@ fn collect_at(
         Err(e) => return Err(e),
     };
     out.source = log.source.into();
+    let mut max = MAX_RUNS;
     let mut read = src.query(&log.sql);
     if let (Err(e), Some(older)) = (&read, &log.older) {
         if e.is_query() {
             read = src.query(older);
+            max = log.older_max.unwrap_or(max);
         }
     }
     let set = match read {
@@ -824,12 +847,13 @@ fn collect_at(
         }
         Err(e) => return Err(e),
     };
-    let cut = log.runs && set.rows.len() >= MAX_RUNS;
+    let cut = log.runs && set.rows.len() >= max;
     let empty = set.rows.is_empty();
     out.statements = tally::top(entries(p, dialect, &set, clock), dialect, !cut, opts);
     if cut {
         out.notes.push(format!(
-            "El período tiene muchas ejecuciones: se cuentan las {MAX_RUNS} más largas."
+            "El período tiene muchas ejecuciones: se cuentan las {MAX_RUNS} más largas.",
+            MAX_RUNS = max
         ));
     }
     if empty {

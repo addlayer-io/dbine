@@ -16,7 +16,10 @@ use serde_json::Value;
 /// Runs read, in no order: sorting them takes the server memory for as many
 /// rows in each of the log's 32 buckets, more than it has. The buckets are a
 /// hash, so what a full read leaves out is spread over the period.
-const RUNS: usize = 50_000;
+const RUNS: usize = 20_000;
+/// Characters read of a statement at most: a load's values can take
+/// megabytes.
+const MAX_TEXT: usize = 4_000;
 
 pub(crate) const SUPPORT: TopStatementsSupport = TopStatementsSupport {
     window: true,
@@ -38,7 +41,7 @@ fn query(from: Option<i64>, to: Option<i64>, with_plan: bool) -> String {
         cond += &format!(" AND START_TIME < {t}");
     }
     format!(
-        "SELECT START_TIME, QUERY_ID, QUERY, WALL_CLOCK_TIME_MS, NO_OF_RESULTS_ITERATED, COUNT_ROWS_SCANNED \
+        "SELECT START_TIME, QUERY_ID, SUBSTR(QUERY, 1, {MAX_TEXT}), WALL_CLOCK_TIME_MS, NO_OF_RESULTS_ITERATED, COUNT_ROWS_SCANNED \
          FROM SYSTEM.LOG WHERE {cond} LIMIT {RUNS}"
     )
 }
@@ -145,7 +148,9 @@ mod tests {
     fn the_read_stays_in_the_period() {
         let q = query(Some(5), Some(9), true);
         assert!(q.contains("EXPLAIN_PLAN IS NOT NULL AND START_TIME >= 5 AND START_TIME < 9"));
-        assert!(!query(None, None, false).contains("START_TIME >"));
+        let all = query(None, None, false);
+        assert!(!all.contains("START_TIME >"));
+        assert!(all.contains("SUBSTR(QUERY, 1, 4000)") && all.ends_with("LIMIT 20000"));
     }
 
     #[test]

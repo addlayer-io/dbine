@@ -13,12 +13,17 @@ use crate::{CassandraSession, Flavor};
 use dbine_driver::sql::ScriptDialect;
 use dbine_driver::statement_runs::{top_of_runs, StatementRun};
 use dbine_driver::{Error, Result, TopStatements, TopStatementsOptions, TopStatementsSupport};
+use futures::StreamExt;
 use scylla::statement::{Consistency, Statement};
-use scylla::value::CqlValue;
+use scylla::value::{CqlValue, Row};
 
 /// In this module's own statement, to leave it out.
 const OWN: &str = "/* dbine top statements */";
 const MAX_RUNS: usize = 20_000;
+/// Characters kept of a statement at most. CQL can't cut a text, so the log
+/// is read by pages of a few and cut as they arrive.
+const MAX_TEXT: usize = 4_000;
+const PAGE: i32 = 200;
 
 pub(crate) fn support(f: Flavor) -> Option<TopStatementsSupport> {
     (f == Flavor::Scylla).then_some(TopStatementsSupport {
@@ -100,7 +105,8 @@ fn run_of(r: &Rec) -> Option<StatementRun> {
         _ => None,
     };
     Some(StatementRun {
-        text: without_uuids(&text),
+        // Before the cut, which could leave half of one.
+        text: without_uuids(&text).chars().take(MAX_TEXT).collect(),
         database: table
             .and_then(|t| Some(t.split_once('.')?.0.to_string()))
             .filter(|k| !k.is_empty()),
@@ -111,6 +117,27 @@ fn run_of(r: &Rec) -> Option<StatementRun> {
         ms: f(r, "duration")? / 1e3,
         ..Default::default()
     })
+}
+
+/// The log's runs, and how many rows it had.
+async fn runs(
+    s: &scylla::client::session::Session,
+    log: Statement,
+) -> std::result::Result<(Vec<StatementRun>, usize), String> {
+    let pager = s.query_iter(log, ()).await.map_err(|e| e.to_string())?;
+    let names: Vec<String> = pager
+        .column_specs()
+        .iter()
+        .map(|c| c.name().to_string())
+        .collect();
+    let mut rows = pager.rows_stream::<Row>().map_err(|e| e.to_string())?;
+    let (mut out, mut read) = (Vec::new(), 0);
+    while let Some(r) = rows.next().await {
+        let r = r.map_err(|e| e.to_string())?;
+        read += 1;
+        out.extend(run_of(&names.iter().cloned().zip(r.columns).collect()));
+    }
+    Ok((out, read))
 }
 
 pub(crate) async fn read(
@@ -132,8 +159,9 @@ pub(crate) async fn read(
     // `system_traces` has two copies: on one node the default level fails.
     let mut log = Statement::new(log_sql(opts));
     log.set_consistency(Consistency::One);
-    let rows = match query(&s.session, log).await {
-        Ok(rows) => rows,
+    log.set_page_size(PAGE);
+    let (mut runs, read) = match runs(&s.session, log).await {
+        Ok(r) => r,
         Err(e) => {
             // The error is only text: another read tells a lost connection.
             if query(&s.session, "SELECT key FROM system.local")
@@ -148,8 +176,7 @@ pub(crate) async fn read(
             return Ok(out);
         }
     };
-    let cut = rows.len() >= MAX_RUNS;
-    let mut runs: Vec<StatementRun> = rows.iter().filter_map(run_of).collect();
+    let cut = read >= MAX_RUNS;
     out.since = runs.iter().filter_map(|r| r.started).min();
     if let Some(db) = opts.database.as_deref().filter(|d| !d.is_empty()) {
         runs.retain(|r| r.database.as_deref() == Some(db));
@@ -210,6 +237,20 @@ mod tests {
             top(&["SELECT ñ FROM t // it's\n WHERE k = 'ana'"])[0].text,
             "SELECT ñ FROM t WHERE k = ?"
         );
+    }
+
+    #[test]
+    fn a_long_text_is_cut_and_shows_no_value() {
+        let id = "e50e8400-e29b-41d4-a716-446655440000";
+        let sql = |start: &str, tail: &str| {
+            format!("{start}{}{tail}", " ".repeat(MAX_TEXT - 4 - start.len()))
+        };
+        for tail in [id.to_string(), format!("'secreto{}'", "x".repeat(MAX_TEXT))] {
+            let l = top(&[&sql("SELECT a FROM ks.t WHERE id =", &tail)]);
+            assert_eq!(l[0].text, "SELECT a FROM ks.t WHERE id = ?");
+        }
+        let run = run_of(&rec(&"x".repeat(3 * MAX_TEXT))).unwrap();
+        assert_eq!(run.text.len(), MAX_TEXT);
     }
 
     #[test]

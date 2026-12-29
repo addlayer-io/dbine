@@ -332,3 +332,53 @@ fn no_text_keeps_a_value() {
         "<plan>\n  Read T, k = ?\n</plan>"
     );
 }
+
+#[test]
+fn a_long_text_is_cut_and_the_read_is_bounded() {
+    let long = format!("SELECT * FROM t WHERE a = 'secret{}'", "x".repeat(MAX_TEXT));
+    for (id, table, limit, cut) in [
+        (
+            "monetdb",
+            "querylog_calls",
+            "LIMIT 10000",
+            "SUBSTRING(q.query, 1, 20000)",
+        ),
+        (
+            "virtuoso",
+            "SYS_QUERY_LOG",
+            "TOP 10000",
+            "SUBSTRING(ql_text, 1, 20000)",
+        ),
+        (
+            "nuodb",
+            "QUERYPERFORMANCE",
+            "LIMIT 2000",
+            "SUBSTR(STATEMENT, 1, 20000)",
+        ),
+        ("maxdb", "COMMANDSTATISTICS", "LIMIT 2000", ""),
+    ] {
+        let set = Set::new(&["TXT", "MS"], vec![vec![Some(&long), Some("5")]]);
+        let mut src = Fake::new(vec![(table, Some(set))]);
+        let top = read(id, &mut src, &Default::default());
+        assert_eq!(
+            top.statements[0].text, "SELECT * FROM t WHERE a = ?",
+            "{id}"
+        );
+        let sql = src.seen.iter().find(|s| s.contains("TXT")).unwrap();
+        assert!(sql.contains(limit) && sql.contains(cut), "{sql}");
+    }
+}
+
+#[test]
+fn a_text_that_cant_be_cut_is_read_for_fewer_runs() {
+    let row = vec![Some("SELECT 1"), Some("5")];
+    let set = Set::new(&["TXT", "MS"], vec![row; MAX_ENTRIES]);
+    let mut src = Fake::new(vec![("TOP 2000 ", Some(set))]);
+    let top = read("virtuoso", &mut src, &Default::default());
+    assert_eq!(top.statements[0].runs, MAX_ENTRIES as u64);
+    assert!(
+        top.notes.iter().any(|n| n.contains(" 2000 ")),
+        "{:?}",
+        top.notes
+    );
+}
