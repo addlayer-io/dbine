@@ -28,7 +28,8 @@ Selecting a statement opens its detail:
 
 - Its full text, to copy or open in the query editor, and in the optimizer
   when the text has no parameter markers.
-  Values are replaced by the engine's markers or by `?`. SQL Server's own
+  Values are replaced by the engine's markers or by `?`, and so are the
+  passwords of statements such as `CREATE ROLE`. SQL Server's own
   sources and Oracle keep the text as it was sent, so there a statement
   written with values instead of parameters shows them.
 - Its waits, by category: CPU, disk, locks, memory, parallelism, network,
@@ -53,8 +54,9 @@ read, and a period is the difference between two snapshots.
   since the server started counting, and says so.
 - A period starts at the last snapshot taken before it, or at the oldest one
   there is. The view shows the date it really starts.
-- A snapshot holds ids and figures of up to 500 statements. It never holds
-  their text.
+- A snapshot holds ids and figures of up to 500 statements, with the name of
+  each one's database (and its collection in MongoDB). It never holds their
+  text.
 - DBine keeps every snapshot of the last two hours, one an hour up to a day,
   and one a day up to 30 days.
 - Snapshots are encrypted on your machine. Without a keychain to keep the key
@@ -114,11 +116,23 @@ filters.
 A plan "estimated now" is the one the server would choose today, not
 necessarily the one the statement ran with, and the view says so.
 
-Estimating another user's statement plans it on the server with your login.
-It is the same as asking for its plan in the editor, and it only happens when
-you ask. In the PostgreSQL and MySQL families it takes a single query or
-data-change statement, and PostgreSQL does it in a read-only transaction that
-is rolled back.
+Estimating another user's statement plans it on the server with your login,
+and it only happens when you ask. Someone else wrote that text, so DBine
+checks it first:
+
+- It has to be a single query or data-change statement. The server confirms
+  it where it can (PostgreSQL, MySQL). In the other engines, a statement with
+  a semicolon inside gets no plan.
+- PostgreSQL and MySQL run some functions while they plan. A statement that
+  would call another user's function gets no plan, and the message names the
+  function. That covers the functions the statement calls and those behind
+  its views, and in PostgreSQL also those behind its types, operators,
+  constraints and policies. Your own functions are fine, and so are a
+  superuser's in PostgreSQL.
+- PostgreSQL and MySQL do it in a read-only transaction that is rolled back.
+
+Opening the statement in the editor and asking for its plan there has none of
+these limits: you've seen what it does.
 
 - **PostgreSQL** needs `pg_stat_statements` in the statement's database too.
 - **MySQL**'s sample has the values of one real run. DBine uses it only to
@@ -264,7 +278,7 @@ The legacy-TLS driver for old SQL Server versions works as SQL Server.
   warehouse.
 - **Athena** reads at most the last 1,000 runs, and **Drill** the last 1,000
   profiles.
-- **Phoenix** samples when there are more than 50,000 queries.
+- **Phoenix** samples when there are more than 20,000 queries.
 - **Redis, Valkey, Dragonfly**: this view replaces the Monitor's "most used
   commands" table.
 
