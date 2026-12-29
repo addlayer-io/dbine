@@ -47,6 +47,7 @@ pub mod serde_static;
 pub mod settings;
 pub mod sort;
 pub mod sql;
+pub mod statement_runs;
 pub mod stats;
 pub mod syntax;
 pub mod top_statements;
