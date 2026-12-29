@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-29",
-      "revision": "ebac5915f64e",
+      "revision": "93d81c0a44ae",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 3
+      "found": 9
     },
     {
       "source": "trivy",
       "date": "2026-12-29",
-      "revision": "ebac5915f64e",
+      "revision": "93d81c0a44ae",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-29",
-      "revision": "ebac5915f64e",
+      "revision": "93d81c0a44ae",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 8.3
+      "score": 8.2
     }
   ],
   "findings": [
@@ -4626,6 +4626,78 @@
       "status": "open"
     },
     {
+      "id": "OSV-RUSTSEC-2026-0740-zbus-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0740",
+      "fixed_version": "5.19.2, 6.10.0",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0740-zbus-9761a8",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0740",
+      "fixed_version": "5.19.2, 6.10.0",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0740-zbus-c4afe4",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0740",
+      "fixed_version": "5.19.2, 6.10.0",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0741-zvariant-13ee4b",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
+      "component": "Cargo.lock",
+      "advisory": "RUSTSEC-2026-0741",
+      "fixed_version": "5.15.2",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0741-zvariant-9761a8",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
+      "component": "mobile/src-tauri/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0741",
+      "fixed_version": "5.15.2",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
+      "id": "OSV-RUSTSEC-2026-0741-zvariant-c4afe4",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
+      "component": "fuzz/Cargo.lock",
+      "advisory": "RUSTSEC-2026-0741",
+      "fixed_version": "5.15.2",
+      "found": "2026-12-29",
+      "status": "open"
+    },
+    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4663,7 +4735,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/1 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4685,7 +4757,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 8/10 — 2 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 7/10 — 3 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-12-22",
