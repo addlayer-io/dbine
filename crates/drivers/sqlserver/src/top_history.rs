@@ -275,7 +275,14 @@ pub(crate) async fn babelfish(
         let Some(id) = text(r, 0) else { continue };
         out.statements.push(TopStatement {
             id,
-            text: text(r, 7).unwrap_or_default().trim().to_string(),
+            // It replaces the values itself, but not those of a CREATE LOGIN.
+            text: without_values(
+                &text(r, 7).unwrap_or_default(),
+                &ScriptDialect {
+                    dollar_quotes: true,
+                    ..ScriptDialect::tsql()
+                },
+            ),
             runs: count(r, 1),
             total_ms: f(r, 2).unwrap_or(0.0),
             max_ms: f(r, 3),

@@ -5,18 +5,24 @@ use super::{name_tokens, ScriptDialect, TokenKind};
 
 /// `sql` with each string and number as `?`, a list of them as one, the
 /// comments out and the spaces collapsed. Two runs that only differ in their
-/// values give the same text.
+/// values give the same text. A parameter (`$1`) stays where the dialect has
+/// them, and a password goes even where the engine takes it as a name.
 pub fn without_values(sql: &str, dialect: &ScriptDialect) -> String {
     let mut out = String::with_capacity(sql.len().min(4096));
     let mut end = 0;
+    let (mut before_last, mut last) = ("", "");
     for t in name_tokens(sql, dialect) {
         let raw = &sql[t.start..t.end];
         let value = match t.kind {
             TokenKind::String => true,
             // A number is a word that starts with a digit.
-            TokenKind::Name => raw.starts_with(|c: char| c.is_ascii_digit()),
+            TokenKind::Name if raw.starts_with(|c: char| c.is_ascii_digit()) => {
+                !(dialect.dollar_quotes && last == "$" && t.start == end)
+            }
+            TokenKind::Name => is_money(raw, dialect) || is_password(before_last, last, raw),
             TokenKind::Punct => false,
         };
+        (before_last, last) = (last, raw);
         let gap = t.start > end && !out.is_empty();
         end = t.end;
         if !value {
@@ -49,6 +55,24 @@ pub fn without_values(sql: &str, dialect: &ScriptDialect) -> String {
         }
     }
     out
+}
+
+/// Transact-SQL's `$5`.
+fn is_money(raw: &str, dialect: &ScriptDialect) -> bool {
+    dialect.bracket_idents
+        && !dialect.dollar_quotes
+        && raw
+            .strip_prefix('$')
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// Whether a name is the password of the statement: `IDENTIFIED BY secret`,
+/// `PASSWORD "secret"`, `PASSWORD = "secret"`.
+fn is_password(before_last: &str, last: &str, raw: &str) -> bool {
+    let is = |t: &str, word: &str| t.eq_ignore_ascii_case(word);
+    (is(before_last, "IDENTIFIED") && is(last, "BY"))
+        || (raw.starts_with(['"', '`'])
+            && (is(last, "PASSWORD") || (last == "=" && is(before_last, "PASSWORD"))))
 }
 
 #[cfg(test)]
@@ -99,6 +123,36 @@ mod tests {
                 &ScriptDialect::tsql()
             ),
             "SELECT [o'c 1] FROM t2 WHERE n = N? AND x > ? AND y = @p1"
+        );
+    }
+
+    #[test]
+    fn parameters_stay_and_passwords_go() {
+        let pg = |sql| without_values(sql, &ScriptDialect::postgres());
+        assert_eq!(
+            pg("SELECT a FROM t WHERE b = $1 AND c = $12 LIMIT 5"),
+            "SELECT a FROM t WHERE b = $1 AND c = $12 LIMIT ?"
+        );
+        assert_eq!(
+            pg("CREATE ROLE ana PASSWORD 'secret'"),
+            "CREATE ROLE ana PASSWORD ?"
+        );
+        assert_eq!(
+            generic("CREATE USER ana IDENTIFIED BY secret QUOTA 5 ON users"),
+            "CREATE USER ana IDENTIFIED BY ? QUOTA ? ON users"
+        );
+        assert_eq!(
+            generic("ALTER USER ana identified by \"secret\""),
+            "ALTER USER ana identified by ?"
+        );
+        assert_eq!(
+            generic("ALTER USER ana WITH (PASSWORD = \"secret\")"),
+            "ALTER USER ana WITH (PASSWORD = ?)"
+        );
+        // Money, not a parameter.
+        assert_eq!(
+            without_values("SELECT $5.20, a FROM t", &ScriptDialect::tsql()),
+            "SELECT ?, a FROM t"
         );
     }
 
