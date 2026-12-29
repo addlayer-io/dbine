@@ -15,6 +15,7 @@ use crate::value;
 use crate::Flavor;
 use dbine_driver::monitor::{Metric, MetricUnit, MonitorSnapshot, MonitorTable};
 use scylla::client::session::Session;
+use scylla::statement::Statement;
 use scylla::value::{CqlValue, Row};
 use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, HashMap};
@@ -24,7 +25,10 @@ const MAX_ROWS: usize = 200;
 
 pub(crate) type Rec = HashMap<String, Option<CqlValue>>;
 
-pub(crate) async fn query(s: &Session, cql: &str) -> std::result::Result<Vec<Rec>, String> {
+pub(crate) async fn query(
+    s: &Session,
+    cql: impl Into<Statement>,
+) -> std::result::Result<Vec<Rec>, String> {
     let res = s.query_unpaged(cql, ()).await.map_err(|e| e.to_string())?;
     let rows = res.into_rows_result().map_err(|e| e.to_string())?;
     let names: Vec<String> = rows
@@ -252,7 +256,7 @@ async fn cassandra(session: &Session, local: &Rec, snap: &mut MonitorSnapshot) {
         .source(source),
     );
     let lat = |t: &'static str| async move {
-        query(session, &format!("SELECT * FROM system_views.{t}"))
+        query(session, format!("SELECT * FROM system_views.{t}"))
             .await
             .unwrap_or_default()
     };

@@ -27,6 +27,7 @@ mod settings;
 mod stats;
 mod steps;
 mod sync;
+mod top_statements;
 mod transfer;
 mod value;
 
@@ -255,15 +256,7 @@ impl Driver for CassandraDriver {
     /// read CQL with the generic lexer. Statements are cut by
     /// [`Driver::split_script`], as cqlsh does.
     fn script_dialect(&self) -> dbine_driver::ScriptDialect {
-        dbine_driver::ScriptDialect {
-            dollar_quotes: true,
-            // `$$` only: CQL has no `$tag$`.
-            plain_dollar_quotes: true,
-            backtick_idents: false,
-            compound_blocks: false,
-            slash_comments: true,
-            ..dbine_driver::ScriptDialect::generic()
-        }
+        dialect()
     }
 
     /// As cqlsh and `execute` read it (see `cql::script`): a statement ends
@@ -308,6 +301,7 @@ impl Driver for CassandraDriver {
     /// Keyspaces are created and dropped; CQL has no foreign keys.
     fn capabilities(&self) -> Capabilities {
         Capabilities {
+            top_statements: top_statements::support(self.flavor),
             create_database: true,
             drop_database: true,
             foreign_keys: false,
@@ -908,6 +902,19 @@ fn is_system_keyspace(name: &str) -> bool {
     name == "system"
         || name.starts_with("system_")
         || matches!(name, "data_endpoint_auth" | "datastax_sla")
+}
+
+/// CQL's script dialect (see `Driver::script_dialect`).
+fn dialect() -> dbine_driver::ScriptDialect {
+    dbine_driver::ScriptDialect {
+        dollar_quotes: true,
+        // `$$` only: CQL has no `$tag$`.
+        plain_dollar_quotes: true,
+        backtick_idents: false,
+        compound_blocks: false,
+        slash_comments: true,
+        ..dbine_driver::ScriptDialect::generic()
+    }
 }
 
 fn text(row: &Row, i: usize) -> String {
@@ -2078,6 +2085,13 @@ impl DbSession for CassandraSession {
 
     async fn processes(&mut self) -> Result<Vec<dbine_driver::ServerProcess>> {
         processes::processes(&self.session, self.flavor, &self.client_id).await
+    }
+
+    async fn top_statements(
+        &mut self,
+        opts: &dbine_driver::TopStatementsOptions,
+    ) -> Result<dbine_driver::TopStatements> {
+        top_statements::read(self, &dialect(), opts).await
     }
 
     async fn profiler_start(
