@@ -51,4 +51,8 @@ async fn emulator() {
         s.cancel_query("../projects").await.is_err(),
         "the id is validated"
     );
+
+    // "Consultas costosas": a note says the emulator has no history.
+    let top = s.top_statements(&Default::default()).await.unwrap();
+    assert!(top.statements.is_empty() && !top.notes.is_empty());
 }
