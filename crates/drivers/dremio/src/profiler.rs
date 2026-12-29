@@ -177,7 +177,7 @@ fn jobs(rows: &[Map<String, Value>], state: &mut State) -> Vec<ProfiledStatement
 }
 
 /// The container of a job's context (`[space, folder]` → `space`).
-fn first_level(context: &str) -> Option<String> {
+pub(crate) fn first_level(context: &str) -> Option<String> {
     let c = context.trim().trim_start_matches('[').trim_end_matches(']');
     c.split(',')
         .next()
@@ -187,7 +187,7 @@ fn first_level(context: &str) -> Option<String> {
 
 /// Whether a job runs in `db`'s container (its context) or reads one of
 /// its datasets (`[db.t, other.u]`).
-fn in_database(db: &str, context: &str, datasets: &str) -> bool {
+pub(crate) fn in_database(db: &str, context: &str, datasets: &str) -> bool {
     if db.is_empty() {
         return true;
     }

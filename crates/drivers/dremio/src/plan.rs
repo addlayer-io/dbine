@@ -232,6 +232,19 @@ fn op_stats(profile: &Value) -> HashMap<(i64, i64), OpStats> {
     out
 }
 
+/// The physical plan's text in a job's profile.
+pub fn physical_text(profile: &Value) -> Option<String> {
+    profile
+        .get("planPhases")?
+        .as_array()?
+        .iter()
+        .find(|ph| {
+            ph.get("phaseName").and_then(Value::as_str) == Some("Final Physical Transformation")
+        })?
+        .get("plan")
+        .map(crate::text)
+}
+
 /// The plan with the profile's actual figures.
 pub fn actual(stmt: &str, text: &str, profile: &Value) -> Plan {
     let (mut root, ids) = tree(text);
