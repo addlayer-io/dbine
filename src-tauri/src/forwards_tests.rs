@@ -1044,6 +1044,34 @@ mod leftovers {
             false
         }
 
+        /// The start time doesn't depend on the clock or the time zone: one
+        /// that moved made DBine take a running owner for a crashed one.
+        #[test]
+        fn a_start_time_outlives_a_clock_change() {
+            let mut child = spawn(&["300"]);
+            let started = registry::proc_info(child.id()).unwrap().started;
+            child.kill().unwrap();
+            child.wait().unwrap();
+            if cfg!(target_os = "linux") {
+                let (boot, ticks) = started.split_once(':').unwrap();
+                assert_eq!(boot.len(), 36, "{started}");
+                assert!(ticks.parse::<u64>().unwrap() > 0, "{started}");
+            } else {
+                let at = chrono::NaiveDateTime::parse_from_str(&started, "%a %b %e %H:%M:%S %Y")
+                    .unwrap();
+                let off = (chrono::Utc::now().naive_utc() - at).num_seconds().abs();
+                assert!(off < 60, "not in UTC: {started}");
+            }
+        }
+
+        #[test]
+        fn the_start_is_read_past_any_program_name() {
+            let stat = "42 (a) b (c) S 1 42 42 0 -1 4194304 1 2 3 4 5 6 7 8 20 0 1 0 987654 9 10";
+            assert_eq!(registry::start_ticks(stat), Some(987654));
+            assert_eq!(registry::start_ticks("42 (sleep) S 1"), None);
+            assert_eq!(registry::start_ticks(""), None);
+        }
+
         #[test]
         fn a_live_leftover_is_stopped() {
             let d = dir("live");
