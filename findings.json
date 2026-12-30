@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-30",
-      "revision": "ea3393d2ae9a",
+      "revision": "abf21f2c1f21",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 7
+      "found": 0
     },
     {
       "source": "trivy",
       "date": "2026-12-30",
-      "revision": "ea3393d2ae9a",
+      "revision": "abf21f2c1f21",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -37,7 +37,7 @@
     {
       "source": "scorecard",
       "date": "2026-12-30",
-      "revision": "52a06469d8c6",
+      "revision": "ea3393d2ae9a",
       "kind": "full",
       "scope": "repository settings and workflows",
       "score": 8.2
@@ -4566,18 +4566,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-p9q2-3w37-w9wr-minimatch-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "minimatch 11.0.10: minimatch: Superlinear Compile-Time CPU DoS in mergeRows via Repeated #mergeKeys Recomputation",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-p9q2-3w37-w9wr",
-      "fixed_version": "11.0.25",
-      "found": "2026-12-30",
-      "status": "open"
-    },
-    {
       "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -4600,78 +4588,6 @@
       "fixed_version": "0.37.2",
       "found": "2026-12-24",
       "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0740-zbus-13ee4b",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0740",
-      "fixed_version": "5.19.2, 6.10.0",
-      "found": "2026-12-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0740-zbus-9761a8",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory",
-      "component": "mobile/src-tauri/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0740",
-      "fixed_version": "5.19.2, 6.10.0",
-      "found": "2026-12-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0740-zbus-c4afe4",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory",
-      "component": "fuzz/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0740",
-      "fixed_version": "5.19.2, 6.10.0",
-      "found": "2026-12-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0741-zvariant-13ee4b",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0741",
-      "fixed_version": "5.15.2",
-      "found": "2026-12-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0741-zvariant-9761a8",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
-      "component": "mobile/src-tauri/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0741",
-      "fixed_version": "5.15.2",
-      "found": "2026-12-29",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0741-zvariant-c4afe4",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "zvariant 5.15.0: Untrusted data can use up memory or cause a panic",
-      "component": "fuzz/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0741",
-      "fixed_version": "5.15.2",
-      "found": "2026-12-29",
-      "status": "open"
     },
     {
       "id": "SC-Binary-Artifacts",
@@ -4711,7 +4627,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/4 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
