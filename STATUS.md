@@ -9,7 +9,7 @@ _Updated 2026-12-30._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 6 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 7 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -18,6 +18,7 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
+| OSV-GHSA-p9q2-3w37-w9wr-minimatch-3ebf69 | MEDIUM | osv | minimatch 11.0.10: minimatch: Superlinear Compile-Time CPU DoS in mergeRows via Repeated #mergeKeys Recomputation | `web/package-lock.json` | upgrade to 11.0.25 |
 | OSV-RUSTSEC-2026-0740-zbus-13ee4b | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
 | OSV-RUSTSEC-2026-0740-zbus-9761a8 | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `mobile/src-tauri/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
 | OSV-RUSTSEC-2026-0740-zbus-c4afe4 | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `fuzz/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
@@ -31,9 +32,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-30 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-30 | every lockfile (Cargo, npm) at [`13504d602`](https://github.com/addlayer-io/dbine/commit/13504d6020ea) | 6 open | — |
-| scorecard | 2026-12-29 | repository settings and workflows at [`93d81c0a4`](https://github.com/addlayer-io/dbine/commit/93d81c0a44ae) | score 8.2/10 | — |
-| trivy | 2026-12-30 | whole repository at [`13504d602`](https://github.com/addlayer-io/dbine/commit/13504d6020ea) | 0 open | — |
+| osv | 2026-12-30 | every lockfile (Cargo, npm) at [`52a06469d`](https://github.com/addlayer-io/dbine/commit/52a06469d8c6) | 7 open | — |
+| scorecard | 2026-12-30 | repository settings and workflows at [`13504d602`](https://github.com/addlayer-io/dbine/commit/13504d6020ea) | score 8.3/10 | — |
+| trivy | 2026-12-30 | whole repository at [`52a06469d`](https://github.com/addlayer-io/dbine/commit/52a06469d8c6) | 0 open | — |
 
 ## Not counted, and why
 
@@ -416,13 +417,13 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **8.2/10** (2026-12-29). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **8.3/10** (2026-12-30). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
-| Vulnerabilities: 7/10 — 3 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Vulnerabilities: 8/10 — 2 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |

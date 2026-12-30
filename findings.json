@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-30",
-      "revision": "13504d6020ea",
+      "revision": "52a06469d8c6",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 6
+      "found": 7
     },
     {
       "source": "trivy",
       "date": "2026-12-30",
-      "revision": "13504d6020ea",
+      "revision": "52a06469d8c6",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -36,11 +36,11 @@
     },
     {
       "source": "scorecard",
-      "date": "2026-12-29",
-      "revision": "93d81c0a44ae",
+      "date": "2026-12-30",
+      "revision": "13504d6020ea",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 8.2
+      "score": 8.3
     }
   ],
   "findings": [
@@ -4566,6 +4566,18 @@
       "by": "mpanichella"
     },
     {
+      "id": "OSV-GHSA-p9q2-3w37-w9wr-minimatch-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "minimatch 11.0.10: minimatch: Superlinear Compile-Time CPU DoS in mergeRows via Repeated #mergeKeys Recomputation",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-p9q2-3w37-w9wr",
+      "fixed_version": "11.0.25",
+      "found": "2026-12-30",
+      "status": "open"
+    },
+    {
       "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -4699,7 +4711,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/2 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/3 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4721,7 +4733,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 7/10 — 3 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 8/10 — 2 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-12-22",
