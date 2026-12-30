@@ -9,6 +9,7 @@
 ### Fixes
 
 - **PostgreSQL:** DBine's own metadata reads never call a function another user creates with the name of one of PostgreSQL's while the read is going on.
+- **AWS SSM and Kubernetes port forwards:** after a clock adjustment or a time zone change, DBine no longer mistakes the forwards of another running DBine for leftovers and closes them, nor leaves running the ones a crash left behind.
 
 ## [1.11.0] - 2026-12-25
 

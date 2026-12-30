@@ -37,8 +37,9 @@ pub struct Entry {
     pub pid: u32,
     /// Its process group (the PID: it leads its own); 0 on Windows.
     pub pgid: i64,
-    /// When it started, as the system says it (`ps`'s `lstart`, or the
-    /// creation date on Windows).
+    /// When it started, in a form that a clock or time zone change doesn't
+    /// alter: the boot and the ticks since it on Linux, `ps`'s `lstart` in
+    /// UTC on macOS, the creation date in UTC on Windows.
     pub started: String,
     pub program: String,
     pub args: Vec<String>,
@@ -63,8 +64,10 @@ pub fn proc_info(pid: u32) -> Option<Proc> {
             .unwrap_or("ps");
         let out = std::process::Command::new(program)
             .args(["-ww", "-o", &format!("{field}="), "-p", &pid.to_string()])
-            // `lstart` in one format whatever the user's locale.
+            // `lstart` in one format whatever the user's locale and time
+            // zone (they may change while DBine runs).
             .env("LC_ALL", "C")
+            .env("TZ", "UTC0")
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .output()
@@ -78,6 +81,9 @@ pub fn proc_info(pid: u32) -> Option<Proc> {
     if pid == 0 {
         return None;
     }
+    #[cfg(target_os = "linux")]
+    let started = linux_started(pid)?;
+    #[cfg(not(target_os = "linux"))]
     let started = ps(pid, "lstart")?;
     let pgid = ps(pid, "pgid")?.parse().ok()?;
     let command = ps(pid, "args").unwrap_or_default();
@@ -86,6 +92,25 @@ pub fn proc_info(pid: u32) -> Option<Proc> {
         command,
         pgid,
     })
+}
+
+/// When `pid` started: the boot's id and the clock ticks since that boot.
+/// Not `ps`'s `lstart`: it adds the boot's time of day, which moves when the
+/// system's clock is adjusted, so one process may show two start times.
+#[cfg(target_os = "linux")]
+fn linux_started(pid: u32) -> Option<String> {
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").ok()?;
+    let stat = std::fs::read(format!("/proc/{pid}/stat")).ok()?;
+    let ticks = start_ticks(&String::from_utf8_lossy(&stat))?;
+    Some(format!("{}:{ticks}", boot.trim()))
+}
+
+/// `starttime` (field 22) of a `/proc/<pid>/stat` line. The program's name
+/// (field 2) may hold spaces and parentheses: count from its last `)`.
+#[cfg(any(target_os = "linux", test))]
+pub fn start_ticks(stat: &str) -> Option<u64> {
+    let (_, rest) = stat.rsplit_once(')')?;
+    rest.split_whitespace().nth(19)?.parse().ok()
 }
 
 #[cfg(windows)]
