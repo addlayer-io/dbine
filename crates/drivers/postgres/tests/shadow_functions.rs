@@ -196,7 +196,7 @@ impl BatchSink for Discard {
     }
 }
 
-async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) {
+async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) -> Vec<String> {
     let database = cfg.database.as_str();
     let d = driver();
     let scan = DependencyScan::new(d.info(), d.script_dialect(), d.capabilities().foreign_keys);
@@ -403,7 +403,79 @@ async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) {
         );
     }
     drop(other);
-    assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
+    bad
+}
+
+/// The reads and writes of the user's data, which only the search before
+/// them protects (`shield.rs`).
+const OF_DATA: &[&str] = &[
+    "key_range",
+    "lookup_rows",
+    "read_batches",
+    "delta_",
+    "bulk_load",
+    "write_rows",
+    "copy_native",
+    "clone_script",
+    "profiler_start",
+    "profiler_stop",
+];
+
+/// A look-alike made once a read has begun: the search didn't see it. Here
+/// it doesn't because they belong to the session's own user, which it
+/// trusts, so every query of the reads meets them.
+#[tokio::test]
+#[ignore]
+async fn a_look_alike_the_search_missed_never_runs_in_a_metadata_read() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    let db = format!("dbine_late_{}", std::process::id());
+    run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+    let result = AssertUnwindSafe(async {
+        let mut cfg = config(&url);
+        cfg.database = db.clone();
+        let mut s = d.connect(&cfg, None).await.unwrap();
+        run(&mut s, OBJECTS).await;
+        run(&mut s, TYPED).await;
+        for statement in split(PLANTED).chain(split(PLANTED_MORE)) {
+            run(&mut s, &statement).await;
+        }
+        hits(&mut s).await;
+        let mut bad = sweep(&mut s, &cfg).await;
+        bad.retain(|b| !OF_DATA.iter().any(|d| b.starts_with(d)));
+        assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
+        // And everything reads with the session's own path.
+        normal(&mut s).await;
+        // In the user's transaction, their settings stay as they were.
+        run(
+            &mut s,
+            "BEGIN; SET LOCAL search_path TO public; SET LOCAL cursor_tuple_fraction TO 0.5",
+        )
+        .await;
+        s.list_objects().await.unwrap();
+        let now = run(
+            &mut s,
+            "SELECT pg_catalog.current_setting('search_path'), pg_catalog.current_setting('cursor_tuple_fraction')",
+        )
+        .await;
+        let row = &now.results[0].rows[0];
+        assert_eq!((row[0].as_str(), row[1].as_str()), (Some("public"), Some("0.5")));
+        run(&mut s, "ROLLBACK").await;
+        drop(s);
+    })
+    .catch_unwind()
+    .await;
+    run(
+        &mut admin,
+        &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+    )
+    .await;
+    if let Err(e) = result {
+        std::panic::resume_unwind(e);
+    }
 }
 
 #[tokio::test]
@@ -441,7 +513,8 @@ async fn no_metadata_read_runs_another_users_code() {
             run(&mut s, "RESET ROLE").await;
         }
         hits(&mut s).await;
-        sweep(&mut s, &cfg).await;
+        let bad = sweep(&mut s, &cfg).await;
+        assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
         protected(&mut s).await;
         drop(s);
     })
