@@ -2,14 +2,14 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-29._
+_Updated 2026-12-30._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 9 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 6 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -18,12 +18,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
-| OSV-RUSTSEC-2026-0724-zbus-13ee4b | MEDIUM | osv | zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus | `Cargo.lock` | upgrade to 5.19.1, 6.9.0 |
-| OSV-RUSTSEC-2026-0724-zbus-9761a8 | MEDIUM | osv | zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus | `mobile/src-tauri/Cargo.lock` | upgrade to 5.19.1, 6.9.0 |
-| OSV-RUSTSEC-2026-0724-zbus-c4afe4 | MEDIUM | osv | zbus 5.19.0: A message with an unknown header field can cut a program off from D-Bus | `fuzz/Cargo.lock` | upgrade to 5.19.1, 6.9.0 |
-| OSV-RUSTSEC-2026-0740-zbus-13ee4b | MEDIUM | osv | zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory | `Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
-| OSV-RUSTSEC-2026-0740-zbus-9761a8 | MEDIUM | osv | zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory | `mobile/src-tauri/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
-| OSV-RUSTSEC-2026-0740-zbus-c4afe4 | MEDIUM | osv | zbus 5.19.0: One message can cut a program off from D-Bus or use up its memory | `fuzz/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
+| OSV-RUSTSEC-2026-0740-zbus-13ee4b | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
+| OSV-RUSTSEC-2026-0740-zbus-9761a8 | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `mobile/src-tauri/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
+| OSV-RUSTSEC-2026-0740-zbus-c4afe4 | MEDIUM | osv | zbus 5.19.1: One message can cut a program off from D-Bus or use up its memory | `fuzz/Cargo.lock` | upgrade to 5.19.2, 6.10.0 |
 | OSV-RUSTSEC-2026-0741-zvariant-13ee4b | MEDIUM | osv | zvariant 5.15.0: Untrusted data can use up memory or cause a panic | `Cargo.lock` | upgrade to 5.15.2 |
 | OSV-RUSTSEC-2026-0741-zvariant-9761a8 | MEDIUM | osv | zvariant 5.15.0: Untrusted data can use up memory or cause a panic | `mobile/src-tauri/Cargo.lock` | upgrade to 5.15.2 |
 | OSV-RUSTSEC-2026-0741-zvariant-c4afe4 | MEDIUM | osv | zvariant 5.15.0: Untrusted data can use up memory or cause a panic | `fuzz/Cargo.lock` | upgrade to 5.15.2 |
@@ -33,10 +30,10 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-29 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-29 | every lockfile (Cargo, npm) at [`93d81c0a4`](https://github.com/addlayer-io/dbine/commit/93d81c0a44ae) | 9 open | — |
+| codeql | 2026-12-30 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-30 | every lockfile (Cargo, npm) at [`13504d602`](https://github.com/addlayer-io/dbine/commit/13504d6020ea) | 6 open | — |
 | scorecard | 2026-12-29 | repository settings and workflows at [`93d81c0a4`](https://github.com/addlayer-io/dbine/commit/93d81c0a44ae) | score 8.2/10 | — |
-| trivy | 2026-12-29 | whole repository at [`93d81c0a4`](https://github.com/addlayer-io/dbine/commit/93d81c0a44ae) | 0 open | — |
+| trivy | 2026-12-30 | whole repository at [`13504d602`](https://github.com/addlayer-io/dbine/commit/13504d6020ea) | 0 open | — |
 
 ## Not counted, and why
 
