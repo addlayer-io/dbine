@@ -16,21 +16,61 @@
 //! it alone: with none found, each of its queries opens a cursor with the
 //! path pinned, which is when the server picks every function and operator,
 //! and fetches it with the session's own, which is how types and definitions
-//! are written ([`guarded`]). What reads or writes the user's data (copies,
-//! compares, clones, writes, jobs run) still trusts the search: a cursor would take
-//! the server's parallel plans away, and a table's triggers may need the
-//! session's path.
+//! are written ([`guarded`]).
+//!
+//! What reads or writes the user's data (copies, compares, a notebook's
+//! writes) can't go in a cursor: it would take the server's parallel plans
+//! away, and a table's triggers may need the session's path. Its statements
+//! name every function, operator and type with its schema instead ([`Sys`]),
+//! so there's nothing on the path to stand in for. DBine's actions on jobs,
+//! databases, sessions and the profiler run nothing of the user's: always
+//! with the path pinned ([`PgSession::action_risk`]).
 
 use crate::catalog::lit;
 use crate::references::trusts_catalog;
 use crate::session::PgSession;
-use crate::Variant;
+use crate::{err, Variant};
+use dbine_driver::params::{BoundPart, BoundStatement};
 use dbine_driver::{ObjectRef, Result};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 /// How many look-alikes are named to the user.
 const NAMED: usize = 5;
+
+/// How a statement of DBine's own names PostgreSQL's functions, operators
+/// and types: with their schema, whatever the session's path says. Plain
+/// on the variants that don't keep PostgreSQL's catalog, which may not read
+/// them that way.
+#[derive(Clone, Copy)]
+pub(crate) struct Sys(bool);
+
+impl Sys {
+    pub(crate) const PG: Sys = Sys(true);
+
+    pub(crate) fn of(v: Variant) -> Sys {
+        Sys(trusts_catalog(v))
+    }
+
+    /// The operator `o`. As `OPERATOR(…)` it binds tighter than a comparison
+    /// and looser than arithmetic, whichever it is: always in parentheses.
+    pub(crate) fn op(self, o: &str) -> String {
+        if self.0 {
+            format!("OPERATOR(pg_catalog.{o})")
+        } else {
+            o.to_string()
+        }
+    }
+
+    /// The function, type or relation `name`.
+    pub(crate) fn n(self, name: &str) -> String {
+        if self.0 {
+            format!("pg_catalog.{name}")
+        } else {
+            name.to_string()
+        }
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct Shield {
@@ -147,6 +187,23 @@ fn look_alikes_sql(schemas: &str) -> String {
     )
 }
 
+/// A row lookup with its `ILIKE` as the operator it stands for, PostgreSQL's
+/// own.
+pub(crate) fn own_contains(v: Variant, mut statement: BoundStatement) -> BoundStatement {
+    if trusts_catalog(v) {
+        for part in &mut statement.parts {
+            if let BoundPart::Text(t) = part {
+                if let Some(before) = t.strip_suffix(" ILIKE ") {
+                    *t = format!("{before} OPERATOR(pg_catalog.~~*) pg_catalog.like_escape(");
+                } else if t == " ESCAPE '!'" {
+                    *t = ", '!')".into();
+                }
+            }
+        }
+    }
+    statement
+}
+
 impl PgSession {
     /// The look-alikes on the session's path. A search that fails counts as
     /// finding some: the read then runs protected.
@@ -200,27 +257,147 @@ impl PgSession {
         Ok(!self.shield.found.is_empty())
     }
 
+    /// Whether the work with the user's data about to start needs the
+    /// protected path: like [`Self::at_risk`], and also when the session's
+    /// own path puts a schema before `pg_catalog`. There even a call whose
+    /// arguments match a built-in's exactly goes to the look-alike, the
+    /// client library's own type queries among them.
+    pub(crate) async fn data_risk(&mut self) -> Result<bool> {
+        if self.at_risk().await? {
+            return Ok(true);
+        }
+        if !trusts_catalog(self.variant) || self.shield.depth.load(Ordering::SeqCst) > 0 {
+            return Ok(false);
+        }
+        let first = self
+            .text("SELECT (pg_catalog.current_schemas(true))[1]")
+            .await?;
+        let first = first.first().and_then(|r| r.get(0)).unwrap_or_default();
+        // The session's own temporary schema never holds functions the path
+        // finds, but it can go first.
+        Ok(first != "pg_catalog" && !first.starts_with("pg_temp"))
+    }
+
+    /// The same for an action on the server that runs nothing of the user's
+    /// (jobs, databases, sessions, the profiler): protected always. The
+    /// search still runs, to name in the Monitor what it finds.
+    pub(crate) async fn action_risk(&mut self) -> Result<bool> {
+        let outermost = self.shield.depth.load(Ordering::SeqCst) == 0;
+        Ok(self.at_risk().await? || (outermost && trusts_catalog(self.variant)))
+    }
+
+    /// `sql` (one query), its rows typed. In a guarded read it goes through a
+    /// cursor like [`guarded`]'s, which outlives its message: a future
+    /// dropped halfway leaves no transaction open.
+    pub(crate) async fn typed(&self, sql: &str) -> Result<Vec<tokio_postgres::Row>> {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let Some(own) = self.shield.own.as_ref().filter(|_| self.guards()) else {
+            return self.client.query(sql, &[]).await.map_err(err);
+        };
+        let cursor = format!("dbine_typed_{}", N.fetch_add(1, Ordering::Relaxed));
+        let open = format!(
+            "SET LOCAL search_path TO {pin};
+DECLARE {cursor} NO SCROLL CURSOR WITH HOLD FOR {sql}
+;
+SELECT pg_catalog.set_config('search_path', {path}, true)",
+            pin = own_path(self.variant),
+            path = own.path,
+        );
+        self.client.simple_query(&open).await.map_err(err)?;
+        let rows = self
+            .client
+            .query(&format!("FETCH ALL FROM {cursor}"), &[])
+            .await;
+        if let Err(e) = self.client.simple_query(&format!("CLOSE {cursor}")).await {
+            tracing::debug!("{:?}: cursor not closed: {e}", self.variant);
+        }
+        rows.map_err(err)
+    }
+
+    /// The operator that says two values of each of `table`'s `columns` are
+    /// equal, with its schema: PostgreSQL's own, or, for a type of an
+    /// extension (`citext`), the one its unique indexes use. That one comes
+    /// from the type's default operator class, which only a superuser makes.
+    pub(crate) async fn equals(&self, table: &str, columns: &[String]) -> Result<Vec<String>> {
+        let own = Sys::of(self.variant).op("=");
+        if !trusts_catalog(self.variant) || columns.is_empty() {
+            return Ok(vec![own; columns.len()]);
+        }
+        let sql = format!(
+            "SELECT a.attname::pg_catalog.text, pg_catalog.quote_ident(n.nspname::pg_catalog.text), o.oprname::pg_catalog.text
+             FROM pg_catalog.pg_attribute a
+             JOIN pg_catalog.pg_type t ON t.oid OPERATOR(pg_catalog.=) a.atttypid
+             JOIN pg_catalog.pg_opclass c ON c.opcdefault
+              AND c.opcintype OPERATOR(pg_catalog.=) CASE WHEN t.typtype::pg_catalog.text OPERATOR(pg_catalog.=) 'd' THEN t.typbasetype ELSE t.oid END
+             JOIN pg_catalog.pg_am m ON m.oid OPERATOR(pg_catalog.=) c.opcmethod AND m.amname::pg_catalog.text OPERATOR(pg_catalog.=) 'btree'
+             JOIN pg_catalog.pg_amop p ON p.amopfamily OPERATOR(pg_catalog.=) c.opcfamily AND p.amopstrategy::pg_catalog.int4 OPERATOR(pg_catalog.=) 3
+              AND p.amoplefttype OPERATOR(pg_catalog.=) c.opcintype AND p.amoprighttype OPERATOR(pg_catalog.=) c.opcintype
+             JOIN pg_catalog.pg_operator o ON o.oid OPERATOR(pg_catalog.=) p.amopopr
+             JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) o.oprnamespace
+             WHERE a.attrelid OPERATOR(pg_catalog.=) {}::pg_catalog.regclass AND a.attnum::pg_catalog.int4 OPERATOR(pg_catalog.>) 0
+               AND n.nspname::pg_catalog.text OPERATOR(pg_catalog.<>) 'pg_catalog'",
+            lit(self.variant, table)
+        );
+        let found = self.text(&sql).await?;
+        Ok(columns
+            .iter()
+            .map(|c| {
+                found
+                    .iter()
+                    .find(|r| r.get(0) == Some(c.as_str()))
+                    .and_then(|r| Some(format!("OPERATOR({}.{})", r.get(1)?, r.get(2)?)))
+                    .unwrap_or_else(|| own.clone())
+            })
+            .collect())
+    }
+
     /// Starts a metadata read: pinned if `risk` ([`Self::at_risk`]). Whatever
     /// names an object without its schema has to be resolved before.
     pub(crate) async fn enter_read(&mut self, risk: bool) -> Result<Entered> {
         if risk {
-            let now = self
-                .text("SELECT pg_catalog.current_setting('search_path')")
-                .await?;
-            let path = now
-                .first()
-                .and_then(|r| r.get(0))
-                .unwrap_or_default()
-                .to_string();
-            let pin = format!(
-                "SELECT pg_catalog.set_config('search_path', '{}', false)",
-                own_path(self.variant)
-            );
-            self.shield.saved = Some(path);
-            self.text(&pin).await?;
+            self.pin().await?;
         }
         self.shield.depth.fetch_add(1, Ordering::SeqCst);
         Ok(Entered(self.shield.depth.clone()))
+    }
+
+    /// Pins the path, keeping the session's to put it back.
+    async fn pin(&mut self) -> Result<()> {
+        let now = self
+            .text("SELECT pg_catalog.current_setting('search_path')")
+            .await?;
+        let path = now
+            .first()
+            .and_then(|r| r.get(0))
+            .unwrap_or_default()
+            .to_string();
+        let pin = format!(
+            "SELECT pg_catalog.set_config('search_path', '{}', false)",
+            own_path(self.variant)
+        );
+        self.shield.saved = Some(path);
+        self.text(&pin).await?;
+        Ok(())
+    }
+
+    /// In the middle of an action, for a statement that runs the user's own
+    /// code in this session, or that keeps the session's path for later: a
+    /// job's procedure names its tables the way it does when the scheduler
+    /// runs it, and openGauss stores the current schema with a new job. The
+    /// statement itself must leave no name to the path. After it,
+    /// [`Self::take_path`].
+    pub(crate) async fn lend_path(&mut self) -> Result<bool> {
+        let pinned = self.shield.saved.is_some();
+        self.restore().await?;
+        Ok(pinned)
+    }
+
+    /// Pins the path again after [`Self::lend_path`] (`lent`: its answer).
+    pub(crate) async fn take_path(&mut self, lent: bool) -> Result<()> {
+        if lent {
+            self.pin().await?;
+        }
+        Ok(())
     }
 
     /// Starts a read of metadata: like [`Self::enter_read`], and when there's
@@ -287,6 +464,10 @@ impl PgSession {
         if self.shield.depth.load(Ordering::SeqCst) > 0 {
             return Ok(());
         }
+        self.restore().await
+    }
+
+    async fn restore(&mut self) -> Result<()> {
         let Some(path) = self.shield.saved.as_deref() else {
             return Ok(());
         };
@@ -320,5 +501,228 @@ impl PgSession {
             "En esta base hay funciones u operadores de otro usuario que se llaman como los de PostgreSQL ({}). Para que no corran con tus permisos, DBine lee los datos de la base solo con los del servidor, y muestra tipos y definiciones con su esquema. Revisá quién los creó.",
             self.shield.found.join(", ")
         ))
+    }
+}
+
+/// The functions, operators and types `sql` names without their schema: what
+/// the session's path would decide. For the tests of the statements that
+/// run with that path. An `=` in a `SET` list is an assignment.
+#[cfg(test)]
+pub(crate) fn loose_names(sql: &str) -> Vec<String> {
+    /// Words that take a parenthesis without being a function on the path.
+    const WORDS: &[&str] = &[
+        "all",
+        "and",
+        "any",
+        "array",
+        "as",
+        "by",
+        "case",
+        "coalesce",
+        "copy",
+        "else",
+        "exists",
+        "filter",
+        "from",
+        "in",
+        "insert",
+        "into",
+        "merge_action",
+        "not",
+        "on",
+        "operator",
+        "or",
+        "row",
+        "select",
+        "set",
+        "then",
+        "using",
+        "values",
+        "when",
+        "where",
+        "bit",
+        "to",
+        "stdout",
+        "stdin",
+    ];
+    /// Types of the grammar: PostgreSQL's whatever the path.
+    const TYPES: &[&str] = &["bit", "bigint", "timestamp"];
+    let b: Vec<char> = sql.chars().collect();
+    let (mut i, mut out) = (0, Vec::new());
+    let mut set_list = false;
+    let mut last = String::new(); // the last token
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    while i < b.len() {
+        let c = b[i];
+        let start = i;
+        if c.is_whitespace() {
+            i += 1;
+            continue;
+        }
+        if c == '-' && b.get(i + 1) == Some(&'-') {
+            while i < b.len() && b[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            i += 1;
+            while i < b.len() && (b[i] != c || b.get(i + 1) == Some(&c)) {
+                i += if b[i] == c { 2 } else { 1 };
+            }
+            i += 1;
+        } else if word(c) {
+            while i < b.len() && word(b[i]) {
+                i += 1;
+            }
+            let w: String = b[start..i].iter().collect::<String>().to_lowercase();
+            let next = b[i..].iter().find(|c| !c.is_whitespace());
+            match w.as_str() {
+                "operator" => {
+                    while b[i] != ')' {
+                        i += 1;
+                    }
+                    i += 1;
+                    let named: String = b[start..i].iter().collect();
+                    if !named.contains('.') {
+                        out.push(named);
+                    }
+                }
+                "cast" => {
+                    // To a type of the grammar's.
+                    let to: String = b[i..].iter().take_while(|c| **c != ')').collect();
+                    if !to.to_lowercase().ends_with(" as timestamp with time zone") {
+                        out.push("cast()".into());
+                    }
+                }
+                "set" => set_list = true,
+                "where" | "from" | "when" => set_list = false,
+                _ if c.is_ascii_digit() || last == "." => {}
+                _ if last == "::" && next != Some(&'.') && !TYPES.contains(&w.as_str()) => {
+                    out.push(format!("::{w}"))
+                }
+                _ if next == Some(&'(')
+                    && !last.eq_ignore_ascii_case("into")
+                    && !WORDS.contains(&w.as_str()) =>
+                {
+                    out.push(format!("{w}()"))
+                }
+                "is" => {
+                    let rest: String = b[i..].iter().take(20).collect();
+                    let rest = rest.trim_start().to_lowercase();
+                    if rest.starts_with("distinct") || rest.starts_with("not distinct") {
+                        out.push("IS DISTINCT FROM".into());
+                    }
+                }
+                "ilike" | "like" | "in" | "between" | "nullif" => out.push(w.to_uppercase()),
+                _ => {}
+            }
+        } else if "+-*/<>=~!@#%^&|`?".contains(c) {
+            while i < b.len() && "+-*/<>=~!@#%^&|`?".contains(b[i]) {
+                i += 1;
+            }
+            let op: String = b[start..i].iter().collect();
+            let before_digit = op == "-" && b.get(i).is_some_and(char::is_ascii_digit);
+            let sign = before_digit
+                && (last == "("
+                    || last == "THEN"
+                    || last == "OPERATOR"
+                    || last == "["
+                    || last == ",");
+            let star = op == "*" && (last == "(" || last == "SELECT");
+            // `=>` names an argument.
+            if !(sign || star || op == "=>" || (op == "=" && set_list)) {
+                out.push(op);
+            }
+        } else if c == ':' && b.get(i + 1) == Some(&':') {
+            i += 2;
+        } else {
+            i += 1;
+        }
+        last = b[start..i].iter().collect();
+        if last.starts_with("OPERATOR") {
+            last = "OPERATOR".into();
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dbine_driver::lookup;
+    use dbine_driver::sql::Quote;
+    use dbine_driver::{WriteMode, WriteSpec};
+
+    #[test]
+    fn loose_names_are_found() {
+        for (sql, found) in [
+            ("SELECT count(*) FROM t", vec!["count()"]),
+            ("SELECT a = b, a || 'x'", vec!["=", "||"]),
+            (
+                "SELECT a::text, pg_catalog.md5(b::pg_catalog.text)",
+                vec!["::text"],
+            ),
+            ("SELECT a IS DISTINCT FROM b", vec!["IS DISTINCT FROM"]),
+            (
+                "SELECT a FROM t WHERE a ILIKE 'x' AND b IN (1)",
+                vec!["ILIKE", "IN"],
+            ),
+            ("SELECT a OPERATOR(=) b", vec!["OPERATOR(=)"]),
+            (
+                "UPDATE t SET a = s.a FROM s WHERE (s.k OPERATOR(pg_catalog.=) -1)",
+                vec![],
+            ),
+            (
+                "-- f(x) = 1\nCALL p.q(a => 1, b => CAST('x' AS TIMESTAMP WITH TIME ZONE), c => 1::bigint)",
+                vec![],
+            ),
+            ("SELECT CAST(a AS text), '--', f(1)", vec!["cast()", "f()"]),
+            (
+                "SELECT pg_catalog.count(*), 'a = f(x)', \"f(x) = 1\" FROM t",
+                vec![],
+            ),
+        ] {
+            assert_eq!(loose_names(sql), found, "{sql}");
+        }
+    }
+
+    #[test]
+    fn the_writes_and_the_lookup_leave_nothing_to_the_path() {
+        use dbine_driver::write::{staged_plan_with, Names, StageFlavor};
+        let eq = Sys::PG.op("=");
+        for mode in WriteMode::WITH_INSERT_NEW {
+            let spec = WriteSpec {
+                table: ObjectRef {
+                    kind: "table".into(),
+                    schema: Some("public".into()),
+                    name: "t".into(),
+                },
+                columns: vec!["a".into(), "b".into(), "c".into()],
+                key: vec!["a".into(), "b".into()],
+                mode,
+            };
+            let names = Names {
+                count: Sys::PG.n("count"),
+                equals: vec![eq.clone(), "OPERATOR(ext.=)".into()],
+            };
+            let plan = staged_plan_with(StageFlavor::Postgres, &spec, "st", &names).unwrap();
+            for st in &plan.apply {
+                for sql in std::iter::once(&st.sql).chain(&st.count) {
+                    assert_eq!(loose_names(sql), Vec::<String>::new(), "{sql}");
+                }
+            }
+        }
+        let style = lookup::LookupStyle {
+            quote: Quote::Double,
+            limit: dbine_driver::aggregate::RowLimit::Limit,
+            contains: lookup::Contains::Ilike,
+        };
+        let built =
+            lookup::lookup_statement(&style, "\"t\"", &["id".into()], Some("n"), "x", 5).unwrap();
+        let sql = own_contains(Variant::Postgres, built.clone()).render(|_| "'x'".into());
+        assert_eq!(loose_names(&sql), Vec::<String>::new(), "{sql}");
+        // A variant without PostgreSQL's catalog keeps its own way.
+        assert_eq!(own_contains(Variant::Redshift, built.clone()), built);
     }
 }

@@ -231,6 +231,37 @@ pub struct StagedPlan {
 /// The statements for `spec` with a staging table named `stage` (letters,
 /// digits and `_`; [`staged_write`] makes it unique).
 pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result<StagedPlan> {
+    staged_plan_with(flavor, spec, stage, &Names::default())
+}
+
+/// How the plan names what the server resolves by the session's path, where
+/// another user could stand in for it.
+#[derive(Debug, Clone)]
+pub struct Names {
+    /// The `count` aggregate.
+    pub count: String,
+    /// The equality of each column of the key, in its order (`=` for those
+    /// past the end).
+    pub equals: Vec<String>,
+}
+
+impl Default for Names {
+    fn default() -> Self {
+        Names {
+            count: "count".into(),
+            equals: Vec::new(),
+        }
+    }
+}
+
+/// [`staged_plan`], with those names.
+pub fn staged_plan_with(
+    flavor: StageFlavor,
+    spec: &WriteSpec,
+    stage: &str,
+    names: &Names,
+) -> Result<StagedPlan> {
+    let count = &names.count;
     spec.check()?;
     let q = flavor.quote();
     let id = |n: &str| quote_ident(q, n);
@@ -342,7 +373,11 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
     let on = spec
         .key
         .iter()
-        .map(|k| format!("t.{k} = s.{k}", k = id(k)))
+        .enumerate()
+        .map(|(i, k)| {
+            let eq = names.equals.get(i).map_or("=", String::as_str);
+            format!("t.{k} {eq} s.{k}", k = id(k))
+        })
         .collect::<Vec<_>>()
         .join(" AND ");
     let rest = spec.non_key();
@@ -350,16 +385,16 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
     let insert_all = Step {
         sql: format!("INSERT INTO {target} ({cols}) SELECT {cols} FROM {s}"),
         counts: Counts::Inserted,
-        count: Some(format!("SELECT count(*) FROM {s}")),
+        count: Some(format!("SELECT {count}(*) FROM {s}")),
     };
     let missing = format!("FROM {s} s WHERE NOT EXISTS (SELECT 1 FROM {target} t WHERE {on})");
     let insert_missing = Step {
         sql: format!("INSERT INTO {target} ({cols}) SELECT {s_cols} {missing}"),
         counts: Counts::Inserted,
-        count: Some(format!("SELECT count(*) {missing}")),
+        count: Some(format!("SELECT {count}(*) {missing}")),
     };
     let matched =
-        format!("SELECT count(*) FROM {s} s WHERE EXISTS (SELECT 1 FROM {target} t WHERE {on})");
+        format!("SELECT {count}(*) FROM {s} s WHERE EXISTS (SELECT 1 FROM {target} t WHERE {on})");
     let update = (!rest.is_empty()).then(|| {
         let sql = match flavor {
             StageFlavor::SqlServer { .. } => {
@@ -387,7 +422,7 @@ pub fn staged_plan(flavor: StageFlavor, spec: &WriteSpec, stage: &str) -> Result
             Step {
                 sql: format!("DELETE FROM {target}"),
                 counts: Counts::Deleted,
-                count: Some(format!("SELECT count(*) FROM {target}")),
+                count: Some(format!("SELECT {count}(*) FROM {target}")),
             },
             insert_all,
         ],
@@ -487,7 +522,33 @@ pub async fn staged_write<S: Session + ?Sized>(
     progress: Progress<'_>,
     transactional: bool,
 ) -> Result<WriteResult> {
-    let plan = staged_plan(flavor, spec, &stage_name())?;
+    let names = Names::default();
+    staged_write_with(
+        s,
+        flavor,
+        spec,
+        columns,
+        source,
+        progress,
+        transactional,
+        &names,
+    )
+    .await
+}
+
+/// [`staged_write`], with the plan's own [`Names`].
+#[allow(clippy::too_many_arguments)]
+pub async fn staged_write_with<S: Session + ?Sized>(
+    s: &mut S,
+    flavor: StageFlavor,
+    spec: &WriteSpec,
+    columns: &[TransferColumn],
+    source: &mut dyn BatchSource,
+    progress: Progress<'_>,
+    transactional: bool,
+    names: &Names,
+) -> Result<WriteResult> {
+    let plan = staged_plan_with(flavor, spec, &stage_name(), names)?;
     run(s, &plan.create).await?;
     let r = apply(
         s,

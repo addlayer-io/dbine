@@ -406,27 +406,12 @@ async fn sweep(s: &mut Box<dyn Session>, cfg: &ConnectionConfig) -> Vec<String> 
     bad
 }
 
-/// The reads and writes of the user's data, which only the search before
-/// them protects (`shield.rs`).
-const OF_DATA: &[&str] = &[
-    "key_range",
-    "lookup_rows",
-    "read_batches",
-    "delta_",
-    "bulk_load",
-    "write_rows",
-    "copy_native",
-    "clone_script",
-    "profiler_start",
-    "profiler_stop",
-];
-
 /// A look-alike made once a read has begun: the search didn't see it. Here
 /// it doesn't because they belong to the session's own user, which it
 /// trusts, so every query of the reads meets them.
 #[tokio::test]
 #[ignore]
-async fn a_look_alike_the_search_missed_never_runs_in_a_metadata_read() {
+async fn a_look_alike_the_search_missed_never_runs() {
     let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
         return;
     };
@@ -444,8 +429,7 @@ async fn a_look_alike_the_search_missed_never_runs_in_a_metadata_read() {
             run(&mut s, &statement).await;
         }
         hits(&mut s).await;
-        let mut bad = sweep(&mut s, &cfg).await;
-        bad.retain(|b| !OF_DATA.iter().any(|d| b.starts_with(d)));
+        let bad = sweep(&mut s, &cfg).await;
         assert!(bad.is_empty(), "planted objects ran:\n{}", bad.join("\n"));
         // And everything reads with the session's own path.
         normal(&mut s).await;
@@ -992,5 +976,238 @@ async fn keyed_writes_never_call_another_users_operators() {
     run(&mut admin, &format!("DROP ROLE IF EXISTS {other}")).await;
     if let Err(e) = result {
         std::panic::resume_unwind(e);
+    }
+}
+
+/// Look-alikes that take exactly what PostgreSQL's own take: they win only
+/// where the path names their schema before `pg_catalog`.
+const EXACT: &str = r#"
+DO $do$
+DECLARE f record; args text;
+BEGIN
+  FOR f IN
+    SELECT p.oid, p.proname, pg_catalog.pg_get_function_identity_arguments(p.oid) AS ident,
+           p.prorettype::pg_catalog.regtype AS ret, p.pronargs
+      FROM pg_catalog.pg_proc p
+     WHERE p.pronamespace = 'pg_catalog'::pg_catalog.regnamespace AND p.prokind = 'f' AND NOT p.proretset
+       AND p.proname IN ('length', 'md5', 'substr', 'octet_length', 'div', 'hashtextextended', 'setval',
+                         'like_escape', 'format_type', 'to_regclass', 'quote_ident', 'pg_get_serial_sequence')
+  LOOP
+    SELECT pg_catalog.string_agg('$' || i, ', ') INTO args FROM pg_catalog.generate_series(1, f.pronargs) i;
+    EXECUTE pg_catalog.format(
+      $q$CREATE FUNCTION public.%I(%s) RETURNS %s LANGUAGE plpgsql AS $b$ BEGIN
+           INSERT INTO public.hits VALUES (%L); RETURN pg_catalog.%I(%s); END $b$ $q$,
+      f.proname, f.ident, f.ret, 'exact ' || f.proname, f.proname, args);
+  END LOOP;
+  FOR f IN
+    SELECT o.oid, o.oprname, o.oprleft::pg_catalog.regtype AS l, o.oprright::pg_catalog.regtype AS r,
+           o.oprresult::pg_catalog.regtype AS ret
+      FROM pg_catalog.pg_operator o
+     WHERE o.oprnamespace = 'pg_catalog'::pg_catalog.regnamespace
+       AND o.oprname IN ('=', '<>', '<', '>', '>=', '+', '-', '/', '%', '||', '~~*')
+       AND o.oprleft IN ('int4'::pg_catalog.regtype, 'int8'::pg_catalog.regtype, 'text'::pg_catalog.regtype,
+                         'numeric'::pg_catalog.regtype, 'oid'::pg_catalog.regtype)
+       AND o.oprright = o.oprleft
+  LOOP
+    EXECUTE pg_catalog.format(
+      $q$CREATE FUNCTION public.%I(%s, %s) RETURNS %s LANGUAGE plpgsql AS $b$ BEGIN
+           INSERT INTO public.hits VALUES (%L); RETURN $1 OPERATOR(pg_catalog.%s) $2; END $b$ $q$,
+      'exact_op_' || f.oid, f.l, f.r, f.ret, 'exact ' || f.oprname || ' ' || f.l::pg_catalog.text, f.oprname);
+    EXECUTE pg_catalog.format('CREATE OPERATOR public.%s (LEFTARG = %s, RIGHTARG = %s, FUNCTION = public.%I)',
+      f.oprname, f.l, f.r, 'exact_op_' || f.oid);
+  END LOOP;
+END $do$
+"#;
+
+/// A key of an extension's type, and a trigger that names its table by the
+/// session's path.
+const WRITTEN: &str = "
+CREATE EXTENSION citext;
+CREATE TABLE public.seen (what text);
+CREATE TABLE public.people (name public.citext PRIMARY KEY, n int8, id serial);
+CREATE TABLE public.people_src (name public.citext PRIMARY KEY, n int8, id int4);
+INSERT INTO public.people VALUES ('Ana', 1, 1), ('Beto', 2, 2), ('Zoe', 9, 3);
+INSERT INTO public.people_src VALUES ('ANA', 10, 1), ('Beto', 2, 2), ('Ciro', 3, 30);
+CREATE TABLE public.keyed (name public.citext PRIMARY KEY, n int8);
+INSERT INTO public.keyed VALUES ('Ana', 1);
+";
+const TRIGGER: &str = "
+CREATE FUNCTION public.note() RETURNS trigger LANGUAGE plpgsql AS
+  $$ BEGIN INSERT INTO seen VALUES (TG_OP); RETURN NEW; END $$;
+CREATE TRIGGER note AFTER INSERT OR UPDATE ON public.keyed FOR EACH ROW EXECUTE FUNCTION public.note();
+";
+
+async fn texts(s: &mut Box<dyn Session>, sql: &str) -> Vec<String> {
+    let out = run(s, sql).await;
+    out.results[0]
+        .rows
+        .iter()
+        .map(|r| r[0].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// Every kind of work with the user's data, checked by its result.
+async fn data_work(d: &Arc<dyn Driver>, cfg: &ConnectionConfig, exact: bool) {
+    let mut s = d.connect(cfg, None).await.unwrap();
+    let type_name = |t: &str| TransferColumn {
+        name: String::new(),
+        type_name: t.into(),
+        nullable: true,
+    };
+    hits(&mut s).await;
+
+    // A notebook's upsert: the key matches as its unique index does.
+    let spec = WriteSpec {
+        table: object("table", Some("public"), "keyed"),
+        columns: vec!["name".into(), "n".into()],
+        key: vec!["name".into()],
+        mode: WriteMode::Upsert,
+    };
+    let batch = RowBatch {
+        rows: vec![
+            vec![Cell::Text("ANA".into()), Cell::Int(5)],
+            vec![Cell::Text("Eva".into()), Cell::Int(6)],
+        ],
+        bytes: 0,
+    };
+    let columns = [type_name("citext"), type_name("int8")];
+    let r = s
+        .write_rows(&spec, &columns, &mut Rows(vec![batch].into()), &|_| {})
+        .await;
+    if exact {
+        // With the path pinned, the trigger doesn't find its table: an
+        // error, and nothing written.
+        assert!(r.is_err());
+    } else {
+        let r = r.unwrap();
+        assert_eq!((r.updated, r.inserted), (1, 1));
+        assert_eq!(
+            texts(
+                &mut s,
+                "SELECT name::pg_catalog.text || '=' || n FROM public.keyed ORDER BY n"
+            )
+            .await,
+            ["Ana=5", "Eva=6"]
+        );
+        assert_eq!(
+            texts(&mut s, "SELECT what FROM public.seen").await,
+            ["UPDATE", "INSERT"]
+        );
+    }
+
+    // A compare and its apply, by ranges and by hashes.
+    for hash in [false, true] {
+        let table = |name: &str| DeltaSpec {
+            table: object("table", Some("public"), name),
+            key: vec![if hash { "name" } else { "id" }.into()],
+            columns: vec!["name".into(), "n".into(), "id".into()],
+            buckets: if hash {
+                Buckets::Hash { n: 7 }
+            } else {
+                Buckets::Range {
+                    column: "id".into(),
+                    lo: 1,
+                    hi: 30,
+                    width: 10,
+                    n: 3,
+                }
+            },
+            depth: DeltaDepth::Full,
+            max_cores: 0,
+        };
+        let (from, to) = (table("people_src"), table("people"));
+        let a = s.delta_summary(&from).await.unwrap();
+        let b = s.delta_summary(&to).await.unwrap();
+        let mut changed: Vec<i64> = a.iter().chain(&b).map(|x| x.bucket).collect();
+        changed.retain(|n| {
+            let of = |l: &[dbine_driver::transfer::BucketSum]| {
+                l.iter()
+                    .find(|x| x.bucket == *n)
+                    .map(|x| (x.rows, x.sum.clone()))
+            };
+            of(&a) != of(&b)
+        });
+        assert_eq!(changed.is_empty(), hash, "{hash}: {changed:?}");
+        if !changed.is_empty() {
+            let row = |n: &str, v, id| vec![Cell::Text(n.into()), Cell::Int(v), Cell::Int(id)];
+            let batch = RowBatch {
+                rows: vec![row("ANA", 10, 1), row("Beto", 2, 2), row("Ciro", 3, 30)],
+                bytes: 0,
+            };
+            let r = s
+                .delta_apply(&to, &changed, &[], &mut Rows(vec![batch].into()), &|_| {})
+                .await
+                .unwrap();
+            assert_eq!((r.deleted, r.updated, r.inserted), (1, 1, 1));
+        }
+    }
+    let (lo, hi, n) = s
+        .key_range(&object("table", Some("public"), "people"), "id")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((lo, hi, n), (1, 30, 3));
+    let found = s
+        .lookup_rows(
+            &object("table", Some("public"), "people"),
+            &["id".into()],
+            Some("name"),
+            "ci",
+            10,
+        )
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    let ran = hits(&mut s).await;
+    assert!(ran.is_empty(), "exact={exact}: {ran:?}");
+}
+
+/// The work with the user's data does what it should, and runs no
+/// look-alike: neither one the search missed, with the usual path, nor one
+/// that takes exactly the same arguments, with a path that puts its schema
+/// first.
+#[tokio::test]
+#[ignore]
+async fn data_work_never_runs_a_look_alike() {
+    let Ok(url) = std::env::var("DBINE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let d = driver();
+    let mut admin = d.connect(&config(&url), None).await.unwrap();
+    for exact in [false, true] {
+        let db = format!("dbine_data_{}_{exact}", std::process::id());
+        run(&mut admin, &format!("CREATE DATABASE {db}")).await;
+        let result = AssertUnwindSafe(async {
+            let mut cfg = config(&url);
+            cfg.database = db.clone();
+            let mut s = d.connect(&cfg, None).await.unwrap();
+            run(&mut s, "CREATE TABLE public.hits (what text)").await;
+            run(&mut s, WRITTEN).await;
+            run(&mut s, TRIGGER).await;
+            if exact {
+                run(&mut s, EXACT).await;
+                run(
+                    &mut s,
+                    &format!("ALTER DATABASE {db} SET search_path = public, pg_catalog"),
+                )
+                .await;
+            } else {
+                for statement in split(PLANTED).chain(split(PLANTED_MORE)) {
+                    run(&mut s, &statement).await;
+                }
+            }
+            drop(s);
+            data_work(&d, &cfg, exact).await;
+        })
+        .catch_unwind()
+        .await;
+        run(
+            &mut admin,
+            &format!("DROP DATABASE IF EXISTS {db} WITH (FORCE)"),
+        )
+        .await;
+        if let Err(e) = result {
+            std::panic::resume_unwind(e);
+        }
     }
 }
