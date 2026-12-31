@@ -63,7 +63,8 @@ install is the same):
 - **DMG:** Apple Silicon as ULMO (LZMA), converted from the bundler's UDZO
   (zlib) and signed again (`release.yml`, "DMG as ULMO"); ULMO needs macOS
   10.15, and every Apple Silicon Mac has 11 or later. Intel stays UDZO while
-  its app declares macOS 10.13.
+  its app declares macOS 10.13. Both are notarized and stapled in their final
+  form, like the app inside (`scripts/notarize_dmg.py`, "DMG notarized").
 - **rpm:** xz level 9 (`bundle.linux.rpm.compression` in `tauri.conf.json`).
 - **deb:** xz level 9, rewritten after the bundler (`scripts/deb_xz.py`,
   "Deb compressed with xz") and signed again: the bundler's

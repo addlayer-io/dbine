@@ -69,8 +69,9 @@ jobs:
         run: python3 scripts/test_build_driver_hosts.py
       - name: Tests of the promotion checks
         run: python3 scripts/test_release_promote.py
-      - name: Tests of the portable exe and deb scripts
+      - name: Tests of the portable exe, deb and DMG scripts
         run: |
+          python3 scripts/test_notarize_dmg.py
           python3 scripts/test_portable_exe.py
           python3 scripts/test_deb_xz.py
       - name: Tests of the driver index and prune scripts
@@ -551,16 +552,13 @@ jobs:
       # stapled ticket (checked below); the DMG's own signature doesn't
       # survive it, so the new DMG is signed again with the same Developer ID
       # identity and a secure timestamp, as the bundler signed the old one.
-      # The DMG itself isn't notarized, before or after. Same name, so the
-      # draft, the artifacts, the release page, the provenance and the
-      # download links see only the new one.
+      # Same name, so the draft, the artifacts, the release page, the
+      # provenance and the download links see only the new one. The next step
+      # notarizes it and puts it in the draft.
       - name: DMG as ULMO (Apple Silicon)
         if: matrix.target == 'aarch64-apple-darwin'
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DRAFT: ${{ needs.route.outputs.draft }}
-          TAG: ${{ needs.route.outputs.tag }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
@@ -625,8 +623,26 @@ jobs:
           before=$(stat -f %z "$dmg")
           mv -f "$ulmo" "$dmg"
           echo "$(basename "$dmg"): $before -> $(stat -f %z "$dmg") bytes (ULMO)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Tauri notarizes the app, not the DMG around it. Both DMGs, in their
+      # final form: stapling rewrites the file, so the draft gets it again.
+      - name: DMG notarized
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ needs.route.outputs.draft }}
+          TAG: ${{ needs.route.outputs.tag }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          dmgs=(target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          [ "${#dmgs[@]}" -eq 1 ] && [ -f "${dmgs[0]}" ] || { echo "::error::Expected one DMG, found: ${dmgs[*]}"; exit 1; }
+          python3 scripts/notarize_dmg.py "${dmgs[0]}"
           if [ "$DRAFT" = true ]; then
-            gh release upload "$TAG" "$dmg" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" "${dmgs[0]}" --clobber --repo "$GITHUB_REPOSITORY"
           fi
 
       # The deb with xz archives (level 9) instead of gzip (level 6): 58.6 ->
