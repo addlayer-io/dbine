@@ -357,12 +357,91 @@ struct View {
     func_refs: Vec<u32>,
 }
 
+/// A value of a catalog query, written in its text: a guarded read goes in
+/// a cursor, which takes no parameters.
+trait Value: Sync {
+    fn lit(&self) -> String;
+}
+
+impl Value for u32 {
+    fn lit(&self) -> String {
+        format!("{self}::pg_catalog.oid")
+    }
+}
+
+impl Value for &[u32] {
+    fn lit(&self) -> String {
+        let list = self.iter().map(u32::to_string).collect::<Vec<_>>();
+        format!("'{{{}}}'::pg_catalog.oid[]", list.join(","))
+    }
+}
+
+impl Value for String {
+    fn lit(&self) -> String {
+        format!(
+            "{}::pg_catalog.text",
+            crate::catalog::lit(Variant::Postgres, self)
+        )
+    }
+}
+
+impl Value for &[String] {
+    fn lit(&self) -> String {
+        let list = self
+            .iter()
+            .map(|v| crate::catalog::lit(Variant::Postgres, v))
+            .collect::<Vec<_>>();
+        format!("ARRAY[{}]::pg_catalog.text[]", list.join(", "))
+    }
+}
+
+impl Value for Vec<u32> {
+    fn lit(&self) -> String {
+        self.as_slice().lit()
+    }
+}
+
+impl Value for Vec<String> {
+    fn lit(&self) -> String {
+        self.as_slice().lit()
+    }
+}
+
+/// `sql` with each `$n` replaced by its value. DBine's own catalog queries
+/// have no `$` elsewhere.
+fn with_values(sql: &str, values: &[&dyn Value]) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut rest = sql;
+    while let Some(at) = rest.find('$') {
+        let digits = rest[at + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+        let value = rest[at + 1..at + 1 + digits]
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| values.get(n.checked_sub(1)?));
+        out.push_str(&rest[..at]);
+        match value {
+            Some(v) => {
+                out.push('(');
+                out.push_str(&v.lit());
+                out.push(')');
+            }
+            None => out.push_str(&rest[at..at + 1 + digits]),
+        }
+        rest = &rest[at + 1 + digits..];
+    }
+    out.push_str(rest);
+    out
+}
+
 async fn query(
     s: &PgSession,
     sql: &str,
-    params: &[&(dyn tokio_postgres::types::ToSql + Sync)],
+    values: &[&dyn Value],
 ) -> Result<Vec<tokio_postgres::Row>> {
-    s.client.query(sql, params).await.map_err(err)
+    s.typed(&with_values(sql, values)).await
 }
 
 async fn tables(s: &PgSession, oids: &[u32]) -> Result<Vec<Table>> {
@@ -1019,14 +1098,29 @@ async fn resolve(s: &PgSession, tables: &[ObjectRef]) -> Result<Vec<u32>> {
             Some(sc) => qn(sc, &t.name),
             None => qi(&t.name),
         };
-        let row = s
+        // By its oid first: the name is found by the session's own path.
+        let found = s
             .client
-            .query_one(
-                "SELECT c.oid, c.relkind::text FROM pg_class c WHERE c.oid = to_regclass($1::text)",
+            .query(
+                "SELECT pg_catalog.to_regclass($1::pg_catalog.text)::pg_catalog.oid",
                 &[&name],
             )
             .await
-            .ok()
+            .map_err(err)?;
+        let oid: Option<u32> = found.first().and_then(|r| r.get(0));
+        let rows = match oid {
+            Some(oid) => {
+                query(
+                    s,
+                    "SELECT c.oid, c.relkind::text FROM pg_class c WHERE c.oid = $1",
+                    &[&oid],
+                )
+                .await?
+            }
+            None => Vec::new(),
+        };
+        let row = rows
+            .first()
             .ok_or_else(|| Error::Query(format!("no existe la tabla {name}")))?;
         let kind: String = row.get(1);
         if kind != "r" && kind != "p" {
@@ -1276,7 +1370,7 @@ pub(crate) async fn script(
     // The target's own protection, around what's read there.
     let guard = match target.as_any().and_then(|a| a.downcast_mut::<PgSession>()) {
         Some(pg) => {
-            let risk = pg.at_risk().await?;
+            let risk = pg.action_risk().await?;
             Some(pg.enter_read(risk).await?)
         }
         None => None,
@@ -1301,7 +1395,7 @@ pub(crate) async fn script(
             *t = s.resolved(t).await?;
         }
     }
-    let entered = s.enter_read(risk).await?;
+    let entered = s.enter_metadata(risk).await?;
     let result = script_of(v, s, tgt, &named).await;
     s.leave_read(entered).await;
     result
@@ -1857,7 +1951,11 @@ async fn script_of(
                 // The index behind it (a unique constraint's or its own).
                 let q = "SELECT ic.relname::text FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid
                          WHERE i.indrelid = $1 AND i.indisreplident";
-                if let Ok(Some(r)) = s.client.query_opt(q, &[&oid]).await {
+                if let Some(r) = query(s, q, &[&oid])
+                    .await
+                    .ok()
+                    .and_then(|r| r.into_iter().next())
+                {
                     after.push(format!(
                         "ALTER TABLE {} REPLICA IDENTITY USING INDEX {}",
                         t.qname(),
@@ -1983,6 +2081,31 @@ mod tests {
         assert_eq!(
             lit("x\\'; drop table t; --"),
             "E'x\\\\''; drop table t; --'"
+        );
+    }
+
+    #[test]
+    fn values_go_into_the_query_as_literals() {
+        let ids = vec![7u32, 8];
+        let names = vec!["it's".to_string(), "$1 \\ x".to_string()];
+        let one = "a'b".to_string();
+        assert_eq!(
+            with_values(
+                "SELECT $1, $2, $3 WHERE x = $4 OR y = $1",
+                &[&5u32, &ids, &names, &one]
+            ),
+            "SELECT (5::pg_catalog.oid), ('{7,8}'::pg_catalog.oid[]), \
+             (ARRAY[E'it''s', E'$1 \\\\ x']::pg_catalog.text[]) \
+             WHERE x = (E'a''b'::pg_catalog.text) OR y = (5::pg_catalog.oid)"
+        );
+        // More than nine, none at all, and a value that isn't given.
+        let ten: Vec<u32> = (1..=10).collect();
+        let all: Vec<&dyn Value> = ten.iter().map(|n| n as &dyn Value).collect();
+        assert_eq!(with_values("$10", &all), "(10::pg_catalog.oid)");
+        assert_eq!(with_values("$2 $", &[&1u32]), "$2 $");
+        assert_eq!(
+            with_values("$1", &[&Vec::<String>::new()]),
+            "(ARRAY[]::pg_catalog.text[])"
         );
     }
 

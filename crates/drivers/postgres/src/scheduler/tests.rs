@@ -2733,6 +2733,8 @@ fn timescaledb_runs_a_job_or_a_policy_in_the_session() {
         "{sql}"
     );
     assert!(sql.contains("en esta sesión"), "{sql}");
+    // It runs with the session's own path.
+    assert_eq!(crate::shield::loose_names(&sql), [""; 0], "{sql}");
     // Called alone: run_job may commit as it goes.
     assert!(!sql.contains("BEGIN"), "{sql}");
     let p = policy_job(Policy::Compression, r#"{"compress_after": "7 days"}"#);

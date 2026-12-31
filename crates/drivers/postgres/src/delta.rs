@@ -44,6 +44,7 @@
 //! streaming engines (not PostgreSQL's engine).
 
 use crate::session::PgSession;
+use crate::shield::Sys;
 use crate::{err, Variant};
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
 use dbine_driver::transfer::{
@@ -96,13 +97,19 @@ fn check(s: &PgSession) -> Result<()> {
 
 // ---------------------------------------------------------------- SQL
 
+/// PostgreSQL's own operator `o`, whatever the session's path finds.
+fn op(o: &str) -> String {
+    Sys::PG.op(o)
+}
+
 /// A key column's text for the hash: independent of the session's time
 /// zone for `timestamptz`.
 fn key_text(col: &str) -> String {
     let c = q(col);
     format!(
-        "CASE WHEN pg_typeof({c}) = 'timestamp with time zone'::regtype \
-         THEN (({c})::text::timestamptz AT TIME ZONE 'UTC')::text ELSE ({c})::text END"
+        "CASE WHEN pg_catalog.pg_typeof({c}) OPERATOR(pg_catalog.=) 'timestamp with time zone'::pg_catalog.regtype \
+         THEN (({c})::pg_catalog.text::pg_catalog.timestamptz AT TIME ZONE 'UTC')::pg_catalog.text \
+         ELSE ({c})::pg_catalog.text END"
     )
 }
 
@@ -124,12 +131,21 @@ pub(crate) fn bucket_expr(spec: &DeltaSpec) -> Result<String> {
             let c = q(column);
             // `k - lo` overflows a bigint when the range is wider than it.
             let offset = if hi.checked_sub(*lo).is_some() {
-                format!("({c}::int8 - ({lo})) / {width}")
+                format!(
+                    "(({c}::pg_catalog.int8 {} ({lo})) {} {width})",
+                    op("-"),
+                    op("/")
+                )
             } else {
-                format!("div({c}::numeric - ({lo}), {width})::int8")
+                format!(
+                    "pg_catalog.div(({c}::pg_catalog.numeric {} ({lo})), {width})::pg_catalog.int8",
+                    op("-")
+                )
             };
             Ok(format!(
-                "(CASE WHEN {c} < {lo} THEN -1 WHEN {c} > {hi} THEN {n} ELSE {offset} END)"
+                "(CASE WHEN {c} {lt} {lo} THEN -1 WHEN {c} {gt} {hi} THEN {n} ELSE {offset} END)",
+                lt = op("<"),
+                gt = op(">")
             ))
         }
         Buckets::Hash { n } => {
@@ -145,13 +161,18 @@ pub(crate) fn bucket_expr(spec: &DeltaSpec) -> Result<String> {
                     .iter()
                     .map(|k| {
                         let t = key_text(k);
-                        format!("length({t})::text || ':' || {t}")
+                        format!(
+                            "(pg_catalog.length({t})::pg_catalog.text {or} ':' {or} {t})",
+                            or = op("||")
+                        )
                     })
                     .collect::<Vec<_>>()
-                    .join(" || ")
+                    .join(&format!(" {} ", op("||")))
             };
             Ok(format!(
-                "(((hashtextextended({text}, 0) % {n}) + {n}) % {n})"
+                "(((pg_catalog.hashtextextended({text}, 0) {rem} {n}) {add} {n}) {rem} {n})",
+                rem = op("%"),
+                add = op("+")
             ))
         }
     }
@@ -168,7 +189,11 @@ pub(crate) fn filter(spec: &DeltaSpec, buckets: &[i64]) -> Result<String> {
     match &spec.buckets {
         Buckets::Hash { .. } => {
             let list = b.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
-            Ok(format!("{} IN ({list})", bucket_expr(spec)?))
+            Ok(format!(
+                "({} {} ANY (ARRAY[{list}]::pg_catalog.int8[]))",
+                bucket_expr(spec)?,
+                op("=")
+            ))
         }
         Buckets::Range {
             column,
@@ -209,10 +234,10 @@ pub(crate) fn filter(spec: &DeltaSpec, buckets: &[i64]) -> Result<String> {
                 .map(|&(a, z)| {
                     let mut conds: Vec<String> = Vec::new();
                     if let Some(s) = start(a).filter(|s| *s > min) {
-                        conds.push(format!("{c} >= {s}"));
+                        conds.push(format!("({c} {} {s})", op(">=")));
                     }
                     if let Some(e) = end(z).filter(|e| *e <= max) {
-                        conds.push(format!("{c} < {e}"));
+                        conds.push(format!("({c} {} {e})", op("<")));
                     }
                     match conds.len() {
                         0 => "TRUE".to_string(),
@@ -249,17 +274,21 @@ pub(crate) struct ColMeta {
 
 async fn columns(s: &PgSession, table: &str) -> Result<Vec<ColMeta>> {
     let generated = if s.version >= 120000 {
-        "a.attgenerated::text = 's'"
+        "a.attgenerated::pg_catalog.text OPERATOR(pg_catalog.=) 's'"
     } else {
         "false"
     };
     let sql = format!(
-        "SELECT a.attname::text, bt.typname::text, t.typstorage::text IN ('x', 'e'), {generated}, a.attidentity::text = 'a',
-                pg_get_serial_sequence($1::text, a.attname::text)
-         FROM pg_attribute a
-         JOIN pg_type t ON t.oid = a.atttypid
-         JOIN pg_type bt ON bt.oid = CASE WHEN t.typtype = 'd' THEN t.typbasetype ELSE t.oid END
-         WHERE a.attrelid = $1::text::regclass AND a.attnum > 0 AND NOT a.attisdropped
+        "SELECT a.attname::pg_catalog.text, bt.typname::pg_catalog.text,
+                t.typstorage::pg_catalog.text OPERATOR(pg_catalog.=) ANY (ARRAY['x', 'e']::pg_catalog.text[]), {generated},
+                a.attidentity::pg_catalog.text OPERATOR(pg_catalog.=) 'a',
+                pg_catalog.pg_get_serial_sequence($1::pg_catalog.text, a.attname::pg_catalog.text)
+         FROM pg_catalog.pg_attribute a
+         JOIN pg_catalog.pg_type t ON t.oid OPERATOR(pg_catalog.=) a.atttypid
+         JOIN pg_catalog.pg_type bt ON bt.oid OPERATOR(pg_catalog.=)
+              CASE WHEN t.typtype::pg_catalog.text OPERATOR(pg_catalog.=) 'd' THEN t.typbasetype ELSE t.oid END
+         WHERE a.attrelid OPERATOR(pg_catalog.=) $1::pg_catalog.text::pg_catalog.regclass
+           AND a.attnum::pg_catalog.int4 OPERATOR(pg_catalog.>) 0 AND NOT a.attisdropped
          ORDER BY a.attnum"
     );
     let rows = s.client.query(&sql, &[&table]).await.map_err(err)?;
@@ -301,29 +330,31 @@ pub(crate) fn row_hash(spec: &DeltaSpec, cols: &[ColMeta]) -> Result<String> {
         let c = q(name);
         let text = if spec.depth == DeltaDepth::Sizes && col.large && !spec.key.contains(name) {
             if cheap_length(&col.base) {
-                format!("octet_length({c})::text")
+                format!("pg_catalog.octet_length({c})::pg_catalog.text")
             } else {
-                format!("octet_length({c}::text)::text")
+                format!("pg_catalog.octet_length({c}::pg_catalog.text)::pg_catalog.text")
             }
         } else {
-            format!("({c})::text")
+            format!("({c})::pg_catalog.text")
         };
         parts.push(format!(
-            "COALESCE(length({text})::text || ':' || {text}, 'N')"
+            "COALESCE((pg_catalog.length({text})::pg_catalog.text {or} ':' {or} {text}), 'N')",
+            or = op("||")
         ));
     }
     if parts.is_empty() {
         return Err(Error::Query("no hay columnas para comparar".into()));
     }
     Ok(format!(
-        "('x' || substr(md5({}), 1, 16))::bit(64)::int8",
-        parts.join(" || ")
+        "('x' {or} pg_catalog.substr(pg_catalog.md5({}), 1, 16))::bit(64)::pg_catalog.int8",
+        parts.join(&format!(" {} ", op("||"))),
+        or = op("||")
     ))
 }
 
 pub(crate) fn summary_sql(table: &str, bucket: &str, hash: &str) -> String {
     format!(
-        "SELECT b::text, count(*)::text, COALESCE(sum(h), 0)::text \
+        "SELECT b::pg_catalog.text, pg_catalog.count(*)::pg_catalog.text, COALESCE(pg_catalog.sum(h), 0)::pg_catalog.text \
          FROM (SELECT {bucket} AS b, {hash} AS h FROM {table}) x GROUP BY b"
     )
 }
@@ -337,7 +368,7 @@ fn compared(alias: &str, col: &ColMeta) -> String {
     match col.base.as_str() {
         "int2" | "int4" | "int8" | "bool" | "uuid" | "bytea" | "date" | "timestamp"
         | "timestamptz" | "time" | "oid" => c,
-        _ => format!("({c})::text COLLATE \"C\""),
+        _ => format!("(({c})::pg_catalog.text COLLATE pg_catalog.\"C\")"),
     }
 }
 
@@ -358,6 +389,7 @@ pub(crate) fn apply_sql(
     spec: &DeltaSpec,
     cols: &[ColMeta],
     scope: &str,
+    equals: &[String],
 ) -> Result<ApplySql> {
     let key: Vec<&ColMeta> = spec
         .key
@@ -379,7 +411,8 @@ pub(crate) fn apply_sql(
         .collect();
     let on = key
         .iter()
-        .map(|k| format!("s.{0} = d.{0}", q(&k.name)))
+        .zip(equals)
+        .map(|(k, eq)| format!("(s.{0} {eq} d.{0})", q(&k.name)))
         .collect::<Vec<_>>()
         .join(" AND ");
     let list = written
@@ -397,15 +430,19 @@ pub(crate) fn apply_sql(
     } else {
         ""
     };
-    let row = |alias: &str| {
-        updatable
-            .iter()
-            .map(|c| compared(alias, c))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    // A one-column row still needs ROW() to be a row.
-    let distinct = format!("ROW({}) IS DISTINCT FROM ROW({})", row("d"), row("s"));
+    // Not `IS DISTINCT FROM`: it takes its `=` from the session's path.
+    let distinct = updatable
+        .iter()
+        .map(|c| {
+            let (d, s) = (compared("d", c), compared("s", c));
+            format!(
+                "CASE WHEN {d} IS NULL THEN {s} IS NOT NULL WHEN {s} IS NULL THEN TRUE ELSE ({d} {} {s}) END",
+                op("<>")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    let distinct = format!("({distinct})");
     let set = updatable
         .iter()
         .map(|c| format!("{0} = s.{0}", q(&c.name)))
@@ -427,7 +464,8 @@ pub(crate) fn apply_sql(
     let merge = format!(
         "WITH m AS (MERGE INTO {table} AS d USING {stage} AS s ON {on}{matched} \
          WHEN NOT MATCHED THEN INSERT ({list}){overriding} VALUES ({s_list}) RETURNING merge_action() AS a) \
-         SELECT count(*) FILTER (WHERE a = 'UPDATE'), count(*) FILTER (WHERE a = 'INSERT') FROM m"
+         SELECT pg_catalog.count(*) FILTER (WHERE a {eq} 'UPDATE'), pg_catalog.count(*) FILTER (WHERE a {eq} 'INSERT') FROM m",
+        eq = op("=")
     );
     Ok(ApplySql {
         delete,
@@ -455,7 +493,9 @@ pub(crate) async fn key_range(
         )));
     }
     let c = q(column);
-    let sql = format!("SELECT min({c})::int8, max({c})::int8, count(*) FROM {name}");
+    let sql = format!(
+        "SELECT pg_catalog.min({c})::pg_catalog.int8, pg_catalog.max({c})::pg_catalog.int8, pg_catalog.count(*) FROM {name}"
+    );
     let row = s.client.query_one(&sql, &[]).await.map_err(err)?;
     let (lo, hi, n): (Option<i64>, Option<i64>, i64) = (row.get(0), row.get(1), row.get(2));
     Ok(match (lo, hi) {
@@ -538,7 +578,8 @@ pub(crate) async fn apply(
     };
     let mut spec_w = spec.clone();
     spec_w.columns = names.clone();
-    let sql = apply_sql(&table, &stage, &spec_w, &cols, &scope)?;
+    let equals = s.equals(&table, &spec.key).await?;
+    let sql = apply_sql(&table, &stage, &spec_w, &cols, &scope, &equals)?;
 
     // Stage the source rows (temporary table: never logged, dropped with
     // the session at the latest).
@@ -658,9 +699,10 @@ fn resync(table: &str, cols: &[ColMeta]) -> Vec<String> {
             // Every capable variant reads `E'…'`.
             let lit = crate::catalog::lit(Variant::Postgres, seq);
             Some(format!(
-                "SELECT setval({lit}, m) FROM (SELECT max({}) AS m FROM {table}) x, {seq} q \
-                 WHERE x.m IS NOT NULL AND (x.m > q.last_value OR NOT q.is_called)",
-                q(&c.name)
+                "SELECT pg_catalog.setval({lit}::pg_catalog.regclass, m) FROM (SELECT pg_catalog.max({}) AS m FROM {table}) x, {seq} q \
+                 WHERE x.m IS NOT NULL AND ((x.m {} q.last_value) OR NOT q.is_called)",
+                q(&c.name),
+                op(">")
             ))
         })
         .collect()
@@ -683,6 +725,21 @@ mod tests {
             depth: DeltaDepth::Full,
             max_cores: 0,
         }
+    }
+
+    /// `sql` without the schema of PostgreSQL's own names, to read it.
+    fn plain(sql: &str) -> String {
+        let mut out = String::new();
+        let mut rest = sql;
+        while let Some(at) = rest.find("OPERATOR(pg_catalog.") {
+            out.push_str(&rest[..at]);
+            let named = &rest[at + "OPERATOR(pg_catalog.".len()..];
+            let end = named.find(')').unwrap();
+            out.push_str(&named[..end]);
+            rest = &named[end + 1..];
+        }
+        out.push_str(rest);
+        out.replace("pg_catalog.", "")
     }
 
     fn col(name: &str, base: &str, large: bool) -> ColMeta {
@@ -709,23 +766,26 @@ mod tests {
             &["id"],
         );
         assert_eq!(
-            bucket_expr(&s).unwrap(),
-            "(CASE WHEN \"id\" < 1 THEN -1 WHEN \"id\" > 1000 THEN 10 ELSE (\"id\"::int8 - (1)) / 100 END)"
+            plain(&bucket_expr(&s).unwrap()),
+            "(CASE WHEN \"id\" < 1 THEN -1 WHEN \"id\" > 1000 THEN 10 ELSE ((\"id\"::int8 - (1)) / 100) END)"
         );
         // 2,3,4 merge; -1 is unbounded below; 9 stops at hi; 10 is unbounded above.
         assert_eq!(
-            filter(&s, &[3, 2, 4]).unwrap(),
-            "\"id\" >= 201 AND \"id\" < 501"
+            plain(&filter(&s, &[3, 2, 4]).unwrap()),
+            "(\"id\" >= 201) AND (\"id\" < 501)"
         );
-        assert_eq!(filter(&s, &[-1, 0]).unwrap(), "\"id\" < 101");
-        assert_eq!(filter(&s, &[9, 10]).unwrap(), "\"id\" >= 901");
-        assert_eq!(filter(&s, &[9]).unwrap(), "\"id\" >= 901 AND \"id\" < 1001");
+        assert_eq!(plain(&filter(&s, &[-1, 0]).unwrap()), "(\"id\" < 101)");
+        assert_eq!(plain(&filter(&s, &[9, 10]).unwrap()), "(\"id\" >= 901)");
         assert_eq!(
-            filter(&s, &[-1, 0, 5, 10]).unwrap(),
-            "(\"id\" < 101 OR (\"id\" >= 501 AND \"id\" < 601) OR \"id\" >= 1001)"
+            plain(&filter(&s, &[9]).unwrap()),
+            "(\"id\" >= 901) AND (\"id\" < 1001)"
         );
         assert_eq!(
-            filter(&s, &[-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).unwrap(),
+            plain(&filter(&s, &[-1, 0, 5, 10]).unwrap()),
+            "((\"id\" < 101) OR ((\"id\" >= 501) AND (\"id\" < 601)) OR (\"id\" >= 1001))"
+        );
+        assert_eq!(
+            plain(&filter(&s, &[-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).unwrap()),
             "TRUE"
         );
         assert_eq!(filter(&s, &[]).unwrap(), "FALSE");
@@ -740,7 +800,7 @@ mod tests {
             },
             &["id"],
         );
-        assert!(bucket_expr(&wide).unwrap().contains("div(\"id\"::numeric"));
+        assert!(plain(&bucket_expr(&wide).unwrap()).contains("div((\"id\"::numeric"));
         assert!(bucket_expr(&spec(
             Buckets::Range {
                 column: "id".into(),
@@ -757,12 +817,12 @@ mod tests {
     #[test]
     fn hash_buckets_never_use_abs() {
         let s = spec(Buckets::Hash { n: 17 }, &["a", "b"]);
-        let e = bucket_expr(&s).unwrap();
-        assert!(e.starts_with("(((hashtextextended(length(CASE WHEN pg_typeof(\"a\")"));
+        let e = plain(&bucket_expr(&s).unwrap());
+        assert!(e.starts_with("(((hashtextextended((length(CASE WHEN pg_typeof(\"a\")"));
         assert!(e.ends_with(", 0) % 17) + 17) % 17)"));
         assert!(!e.contains("abs("));
-        assert!(filter(&s, &[5, 1, 5]).unwrap().ends_with(" IN (1, 5)"));
-        let one = bucket_expr(&spec(Buckets::Hash { n: 7 }, &["a"])).unwrap();
+        assert!(plain(&filter(&s, &[5, 1, 5]).unwrap()).ends_with(" = ANY (ARRAY[1, 5]::int8[]))"));
+        let one = plain(&bucket_expr(&spec(Buckets::Hash { n: 7 }, &["a"])).unwrap());
         assert!(!one.contains("length("), "{one}");
     }
 
@@ -774,11 +834,11 @@ mod tests {
             col("body", "jsonb", true),
         ];
         let mut s = spec(Buckets::Hash { n: 7 }, &["id"]);
-        let full = row_hash(&s, &cols).unwrap();
-        assert!(full.starts_with("('x' || substr(md5(COALESCE(length((\"id\")::text)::text || ':' || (\"id\")::text, 'N')"));
+        let full = plain(&row_hash(&s, &cols).unwrap());
+        assert!(full.starts_with("('x' || substr(md5(COALESCE((length((\"id\")::text)::text || ':' || (\"id\")::text), 'N')"));
         assert!(full.ends_with(", 1, 16))::bit(64)::int8"));
         s.depth = DeltaDepth::Sizes;
-        let sizes = row_hash(&s, &cols).unwrap();
+        let sizes = plain(&row_hash(&s, &cols).unwrap());
         assert!(
             sizes.contains("octet_length(\"name\")::text")
                 && sizes.contains("octet_length(\"body\"::text)::text")
@@ -804,17 +864,25 @@ mod tests {
         cols[3].generated = true;
         let mut s = spec(Buckets::Hash { n: 7 }, &["id"]);
         s.columns.push("g".into());
-        let a = apply_sql("\"public\".\"t\"", "pg_temp.\"st\"", &s, &cols, "x IN (1)").unwrap();
+        let a = apply_sql(
+            "\"public\".\"t\"",
+            "pg_temp.\"st\"",
+            &s,
+            &cols,
+            "x IN (1)",
+            &[op("=")],
+        )
+        .unwrap();
         assert_eq!(
-            a.delete,
-            "DELETE FROM \"public\".\"t\" AS d WHERE (x IN (1)) AND NOT EXISTS (SELECT 1 FROM pg_temp.\"st\" s WHERE s.\"id\" = d.\"id\")"
+            plain(&a.delete),
+            "DELETE FROM \"public\".\"t\" AS d WHERE (x IN (1)) AND NOT EXISTS (SELECT 1 FROM pg_temp.\"st\" s WHERE (s.\"id\" = d.\"id\"))"
         );
-        let u = a.update.unwrap();
+        let u = plain(&a.update.unwrap());
         assert!(
             u.contains("SET \"name\" = s.\"name\", \"body\" = s.\"body\""),
             "{u}"
         );
-        assert!(u.contains("ROW((d.\"name\")::text COLLATE \"C\", (d.\"body\")::text COLLATE \"C\") IS DISTINCT FROM"), "{u}");
+        assert!(u.contains("ELSE (((d.\"name\")::text COLLATE \"C\") <> ((s.\"name\")::text COLLATE \"C\")) END OR CASE WHEN ((d.\"body\")"), "{u}");
         assert!(!u.contains("\"g\""));
         assert!(a.insert.starts_with("INSERT INTO \"public\".\"t\" (\"id\", \"name\", \"body\") OVERRIDING SYSTEM VALUE SELECT s.\"id\""));
         assert!(
@@ -823,7 +891,7 @@ mod tests {
         );
         // Only the key: nothing to update.
         s.columns = vec!["id".into()];
-        let a = apply_sql("t", "st", &s, &cols, "TRUE").unwrap();
+        let a = apply_sql("t", "st", &s, &cols, "TRUE", &[op("=")]).unwrap();
         assert!(a.update.is_none() && !a.merge.contains("WHEN MATCHED"));
     }
 
@@ -833,7 +901,7 @@ mod tests {
         cols[0].sequence = Some("x\\'; drop table t; --".into());
         let r = resync("\"public\".\"t\"", &cols);
         assert!(
-            r[0].starts_with("SELECT setval(E'x\\\\''; drop table t; --', m)"),
+            plain(&r[0]).starts_with("SELECT setval(E'x\\\\''; drop table t; --'::regclass, m)"),
             "{}",
             r[0]
         );
@@ -845,6 +913,49 @@ mod tests {
         cols[0].sequence = Some("public.t_id_seq".into());
         let r = resync("\"public\".\"t\"", &cols);
         assert_eq!(r.len(), 1);
-        assert!(r[0].starts_with("SELECT setval(E'public.t_id_seq', m) FROM (SELECT max(\"id\") AS m FROM \"public\".\"t\") x"), "{}", r[0]);
+        assert!(plain(&r[0]).starts_with("SELECT setval(E'public.t_id_seq'::regclass, m) FROM (SELECT max(\"id\") AS m FROM \"public\".\"t\") x"), "{}", r[0]);
+    }
+
+    #[test]
+    fn nothing_is_left_to_the_sessions_path() {
+        use crate::shield::loose_names;
+        let mut cols = vec![
+            col("id", "int4", false),
+            col("name", "varchar", true),
+            col("body", "jsonb", true),
+        ];
+        cols[0].sequence = Some("public.t_id_seq".into());
+        let range = |lo, hi| Buckets::Range {
+            column: "id".into(),
+            lo,
+            hi,
+            width: 10,
+            n: 10,
+        };
+        let mut all = vec![resync("t", &cols).remove(0)];
+        for (buckets, key) in [
+            (range(-5, 100), vec!["id"]),
+            (range(i64::MIN, i64::MAX), vec!["id"]),
+            (Buckets::Hash { n: 7 }, vec!["id"]),
+            (Buckets::Hash { n: 7 }, vec!["id", "name"]),
+        ] {
+            for depth in [DeltaDepth::Full, DeltaDepth::Sizes, DeltaDepth::Keys] {
+                let mut s = spec(buckets.clone(), &key);
+                s.depth = depth;
+                all.push(summary_sql(
+                    "t",
+                    &bucket_expr(&s).unwrap(),
+                    &row_hash(&s, &cols).unwrap(),
+                ));
+                let scope = filter(&s, &[-1, 2, 3, 5, 10]).unwrap();
+                let equals = vec![op("="); key.len()];
+                let a = apply_sql("t", "st", &s, &cols, &scope, &equals).unwrap();
+                all.extend([a.delete, a.insert, a.merge]);
+                all.extend(a.update);
+            }
+        }
+        for sql in all {
+            assert_eq!(loose_names(&sql), Vec::<String>::new(), "{sql}");
+        }
     }
 }

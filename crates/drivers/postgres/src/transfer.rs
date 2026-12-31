@@ -38,6 +38,7 @@
 //!   otherwise it answers `Unsupported` and the migration uses read + load.
 
 use crate::session::PgSession;
+use crate::shield::Sys;
 use crate::{err, Variant};
 use dbine_driver::sql::{qualified_name, quote_ident, Quote};
 use dbine_driver::transfer::{
@@ -196,9 +197,18 @@ async fn probe(
 
 /// The catalog's spelling of each column's type and its nullability.
 async fn describe(s: &PgSession, table: &str, cols: &[(String, Type)]) -> Vec<TransferColumn> {
-    let sql = "SELECT a.attname::text, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull
-               FROM pg_attribute a WHERE a.attrelid = $1::text::regclass AND a.attnum > 0 AND NOT a.attisdropped";
-    let catalog: Vec<(String, String, bool)> = match s.client.query(sql, &[&table]).await {
+    let sys = Sys::of(s.variant);
+    let sql = format!(
+        "SELECT a.attname::{text}, {format_type}(a.atttypid, a.atttypmod), NOT a.attnotnull
+         FROM {pg_attribute} a WHERE (a.attrelid {eq} $1::{text}::{regclass}) AND (a.attnum {gt} 0) AND NOT a.attisdropped",
+        text = sys.n("text"),
+        format_type = sys.n("format_type"),
+        pg_attribute = sys.n("pg_attribute"),
+        regclass = sys.n("regclass"),
+        eq = sys.op("="),
+        gt = sys.op(">"),
+    );
+    let catalog: Vec<(String, String, bool)> = match s.client.query(&sql, &[&table]).await {
         Ok(rows) => rows
             .iter()
             .map(|r| (r.get(0), r.get(1), r.get(2)))
@@ -274,14 +284,15 @@ pub(crate) async fn read_batches(
     let cols = probe(s, &table, spec.columns.as_deref()).await?;
     let described = describe(s, &table, &cols).await;
     // Each column's expression and how its values decode.
+    let sys = Sys::of(s.variant);
     let (exprs, kinds): (Vec<String>, Vec<Kind>) = cols
         .iter()
         .map(|(name, ty)| {
             let q = quote_ident(Quote::Double, name);
             match Kind::of(ty.oid()) {
                 Some(k) => (q, k),
-                None if ty.oid() == MONEY => (format!("{q}::numeric"), Kind::Numeric),
-                None => (format!("{q}::text"), Kind::Text),
+                None if ty.oid() == MONEY => (format!("{q}::{}", sys.n("numeric")), Kind::Numeric),
+                None => (format!("{q}::{}", sys.n("text")), Kind::Text),
             }
         })
         .unzip();
@@ -1473,8 +1484,8 @@ pub(crate) async fn copy_native(
     let (Some(src), Some(dst)) = (pg_session(source), pg_session(target)) else {
         return unsupported("las sesiones no son de PostgreSQL");
     };
-    let src_risk = src.at_risk().await?;
-    let dst_risk = dst.at_risk().await?;
+    let src_risk = src.data_risk().await?;
+    let dst_risk = dst.data_risk().await?;
     let mut named = spec.clone();
     if src_risk {
         named.source.table = src.resolved(&named.source.table).await?;

@@ -1665,9 +1665,10 @@ impl Session for PgSession {
         let from = qualified_name(Quote::Double, table.schema(), &table.name);
         let statement =
             lookup::lookup_statement(&style, &from, key_columns, label_column, search, limit)?;
+        let statement = crate::shield::own_contains(self.variant, statement);
         let variant = self.variant;
         let literal = move |s: &str| lit(variant, s);
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result =
             lookup::run_lookup(self, &statement, &literal, key_columns, label_column).await;
@@ -1961,7 +1962,7 @@ impl Session for PgSession {
     }
 
     async fn create_database(&mut self, name: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async {
             if self.variant == Variant::Denodo {
@@ -2012,7 +2013,7 @@ impl Session for PgSession {
         database: &str,
         changes: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { self.alter_database_impl(database, changes).await }.await;
         self.leave_read(entered).await;
@@ -2024,7 +2025,7 @@ impl Session for PgSession {
         name: &str,
         options: &std::collections::BTreeMap<String, String>,
     ) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> =
             async { self.create_database_with_impl(name, options).await }.await;
@@ -2033,7 +2034,7 @@ impl Session for PgSession {
     }
 
     async fn drop_database(&mut self, name: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async {
             if self.variant == Variant::Denodo {
@@ -2080,7 +2081,7 @@ impl Session for PgSession {
     }
 
     async fn kill_session(&mut self, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::blocking::kill(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2097,7 +2098,7 @@ impl Session for PgSession {
     }
 
     async fn cancel_query(&mut self, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::processes::cancel(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2172,7 +2173,7 @@ impl Session for PgSession {
     }
 
     async fn run_job(&mut self, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::jobs::run(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2180,7 +2181,7 @@ impl Session for PgSession {
     }
 
     async fn stop_job(&mut self, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::jobs::stop(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2188,7 +2189,7 @@ impl Session for PgSession {
     }
 
     async fn set_job_enabled(&mut self, id: &str, enabled: bool) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::jobs::set_enabled(self, id, enabled).await }.await;
         self.leave_read(entered).await;
@@ -2254,7 +2255,7 @@ impl Session for PgSession {
         id: Option<&str>,
         values: &dbine_driver::FormValues,
     ) -> Result<Option<String>> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<Option<String>> =
             async { crate::scheduler::save(self, kind, id, values).await }.await;
@@ -2272,7 +2273,7 @@ impl Session for PgSession {
     }
 
     async fn scheduler_delete(&mut self, kind: &str, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::scheduler::delete(self, kind, id).await }.await;
         self.leave_read(entered).await;
@@ -2301,7 +2302,7 @@ impl Session for PgSession {
         action: &str,
         _values: &dbine_driver::FormValues,
     ) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> =
             async { crate::scheduler::action(self, kind, id, action).await }.await;
@@ -2310,7 +2311,7 @@ impl Session for PgSession {
     }
 
     async fn run_job_from(&mut self, id: &str, step: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::scheduler::run_from(self, id, step).await }.await;
         self.leave_read(entered).await;
@@ -2318,7 +2319,7 @@ impl Session for PgSession {
     }
 
     async fn clear_job_history(&mut self, id: &str) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async { crate::scheduler::clear_history(self, id).await }.await;
         self.leave_read(entered).await;
@@ -2365,7 +2366,7 @@ impl Session for PgSession {
         &mut self,
         opts: &dbine_driver::ProfilerOptions,
     ) -> Result<dbine_driver::ProfilerStarted> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<dbine_driver::ProfilerStarted> = async {
             let (state, started) = crate::profiler::start(self, opts).await?;
@@ -2395,7 +2396,7 @@ impl Session for PgSession {
     }
 
     async fn profiler_stop(&mut self) -> Result<()> {
-        let risk = self.at_risk().await?;
+        let risk = self.action_risk().await?;
         let entered = self.enter_read(risk).await?;
         let result: Result<()> = async {
             match self.profiler.take() {
@@ -2413,7 +2414,7 @@ impl Session for PgSession {
         spec: &dbine_driver::ReadSpec,
         sink: dbine_driver::BatchSinkRef,
     ) -> Result<u64> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let spec = if risk {
             let mut named = spec.clone();
@@ -2440,7 +2441,7 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<u64> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let spec = if risk {
             let mut named = spec.clone();
@@ -2469,7 +2470,7 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::WriteResult> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let spec = if risk {
             let mut named = spec.clone();
@@ -2489,7 +2490,12 @@ impl Session for PgSession {
                 )));
             }
             let tx = self.variant.manual_transactions();
-            dbine_driver::write::staged_write(
+            let table = qualified_name(Quote::Double, spec.table.schema(), &spec.table.name);
+            let names = dbine_driver::write::Names {
+                count: crate::shield::Sys::of(self.variant).n("count"),
+                equals: self.equals(&table, &spec.key).await?,
+            };
+            dbine_driver::write::staged_write_with(
                 self,
                 dbine_driver::write::StageFlavor::Postgres,
                 spec,
@@ -2497,6 +2503,7 @@ impl Session for PgSession {
                 source,
                 progress,
                 tx,
+                &names,
             )
             .await
         }
@@ -2514,7 +2521,7 @@ impl Session for PgSession {
         table: &ObjectRef,
         column: &str,
     ) -> Result<Option<(i64, i64, u64)>> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let table = if risk {
             found = self.resolved(table).await?;
@@ -2536,7 +2543,7 @@ impl Session for PgSession {
         &mut self,
         spec: &dbine_driver::DeltaSpec,
     ) -> Result<Vec<dbine_driver::BucketSum>> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let spec = if risk {
             let mut named = spec.clone();
@@ -2564,7 +2571,7 @@ impl Session for PgSession {
         source: &mut dyn dbine_driver::BatchSource,
         progress: dbine_driver::transfer::Progress<'_>,
     ) -> Result<dbine_driver::DeltaResult> {
-        let risk = self.at_risk().await?;
+        let risk = self.data_risk().await?;
         let found;
         let spec = if risk {
             let mut named = spec.clone();

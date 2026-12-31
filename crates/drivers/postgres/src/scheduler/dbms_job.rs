@@ -576,7 +576,7 @@ pub(crate) fn time_sql(d: D, t: &str) -> String {
             let (_, rest) = t.split_once(['T', ' ']).unwrap_or((t, ""));
             let zoned = rest.contains(['Z', 'z', '+']) || rest.contains('-');
             if zoned {
-                format!("({}::timestamptz)::timestamp", d.lit(t))
+                format!("({}::timestamp with time zone)::timestamp", d.lit(t))
             } else {
                 format!("{}::timestamp", d.lit(&t.replacen('T', " ", 1)))
             }
@@ -590,7 +590,7 @@ fn now_sql(d: D) -> &'static str {
     match d {
         D::Gauss => "sysdate",
         D::Edb => "SYSDATE",
-        D::Kdb => "now()",
+        D::Kdb => "pg_catalog.now()",
     }
 }
 
@@ -1023,11 +1023,11 @@ mod tests {
         );
         assert_eq!(
             time_sql(D::Gauss, "2031-01-02T03:04:05-03:00"),
-            "(E'2031-01-02T03:04:05-03:00'::timestamptz)::timestamp"
+            "(E'2031-01-02T03:04:05-03:00'::timestamp with time zone)::timestamp"
         );
         assert_eq!(
             time_sql(D::Gauss, "2031-01-02T03:04:05Z"),
-            "(E'2031-01-02T03:04:05Z'::timestamptz)::timestamp"
+            "(E'2031-01-02T03:04:05Z'::timestamp with time zone)::timestamp"
         );
         assert_eq!(
             time_sql(D::Edb, "2031-01-02T03:04:05"),
@@ -1035,6 +1035,31 @@ mod tests {
         );
         assert_eq!(gauss_id(Some(7)), "(SELECT 7::bigint)");
         assert_eq!(gauss_id(None), "(SELECT NULL::bigint)");
+    }
+
+    /// These run with the session's own path (the server keeps its schema
+    /// with the job), so none may leave a function, an operator or a type to it.
+    #[test]
+    fn nothing_is_left_to_the_sessions_path() {
+        for d in [D::Gauss, D::Edb, D::Kdb] {
+            let cur = job();
+            for next in [
+                None,
+                Some("2031-01-02T03:04:05"),
+                Some("2031-01-02T03:04:05Z"),
+            ] {
+                for enabled in [true, false] {
+                    let j = spec_of("select f(1) = 2;", next, Some("sysdate + 2"), enabled);
+                    let mut all = vec![create(d, &j, None)];
+                    all.extend(alter(d, 104, &cur, &j));
+                    // RUN_NOW only moves the date: it goes with the path pinned.
+                    all.extend(action_sql(d, &cur, super::super::RUN));
+                    for sql in all {
+                        assert_eq!(crate::shield::loose_names(&sql), [""; 0], "{sql}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1059,7 +1084,7 @@ mod tests {
         let k = create(D::Kdb, &off, None);
         assert!(
             k.contains(
-                "DBMS_JOB.SUBMIT(j, E'x;', now(), E'null');\n  DBMS_JOB.BROKEN(j, TRUE);\nEND;"
+                "DBMS_JOB.SUBMIT(j, E'x;', pg_catalog.now(), E'null');\n  DBMS_JOB.BROKEN(j, TRUE);\nEND;"
             ),
             "{k}"
         );

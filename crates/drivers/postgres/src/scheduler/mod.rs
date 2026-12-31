@@ -1285,7 +1285,11 @@ pub(crate) async fn save(
     if plan.empty {
         return Ok(plan.id);
     }
-    let ran = run_script(s, &plan.script).await?;
+    let ran = if is_dbms(&c, kind, id, values) {
+        run_script_as_the_user(s, &plan.script).await?
+    } else {
+        run_script(s, &plan.script).await?
+    };
     match plan.new_id {
         Some(NewId::Column(column, prefix)) => {
             Ok(ran.get(column).map(|n| format!("{prefix}{n}")).or(plan.id))
@@ -1301,6 +1305,50 @@ pub(crate) async fn save(
         }
         None => Ok(plan.id),
     }
+}
+
+/// Whether the object is DBMS_JOB's or DBMS_SCHEDULER's (or openGauss's
+/// jobs): the server keeps the session's schema with it, and evaluates its
+/// interval right away.
+fn is_dbms(c: &Ctx, kind: Kind, id: Option<&str>, values: &FormValues) -> bool {
+    match (kind, id) {
+        (Kind::Program | Kind::Schedule, _) => true,
+        (Kind::Job, Some(id)) => {
+            matches!(job_target(c, id), Ok(Target::Dbms(_) | Target::Sched(_)))
+        }
+        (Kind::Job, None) => {
+            let sources = c.job_sources();
+            let source = match Vals(&values.values).opt("source") {
+                Some(k) => Source::parse(&k),
+                None => sources.first().copied(),
+            };
+            matches!(
+                source,
+                Some(
+                    Source::GaussJob
+                        | Source::EdbJob
+                        | Source::KdbJob
+                        | Source::EdbScheduler
+                        | Source::KdbScheduler
+                )
+            )
+        }
+        _ => false,
+    }
+}
+
+/// [`run_script`] with the session's own path. Only for scripts whose own
+/// names don't depend on it.
+async fn run_script_as_the_user(
+    s: &mut PgSession,
+    script: &str,
+) -> Result<HashMap<String, String>> {
+    let lent = s.lend_path().await?;
+    let ran = run_script(s, script).await;
+    let taken = s.take_path(lent).await;
+    let ran = ran?;
+    taken?;
+    Ok(ran)
 }
 
 pub(crate) async fn delete_script(s: &PgSession, kind: &str, id: &str) -> Result<String> {
@@ -1422,7 +1470,14 @@ pub(crate) async fn action(s: &mut PgSession, kind: &str, id: &str, action: &str
     let kind = Kind::parse(kind)?;
     let c = ctx(s).await?;
     let script = action_plan(s, &c, kind, id, action.trim()).await?;
-    run_script(s, &script).await.map(|_| ())
+    if action.trim() == RUN {
+        // The job's code runs in this session: with the session's path, as
+        // when the user runs the script.
+        run_script_as_the_user(s, &script).await?;
+    } else {
+        run_script(s, &script).await?;
+    }
+    Ok(())
 }
 
 /// Why pg_cron and the server's tasks have no "run now".

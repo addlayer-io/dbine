@@ -2442,6 +2442,7 @@ mod tests {
         );
         assert_eq!(calls[2], "DBMS_SCHEDULER.ENABLE(E'nightly')");
         let script = job_create(&c, &j);
+        assert_eq!(crate::shield::loose_names(&script), [""; 0]);
         assert!(script.starts_with("-- EDB Postgres Advanced Server: nuevo job «nightly» (DBMS_SCHEDULER)\nBEGIN\n  DBMS_SCHEDULER.CREATE_JOB("), "{script}");
         assert!(script.ends_with(";\nEND;\n"), "{script}");
         // With a program and a schedule.
@@ -2493,6 +2494,7 @@ mod tests {
         let mut off = cur.clone();
         off.enabled = false;
         let sql = job_alter(&c, &cur, &off).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(
             sql.contains("BEGIN\n  DBMS_SCHEDULER.DISABLE(E'nightly');\nEND;"),
             "{sql}"
@@ -2500,10 +2502,12 @@ mod tests {
         let mut args = cur.clone();
         args.args = vec![(1, "b".into()), (2, "c".into())];
         let sql = job_alter(&c, &cur, &args).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("SET_JOB_ARGUMENT_VALUE(E'nightly', 1, E'b');\n  DBMS_SCHEDULER.SET_JOB_ARGUMENT_VALUE(E'nightly', 2, E'c');") && !sql.contains("DROP_JOB"), "{sql}");
         let mut other = cur.clone();
         other.own.as_mut().unwrap().repeat = Some("FREQ=HOURLY".into());
         let sql = job_alter(&c, &cur, &other).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(
             sql.contains("DBMS_SCHEDULER.DROP_JOB(E'nightly');\n  DBMS_SCHEDULER.CREATE_JOB("),
             "{sql}"
@@ -2564,6 +2568,7 @@ mod tests {
         let mut off = form.clone();
         off.values.insert("enabled".into(), json!(false));
         let sql = job_alter(&c, &cur, &job_spec(&c, &off).unwrap()).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("DBMS_SCHEDULER.DISABLE(E'once');"), "{sql}");
         assert!(!sql.contains("DROP_JOB") && !sql.contains("FREQ="), "{sql}");
         // A new job that runs once: no repeat interval.
@@ -2621,6 +2626,7 @@ mod tests {
         let mut other = j.clone();
         other.schedule = Some("s2".into());
         let sql = job_alter(&c, &j, &other).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("CALL DBMS_SCHEDULER.DROP_JOB(E'kj');\nCALL DBMS_SCHEDULER.CREATE_JOB(E'kj', E'p', E's2'"), "{sql}");
         assert_eq!(super::super::warnings(&sql), [JOB_RECREATED]);
         assert!(super::super::warnings(&job_alter(&c, &j, &on).unwrap()).is_empty());
@@ -2681,6 +2687,7 @@ mod tests {
         let mut args = p.clone();
         args.arguments[1].default = Some("60".into());
         let sql = prog_alter(&c, &p, &args, &["j".into()]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("DISABLE(E'purge');\n  DBMS_SCHEDULER.DROP_PROGRAM_ARGUMENT(program_name => E'purge', argument_position => 2);\n  DBMS_SCHEDULER.DEFINE_PROGRAM_ARGUMENT(program_name => E'purge', argument_position => 2, argument_name => E'keep', argument_type => E'NUMBER', default_value => E'60', out_argument => FALSE);\n  DBMS_SCHEDULER.ENABLE(E'purge');"), "{sql}");
         // Anything else: again, only while no job uses it.
         let mut action = p.clone();
@@ -2690,6 +2697,7 @@ mod tests {
             .to_string()
             .contains("j1"));
         let sql = prog_alter(&c, &p, &action, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(
             sql.contains(
                 "DBMS_SCHEDULER.DROP_PROGRAM(E'purge');\n  DBMS_SCHEDULER.CREATE_PROGRAM("
@@ -2714,6 +2722,7 @@ mod tests {
         let mut action = kp.clone();
         action.action = "/bin/false".into();
         let sql = prog_alter(&k, &kp, &action, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(
             sql.contains("CALL DBMS_SCHEDULER.DROP_PROGRAM(E'kp');\nCALL DBMS_SCHEDULER.CREATE_PROGRAM(E'kp', E'EXECUTABLE', E'/bin/false', NULL,"),
             "{sql}"
@@ -2726,6 +2735,7 @@ mod tests {
         let mut off = kp.clone();
         off.enabled = false;
         let sql = prog_alter(&k, &kp, &off, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("CALL DBMS_SCHEDULER.DISABLE(E'kp');"), "{sql}");
         assert!(super::super::warnings(&sql).is_empty(), "{sql}");
         // EDB's programs have none.
@@ -2741,6 +2751,7 @@ mod tests {
         let mut q = p.clone();
         q.action = "BEGIN NULL; NULL; END;".into();
         let sql = prog_alter(&c, &p, &q, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert_eq!(super::super::warnings(&sql), [RECREATE_UNUSED]);
     }
 
@@ -2777,6 +2788,7 @@ mod tests {
         let mut other = cur.clone();
         other.own.as_mut().unwrap().repeat = Some("FREQ=HOURLY".into());
         let sql = job_alter(&c, &cur, &other).unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(sql.contains("DROP_JOB"), "{sql}");
         assert_eq!(super::super::warnings(&sql), [JOB_RECREATED, JOB_ARGS_LOST]);
         // With the view, the values are set again: only the recreate.
@@ -2831,6 +2843,7 @@ mod tests {
         let mut action = p.clone();
         action.action = "purge_more".into();
         let sql = prog_alter(&c, &p, &action, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert_eq!(
             super::super::warnings(&sql),
             [RECREATE_UNUSED, PROGRAM_ARGS_LOST]
@@ -2872,6 +2885,7 @@ mod tests {
         y.repeat = Some("FREQ=DAILY".into());
         assert!(sched_alter(&c, &x, &y, &["j".into()]).is_err());
         let sql = sched_alter(&c, &x, &y, &[]).unwrap().unwrap();
+        assert_eq!(crate::shield::loose_names(&sql), [""; 0]);
         assert!(
             sql.contains(
                 "DBMS_SCHEDULER.DROP_SCHEDULE(E'weekdays');\n  DBMS_SCHEDULER.CREATE_SCHEDULE("

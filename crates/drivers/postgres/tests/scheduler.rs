@@ -1651,6 +1651,15 @@ const GAUSS_LEFT: &str =
     "SELECT (SELECT count(*) FROM pg_catalog.pg_job_proc WHERE what LIKE '%dbine_test_sched%')
   + (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 'dbine_test_sched_log')";
 
+/// The schema openGauss runs the job in.
+async fn gauss_schema(s: &mut Box<dyn Session>, id: &str) -> Value {
+    let sql = format!(
+        "SELECT nspname::text FROM pg_catalog.pg_job WHERE job_id = {}",
+        number(id)
+    );
+    rows(s, &sql).await[0][0].clone()
+}
+
 async fn gauss_row(s: &mut Box<dyn Session>, id: &str) -> Vec<Value> {
     rows(
         s,
@@ -1693,12 +1702,18 @@ async fn opengauss_dbms_job_managed_whole() {
         );
         set_in(&form, &mut v, "next_date", json!("2031-01-02T03:04:05"));
         set_in(&form, &mut v, "interval", json!("sysdate + 1"));
+        let session = "SELECT current_schema()::text, current_setting('search_path')";
+        let before = rows(&mut s, session).await[0].clone();
+        let own = before[0].clone();
         let id = save(&mut s, "job", None, &v).await;
         assert!(id.starts_with("dbms_job:"), "{id}");
         let row = gauss_row(&mut s, &id).await;
         assert_eq!(row[0], json!("s"), "{row:?}");
         assert_eq!(row[1], json!("2031-01-02 03:04:05"), "{row:?}");
         assert_eq!(row[2], json!("sysdate + 1"), "{row:?}");
+        // openGauss runs the job in the schema that was current when it was
+        // submitted: the session's, not the one DBine reads its catalog with.
+        assert_eq!(gauss_schema(&mut s, &id).await, own);
         // It's in the jobs list with the same id.
         let items = s.scheduler_items("job").await.unwrap();
         assert!(items.items.iter().any(|i| i.id == id), "{items:?}");
@@ -1725,6 +1740,10 @@ async fn opengauss_dbms_job_managed_whole() {
         assert!(script.contains("pkg_service.job_update"), "{script}");
         save(&mut s, "job", Some(&id), &e).await;
         assert_eq!(gauss_row(&mut s, &id).await[2], json!("trunc(sysdate) + 2"));
+        s.set_job_enabled(&id, false).await.expect("disable");
+        s.set_job_enabled(&id, true).await.expect("enable");
+        assert_eq!(gauss_schema(&mut s, &id).await, own);
+        assert_eq!(rows(&mut s, session).await[0], before);
         let mut e = values_of(&s.scheduler_form("job", Some(&id)).await.unwrap());
         set(&mut e, "next_date", json!("2031-02-03T04:05:06"));
         set(
