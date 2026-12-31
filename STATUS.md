@@ -9,19 +9,13 @@ _Updated 2026-12-31._
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 0 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 1 | 3 | 1 |
+| OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
 Findings from the source-code review and CodeQL show only their kind and component while they're open.
 
-| ID | Severity | Source | Finding | Where | Fix |
-|---|---|---|---|---|---|
-| OSV-GHSA-2xrw-5p2q-h55j-js-yaml-3ebf69 | HIGH | osv | js-yaml 4.3.2: js-yaml: Uncontrolled Resource Consumption | `web/package-lock.json` | upgrade to 3.15.3, 4.3.3 |
-| OSV-GHSA-c2rc-mfgr-7g6v-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX | `web/package-lock.json` | upgrade to 14.0.9, 15.0.3 |
-| OSV-GHSA-hp5p-9wvv-f553-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set | `web/package-lock.json` | upgrade to 14.0.8, 15.0.1 |
-| OSV-GHSA-ph72-6qx5-m2gq-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings | `web/package-lock.json` | upgrade to 15.0.5 |
-| OSV-GHSA-w4g8-mp59-hhc3-glob-3ebf69 | LOW | osv | glob 14.0.7: Glob: Bypass of childrenIgnored() in GlobWalker.#step() and Processor.processPatterns() for Literal Path Prefixes | `web/package-lock.json` | upgrade to 15.0.14 |
+_None._
 
 ## What the last scans covered
 
@@ -29,9 +23,9 @@ Findings from the source-code review and CodeQL show only their kind and compone
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 0 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-31 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-31 | every lockfile (Cargo, npm) at [`b5b5235ad`](https://github.com/addlayer-io/dbine/commit/b5b5235ad896) | 5 open | — |
-| scorecard | 2026-12-31 | repository settings and workflows at [`c170ee5a3`](https://github.com/addlayer-io/dbine/commit/c170ee5a35ed) | score 7.8/10 | — |
-| trivy | 2026-12-31 | whole repository at [`b5b5235ad`](https://github.com/addlayer-io/dbine/commit/b5b5235ad896) | 0 open | — |
+| osv | 2026-12-31 | every lockfile (Cargo, npm) at [`4924e0c88`](https://github.com/addlayer-io/dbine/commit/4924e0c88674) | 0 open | — |
+| scorecard | 2026-12-31 | repository settings and workflows at [`4924e0c88`](https://github.com/addlayer-io/dbine/commit/4924e0c88674) | score 8.3/10 | — |
+| trivy | 2026-12-31 | whole repository at [`4924e0c88`](https://github.com/addlayer-io/dbine/commit/4924e0c88674) | 0 open | — |
 
 ## Not counted, and why
 
@@ -389,13 +383,14 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 | Trivy secret rule exception `bigquery-test-service-account` | `crates/drivers/bigquery/src/gcp.rs` | The unit test in gcp_tests builds a fake service-account JSON around the throwaway key in crates/drivers/bigquery/tests/test_key.pem; it holds no real credential. | trivy-secret.yaml |
 | Trivy secret rule exception `postgres-test-entra-token` | `crates/drivers/postgres/src/cloud_auth.rs` | The unit test entra_claims_say_who_signed_in decodes a made-up, unsigned JWT ({"upn":"ana@contoso.com"}); it grants nothing. | trivy-secret.yaml |
 | Trivy secret rule exception `tls-test-material` | `tests/tls/.*.(key\|p12)` | Throwaway test CA and server keys for the dbine-test-tls-* containers (tests/tls/README.md); they only sign certificates for localhost and host.docker.internal in tests and protect nothing. | trivy-secret.yaml |
+| Trivy secret rule exception `reqsign-google-test-service-account` | `vendor/reqsign-google/src/(credential\|provide_credential/(service_account_token\|static_provider)).rs` | The published crate's own unit tests build service-account JSON with a made-up key ("test_key", "test") or one generated in the test; they hold no real credential. | trivy-secret.yaml |
+| Trivy secret rule exception `reqsign-azure-test-signatures` | `vendor/reqsign-azure-storage/src/(service_sas\|sign_request).rs` | The published crate's own unit tests compare SAS URLs with the signature they expect, made with sample account keys; they open no account. | trivy-secret.yaml |
 | Advisory GHSA-wrw7-89jp-8q8g | `dependencies` | Doesn't affect DBine. The flaw is in glib::VariantStrIter, which only runs through Variant::array_iter_str, and neither DBine nor any of its dependencies calls it (checked in gtk, gdk, gio, webkit2gtk, javascriptcore, soup3, wry and tao). glib 0.18 comes with Tauri's GTK 3 stack on Linux and can't be upgraded on DBine's side. | osv-scanner.toml |
 | Advisory GHSA-cq8v-f236-94qc | `dependencies` | Doesn't affect DBine. The flaw needs rand's log feature and a custom logger that calls ThreadRng; DBine's build doesn't enable that feature (rand 0.7.3 comes from winauth, the Windows sign-in for SQL Server, with default features only). | osv-scanner.toml |
 | Advisory RUSTSEC-2024-0436 | `dependencies` | Notice, not a vulnerability: paste is no longer maintained (no known flaw; a build-time macro used by dependencies). | osv-scanner.toml |
 | Advisory RUSTSEC-2024-0370 | `dependencies` | Notice, not a vulnerability: proc-macro-error is unmaintained (no known flaw; a build-time macro used by dependencies). | osv-scanner.toml |
 | Advisory RUSTSEC-2025-0075, RUSTSEC-2025-0080, RUSTSEC-2025-0081, RUSTSEC-2025-0098, RUSTSEC-2025-0100 | `dependencies` | Notice, not a vulnerability: the unic-* crates are unmaintained (no known flaw; Unicode tables used by a dependency). | osv-scanner.toml |
 | Advisory RUSTSEC-2026-0370, RUSTSEC-2026-0371, RUSTSEC-2026-0372 | `dependencies` | Notice, not a vulnerability: zvariant, zvariant_derive and zbus_names are unmaintained (no known flaw; D-Bus support in Tauri's Linux stack). | osv-scanner.toml |
-| Advisory RUSTSEC-2023-0071 | `dependencies` | Doesn't affect DBine. The timing leak (Marvin) is in the rsa crate's private-key operations, and DBine runs none with it: SSH sign-in with an RSA key signs in AWS-LC (crates/dbine-tunnel/src/rsa_sign.rs), and Zoho Vault's and Bitwarden's organization keys decrypt in AWS-LC (src-tauri/src/secret_sources/rsa_lc.rs). rsa only reads and encodes keys and checks server host-key signatures, which are public-key operations. | osv-scanner.toml |
 | Advisory GHSA-qwgh-2vcv-g2f7 | `dependencies` | Doesn't affect DBine. The flaw needs the compression or block-generator callback passed to block-buffer to panic, the panic to be caught, and the same buffer to be used again; DBine never passes its own callbacks, and the RustCrypto hash functions that do (sha2, hmac, sha1, blake2) don't panic. The fix exists only in block-buffer 0.12, which needs the digest 0.11 generation that the hash crates DBine depends on haven't moved to. | osv-scanner.toml |
 | Advisory GHSA-fc5q-39xc-vjpf | `dependencies` | Doesn't affect DBine. picomatch is a development-only dependency (dev in web/ and mobile/ package-lock.json), pulled in by build tooling (vite, tinyglobby, fdir, @parcel/watcher, @vue/language-core); it isn't in the shipped app or the phone app. The patterns it compiles come only from the repository's own configuration and import.meta.glob calls, never from user input, and none uses the single-branch repeated extglob form the flaw needs (checked web/ and mobile/ vite.config.ts, eslint.config.js, tsconfig.json and every import.meta.glob pattern for +( *( @( ?( !( ). No fixed release exists upstream (last affected 4.0.7). | osv-scanner.toml |
 | Advisory RUSTSEC-2026-0543 | `dependencies` | Notice, not a vulnerability: chrono is flagged as unmaintained (no known flaw; date and time library used by DBine's drivers and by Arrow, DataFusion and Lance). | osv-scanner.toml |
@@ -407,21 +402,17 @@ Findings reviewed and found not to affect DBine. Each one says why and who decid
 
 Dependencies their authors no longer maintain. Not a vulnerability, so not counted in the badge; worth replacing over time.
 
-| Dependency | Where | Advisory |
-|---|---|---|
-| tao 0.37.1: Null pointer dereference if no X11 display can be opened | `Cargo.lock` | RUSTSEC-2026-0717 |
-| tao 0.37.1: Null pointer dereference if no X11 display can be opened | `mobile/src-tauri/Cargo.lock` | RUSTSEC-2026-0717 |
+_None._
 
 ## Repository practices
 
-OpenSSF Scorecard: **7.8/10** (2026-12-31). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **8.3/10** (2026-12-31). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
-| Vulnerabilities: 4/10 — 6 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
-| CI-Tests: 5/10 — 4 out of 7 merged PRs checked by a CI test -- score normalized to 5 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
+| Code-Review: 0/10 — Found 0/9 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| CI-Tests: 6/10 — 6 out of 9 merged PRs checked by a CI test -- score normalized to 6 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |

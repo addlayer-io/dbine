@@ -13,15 +13,15 @@
     {
       "source": "osv",
       "date": "2026-12-31",
-      "revision": "b5b5235ad896",
+      "revision": "4924e0c88674",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 5
+      "found": 0
     },
     {
       "source": "trivy",
       "date": "2026-12-31",
-      "revision": "b5b5235ad896",
+      "revision": "4924e0c88674",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-31",
-      "revision": "c170ee5a35ed",
+      "revision": "4924e0c88674",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 7.8
+      "score": 8.3
     }
   ],
   "findings": [
@@ -4556,90 +4556,6 @@
       "by": "mpanichella"
     },
     {
-      "id": "OSV-GHSA-2xrw-5p2q-h55j-js-yaml-3ebf69",
-      "source": "osv",
-      "severity": "HIGH",
-      "kind": "Vulnerable dependency",
-      "title": "js-yaml 4.3.2: js-yaml: Uncontrolled Resource Consumption",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-2xrw-5p2q-h55j",
-      "fixed_version": "3.15.3, 4.3.3",
-      "found": "2026-12-31",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-c2rc-mfgr-7g6v-glob-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "glob 14.0.7: Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-c2rc-mfgr-7g6v",
-      "fixed_version": "14.0.9, 15.0.3",
-      "found": "2026-12-31",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-hp5p-9wvv-f553-glob-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "glob 14.0.7: Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-hp5p-9wvv-f553",
-      "fixed_version": "14.0.8, 15.0.1",
-      "found": "2026-12-31",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-ph72-6qx5-m2gq-glob-3ebf69",
-      "source": "osv",
-      "severity": "MEDIUM",
-      "kind": "Vulnerable dependency",
-      "title": "glob 14.0.7: Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-ph72-6qx5-m2gq",
-      "fixed_version": "15.0.5",
-      "found": "2026-12-31",
-      "status": "open"
-    },
-    {
-      "id": "OSV-GHSA-w4g8-mp59-hhc3-glob-3ebf69",
-      "source": "osv",
-      "severity": "LOW",
-      "kind": "Vulnerable dependency",
-      "title": "glob 14.0.7: Glob: Bypass of childrenIgnored() in GlobWalker.#step() and Processor.processPatterns() for Literal Path Prefixes",
-      "component": "web/package-lock.json",
-      "advisory": "GHSA-w4g8-mp59-hhc3",
-      "fixed_version": "15.0.14",
-      "found": "2026-12-31",
-      "status": "open"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "tao 0.37.1: Null pointer dereference if no X11 display can be opened",
-      "component": "Cargo.lock",
-      "advisory": "RUSTSEC-2026-0717",
-      "fixed_version": "0.37.2",
-      "found": "2026-12-24",
-      "status": "notice"
-    },
-    {
-      "id": "OSV-RUSTSEC-2026-0717-tao-9761a8",
-      "source": "osv",
-      "severity": "NOTICE",
-      "kind": "Unmaintained dependency",
-      "title": "tao 0.37.1: Null pointer dereference if no X11 display can be opened",
-      "component": "mobile/src-tauri/Cargo.lock",
-      "advisory": "RUSTSEC-2026-0717",
-      "fixed_version": "0.37.2",
-      "found": "2026-12-24",
-      "status": "notice"
-    },
-    {
       "id": "SC-Binary-Artifacts",
       "source": "scorecard",
       "severity": "HIGH",
@@ -4666,7 +4582,7 @@
       "source": "scorecard",
       "severity": "LOW",
       "kind": "Repository practice",
-      "title": "CI-Tests: 5/10 — 4 out of 7 merged PRs checked by a CI test -- score normalized to 5",
+      "title": "CI-Tests: 6/10 — 6 out of 9 merged PRs checked by a CI test -- score normalized to 6",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#ci-tests",
       "found": "2026-12-31",
@@ -4688,7 +4604,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/7 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/9 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4703,17 +4619,6 @@
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors",
       "found": "2026-10-21",
-      "status": "open"
-    },
-    {
-      "id": "SC-Vulnerabilities",
-      "source": "scorecard",
-      "severity": "HIGH",
-      "kind": "Repository practice",
-      "title": "Vulnerabilities: 4/10 — 6 existing vulnerabilities detected",
-      "component": "repository",
-      "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
-      "found": "2026-12-22",
       "status": "open"
     }
   ],
