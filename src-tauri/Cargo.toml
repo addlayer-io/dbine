@@ -126,10 +126,10 @@ lettre = { version = "0.11", default-features = false, features = ["builder", "s
 keepass = "0.15.2"
 aes = "0.8"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
-rsa = { version = "=0.10.0-rc.18", default-features = false, features = ["std", "encoding", "sha2"] }
+rsa = { version = "0.10", default-features = false, features = ["std", "encoding"] }
 # The private-key half of that RSA (and of Bitwarden's) runs in AWS-LC, in
-# constant time: `rsa` only builds and encodes the keys (RUSTSEC-2023-0071,
-# secret_sources/rsa_lc.rs). Both are already in the tree through rustls.
+# constant time: `rsa` only builds and encodes the keys
+# (secret_sources/rsa_lc.rs). Both are already in the tree through rustls.
 # aws-lc-sys must be the version aws-lc-rs uses, or the binary links AWS-LC
 # twice (+0.69 MB); a test in rsa_lc.rs checks Cargo.lock has only one.
 aws-lc-rs = "1"

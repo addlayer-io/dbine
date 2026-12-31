@@ -1,6 +1,6 @@
 [package]
 name = "dbine-driver-lancedb"
-version = "0.1.3"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
+version = "0.1.4"  # the driver's own version: bump it when the driver changes (docs/on-demand-drivers.md)
 edition.workspace = true
 license.workspace = true
 
@@ -38,3 +38,13 @@ tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tempfile = "3"
 # "Clonar tabla" end to end (tests/clone.rs), through the app's own engine.
 dbine-transfer = { path = "../../dbine-transfer" }
+# The RSA signatures of the object stores' sign-in (tests/object_store_signing.rs),
+# in DBine's patched copies (vendor/reqsign-core/PATCHES.md).
+reqsign-core = { version = "3.3.4", features = ["jwt"] }
+reqsign-google = "3.4"
+reqsign-azure-storage = "3.3"
+rsa = "0.10"
+aws-lc-rs = "1"
+base64.workspace = true
+bytes = "1"
+http = "1"

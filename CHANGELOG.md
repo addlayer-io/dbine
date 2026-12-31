@@ -10,6 +10,9 @@
 
 - **PostgreSQL:** nothing DBine runs on its own (metadata reads, copies, data compares, clones, a notebook's writes and its actions on databases and jobs) calls a function another user creates with the name of one of PostgreSQL's, even while that work is going on.
 - **AWS SSM and Kubernetes port forwards:** after a clock adjustment or a time zone change, DBine no longer mistakes the forwards of another running DBine for leftovers and closes them, nor leaves running the ones a crash left behind.
+- **LanceDB on Google Cloud and Azure:** signing in with a service account or a client certificate no longer uses a version of the RSA library whose timing could reveal the private key (RUSTSEC-2023-0071).
+- **SSH tunnels:** DBine now rejects a server whose host key changes while the tunnel is open.
+- **Linux:** DBine no longer crashes at startup when it can't open the X11 display (RUSTSEC-2026-0717).
 
 ## [1.11.0] - 2026-12-25
 
