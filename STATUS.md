@@ -2,14 +2,14 @@
 
 The security findings open in DBine right now, from every tool that looks for them. A finding leaves this page when it's fixed. How the checks work and how to report a vulnerability: [SECURITY.md](https://github.com/addlayer-io/dbine/blob/main/SECURITY.md).
 
-_Updated 2026-12-30._
+_Updated 2026-12-31._
 
 ## Open findings
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
 | claude-security (source-code review) | 0 | 0 | 1 | 0 |
-| OSV-Scanner (dependency advisories) | 0 | 0 | 0 | 0 |
+| OSV-Scanner (dependency advisories) | 0 | 1 | 3 | 1 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
 
@@ -17,17 +17,22 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
+| OSV-GHSA-2xrw-5p2q-h55j-js-yaml-3ebf69 | HIGH | osv | js-yaml 4.3.2: js-yaml: Uncontrolled Resource Consumption | `web/package-lock.json` | upgrade to 3.15.3, 4.3.3 |
 | CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
+| OSV-GHSA-c2rc-mfgr-7g6v-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX | `web/package-lock.json` | upgrade to 14.0.9, 15.0.3 |
+| OSV-GHSA-hp5p-9wvv-f553-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set | `web/package-lock.json` | upgrade to 14.0.8, 15.0.1 |
+| OSV-GHSA-ph72-6qx5-m2gq-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings | `web/package-lock.json` | upgrade to 15.0.5 |
+| OSV-GHSA-w4g8-mp59-hhc3-glob-3ebf69 | LOW | osv | glob 14.0.7: Glob: Bypass of childrenIgnored() in GlobWalker.#step() and Processor.processPatterns() for Literal Path Prefixes | `web/package-lock.json` | upgrade to 15.0.14 |
 
 ## What the last scans covered
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
 | claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
-| codeql | 2026-12-30 | Rust, TypeScript/Vue and workflows | 0 open | — |
-| osv | 2026-12-30 | every lockfile (Cargo, npm) at [`abf21f2c1`](https://github.com/addlayer-io/dbine/commit/abf21f2c1f21) | 0 open | — |
-| scorecard | 2026-12-30 | repository settings and workflows at [`ea3393d2a`](https://github.com/addlayer-io/dbine/commit/ea3393d2ae9a) | score 8.2/10 | — |
-| trivy | 2026-12-30 | whole repository at [`abf21f2c1`](https://github.com/addlayer-io/dbine/commit/abf21f2c1f21) | 0 open | — |
+| codeql | 2026-12-31 | Rust, TypeScript/Vue and workflows | 0 open | — |
+| osv | 2026-12-31 | every lockfile (Cargo, npm) at [`c170ee5a3`](https://github.com/addlayer-io/dbine/commit/c170ee5a35ed) | 5 open | — |
+| scorecard | 2026-12-30 | repository settings and workflows at [`abf21f2c1`](https://github.com/addlayer-io/dbine/commit/abf21f2c1f21) | score 8.3/10 | — |
+| trivy | 2026-12-31 | whole repository at [`c170ee5a3`](https://github.com/addlayer-io/dbine/commit/c170ee5a35ed) | 0 open | — |
 
 ## Not counted, and why
 
@@ -410,13 +415,13 @@ Dependencies their authors no longer maintain. Not a vulnerability, so not count
 
 ## Repository practices
 
-OpenSSF Scorecard: **8.2/10** (2026-12-30). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
+OpenSSF Scorecard: **8.3/10** (2026-12-30). The checks below 10, with Scorecard's own risk level. They describe how the repository is run, not a vulnerability in DBine, and aren't counted in the badge.
 
 | Check | Risk | Docs |
 |---|---|---|
 | Binary-Artifacts: 9/10 — binaries present in source code | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#binary-artifacts) |
 | Branch-Protection: 4/10 — branch protection is not maximal on development and all release branches | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#branch-protection) |
-| Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
-| Vulnerabilities: 7/10 — 3 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
+| Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0 | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review) |
+| Vulnerabilities: 9/10 — 1 existing vulnerabilities detected | HIGH | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities) |
 | CII-Best-Practices: 5/10 — badge detected: Passing | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#cii-best-practices) |
 | Contributors: 3/10 — project has 1 contributing companies or organizations -- score normalized to 3 | LOW | [link](https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#contributors) |

@@ -12,23 +12,23 @@
     },
     {
       "source": "osv",
-      "date": "2026-12-30",
-      "revision": "abf21f2c1f21",
+      "date": "2026-12-31",
+      "revision": "c170ee5a35ed",
       "kind": "full",
       "scope": "every lockfile (Cargo, npm)",
-      "found": 0
+      "found": 5
     },
     {
       "source": "trivy",
-      "date": "2026-12-30",
-      "revision": "abf21f2c1f21",
+      "date": "2026-12-31",
+      "revision": "c170ee5a35ed",
       "kind": "full",
       "scope": "whole repository",
       "found": 0
     },
     {
       "source": "codeql",
-      "date": "2026-12-30",
+      "date": "2026-12-31",
       "revision": "",
       "kind": "full",
       "scope": "Rust, TypeScript/Vue and workflows",
@@ -37,10 +37,10 @@
     {
       "source": "scorecard",
       "date": "2026-12-30",
-      "revision": "ea3393d2ae9a",
+      "revision": "abf21f2c1f21",
       "kind": "full",
       "scope": "repository settings and workflows",
-      "score": 8.2
+      "score": 8.3
     }
   ],
   "findings": [
@@ -4566,6 +4566,66 @@
       "by": "mpanichella"
     },
     {
+      "id": "OSV-GHSA-2xrw-5p2q-h55j-js-yaml-3ebf69",
+      "source": "osv",
+      "severity": "HIGH",
+      "kind": "Vulnerable dependency",
+      "title": "js-yaml 4.3.2: js-yaml: Uncontrolled Resource Consumption",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-2xrw-5p2q-h55j",
+      "fixed_version": "3.15.3, 4.3.3",
+      "found": "2026-12-31",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-c2rc-mfgr-7g6v-glob-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "glob 14.0.7: Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-c2rc-mfgr-7g6v",
+      "fixed_version": "14.0.9, 15.0.3",
+      "found": "2026-12-31",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-hp5p-9wvv-f553-glob-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "glob 14.0.7: Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-hp5p-9wvv-f553",
+      "fixed_version": "14.0.8, 15.0.1",
+      "found": "2026-12-31",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-ph72-6qx5-m2gq-glob-3ebf69",
+      "source": "osv",
+      "severity": "MEDIUM",
+      "kind": "Vulnerable dependency",
+      "title": "glob 14.0.7: Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-ph72-6qx5-m2gq",
+      "fixed_version": "15.0.5",
+      "found": "2026-12-31",
+      "status": "open"
+    },
+    {
+      "id": "OSV-GHSA-w4g8-mp59-hhc3-glob-3ebf69",
+      "source": "osv",
+      "severity": "LOW",
+      "kind": "Vulnerable dependency",
+      "title": "glob 14.0.7: Glob: Bypass of childrenIgnored() in GlobWalker.#step() and Processor.processPatterns() for Literal Path Prefixes",
+      "component": "web/package-lock.json",
+      "advisory": "GHSA-w4g8-mp59-hhc3",
+      "fixed_version": "15.0.14",
+      "found": "2026-12-31",
+      "status": "open"
+    },
+    {
       "id": "OSV-RUSTSEC-2026-0717-tao-13ee4b",
       "source": "osv",
       "severity": "NOTICE",
@@ -4627,7 +4687,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Code-Review: 0/10 — Found 0/5 approved changesets -- score normalized to 0",
+      "title": "Code-Review: 0/10 — Found 0/6 approved changesets -- score normalized to 0",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#code-review",
       "found": "2026-10-21",
@@ -4649,7 +4709,7 @@
       "source": "scorecard",
       "severity": "HIGH",
       "kind": "Repository practice",
-      "title": "Vulnerabilities: 7/10 — 3 existing vulnerabilities detected",
+      "title": "Vulnerabilities: 9/10 — 1 existing vulnerabilities detected",
       "component": "repository",
       "advisory": "https://github.com/ossf/scorecard/blob/d7552fb3cdc05e9f6426177d3328887304fce554/docs/checks.md#vulnerabilities",
       "found": "2026-12-22",
