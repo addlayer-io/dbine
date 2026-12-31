@@ -246,7 +246,7 @@ fn decrypt_text(v: Option<&Value>, key: &SymKey) -> Result<Option<String>, Fail>
 
 /// An RSA EncString: type 3 (OAEP SHA-256) or 4 (OAEP SHA-1); 5 and 6 are
 /// the same with a MAC the current clients ignore.
-pub fn rsa_decrypt(s: &str, key: &rsa::RsaPrivateKey) -> Result<Vec<u8>, Fail> {
+pub fn rsa_decrypt(s: &str, key: &rsa::PrivateKey) -> Result<Vec<u8>, Fail> {
     let (t, rest) = s.trim().split_once('.').ok_or(Fail::Format)?;
     let ct = B64
         .decode(rest.split('|').next().unwrap_or(""))
@@ -688,12 +688,12 @@ async fn unlock_data(
 struct Keys<'a> {
     user: SymKey,
     profile: &'a Value,
-    private: Option<rsa::RsaPrivateKey>,
+    private: Option<rsa::PrivateKey>,
     orgs: HashMap<String, SymKey>,
 }
 
 impl Keys<'_> {
-    fn private_key(&mut self) -> Result<&rsa::RsaPrivateKey, String> {
+    fn private_key(&mut self) -> Result<&rsa::PrivateKey, String> {
         use rsa::pkcs8::DecodePrivateKey;
         if self.private.is_none() {
             let bad =
@@ -712,7 +712,7 @@ impl Keys<'_> {
                     bad()
                 }
             })?;
-            let key = rsa::RsaPrivateKey::from_pkcs8_der(&der);
+            let key = rsa::PrivateKey::from_pkcs8_der(&der);
             wipe_bytes(&mut der);
             self.private = Some(key.map_err(|_| bad())?);
         }

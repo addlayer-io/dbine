@@ -343,9 +343,9 @@ mod tests {
     use http::{HeaderMap, Method};
     use reqsign_core::hash::base64_decode;
     use reqsign_core::{ErrorKind, FileRead, Granter, HttpSend, StaticEnv, time::Timestamp};
-    use rsa::RsaPrivateKey;
+    // PATCH(dbine): rsa 0.10 (../reqsign-core/PATCHES.md).
+    use rsa::PrivateKey;
     use rsa::pkcs8::{EncodePrivateKey, LineEnding};
-    use rsa::rand_core::OsRng;
     use serde_json::Value;
 
     use crate::{
@@ -436,7 +436,7 @@ mod tests {
     }
 
     fn service_account() -> ServiceAccount {
-        let key = RsaPrivateKey::new(&mut OsRng, 1024).expect("test RSA key must generate");
+        let key = <PrivateKey as rsa::Generate>::generate();
         let private_key = key
             .to_pkcs8_pem(LineEnding::LF)
             .expect("test RSA key must encode")

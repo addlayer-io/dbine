@@ -82,10 +82,10 @@ version = "3.5.0"
 version = "3.3.4"
 
 [dependencies.rsa]
-version = "0.9.2"
+version = "0.10"
 features = [
+    "pkcs1v15",
     "pkcs5",
-    "sha2",
 ]
 
 [dependencies.serde]

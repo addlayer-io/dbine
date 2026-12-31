@@ -1,8 +1,7 @@
 //! RSA user keys sign with aws-lc-rs (constant time), not with the `rsa`
-//! crate russh would use: `rsa` has a timing side channel in private-key
-//! operations (RUSTSEC-2023-0071, "Marvin", no fixed version). russh still
-//! reads the key and checks host keys with `rsa`; those are public-key
-//! operations, which the advisory doesn't affect.
+//! crate russh would use: `rsa` had a timing side channel in private-key
+//! operations until 0.10.0 (RUSTSEC-2023-0071, "Marvin"). russh reads the
+//! key and checks host keys with `rsa`; those are no private-key operations.
 //!
 //! Only rsa-sha2-256 and rsa-sha2-512 (RFC 8332): aws-lc-rs has no SHA-1
 //! signing, and OpenSSH itself turned `ssh-rsa` off by default in 8.8.
@@ -44,7 +43,7 @@ impl RsaSigner {
         // Converting and encoding the key are no private-key operations: the
         // signing is what runs in aws-lc-rs.
         use rsa::pkcs1::EncodeRsaPrivateKey;
-        let built = rsa::RsaPrivateKey::try_from(rsa)
+        let built = rsa::PrivateKey::try_from(rsa)
             .map_err(|e| e.to_string())
             .and_then(|k| k.to_pkcs1_der().map_err(|e| e.to_string()))
             .and_then(|der| KeyPair::from_der(der.as_bytes()).map_err(|e| e.to_string()));
@@ -105,7 +104,7 @@ mod tests {
         use rsa::pkcs8::DecodePrivateKey;
         let pair = KeyPair::generate(KeySize::Rsa2048).unwrap();
         let der = AsDer::<aws_lc_rs::encoding::Pkcs8V1Der>::as_der(&pair).unwrap();
-        let key = rsa::RsaPrivateKey::from_pkcs8_der(der.as_ref()).unwrap();
+        let key = rsa::PrivateKey::from_pkcs8_der(der.as_ref()).unwrap();
         PrivateKey::new(KeypairData::Rsa(RsaKeypair::try_from(key).unwrap()), "test").unwrap()
     }
 

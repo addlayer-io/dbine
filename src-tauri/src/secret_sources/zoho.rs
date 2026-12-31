@@ -986,7 +986,7 @@ pub fn decrypt_org_key(
         let Ok(mut der) = der else {
             return Err(stop(&format!("{shape}, not base64"), ORG_PRIVATE_FORMAT));
         };
-        let key = rsa::RsaPrivateKey::from_pkcs8_der(&der);
+        let key = rsa::PrivateKey::from_pkcs8_der(&der);
         let der_len = der.len();
         wipe_bytes(&mut der);
         let Ok(key) = key else {
@@ -1024,7 +1024,7 @@ pub fn decrypt_org_key(
 /// jsbn's `setPrivateEx(n, e, d, p, q, dmp1, dmq1, coeff)` from its hex
 /// text. Like jsbn's CRT decryption, only `p`, `q` and `e` make the key
 /// (`n` must agree); the rest is derived again.
-fn jsbn_private_key(text: &str) -> Option<rsa::RsaPrivateKey> {
+fn jsbn_private_key(text: &str) -> Option<rsa::PrivateKey> {
     use rsa::traits::PublicKeyParts;
     let mut parts: Vec<Vec<u8>> = text
         .trim()
@@ -1038,7 +1038,7 @@ fn jsbn_private_key(text: &str) -> Option<rsa::RsaPrivateKey> {
             rsa::BoxedUint::from_be_slice_vartime(&parts[3]),
             rsa::BoxedUint::from_be_slice_vartime(&parts[4]),
         );
-        rsa::RsaPrivateKey::from_p_q(p, q, e)
+        rsa::PrivateKey::from_p_q(p, q, e)
             .ok()
             .filter(|k| trim(&k.n().as_ref().to_be_bytes()) == trim(&parts[0]))
     });

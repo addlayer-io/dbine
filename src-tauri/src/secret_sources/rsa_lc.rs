@@ -1,6 +1,6 @@
 //! RSA decryption with a private key, done by AWS-LC (constant time) instead
-//! of the `rsa` crate, which leaks timing in private-key operations
-//! (RUSTSEC-2023-0071, "Marvin", no fixed version). `rsa` still builds and
+//! of the `rsa` crate, which leaked timing in private-key operations until
+//! 0.10.0 (RUSTSEC-2023-0071, "Marvin"). `rsa` still builds and
 //! encodes the keys these managers hand out (jsbn's hex parts, PKCS#8): that
 //! is no decryption.
 //!
@@ -23,7 +23,7 @@ pub enum Padding {
 
 /// `ciphertext` decrypted with `key`; `None` if the padding doesn't check
 /// out (or the key can't be used), as the callers treat any refusal alike.
-pub fn decrypt(key: &rsa::RsaPrivateKey, padding: Padding, ciphertext: &[u8]) -> Option<Vec<u8>> {
+pub fn decrypt(key: &rsa::PrivateKey, padding: Padding, ciphertext: &[u8]) -> Option<Vec<u8>> {
     match padding {
         Padding::Pkcs1v15 => pkcs1v15(key, ciphertext),
         Padding::OaepSha1 | Padding::OaepSha256 => {
@@ -48,7 +48,7 @@ pub fn decrypt(key: &rsa::RsaPrivateKey, padding: Padding, ciphertext: &[u8]) ->
     }
 }
 
-fn pkcs1v15(key: &rsa::RsaPrivateKey, ciphertext: &[u8]) -> Option<Vec<u8>> {
+fn pkcs1v15(key: &rsa::PrivateKey, ciphertext: &[u8]) -> Option<Vec<u8>> {
     // The key's DER is zeroized when dropped (`SecretDocument`).
     let der = key.to_pkcs1_der().ok()?;
     let bytes = der.as_bytes();

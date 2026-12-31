@@ -326,12 +326,38 @@ fn same_type(a: &keys::Algorithm, b: &keys::Algorithm) -> bool {
     }
 }
 
+/// russh's key exchanges plus the large fixed groups (RFC 8268) it stopped
+/// offering by default in 0.67, for what they cost a server under attack:
+/// some hardened servers accept nothing else. They go where they were, just
+/// before group 14.
+fn key_exchanges() -> Vec<russh::kex::Name> {
+    use russh::kex;
+    let mut names = russh::Preferred::default().kex.to_vec();
+    let at = names
+        .iter()
+        .position(|n| *n == kex::DH_G14_SHA256)
+        .unwrap_or(0);
+    names.splice(
+        at..at,
+        [
+            kex::DH_G18_SHA512,
+            kex::DH_G17_SHA512,
+            kex::DH_G16_SHA512,
+            kex::DH_G15_SHA512,
+        ],
+    );
+    names
+}
+
 /// The SSH settings for one server. Like OpenSSH, it asks first for the key
 /// types known_hosts holds for it, so a server pinned there with a key of a
 /// type russh doesn't prefer presents that one (and isn't refused for
 /// presenting another).
 fn config(known: &[keys::Algorithm]) -> Arc<client::Config> {
-    let mut preferred = russh::Preferred::default();
+    let mut preferred = russh::Preferred {
+        kex: key_exchanges().into(),
+        ..Default::default()
+    };
     if !known.is_empty() {
         let (mut first, rest): (Vec<_>, Vec<_>) = preferred
             .key
@@ -341,15 +367,14 @@ fn config(known: &[keys::Algorithm]) -> Arc<client::Config> {
         first.extend(rest);
         preferred.key = first.into();
     }
-    Arc::new(client::Config {
-        // Keep NATs and firewalls from dropping an idle tunnel.
-        keepalive_interval: Some(Duration::from_secs(30)),
-        keepalive_max: 3,
-        inactivity_timeout: None,
-        nodelay: true,
-        preferred,
-        ..Default::default()
-    })
+    let mut config = client::Config::default();
+    // Keep NATs and firewalls from dropping an idle tunnel.
+    config.keepalive_interval = Some(Duration::from_secs(30));
+    config.keepalive_max = 3;
+    config.inactivity_timeout = None;
+    config.nodelay = true;
+    config.preferred = preferred;
+    Arc::new(config)
 }
 
 /// How long a hop's connection (or a channel to the next hop or to the
@@ -978,6 +1003,20 @@ mod tests {
 
     const FP_J: &str = "SHA256:jumpjumpjumpjumpjumpjumpjumpjumpjumpjumpjum";
     const FP_H: &str = "SHA256:hosthosthosthosthosthosthosthosthosthosthos";
+
+    /// A server hardened down to group 16 or 18 still finds a key exchange in
+    /// common, asked for before group 14 as always.
+    #[test]
+    fn the_large_fixed_groups_are_still_offered() {
+        let kex = &config(&[]).preferred.kex;
+        let at = |name: &str| kex.iter().position(|k| k.as_ref() == name);
+        let g14 = at("diffie-hellman-group14-sha256").unwrap();
+        for g in [15, 16, 17, 18] {
+            let name = format!("diffie-hellman-group{g}-sha512");
+            assert!(at(&name).is_some_and(|i| i < g14), "{name}");
+        }
+        assert!(at("curve25519-sha256").unwrap() < g14);
+    }
 
     #[test]
     fn trusted_entries_carry_their_server() {
