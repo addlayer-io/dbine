@@ -11728,8 +11728,6 @@ dependencies = [
 [[package]]
 name = "reqsign-azure-storage"
 version = "3.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9cd6c9f06b9e2ca4e16f3067efebd75beb09448379356a7a3689c72faae0bea0"
 dependencies = [
  "anyhow",
  "asyncband 0.8.0",
@@ -11750,8 +11748,6 @@ dependencies = [
 [[package]]
 name = "reqsign-core"
 version = "3.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a1eb4e857da46e242365c17ad0bc8ed2899d7c04b38add449c21a309b8776786"
 dependencies = [
  "anyhow",
  "asyncband 0.8.0",
@@ -11785,8 +11781,6 @@ dependencies = [
 [[package]]
 name = "reqsign-google"
 version = "3.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a805ce0398ab7bfae084937be718e0509388e234fa64e6e15c63ae805b75e48"
 dependencies = [
  "asyncband 0.8.0",
  "bytes",
