@@ -57,6 +57,16 @@ async fn body(s: &mut Box<dyn Session>) -> Result<(), String> {
         format!("{off:?}"),
     )?;
     insights(s, true).await?;
+    // The window is a whole minute and OpenSearch loses the searches it hasn't
+    // drained when it closes: not at the end of one.
+    let second = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+        % 60;
+    if second > 40 {
+        tokio::time::sleep(Duration::from_secs(61 - second)).await;
+    }
     for i in 0..RUNS {
         run(
             s,
