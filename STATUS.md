@@ -8,7 +8,7 @@ _Updated 2026-12-31._
 
 | Source | Critical | High | Medium | Low |
 |---|---|---|---|---|
-| claude-security (source-code review) | 0 | 0 | 1 | 0 |
+| claude-security (source-code review) | 0 | 0 | 0 | 0 |
 | OSV-Scanner (dependency advisories) | 0 | 1 | 3 | 1 |
 | Trivy (secrets, configuration) | 0 | 0 | 0 | 0 |
 | CodeQL (static analysis) | 0 | 0 | 0 | 0 |
@@ -18,7 +18,6 @@ Findings from the source-code review and CodeQL show only their kind and compone
 | ID | Severity | Source | Finding | Where | Fix |
 |---|---|---|---|---|---|
 | OSV-GHSA-2xrw-5p2q-h55j-js-yaml-3ebf69 | HIGH | osv | js-yaml 4.3.2: js-yaml: Uncontrolled Resource Consumption | `web/package-lock.json` | upgrade to 3.15.3, 4.3.3 |
-| CS-f6d123e53c | MEDIUM | claude-security | Time-of-check Time-of-use (TOCTOU) Race Condition | `crates/drivers/postgres` | pending |
 | OSV-GHSA-c2rc-mfgr-7g6v-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Absolute `ignore` pattern silently bypassed when the `root` path contains a literal backslash on POSIX | `web/package-lock.json` | upgrade to 14.0.9, 15.0.3 |
 | OSV-GHSA-hp5p-9wvv-f553-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: Incomplete fix for CVE-2026-144291 still drops absolute ignore in bundled build when root has braces and windowsPathsNoEscape is set | `web/package-lock.json` | upgrade to 14.0.8, 15.0.1 |
 | OSV-GHSA-ph72-6qx5-m2gq-glob-3ebf69 | MEDIUM | osv | glob 14.0.7: Glob: includeChildMatches:false ignore pattern built from unescaped directory name leaks children and suppresses siblings | `web/package-lock.json` | upgrade to 15.0.5 |
@@ -28,7 +27,7 @@ Findings from the source-code review and CodeQL show only their kind and compone
 
 | Tool | Date | Covered | Result | Not covered yet |
 |---|---|---|---|---|
-| claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 1 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
+| claude-security, release v1.9.0 | 2026-12-10 | a8fe57087d44..6ec111a76cf5 (528 commits, 1410 files; one review of what the release changed) | 0 open | Nothing in the release: the scan covers the exact release head 6ec111a76. Code the release did not change was not reviewed. |
 | codeql | 2026-12-31 | Rust, TypeScript/Vue and workflows | 0 open | — |
 | osv | 2026-12-31 | every lockfile (Cargo, npm) at [`b5b5235ad`](https://github.com/addlayer-io/dbine/commit/b5b5235ad896) | 5 open | — |
 | scorecard | 2026-12-31 | repository settings and workflows at [`c170ee5a3`](https://github.com/addlayer-io/dbine/commit/c170ee5a35ed) | score 7.8/10 | — |

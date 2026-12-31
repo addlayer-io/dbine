@@ -45,16 +45,6 @@
   ],
   "findings": [
     {
-      "id": "CS-f6d123e53c",
-      "source": "claude-security",
-      "severity": "MEDIUM",
-      "kind": "Time-of-check Time-of-use (TOCTOU) Race Condition",
-      "cwe": "CWE-367",
-      "component": "crates/drivers/postgres",
-      "found": "2026-11-28",
-      "status": "open"
-    },
-    {
       "id": "CQ-100",
       "source": "codeql",
       "severity": "HIGH",
